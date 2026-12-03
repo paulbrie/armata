@@ -106,7 +106,12 @@ export function StatusBadge({ status }: { status: AgentStatus }) {
 }
 
 function AgentLine({ agent }: { agent: PublicAgent }) {
-  const who = agent.commander === "claude" ? `Claude CLI${agent.model ? ` (${agent.model})` : ""}` : "Scripted baseline";
+  const who =
+    agent.commander === "claude"
+      ? `Claude CLI${agent.model ? ` (${agent.model})` : ""}`
+      : agent.commander === "tnn"
+        ? `Tiny net${agent.networkId ? "" : " (no network: pick one on Agents)"}`
+        : "Scripted baseline";
   return (
     <p className="text-xs text-muted-foreground">
       {who} · every {agent.decisionIntervalS}s{!agent.enabled && " · disabled"}
