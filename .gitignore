@@ -49,3 +49,8 @@ next-env.d.ts
 
 # Armata's reference decoder, fetched from the game by `npm run armata:fetch` (always the live game's version)
 /vendor/armata-client/
+
+# the browser extension's builds (npm run extension:build)
+/extension/dist/
+/extension/dist-test/
+/public/extension/

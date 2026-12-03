@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { CommanderDecisionSchema } from "@/schemas/armata/orders";
 import type { BattleContext, Situation } from "@/lib/armata/situation";
-import type { CommanderMemory } from "@/lib/armata/commanders/types";
+import type { CommanderMemory, Instruction } from "@/lib/armata/commanders/types";
 
 /**
  * The words a language-model commander gets: the battle's standing brief (once per battle, as the system
@@ -36,9 +36,20 @@ export function systemPrompt(context: BattleContext, options: { decisionInterval
     )
     .join("\n");
 
+  const players = context.players
+    .map(
+      (player) =>
+        `- ${player.id}: ${player.relation === "you" ? "you" : player.relation}, side ${player.side}` +
+        `${player.faction ? `, faction ${player.faction}` : ""}${player.controller ? `, ${player.controller.replace(/_/g, " ")}` : ""}` +
+        `${player.entry ? `, its units enter at ${point(player.entry)}` : ""}`,
+    )
+    .join("\n");
+
   return `You command one side of a real-time combined-arms battle in Armata, through the game's AI API. The battle does not wait for you: you are asked for orders about every ${options.decisionIntervalS} s. In between, your units carry out their last orders and fight on their own (they fire at will at anything in reach).
 
 YOU: player ${me.id}, side ${me.side}${me.faction ? `, faction ${me.faction}` : ""}. The enemy is side ${context.enemySide}.
+PLAYERS:
+${players || "- not listed"}
 MAP: ${Math.round(context.mapSize[0])} × ${Math.round(context.mapSize[1])} m, x east, y north. Your purchases enter at ${point(context.home)}${context.enemyHome ? `; the enemy enters near ${point(context.enemyHome)}` : ""}.
 OBJECTIVES:
 ${objectives || "- none listed"}
@@ -46,7 +57,8 @@ ${objectives || "- none listed"}
 HOW TO WIN: hold objectives. A side takes one by holding it alone (its units inside the circle, no enemy there)${rules.captureS ? ` for ${rules.captureS} s` : ""}; held objectives score. Destroy enemies, keep your own alive, and don't throw units away piecemeal.
 ECONOMY: credits buy units${rules.creditsPerMinute ? `; income about ${rules.creditsPerMinute} credits/min, less upkeep` : ""}${rules.maxUnits ? `; at most ${rules.maxUnits} units, purchases on their way included` : ""}. Purchases enter at your entry one at a time and drive to the destination you give. A refund sends a unit home for part of its price.
 PREPARATION: the battle opens with a preparation phase: buy your opening army, send its units where they should go, then {"kind":"ready"}. The agent sends ready for you after your first purchases.
-FOG OF WAR: you only see what your units see. \`enemies\` are identified enemy units: attack them by id. \`contacts\` are uncertain areas (radar, gunfire heard): you can fire at their area. Recon units see furthest.
+FOG OF WAR: you only see what your units see. \`enemies\` are identified enemy units: attack them by id. \`contacts\` are uncertain areas (radar, gunfire heard): you can fire at their area. Recon units see furthest. The view doesn't say which enemy player owns a unit: tell them apart by where they come from (each player's entry) and which lane or objective they fight over.
+YOUR HUMAN COMMANDER: a person watching the battle may send you instructions (which target or player to focus, what to hold, when to push or fall back). They come with every decision under INSTRUCTIONS. Follow them as long as they are possible, over your own plan, and keep following them until a later instruction changes them; the latest wins where two conflict. When one is new, answer it in \`reply\` (what you will do, or why you can't) and let your orders carry it out now.
 
 SHOP (key: name, category, cost, roles):
 ${shop || "- (nothing)"}
@@ -69,10 +81,11 @@ At most ${rules.ordersPerS} orders a second: larger batches go out over several 
 ANSWER with:
 - plan: your standing plan, in a few lines. You get it back next time, so use it to keep a course.
 - rationale: 1–3 sentences for the people watching: what you see and why these orders.
-- orders: the orders to send now.`;
+- orders: the orders to send now.
+- reply: only when an instruction is new: a sentence or two back to your human commander. Empty otherwise.`;
 }
 
-export function decisionMessage(situation: Situation, memory: CommanderMemory): string {
+export function decisionMessage(situation: Situation, memory: CommanderMemory, instructions: readonly Instruction[] = []): string {
   const { tick, timeS, phase, preparationRemainingS, ...state } = situation;
   const header =
     `Battle time ${timeS} s (tick ${tick}). Phase: ${phase}` +
@@ -87,8 +100,13 @@ export function decisionMessage(situation: Situation, memory: CommanderMemory): 
         )
         .join("\n")
     : "- none yet";
+  const orders = instructions.length
+    ? `INSTRUCTIONS FROM YOUR HUMAN COMMANDER (oldest first; NEW ones need a reply):
+${instructions.map((instruction) => `- ${instruction.fresh ? "NEW: " : ""}${instruction.text.replace(/\s+/g, " ").trim()}`).join("\n")}
+`
+    : "";
   return `${header}
-YOUR PLAN SO FAR: ${memory.plan?.trim() || "none yet"}
+${orders}YOUR PLAN SO FAR: ${memory.plan?.trim() || "none yet"}
 YOUR LAST ORDERS:
 ${recent}
 SITUATION (JSON):

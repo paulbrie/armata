@@ -6,6 +6,7 @@
  *   npm run agent:try -- --model haiku --view 1     another model, the later view (0: tick 95, 1: tick 114)
  *   npm run agent:try -- --commander scripted
  *   npm run agent:try -- --prompt                   print the prompt only
+ *   npm run agent:try -- --say "focus the tanks"    with a person's instruction (repeat for several)
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,7 +18,7 @@ import { buildBattleContext, buildSituation } from "@/lib/armata/situation";
 import { decisionMessage, systemPrompt } from "@/lib/armata/commanders/prompt";
 import { ClaudeCliCommander } from "@/lib/armata/commanders/claude-cli";
 import { ScriptedCommander } from "@/lib/armata/commanders/scripted";
-import { emptyMemory } from "@/lib/armata/commanders/types";
+import { emptyMemory, type Instruction } from "@/lib/armata/commanders/types";
 import { labelOrder } from "@/lib/armata/orders";
 import { sampleBriefing } from "@/lib/armata/fixtures/briefing";
 
@@ -27,6 +28,7 @@ const { values } = parseArgs({
     model: { type: "string" },
     view: { type: "string", default: "1" },
     prompt: { type: "boolean", default: false },
+    say: { type: "string", multiple: true, default: [] },
   },
 });
 
@@ -36,9 +38,10 @@ const fixture = JSON.parse(readFileSync(join(process.cwd(), "src/lib/armata/fixt
 const context = buildBattleContext(BriefingSchema.parse(sampleBriefing));
 const situation = buildSituation(context, PlainViewSchema.parse(fixture.views[Number(values.view)]));
 const memory = emptyMemory();
+const instructions: Instruction[] = values.say.map((text, index) => ({ id: index + 1, text, fresh: true }));
 
 if (values.prompt) {
-  console.log(`--- system ---\n${systemPrompt(context, { decisionIntervalS: 15 })}\n\n--- message ---\n${decisionMessage(situation, memory)}`);
+  console.log(`--- system ---\n${systemPrompt(context, { decisionIntervalS: 15 })}\n\n--- message ---\n${decisionMessage(situation, memory, instructions)}`);
   process.exit(0);
 }
 
@@ -48,8 +51,9 @@ async function main(): Promise<void> {
       ? new ScriptedCommander()
       : new ClaudeCliCommander({ bin: env.CLAUDE_BIN, model: values.model ?? null, decisionIntervalS: 15 });
   const started = Date.now();
-  const decision = await commander.decide({ context, situation, memory });
+  const decision = await commander.decide({ context, situation, memory, instructions });
   console.log(`${commander.kind}${commander.model ? ` (${commander.model})` : ""}, ${((Date.now() - started) / 1000).toFixed(1)} s`);
+  if (decision.reply) console.log(`\nREPLY: ${decision.reply}`);
   console.log(`\nRATIONALE: ${decision.rationale}\n\nPLAN: ${decision.plan}\n\nORDERS:`);
   for (const order of decision.orders) console.log(`- ${labelOrder(order, context)}   ${JSON.stringify(order)}`);
 }

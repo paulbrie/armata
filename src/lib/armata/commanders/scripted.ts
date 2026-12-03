@@ -44,7 +44,7 @@ export function scriptedDecision(context: BattleContext, situation: Situation, p
   const orders: CommanderOrder[] = [];
   const reasons: string[] = [];
   if (situation.result || situation.phase === "finished") {
-    return { plan: "The battle is over.", rationale: "Nothing left to order.", orders };
+    return { plan: "The battle is over.", rationale: "Nothing left to order.", orders, reply: "" };
   }
 
   const goal = targetObjective(situation) ?? context.enemyHome ?? context.home;
@@ -78,16 +78,21 @@ export function scriptedDecision(context: BattleContext, situation: Situation, p
     plan: `Take the objectives nearest our entry first, then push on; keep buying a mix as credits come in.`,
     rationale: reasons.length ? `${reasons.join("; ")}.` : "Holding: nothing idle and nothing affordable.",
     orders,
+    reply: "",
   };
 }
+
+export const SCRIPTED_REPLY = "I'm the scripted baseline: I can't read instructions. Switch this AI to Claude on the Agents page to command it.";
 
 export class ScriptedCommander implements Commander {
   readonly kind = "scripted" as const;
   readonly model = null;
   private purchases = 0;
 
-  async decide({ context, situation }: DecisionInput): Promise<CommanderDecision> {
+  async decide({ context, situation, instructions }: DecisionInput): Promise<CommanderDecision> {
     const decision = scriptedDecision(context, situation, this.purchases);
+    // a few lines of doctrine can't read: say so, rather than leave the person waiting for an answer
+    if (instructions.some((instruction) => instruction.fresh)) decision.reply = SCRIPTED_REPLY;
     this.purchases += decision.orders.filter((order) => order.kind === "confirm_purchase").length;
     return decision;
   }

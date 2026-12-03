@@ -107,7 +107,7 @@ export class ClaudeCliCommander implements Commander {
       this.system = { context: input.context, text: systemPrompt(input.context, { decisionIntervalS: this.options.decisionIntervalS }) };
     }
     const args = claudeArgs({ model: this.options.model, system: this.system.text, schema: this.schema });
-    const stdout = await this.run(args, decisionMessage(input.situation, input.memory), signal);
+    const stdout = await this.run(args, decisionMessage(input.situation, input.memory, input.instructions), signal);
     const { decision, costUsd, model } = parseClaudeOutput(stdout);
     this.lastModel = model ?? this.options.model;
     this.lastCostUsd = costUsd;

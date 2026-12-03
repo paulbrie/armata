@@ -100,6 +100,9 @@ describe("agentsService and battlesService", () => {
     rationale: `At ${tick}.`,
     orders: [{ kind: "ready" }],
     outcomes: [{ kind: "ready", label: "Ready: end preparation", status: "admitted", error: null, refusedUnits: [] }],
+    instructions: [],
+    seenInstructionIds: [],
+    reply: "",
     error: null,
     durationMs: 1234,
   });

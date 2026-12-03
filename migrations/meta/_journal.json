@@ -22,6 +22,13 @@
       "when": 1796324369833,
       "tag": "0002_hesitant_kang",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796335504726,
+      "tag": "0003_agent_chat",
+      "breakpoints": true
     }
   ]
 }

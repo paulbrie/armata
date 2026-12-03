@@ -18,6 +18,7 @@ import type { Commander } from "@/lib/armata/commanders/types";
 import type { AgentRow } from "@/lib/db/schema";
 import { listRunnableAgents, markAgentsOffline, setAgentStatus, touchAgents } from "@/services/server/agentsService";
 import { finishBattle, recordDecision, startBattle } from "@/services/server/battlesService";
+import { battleInstructions } from "@/services/server/agentMessagesService";
 
 const POLL_MS = 10_000;
 const log = logger.child({ module: "agent-worker" });
@@ -50,6 +51,7 @@ function recorderFor(row: AgentRow): AgentRecorder {
       await recordDecision(battleId, record);
     },
     battleEnded: (battleId, outcome) => finishBattle(battleId, outcome),
+    instructions: (battleId, afterId) => battleInstructions(battleId, afterId),
   };
 }
 

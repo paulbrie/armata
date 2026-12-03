@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildSituation } from "@/lib/armata/situation";
 import { decisionJsonSchema, decisionMessage, systemPrompt } from "@/lib/armata/commanders/prompt";
 import { ClaudeCliCommander, ClaudeCliError, claudeArgs, parseClaudeOutput } from "@/lib/armata/commanders/claude-cli";
-import { scriptedDecision, ScriptedCommander, targetObjective } from "@/lib/armata/commanders/scripted";
+import { SCRIPTED_REPLY, scriptedDecision, ScriptedCommander, targetObjective } from "@/lib/armata/commanders/scripted";
 import { emptyMemory } from "@/lib/armata/commanders/types";
 import { sampleContext, sampleView } from "@/lib/armata/fixtures";
 
@@ -36,6 +36,23 @@ describe("prompt", () => {
     expect(decisionMessage(situation, emptyMemory())).toContain("YOUR PLAN SO FAR: none yet");
   });
 
+  it("lists every seat with its side and entry, and tells how to take a person's instructions", () => {
+    const text = systemPrompt(context, { decisionIntervalS: 20 });
+    expect(text).toContain("PLAYERS:\n- blue-1: you, side blue, faction us, human, its units enter at [1000, 1490]");
+    expect(text).toContain("- red-1: enemy, side red, faction eastern, active ai, its units enter at [1000, 10]");
+    expect(text).toContain("YOUR HUMAN COMMANDER");
+    expect(text).toContain("- reply:");
+  });
+
+  it("puts the battle's instructions before the plan, the new ones marked", () => {
+    const text = decisionMessage(situation, emptyMemory(), [
+      { id: 1, text: "Focus  red-2\non the left", fresh: false },
+      { id: 2, text: "Hold the bridge", fresh: true },
+    ]);
+    expect(text).toContain("INSTRUCTIONS FROM YOUR HUMAN COMMANDER (oldest first; NEW ones need a reply):\n- Focus red-2 on the left\n- NEW: Hold the bridge\nYOUR PLAN SO FAR");
+    expect(decisionMessage(situation, emptyMemory(), [])).not.toContain("INSTRUCTIONS");
+  });
+
   it("gives the CLI a JSON Schema it accepts (no tuples' prefixItems)", () => {
     const schema = decisionJsonSchema();
     expect(schema).not.toContain("prefixItems");
@@ -44,7 +61,7 @@ describe("prompt", () => {
   });
 });
 
-const decision = { plan: "p", rationale: "r", orders: [{ kind: "attack_move", units: [1], goal: [2, 3] }] };
+const decision = { plan: "p", rationale: "r", orders: [{ kind: "attack_move", units: [1], goal: [2, 3] }], reply: "On it." };
 
 describe("parseClaudeOutput", () => {
   it("reads the structured output, the cost and the model", () => {
@@ -56,6 +73,11 @@ describe("parseClaudeOutput", () => {
       modelUsage: { "claude-sonnet-5-5": {} },
     });
     expect(parseClaudeOutput(stdout)).toEqual({ decision, costUsd: 0.01, model: "claude-sonnet-5-5" });
+  });
+
+  it("reads a decision without a reply as an empty reply", () => {
+    const silent = { plan: decision.plan, rationale: decision.rationale, orders: decision.orders };
+    expect(parseClaudeOutput(JSON.stringify({ type: "result", structured_output: silent })).decision.reply).toBe("");
   });
 
   it("falls back to a JSON `result`", () => {
@@ -110,7 +132,7 @@ describe("ClaudeCliCommander", () => {
   it("sends the situation on stdin and returns the decision", async () => {
     const { spawn, calls } = fakeSpawn(JSON.stringify({ type: "result", structured_output: decision, modelUsage: { "claude-haiku-5-5": {} } }));
     const commander = new ClaudeCliCommander({ bin: "claude", model: "haiku", decisionIntervalS: 15, spawn });
-    await expect(commander.decide({ context, situation, memory: emptyMemory() })).resolves.toEqual(decision);
+    await expect(commander.decide({ context, situation, memory: emptyMemory(), instructions: [] })).resolves.toEqual(decision);
     expect(calls[0]!.bin).toBe("claude");
     expect(calls[0]!.stdin).toContain("SITUATION (JSON)");
     expect(commander.model).toBe("claude-haiku-5-5");
@@ -119,7 +141,7 @@ describe("ClaudeCliCommander", () => {
   it("reports a failing CLI with its output", async () => {
     const { spawn } = fakeSpawn("Error: not logged in", 1);
     const commander = new ClaudeCliCommander({ bin: "claude", model: null, decisionIntervalS: 15, spawn });
-    await expect(commander.decide({ context, situation, memory: emptyMemory() })).rejects.toThrow(/exited with 1: Error: not logged in/);
+    await expect(commander.decide({ context, situation, memory: emptyMemory(), instructions: [] })).rejects.toThrow(/exited with 1: Error: not logged in/);
   });
 });
 
@@ -161,7 +183,15 @@ describe("scripted commander", () => {
     const view = sampleView(1);
     view.skirmish!.result = "blue";
     const commander = new ScriptedCommander();
-    expect((await commander.decide({ context, situation: buildSituation(context, view), memory: emptyMemory() })).orders).toEqual([]);
+    expect((await commander.decide({ context, situation: buildSituation(context, view), memory: emptyMemory(), instructions: [] })).orders).toEqual([]);
+  });
+
+  it("answers a new instruction that it can't read them, and stays quiet otherwise", async () => {
+    const commander = new ScriptedCommander();
+    const ask = (fresh: boolean) =>
+      commander.decide({ context, situation, memory: emptyMemory(), instructions: [{ id: 1, text: "Focus red-2", fresh }] });
+    expect((await ask(true)).reply).toBe(SCRIPTED_REPLY);
+    expect((await ask(false)).reply).toBe("");
   });
 
   it("aims at the nearest objective not ours", () => {

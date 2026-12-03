@@ -28,7 +28,18 @@ never sent to the browser), `commander` (enum `commander_kind`: claude, scripted
 (jsonb BattleContext), `status` (enum `battle_status`), `result`, `scores`, `started_at`, `ended_at`.
 `decisions` (battle → cascade, bigint identity id: the feed's cursor): `tick`, `battle_time_s`, `phase`,
 `commander`, `model`, `situation` (jsonb), `snapshot`, `plan`, `rationale`, `orders` (wire), `outcomes`,
-`error`, `duration_ms`.
+`instructions` (jsonb string[], default `[]`: the person's instructions the commander had), `error`, `duration_ms`.
+`agent_messages` (agent → cascade, bigint identity id: the chat's cursor): `battle_id` (→ battles, set null;
+null = a user line waiting for the next battle, which claims it in `startBattle`), `author` (enum
+`message_author`: user, agent), `user_id` (→ users, set null), `body` (CHECK 1–1000 chars), `decision_id`
+(→ decisions, set null: for a user line the first decision that read it, for an agent line the decision it
+came with), `created_at`.
+
+## api_tokens (browser extension)
+
+`user_id` (→ users, cascade), `name`, `token_hash` (unique, SHA-256 hex of the secret; the secret itself is
+shown once and never stored), `hint` (last 4 characters), `created_at`, `last_used_at` (written at most once
+a minute), `revoked_at`. See `knowledge/auth-flow.md` ("Extension tokens").
 
 ## Changing the schema
 

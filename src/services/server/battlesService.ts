@@ -1,7 +1,8 @@
 import "server-only";
-import { and, asc, desc, eq, gt } from "drizzle-orm";
+import { z } from "zod";
+import { and, asc, desc, eq, gt, inArray, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { battles, decisions, type BattleRow, type DecisionRow } from "@/lib/db/schema";
+import { agentMessages, battles, decisions, type BattleRow, type DecisionRow } from "@/lib/db/schema";
 import { withAuditLog } from "@/lib/audit";
 import type { SessionClaims } from "@/schemas/common/auth";
 import {
@@ -41,6 +42,7 @@ export function toPublicBattle(row: BattleRow): PublicBattle {
 export function toDecisionEntry(row: DecisionRow): DecisionEntry {
   const snapshot = DecisionSnapshotSchema.safeParse(row.snapshot);
   const outcomes = OrderOutcomeSchema.array().safeParse(row.outcomes);
+  const instructions = z.array(z.string()).safeParse(row.instructions);
   return DecisionEntrySchema.parse({
     id: row.id,
     battleId: row.battleId,
@@ -50,6 +52,7 @@ export function toDecisionEntry(row: DecisionRow): DecisionEntry {
     plan: row.plan,
     rationale: row.rationale,
     outcomes: outcomes.success ? outcomes.data : [],
+    instructions: instructions.success ? instructions.data : [],
     snapshot: snapshot.success ? snapshot.data : null,
     error: row.error,
     durationMs: row.durationMs,
@@ -89,6 +92,11 @@ export const startBattle = withAuditLog(
         context: input.context,
       })
       .returning({ id: battles.id });
+    // instructions sent while no battle ran are for this one
+    await db
+      .update(agentMessages)
+      .set({ battleId: row.id })
+      .where(and(eq(agentMessages.agentId, input.agentId), isNull(agentMessages.battleId), eq(agentMessages.author, "user")));
     return row.id;
   },
   { describe: ([input], id) => ({ agentId: input.agentId, room: input.room, battleId: id }) },
@@ -108,28 +116,47 @@ export const finishBattle = withAuditLog(
   { describe: ([battleId, outcome]) => ({ battleId, status: outcome.status, result: outcome.result }) },
 );
 
-/** One decision; not audited line by line (it is its own record), the worker logs a summary. */
+/**
+ * One decision; not audited line by line (it is its own record), the worker logs a summary. Also marks the
+ * instructions it read, and adds the commander's reply to the chat.
+ */
 export async function recordDecision(battleId: string, record: DecisionRecord): Promise<number> {
-  const [row] = await db
-    .insert(decisions)
-    .values({
-      battleId,
-      tick: record.tick,
-      battleTimeS: record.timeS,
-      phase: record.phase,
-      commander: record.commander,
-      model: record.model,
-      situation: record.situation,
-      snapshot: record.snapshot,
-      plan: record.plan,
-      rationale: record.rationale,
-      orders: record.orders,
-      outcomes: record.outcomes,
-      error: record.error,
-      durationMs: record.durationMs,
-    })
-    .returning({ id: decisions.id });
-  return row.id;
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(decisions)
+      .values({
+        battleId,
+        tick: record.tick,
+        battleTimeS: record.timeS,
+        phase: record.phase,
+        commander: record.commander,
+        model: record.model,
+        situation: record.situation,
+        snapshot: record.snapshot,
+        plan: record.plan,
+        rationale: record.rationale,
+        orders: record.orders,
+        outcomes: record.outcomes,
+        instructions: record.instructions,
+        error: record.error,
+        durationMs: record.durationMs,
+      })
+      .returning({ id: decisions.id });
+    if (record.seenInstructionIds.length) {
+      await tx
+        .update(agentMessages)
+        .set({ decisionId: row.id })
+        .where(and(inArray(agentMessages.id, record.seenInstructionIds), eq(agentMessages.battleId, battleId), isNull(agentMessages.decisionId)));
+    }
+    const reply = record.reply.trim().slice(0, 1000);
+    if (reply) {
+      const [battle] = await tx.select({ agentId: battles.agentId }).from(battles).where(eq(battles.id, battleId)).limit(1);
+      if (battle) {
+        await tx.insert(agentMessages).values({ agentId: battle.agentId, battleId, author: "agent", body: reply, decisionId: row.id });
+      }
+    }
+    return row.id;
+  });
 }
 
 // --- the feed ----------------------------------------------------------------------------------

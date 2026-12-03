@@ -24,6 +24,9 @@ const eslintConfig = defineConfig([
     "playwright-report/**",
     // Armata's reference decoder (npm run armata:fetch), not ours
     "vendor/**",
+    // the browser extension's bundles (npm run extension:build)
+    "extension/dist/**",
+    "extension/dist-test/**",
   ]),
 ]);
 

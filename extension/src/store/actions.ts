@@ -1,0 +1,218 @@
+import { ApiTokenSecretSchema } from "@/schemas/entities/api-token";
+import type { AgentMessage } from "@/schemas/entities/agent";
+import { ExtApiError, type ExtApi } from "../api";
+import { TOKEN_KEY } from "../messages";
+import { $commander } from "./subjects";
+import {
+  errorMessage,
+  handleAgentSelected,
+  handleAgentsLoaded,
+  handleAuthChecking,
+  handleCollapsed,
+  handleFeedFailed,
+  handleFeedLoaded,
+  handlePrefsLoaded,
+  handleSendFailed,
+  handleSending,
+  handleSent,
+  handleSide,
+  handleSignedIn,
+  handleSignedOut,
+  handleVisibility,
+} from "./handlers";
+import type { StoredPrefs } from "./types";
+
+/** How often the panel asks for what's new while it's shown and the tab visible. */
+export const POLL_MS = 2000;
+export const PREFS_KEY = "prefs";
+
+/** chrome.storage.local, or a map in tests. */
+export interface Storage {
+  get(key: string): Promise<unknown>;
+  set(key: string, value: unknown): Promise<void>;
+  remove(key: string): Promise<void>;
+}
+
+let deps: { api: ExtApi; storage: Storage } | null = null;
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
+let inFlight = false;
+
+/** Wires the API and storage in (content.tsx; tests with stubs). */
+export function configureCommander(next: { api: ExtApi; storage: Storage }): void {
+  deps = next;
+}
+
+function need() {
+  if (!deps) throw new Error("configureCommander() first");
+  return deps;
+}
+
+async function savePrefs(): Promise<void> {
+  const { visible, collapsed, side, agentId } = $commander.getValue();
+  const prefs: StoredPrefs = { visible, collapsed, side, agentId };
+  await need().storage.set(PREFS_KEY, prefs).catch(() => {});
+}
+
+/**
+ * Where the next poll's chat starts: before the oldest of our lines no decision has read yet (so its "seen"
+ * comes back), else after the last line held. Null: the latest lines.
+ */
+export function chatCursor(messages: readonly AgentMessage[]): number | null {
+  const unread = messages.filter((message) => message.author === "user" && message.decisionId === null);
+  if (unread.length) return Math.min(...unread.map((message) => message.id)) - 1;
+  return messages.at(-1)?.id ?? null;
+}
+
+/** Page load: the panel's prefs, then the stored token (if any) is checked. */
+export async function bootCommander(): Promise<void> {
+  const { storage } = need();
+  const prefs = await storage.get(PREFS_KEY).catch(() => null);
+  if (prefs && typeof prefs === "object") handlePrefsLoaded(prefs as Partial<StoredPrefs>);
+  const token = await storage.get(TOKEN_KEY).catch(() => null);
+  if (typeof token !== "string") {
+    handleSignedOut(null);
+    return;
+  }
+  await checkSignIn();
+}
+
+/** Asks whose the stored token is; signed in, loads the agents and starts polling. */
+export async function checkSignIn(): Promise<void> {
+  const { api, storage } = need();
+  handleAuthChecking();
+  try {
+    const { user } = await api.me();
+    handleSignedIn(user.email);
+  } catch (error) {
+    // a refused token is forgotten; an unreachable server keeps it for a retry
+    if (error instanceof ExtApiError && error.status === 401) await storage.remove(TOKEN_KEY).catch(() => {});
+    handleSignedOut(errorMessage(error));
+    return;
+  }
+  await loadAgents();
+  startPolling();
+}
+
+/** The token pasted in the panel. Resolves to whether it signed in. */
+export async function saveToken(raw: string): Promise<boolean> {
+  const token = ApiTokenSecretSchema.safeParse(raw);
+  if (!token.success) {
+    handleSignedOut(token.error.issues[0]?.message ?? "That isn't an Armata extension token");
+    return false;
+  }
+  await need().storage.set(TOKEN_KEY, token.data);
+  await checkSignIn();
+  return $commander.getValue().auth === "signedIn";
+}
+
+export async function signOut(): Promise<void> {
+  stopPolling();
+  await need().storage.remove(TOKEN_KEY).catch(() => {});
+  handleSignedOut(null);
+}
+
+export async function loadAgents(): Promise<void> {
+  try {
+    const { agents } = await need().api.agents();
+    handleAgentsLoaded(agents);
+    await savePrefs();
+    await refreshFeed();
+  } catch (error) {
+    await failed(error);
+  }
+}
+
+export async function selectAgent(agentId: string): Promise<void> {
+  if ($commander.getValue().agentId === agentId) return;
+  handleAgentSelected(agentId);
+  await savePrefs();
+  await refreshFeed();
+}
+
+async function failed(error: unknown): Promise<void> {
+  if (error instanceof ExtApiError && error.status === 401) {
+    stopPolling();
+    await need().storage.remove(TOKEN_KEY).catch(() => {});
+    handleSignedOut(errorMessage(error));
+    return;
+  }
+  handleFeedFailed(error);
+}
+
+/** One poll: the selected agent's newest decision and its chat since `chatCursor`. */
+export async function refreshFeed(): Promise<void> {
+  const { agentId, latest, messages, auth } = $commander.getValue();
+  if (!agentId || auth !== "signedIn" || inFlight) return;
+  inFlight = true;
+  try {
+    const feed = await need().api.feed(agentId, latest?.id ?? null, chatCursor(messages));
+    handleFeedLoaded(feed);
+  } catch (error) {
+    if (error instanceof ExtApiError && error.status === 404) {
+      // the agent was disconnected meanwhile
+      handleAgentSelected(null);
+      inFlight = false;
+      await loadAgents();
+      return;
+    }
+    await failed(error);
+  } finally {
+    inFlight = false;
+  }
+}
+
+export function startPolling(): void {
+  stopPolling();
+  const tick = async () => {
+    const { visible } = $commander.getValue();
+    if (visible && (typeof document === "undefined" || document.visibilityState === "visible")) await refreshFeed();
+    pollTimer = setTimeout(() => void tick(), POLL_MS);
+  };
+  pollTimer = setTimeout(() => void tick(), POLL_MS);
+}
+
+export function stopPolling(): void {
+  if (pollTimer) clearTimeout(pollTimer);
+  pollTimer = null;
+}
+
+/** An instruction to the selected agent. Resolves to whether it was sent (the composer clears then). */
+export async function sendInstruction(body: string): Promise<boolean> {
+  const { agentId, sending } = $commander.getValue();
+  if (!agentId || sending || !body.trim()) return false;
+  handleSending();
+  try {
+    const { message } = await need().api.send(agentId, body);
+    handleSent(message);
+    return true;
+  } catch (error) {
+    if (error instanceof ExtApiError && error.status === 401) await failed(error);
+    handleSendFailed(error);
+    return false;
+  }
+}
+
+export async function toggleVisible(visible?: boolean): Promise<void> {
+  const next = visible ?? !$commander.getValue().visible;
+  handleVisibility(next);
+  if (next) void refreshFeed();
+  await savePrefs();
+}
+
+export async function setCollapsed(collapsed: boolean): Promise<void> {
+  if ($commander.getValue().collapsed === collapsed) return;
+  handleCollapsed(collapsed);
+  await savePrefs();
+}
+
+export async function switchSide(): Promise<void> {
+  handleSide($commander.getValue().side === "right" ? "left" : "right");
+  await savePrefs();
+}
+
+/** Tests only. */
+export function resetCommanderActions(): void {
+  stopPolling();
+  inFlight = false;
+  deps = null;
+}

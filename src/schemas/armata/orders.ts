@@ -71,6 +71,11 @@ export const CommanderDecisionSchema = z.object({
   plan: z.string().max(1200).describe("your standing plan, handed back to you next time: keep it short"),
   rationale: z.string().max(1200).describe("why these orders now, for the people watching"),
   orders: z.array(CommanderOrderSchema).max(30),
+  reply: z
+    .string()
+    .max(500)
+    .default("")
+    .describe("one or two sentences back to your human commander when they sent you something new; empty otherwise"),
 });
 export type CommanderDecision = z.output<typeof CommanderDecisionSchema>;
 

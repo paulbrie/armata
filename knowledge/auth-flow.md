@@ -75,3 +75,19 @@ cookie. The `logout()` action clears `$auth` even if the call fails, then naviga
   `token_version` on users (put it in the JWT, compare in `getSessionUser`) or a sessions table.
 - The rate limiter is per process and in memory; use a shared store (Postgres / Redis) before scaling out.
 - Client IP is `X-Real-IP`, else the last `X-Forwarded-For` hop (never the first: the client writes it); nginx must set `proxy_set_header X-Real-IP $remote_addr`.
+
+## Extension tokens (the browser extension)
+
+The Commander extension runs on armata.game, another site: it can't use the session cookie (SameSite, and
+its calls go out from the extension's service worker with `credentials: "omit"`). It sends
+`Authorization: Bearer armata_ext_<43 base64url chars>` instead.
+
+- Created on the Agents page (`POST /api/tokens`, session + CSRF as usual): 32 random bytes, shown once,
+  stored as SHA-256 (`api_tokens`). At most 10 live per user; `DELETE /api/tokens/:id` revokes at once.
+- Accepted only by `/api/ext/*`: those rows are `public: true, csrfExempt: true` in the routes table (no
+  cookie, so nothing for CSRF to protect) with a per-IP rate limit, and every handler starts with
+  `requireApiToken(request)` (`apiTokensService`), which 401s a missing, malformed, unknown or revoked token
+  and returns the token's user. Ownership checks are the services' own (owner or admin), as for the cookie
+  routes. No CORS headers: only the extension (host permission) can read the answers.
+- In the extension, the token lives in `chrome.storage.local` (the game's page can't read it) and only the
+  background worker adds it to requests; the panel's shadow root is closed.

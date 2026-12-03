@@ -15,6 +15,43 @@ describe("buildBattleContext", () => {
     expect(context.rules).toMatchObject({ ordersPerS: 8, captureS: 30, maxUnits: 30, noteMaxBytes: 280 });
   });
 
+  it("lists every seat of a 2v2 with who is who and where each one's units enter", () => {
+    const twoVsTwo = buildBattleContext(
+      BriefingSchema.parse({
+        ...sampleBriefing,
+        you: 1,
+        players: [
+          { id: "blue-1", side: "blue", faction: "us", controller: "human" },
+          { id: "blue-2", side: "blue", faction: "us", controller: "active_ai" },
+          { id: "red-1", side: "red", faction: "eastern", controller: "active_ai" },
+          { id: "red-2", side: "red", faction: "eastern", controller: "human" },
+        ],
+        sites: {
+          ...sampleBriefing.sites,
+          entries: [
+            { side: "blue", center: [500, 1490] },
+            { side: "blue", center: [1500, 1490] },
+            { side: "red", center: [500, 10] },
+            { side: "red", center: [1500, 10] },
+          ],
+        },
+        lanes: [
+          { side: "blue", lane: 0, holder: "blue-1" },
+          { side: "blue", lane: 1, holder: "blue-2" },
+          { side: "red", lane: 0, holder: "red-1" },
+          { side: "red", lane: 1, holder: "red-2" },
+        ],
+      }),
+    );
+    expect(twoVsTwo.players.map((player) => [player.id, player.relation, player.entry])).toEqual([
+      ["blue-1", "ally", [500, 1490]],
+      ["blue-2", "you", [1500, 1490]],
+      ["red-1", "enemy", [500, 10]],
+      ["red-2", "enemy", [1500, 10]],
+    ]);
+    expect(twoVsTwo.home).toEqual([1500, 1490]);
+  });
+
   it("lists what this faction sells, cheapest first, without planned units or other factions'", () => {
     const keys = context.shop.map((item) => item.key);
     expect(keys[0]).toBe("us_army_scouts_light_patrol");

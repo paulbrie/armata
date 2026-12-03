@@ -1,5 +1,6 @@
 import type { PublicUser } from "@/schemas/entities/user";
 import type { DecisionEntry, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
+import type { PublicApiToken } from "@/schemas/entities/api-token";
 
 /** "unknown" until the first /api/auth/me answer; "loading" while one is in flight. */
 export type AuthStatus = "unknown" | "loading" | "authenticated" | "anonymous";
@@ -24,6 +25,18 @@ export interface AgentsState {
   saving: boolean;
   formError: string | null;
   /** agents with a change in flight (enable, disable, remove) */
+  busyIds: string[];
+}
+
+/** The user's browser-extension tokens (the Agents page). */
+export interface TokensState {
+  list: PublicApiToken[];
+  status: LoadStatus;
+  error: string | null;
+  creating: boolean;
+  /** the token just created: its secret is shown this once, until dismissed */
+  created: { id: string; secret: string } | null;
+  /** tokens being revoked */
   busyIds: string[];
 }
 

@@ -47,6 +47,12 @@ const SIGNED_IN: readonly Role[] = ["admin", "user"];
 const agentIdShape: ResourceValidator = ({ params }) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.id ?? "");
 
+/** Token routes: the same uuid shape; apiTokensService checks the token is the user's own. */
+const tokenIdShape = agentIdShape;
+
+/** /api/ext/*: authenticated in the handler by the extension token; the feed polls every 2 s */
+const EXTENSION = { public: true, csrfExempt: true, rateLimit: { limit: 240, windowMs: 60 * 1000 } } as const;
+
 export const routesTable: readonly RouteRule[] = [
   // pages
   { route: "/", methods: ["GET"], public: true, description: "Home" },
@@ -54,6 +60,12 @@ export const routesTable: readonly RouteRule[] = [
   { route: "/dashboard", methods: ["GET"], roles: SIGNED_IN, description: "The signed-in user's dashboard" },
   { route: "/play", methods: ["GET"], roles: SIGNED_IN, description: "Armata in an iframe, beside the agent's decision feed" },
   { route: "/agents", methods: ["GET"], roles: SIGNED_IN, description: "Connect and manage Armata AIs" },
+  {
+    route: "/extension/armata-commander.zip",
+    methods: ["GET"],
+    roles: SIGNED_IN,
+    description: "The packed browser extension (public/, built by npm run extension:build)",
+  },
 
   // API
   { route: "/api/health", methods: ["GET"], public: true, description: "Liveness + database check" },
@@ -100,6 +112,33 @@ export const routesTable: readonly RouteRule[] = [
     roles: SIGNED_IN,
     resourceValidator: agentIdShape,
     description: "An AI's latest battle and decisions (owner or admin: agentsService checks)",
+  },
+  { route: "/api/tokens", methods: ["GET", "POST"], roles: SIGNED_IN, description: "The user's browser-extension tokens; create one" },
+  {
+    route: "/api/tokens/:id",
+    methods: ["DELETE"],
+    roles: SIGNED_IN,
+    resourceValidator: tokenIdShape,
+    description: "Revoke an extension token (its owner: apiTokensService checks)",
+  },
+
+  // the browser extension (the chat over the game): a bearer extension token, no cookies, so no CSRF to
+  // check; every handler calls requireApiToken (401 otherwise) and checks the id and ownership itself
+  { route: "/api/ext/me", methods: ["GET"], ...EXTENSION, description: "Whose extension token this is" },
+  { route: "/api/ext/agents", methods: ["GET"], ...EXTENSION, description: "The token owner's AIs" },
+  {
+    route: "/api/ext/agents/:id/feed",
+    methods: ["GET"],
+    ...EXTENSION,
+    description: "An AI's latest battle, decisions and chat (owner or admin)",
+  },
+  {
+    route: "/api/ext/agents/:id/messages",
+    methods: ["POST"],
+    public: true,
+    csrfExempt: true,
+    rateLimit: { limit: 30, windowMs: 60 * 1000 },
+    description: "Send an AI an instruction (owner or admin)",
   },
 ];
 

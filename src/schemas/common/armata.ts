@@ -7,3 +7,6 @@ export const COMMANDERS = ["claude", "scripted"] as const;
 export const AGENT_STATUSES = ["offline", "waiting", "seated", "playing", "error"] as const;
 
 export const BATTLE_STATUSES = ["running", "finished", "failed", "abandoned"] as const;
+
+/** Who wrote a line of an agent's chat (agent_messages.author): the person commanding it, or the agent answering. */
+export const MESSAGE_AUTHORS = ["user", "agent"] as const;

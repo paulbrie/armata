@@ -10,13 +10,15 @@ import { seatUpdates, takeSeat } from "@/lib/armata/lobby";
 import { orderOutcomes, toWireOrders } from "@/lib/armata/orders";
 import { buildBattleContext, buildSituation, snapshotOf, type BattleContext, type Situation } from "@/lib/armata/situation";
 import { ArmataHttpError, publicationTick, publicationWords, recordJson, type Fetcher } from "@/lib/armata/stream";
-import { emptyMemory, type Commander, type CommanderMemory } from "@/lib/armata/commanders/types";
+import { emptyMemory, type Commander, type CommanderMemory, type Instruction } from "@/lib/armata/commanders/types";
 
 /**
  * One AI seat, played end to end (developer docs, "A whole session"): wait on the seat stream, take the seat
  * in the room that names it, read the briefing, decode every record of the battle stream, and every
  * `decisionIntervalMs` (and at once when the phase changes) ask the commander for orders, send them, and
  * record what happened. Decisions run beside the stream: a slow commander never stalls the decoding.
+ * A person's instructions (the chat beside the game) are polled during the battle: a new one makes the next
+ * decision due at once, and every decision gets the battle's instructions so far.
  */
 
 export interface DecisionRecord {
@@ -31,6 +33,12 @@ export interface DecisionRecord {
   rationale: string;
   orders: WireOrder[];
   outcomes: OrderOutcome[];
+  /** the instructions the commander had, oldest first */
+  instructions: string[];
+  /** the new ones this decision read (null-free ids; empty when the commander failed) */
+  seenInstructionIds: number[];
+  /** the commander's answer to the new ones ("" for none) */
+  reply: string;
   error: string | null;
   durationMs: number;
 }
@@ -46,6 +54,8 @@ export interface AgentRecorder {
   status(update: { status: AgentStatus; detail: string | null; room: string | null }): Promise<void>;
   battleStarted(info: { room: string; ticket: Ticket; briefing: Briefing; context: BattleContext }): Promise<string>;
   decision(battleId: string, record: DecisionRecord): Promise<void>;
+  /** the person's instructions for this battle with an id above `afterId`, oldest first */
+  instructions(battleId: string, afterId: number): Promise<{ id: number; text: string }[]>;
   battleEnded(battleId: string, outcome: BattleOutcome): Promise<void>;
 }
 
@@ -65,7 +75,12 @@ export interface AgentRunnerOptions {
   stallMs?: number;
   /** a battle unreachable this long is over for us (its server went away without an end record) */
   giveUpMs?: number;
+  /** how often to look for new instructions during a battle */
+  instructionPollMs?: number;
 }
+
+/** The instructions a commander is shown: the latest ones of the battle. */
+export const MAX_INSTRUCTIONS = 12;
 
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -151,6 +166,28 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
   let gesture = 0;
   const preparation = { decisions: 0, readySent: false };
 
+  // the person's instructions: fetched in the background; `seenUpTo` = the last one a decision read,
+  // `triedUpTo` = the last one a decision was started with (a failed decision doesn't retry on every tick)
+  const instructions: { id: number; text: string }[] = [];
+  let seenUpTo = 0;
+  let triedUpTo = 0;
+  let fetchingInstructions = false;
+  const fetchInstructions = async (): Promise<void> => {
+    if (fetchingInstructions) return;
+    fetchingInstructions = true;
+    try {
+      const fresh = await play.recorder.instructions(play.battleId, instructions.at(-1)?.id ?? 0);
+      for (const item of fresh) if (item.id > (instructions.at(-1)?.id ?? 0)) instructions.push(item);
+    } catch (failure) {
+      log.warn({ err: message(failure) }, "could not read the instructions");
+    } finally {
+      fetchingInstructions = false;
+    }
+  };
+  const instructionDue = () => (instructions.at(-1)?.id ?? 0) > triedUpTo;
+  await fetchInstructions();
+  const instructionPoll = setInterval(() => void fetchInstructions(), play.instructionPollMs ?? 2000);
+
   const readView = (): PlainView | null => {
     const parsed = PlainViewSchema.safeParse(decoder.plainView());
     if (!parsed.success) {
@@ -165,8 +202,12 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
     const situation = buildSituation(context, view);
     let decision: CommanderDecision | null = null;
     let error: string | null = null;
+    const given: Instruction[] = instructions
+      .slice(-MAX_INSTRUCTIONS)
+      .map((item) => ({ id: item.id, text: item.text, fresh: item.id > seenUpTo }));
+    triedUpTo = Math.max(triedUpTo, given.at(-1)?.id ?? 0);
     try {
-      decision = await play.commander.decide({ context, situation, memory }, signal);
+      decision = await play.commander.decide({ context, situation, memory, instructions: given }, signal);
     } catch (failure) {
       error = `The commander failed: ${message(failure)}`;
     }
@@ -189,7 +230,11 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
       }
     }
     const outcomes = orderOutcomes(orders, result, context);
-    if (decision) memory.plan = decision.plan;
+    const seen = decision ? given.filter((item) => item.fresh).map((item) => item.id) : [];
+    if (decision) {
+      memory.plan = decision.plan;
+      seenUpTo = Math.max(seenUpTo, given.at(-1)?.id ?? 0);
+    }
     memory.recent = [
       ...memory.recent,
       {
@@ -214,6 +259,9 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
       rationale: decision?.rationale ?? "",
       orders: wire,
       outcomes,
+      instructions: given.map((item) => item.text),
+      seenInstructionIds: seen,
+      reply: seen.length ? (decision?.reply.trim() ?? "") : "",
       error,
       durationMs: Date.now() - started,
     };
@@ -229,94 +277,98 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
   let lastRecordAt = Date.now();
   let outageSince: number | null = null;
 
-  while (!signal.aborted && ended === null) {
-    // a stream that goes silent is aborted and reopened from the last record handled
-    const stream = new AbortController();
-    const watchdog = setInterval(() => {
-      if (Date.now() - lastRecordAt > stallMs) stream.abort();
-    }, Math.min(1000, stallMs));
-    try {
-      for await (const record of battle.stream({ after, signal: AbortSignal.any([signal, stream.signal]) })) {
-        lastRecordAt = Date.now();
-        outageSince = null;
-        if (record.kind === "end") {
-          ended = "finished";
-          break;
-        }
-        if (record.kind === "status") {
-          const { status } = recordJson(record, BattleStatusSchema);
-          if (status === "finished" || status === "failed") {
-            ended = status;
+  try {
+    while (!signal.aborted && ended === null) {
+      // a stream that goes silent is aborted and reopened from the last record handled
+      const stream = new AbortController();
+      const watchdog = setInterval(() => {
+        if (Date.now() - lastRecordAt > stallMs) stream.abort();
+      }, Math.min(1000, stallMs));
+      try {
+        for await (const record of battle.stream({ after, signal: AbortSignal.any([signal, stream.signal]) })) {
+          lastRecordAt = Date.now();
+          outageSince = null;
+          if (record.kind === "end") {
+            ended = "finished";
             break;
           }
-          continue;
-        }
-        if (record.kind === "open") {
-          const open = recordJson(record, StreamOpenSchema);
-          if (open.resume === "keyframe" || !opened) {
-            if (!open.layout) throw new Error("the stream opened without a layout");
-            decoder.open(open.layout);
-            opened = true;
+          if (record.kind === "status") {
+            const { status } = recordJson(record, BattleStatusSchema);
+            if (status === "finished" || status === "failed") {
+              ended = status;
+              break;
+            }
+            continue;
           }
-          continue;
-        }
-        // chat, unknown kinds: pass over them, counting their id as handled
-        if (record.kind !== "publication" || !opened) {
+          if (record.kind === "open") {
+            const open = recordJson(record, StreamOpenSchema);
+            if (open.resume === "keyframe" || !opened) {
+              if (!open.layout) throw new Error("the stream opened without a layout");
+              decoder.open(open.layout);
+              opened = true;
+            }
+            continue;
+          }
+          // chat, unknown kinds: pass over them, counting their id as handled
+          if (record.kind !== "publication" || !opened) {
+            after = record.id;
+            continue;
+          }
+          let fresh: boolean;
+          try {
+            fresh = decoder.decode(publicationWords(record));
+          } catch {
+            // a record that doesn't follow the last (one was lost): start again from a keyframe
+            after = null;
+            opened = false;
+            break;
+          }
           after = record.id;
-          continue;
+          if (!fresh || deciding) continue;
+
+          const tick = publicationTick(record);
+          const due = Date.now() - lastDecisionAt >= play.decisionIntervalMs || instructionDue();
+          const phaseCheck = tick % ticksPerSecond === 0;
+          if (!due && !phaseCheck) continue;
+          const view = readView();
+          if (!view) continue;
+          const phase = view.skirmish?.phase ?? null;
+          const phaseChanged = phase !== lastPhase;
+          lastPhase = phase;
+          if (!due && !phaseChanged) continue;
+          if (phase === "finished") continue;
+
+          deciding = decide(view).finally(() => {
+            deciding = null;
+            lastDecisionAt = Date.now();
+          });
         }
-        let fresh: boolean;
-        try {
-          fresh = decoder.decode(publicationWords(record));
-        } catch {
-          // a record that doesn't follow the last (one was lost): start again from a keyframe
-          after = null;
-          opened = false;
+      } catch (error) {
+        if (signal.aborted) break;
+        // docs, "Requests": 404 no such battle, 410 a battle that has ended
+        if (error instanceof ArmataHttpError && (error.status === 404 || error.status === 410)) {
+          log.info({ status: error.status }, "the battle is gone");
+          ended = error.status === 410 ? "finished" : "abandoned";
           break;
         }
-        after = record.id;
-        if (!fresh || deciding) continue;
-
-        const tick = publicationTick(record);
-        const due = Date.now() - lastDecisionAt >= play.decisionIntervalMs;
-        const phaseCheck = tick % ticksPerSecond === 0;
-        if (!due && !phaseCheck) continue;
-        const view = readView();
-        if (!view) continue;
-        const phase = view.skirmish?.phase ?? null;
-        const phaseChanged = phase !== lastPhase;
-        lastPhase = phase;
-        if (!due && !phaseChanged) continue;
-        if (phase === "finished") continue;
-
-        deciding = decide(view).finally(() => {
-          deciding = null;
-          lastDecisionAt = Date.now();
-        });
+        log.warn({ err: stream.signal.aborted ? `silent for ${Math.round(stallMs / 1000)} s` : message(error) }, "battle stream dropped; reopening");
+      } finally {
+        clearInterval(watchdog);
       }
-    } catch (error) {
-      if (signal.aborted) break;
-      // docs, "Requests": 404 no such battle, 410 a battle that has ended
-      if (error instanceof ArmataHttpError && (error.status === 404 || error.status === 410)) {
-        log.info({ status: error.status }, "the battle is gone");
-        ended = error.status === 410 ? "finished" : "abandoned";
+      if (ended !== null || signal.aborted) break;
+      outageSince ??= Date.now();
+      if (Date.now() - outageSince > giveUpMs) {
+        log.warn("the battle has been unreachable too long; leaving it");
+        ended = "abandoned";
         break;
       }
-      log.warn({ err: stream.signal.aborted ? `silent for ${Math.round(stallMs / 1000)} s` : message(error) }, "battle stream dropped; reopening");
-    } finally {
-      clearInterval(watchdog);
+      await sleep(play.retryDelayMs ?? 1000, signal);
+      lastRecordAt = Date.now();
     }
-    if (ended !== null || signal.aborted) break;
-    outageSince ??= Date.now();
-    if (Date.now() - outageSince > giveUpMs) {
-      log.warn("the battle has been unreachable too long; leaving it");
-      ended = "abandoned";
-      break;
-    }
-    await sleep(play.retryDelayMs ?? 1000, signal);
-    lastRecordAt = Date.now();
-  }
 
+  } finally {
+    clearInterval(instructionPoll);
+  }
   if (deciding) await Promise.race([deciding, sleep(5000)]);
   const final = opened ? readView() : null;
   const situation = final ? buildSituation(context, final) : null;

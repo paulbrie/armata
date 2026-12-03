@@ -3,7 +3,8 @@ import pino from "pino";
 import { runAgent, type AgentRecorder, type BattleOutcome, type DecisionRecord } from "@/lib/armata/runner";
 import type { ViewDecoder } from "@/lib/armata/decoder";
 import { ScriptedCommander } from "@/lib/armata/commanders/scripted";
-import type { Commander } from "@/lib/armata/commanders/types";
+import type { Commander, DecisionInput } from "@/lib/armata/commanders/types";
+import { encodeRecord } from "@/lib/armata/stream";
 import { fakeServer, jsonReply, streamReply, type FakeRecord, type FakeRequest } from "@/lib/armata/fake-server.test-helper";
 import { rawSampleViews, sampleBriefing } from "@/lib/armata/fixtures";
 
@@ -31,7 +32,9 @@ function session(
     briefing?: unknown;
     commander?: Commander;
     stream?: (request: FakeRequest) => Response;
-    timing?: { stallMs?: number; giveUpMs?: number };
+    timing?: { stallMs?: number; giveUpMs?: number; instructionPollMs?: number };
+    /** the person's instructions the recorder hands out (the test may push more) */
+    instructions?: { id: number; text: string }[];
   } = {},
 ) {
   let seatCalls = 0;
@@ -84,6 +87,10 @@ function session(
     battleEnded: async (_battleId, outcome) => {
       outcomes.push(outcome);
       controller.abort();
+    },
+    instructions: async (battleId, afterId) => {
+      expect(battleId).toBe("battle-row");
+      return (options.instructions ?? []).filter((item) => item.id > afterId);
     },
   };
   const done = runAgent({
@@ -183,5 +190,90 @@ describe("runAgent", () => {
     const run = session({ timing: { stallMs: 50, giveUpMs: 150 }, stream: () => jsonReply({ refused: "busy" }, 503) });
     await run.done;
     expect(run.outcomes).toEqual([{ status: "abandoned", result: null, scores: null }]);
+  });
+});
+
+/** A battle stream that publishes a tick every 10 ms until aborted. */
+function tickingStream(request: FakeRequest): Response {
+  let id = 0;
+  let tick = 114;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encodeRecord("open", ++id, new TextEncoder().encode(JSON.stringify({ resume: "keyframe", tickHz: 10, layout: "L" }))));
+      timer = setInterval(() => {
+        const bytes = new Uint8Array(28);
+        new DataView(bytes.buffer).setUint32(0, tick++, true);
+        controller.enqueue(encodeRecord("publication", ++id, bytes));
+      }, 10);
+      request.signal?.addEventListener("abort", () => {
+        clearInterval(timer);
+        controller.error(new DOMException("aborted", "AbortError"));
+      });
+    },
+    cancel: () => clearInterval(timer),
+  });
+  return new Response(body);
+}
+
+const until = async (condition: () => boolean, ms = 2000) => {
+  const deadline = Date.now() + ms;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error("timed out");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+};
+
+describe("runAgent with a person's instructions", () => {
+  it("hands the commander the battle's instructions, decides at once on a new one, and records what it read and replied", async () => {
+    const inputs: DecisionInput[] = [];
+    const listening: Commander = {
+      kind: "claude",
+      model: "sonnet",
+      decide: async (input) => {
+        inputs.push(structuredClone(input));
+        return { plan: "p", rationale: "r", orders: [], reply: `On it (${inputs.length}).` };
+      },
+    };
+    const instructions = [{ id: 1, text: "Focus red-2" }];
+    const run = session({ commander: listening, stream: tickingStream, instructions, timing: { instructionPollMs: 10 } });
+
+    await until(() => run.decisions.length === 1);
+    expect(inputs[0]!.instructions).toEqual([{ id: 1, text: "Focus red-2", fresh: true }]);
+    expect(run.decisions[0]).toMatchObject({ instructions: ["Focus red-2"], seenInstructionIds: [1], reply: "On it (1)." });
+
+    // the interval is a minute: only the new instruction can bring the next decision this soon
+    instructions.push({ id: 2, text: "Hold the bridge instead" });
+    await until(() => run.decisions.length === 2);
+    expect(inputs[1]!.instructions).toEqual([
+      { id: 1, text: "Focus red-2", fresh: false },
+      { id: 2, text: "Hold the bridge instead", fresh: true },
+    ]);
+    expect(run.decisions[1]).toMatchObject({ seenInstructionIds: [2], reply: "On it (2)." });
+
+    // nothing new: no third decision, and no reply when nothing was new
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(run.decisions).toHaveLength(2);
+    run.controller.abort();
+    await run.done;
+  });
+
+  it("doesn't mark an instruction read when the commander failed, nor retry it on every tick", async () => {
+    let calls = 0;
+    const failing: Commander = {
+      kind: "claude",
+      model: "sonnet",
+      decide: async () => {
+        calls += 1;
+        throw new Error("rate limited");
+      },
+    };
+    const run = session({ commander: failing, stream: tickingStream, instructions: [{ id: 7, text: "Push" }], timing: { instructionPollMs: 10 } });
+    await until(() => run.decisions.length === 1);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(calls).toBe(1);
+    expect(run.decisions[0]).toMatchObject({ instructions: ["Push"], seenInstructionIds: [], reply: "" });
+    run.controller.abort();
+    await run.done;
   });
 });

@@ -15,9 +15,9 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { ROLES } from "../../schemas/common/roles";
-import { AGENT_STATUSES, BATTLE_STATUSES, COMMANDERS } from "../../schemas/common/armata";
+import { AGENT_STATUSES, BATTLE_STATUSES, COMMANDERS, MESSAGE_AUTHORS } from "../../schemas/common/armata";
 
-// Only services (src/services/server/*Service.ts) import this. After a change: `npm run db:generate`.
+// Only services (src/services/server/*Service.ts) import this. After a change: `npm run db:generate` (then commit it).
 
 export const userRole = pgEnum("user_role", ROLES);
 
@@ -48,6 +48,28 @@ export const users = pgTable(
 export type UserRow = typeof users.$inferSelect;
 export type NewUserRow = typeof users.$inferInsert;
 
+// Bearer tokens for the browser extension (the chat over the game): random, shown once, stored as a
+// SHA-256 hash. They only open the /api/ext/* routes, as their user; revoking one stops it at once.
+export const apiTokens = pgTable(
+  "api_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    // the token's last four characters, to tell tokens apart
+    hint: text("hint").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [uniqueIndex("api_tokens_hash_unique").on(table.tokenHash), index("api_tokens_user_idx").on(table.userId)],
+);
+
+export type ApiTokenRow = typeof apiTokens.$inferSelect;
+
 // --- Armata agents ---------------------------------------------------------------------------------
 // An agent is an AI seat in the game (its X-Player credential); the worker (`npm run agent`) plays it and
 // records each battle and every decision. A decision row (situation → orders → acks) is also a training
@@ -56,6 +78,7 @@ export type NewUserRow = typeof users.$inferInsert;
 export const commanderKind = pgEnum("commander_kind", COMMANDERS);
 export const agentStatus = pgEnum("agent_status", AGENT_STATUSES);
 export const battleStatus = pgEnum("battle_status", BATTLE_STATUSES);
+export const messageAuthor = pgEnum("message_author", MESSAGE_AUTHORS);
 
 export const agents = pgTable(
   "agents",
@@ -143,6 +166,8 @@ export const decisions = pgTable(
     // the orders as sent (wire form), and how each fared
     orders: jsonb("orders").notNull(),
     outcomes: jsonb("outcomes").notNull(),
+    // the person's instructions the commander had in mind (agent_messages, oldest first): part of the input
+    instructions: jsonb("instructions").$type<string[]>().notNull().default([]),
     error: text("error"),
     durationMs: integer("duration_ms").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -152,3 +177,31 @@ export const decisions = pgTable(
 
 export type DecisionRow = typeof decisions.$inferSelect;
 export type NewDecisionRow = typeof decisions.$inferInsert;
+
+// The chat beside a battle: a person's instructions to an agent, and the agent's answers. A user line sent
+// during a battle belongs to it; one sent between battles is claimed by the next battle when it starts.
+export const agentMessages = pgTable(
+  "agent_messages",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    battleId: uuid("battle_id").references(() => battles.id, { onDelete: "set null" }),
+    author: messageAuthor("author").notNull(),
+    // who wrote a user line (null for the agent's, or once that user is deleted)
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    body: text("body").notNull(),
+    // user line: the first decision that read it (null = not read yet); agent line: the decision it came with
+    decisionId: bigint("decision_id", { mode: "number" }).references(() => decisions.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("agent_messages_agent_idx").on(table.agentId, table.id),
+    index("agent_messages_battle_idx").on(table.battleId, table.id),
+    check("agent_messages_body_length", sql`char_length(${table.body}) between 1 and 1000`),
+  ],
+);
+
+export type AgentMessageRow = typeof agentMessages.$inferSelect;
+export type NewAgentMessageRow = typeof agentMessages.$inferInsert;

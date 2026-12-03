@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { IsoDateTimeSchema, UuidSchema } from "@/schemas/common/primitives";
-import { COMMANDERS, AGENT_STATUSES, BATTLE_STATUSES } from "@/schemas/common/armata";
+import { COMMANDERS, AGENT_STATUSES, BATTLE_STATUSES, MESSAGE_AUTHORS } from "@/schemas/common/armata";
 
-export { COMMANDERS, AGENT_STATUSES, BATTLE_STATUSES } from "@/schemas/common/armata";
+export { COMMANDERS, AGENT_STATUSES, BATTLE_STATUSES, MESSAGE_AUTHORS } from "@/schemas/common/armata";
 
 /** An AI that plays Armata: its credential (secret, never sent back), who decides, and where it is now. */
 
@@ -132,9 +132,40 @@ export const DecisionEntrySchema = z.object({
   plan: z.string(),
   rationale: z.string(),
   outcomes: z.array(OrderOutcomeSchema),
+  /** the person's instructions the commander had (oldest first) */
+  instructions: z.array(z.string()),
   snapshot: DecisionSnapshotSchema.nullable(),
   error: z.string().nullable(),
   durationMs: z.number().int(),
   createdAt: IsoDateTimeSchema,
 });
 export type DecisionEntry = z.output<typeof DecisionEntrySchema>;
+
+// --- the chat: a person's instructions to an agent, and its answers ---------------------------------
+
+export const MessageAuthorSchema = z.enum(MESSAGE_AUTHORS);
+export type MessageAuthor = z.output<typeof MessageAuthorSchema>;
+
+export const MESSAGE_MAX_CHARS = 500;
+
+export const MessageBodySchema = z
+  .string({ error: "Write an instruction" })
+  .trim()
+  .min(1, { error: "Write an instruction" })
+  .max(MESSAGE_MAX_CHARS, { error: `Keep it under ${MESSAGE_MAX_CHARS} characters` });
+
+export const SendAgentMessageInputSchema = z.object({ body: MessageBodySchema });
+export type SendAgentMessageInput = z.input<typeof SendAgentMessageInputSchema>;
+
+export const AgentMessageSchema = z.object({
+  id: z.number().int(),
+  agentId: UuidSchema,
+  /** the battle it belongs to; null: a user line sent between battles, waiting for the next one */
+  battleId: UuidSchema.nullable(),
+  author: MessageAuthorSchema,
+  body: z.string(),
+  /** user line: the first decision that read it (null = not read yet); agent line: the decision it came with */
+  decisionId: z.number().int().nullable(),
+  createdAt: IsoDateTimeSchema,
+});
+export type AgentMessage = z.output<typeof AgentMessageSchema>;

@@ -43,6 +43,7 @@ export const decision = (id: number, battleId: string): DecisionEntry => ({
   plan: "",
   rationale: `decision ${id}`,
   outcomes: [],
+  instructions: [],
   snapshot: null,
   error: null,
   durationMs: 1000,

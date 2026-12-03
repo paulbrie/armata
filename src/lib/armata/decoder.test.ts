@@ -99,6 +99,7 @@ describe("loadDecoderFactory", () => {
         battleStarted: async () => "battle-row",
         decision: async (_id, record) => void decisions.push(record),
         battleEnded: async () => controller.abort(),
+        instructions: async () => [],
       },
       decoderFactory: await loadDecoderFactory(),
       decisionIntervalMs: 60_000,

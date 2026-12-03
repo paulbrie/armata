@@ -1,0 +1,81 @@
+import type { z } from "zod";
+import { AgentsResponseSchema } from "@/schemas/api/agents";
+import {
+  AgentMessageResponseSchema,
+  ExtFeedResponseSchema,
+  ExtMeResponseSchema,
+  SendAgentMessageRequestSchema,
+  type AgentMessageResponse,
+  type ExtFeedResponse,
+  type ExtMeResponse,
+} from "@/schemas/api/extension";
+import type { AgentsResponse } from "@/schemas/api/agents";
+import { ApiErrorBodySchema } from "@/schemas/api/common";
+import type { ApiRequestMessage, ApiResponseMessage } from "./messages";
+
+/** A failed call: the server's code and message, or `network_error` (status 0), or `invalid_response`. */
+export class ExtApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string,
+  ) {
+    super(message);
+    this.name = "ExtApiError";
+  }
+}
+
+/** How a request reaches the app: through the background worker in the extension, a stub in tests. */
+export type Transport = (request: ApiRequestMessage) => Promise<ApiResponseMessage>;
+
+export const backgroundTransport: Transport = (request) => chrome.runtime.sendMessage<ApiResponseMessage>(request);
+
+/** The app's /api/ext routes, every answer parsed with the app's own schemas. */
+export class ExtApi {
+  constructor(private readonly transport: Transport) {}
+
+  me(): Promise<ExtMeResponse> {
+    return this.request("GET", "/api/ext/me", ExtMeResponseSchema);
+  }
+
+  agents(): Promise<AgentsResponse> {
+    return this.request("GET", "/api/ext/agents", AgentsResponseSchema);
+  }
+
+  feed(agentId: string, after: number | null, afterMessage: number | null): Promise<ExtFeedResponse> {
+    const params = new URLSearchParams();
+    if (after !== null) params.set("after", String(after));
+    if (afterMessage !== null) params.set("afterMessage", String(afterMessage));
+    const query = params.size ? `?${params}` : "";
+    return this.request("GET", `/api/ext/agents/${encodeURIComponent(agentId)}/feed${query}`, ExtFeedResponseSchema);
+  }
+
+  send(agentId: string, body: string): Promise<AgentMessageResponse> {
+    return this.request(
+      "POST",
+      `/api/ext/agents/${encodeURIComponent(agentId)}/messages`,
+      AgentMessageResponseSchema,
+      SendAgentMessageRequestSchema.parse({ body }),
+    );
+  }
+
+  private async request<S extends z.ZodType>(method: "GET" | "POST", path: string, schema: S, body?: unknown): Promise<z.output<S>> {
+    let answer: ApiResponseMessage;
+    try {
+      answer = await this.transport({ type: "api", method, path, body });
+    } catch (error) {
+      // the extension was reloaded or updated under this page
+      throw new ExtApiError(`The extension restarted: reload the page (${error instanceof Error ? error.message : error})`, 0, "extension_reloaded");
+    }
+    if (!answer.ok) {
+      if (answer.status === 0) throw new ExtApiError("Can't reach Armata agents. Check your connection.", 0, "network_error");
+      const parsed = ApiErrorBodySchema.safeParse(answer.data);
+      throw parsed.success
+        ? new ExtApiError(parsed.data.error.issues?.[0]?.message ?? parsed.data.error.message, answer.status, parsed.data.error.code)
+        : new ExtApiError(`The server answered ${answer.status}`, answer.status, "http_error");
+    }
+    const parsed = schema.safeParse(answer.data);
+    if (!parsed.success) throw new ExtApiError("The server's answer doesn't read as expected: update the extension", answer.status, "invalid_response");
+    return parsed.data;
+  }
+}

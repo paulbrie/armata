@@ -8,10 +8,20 @@ export interface CommanderMemory {
   recent: { timeS: number; orders: string[]; problems: string[] }[];
 }
 
+/** A person's instruction (the chat beside the game), standing for the rest of the battle. */
+export interface Instruction {
+  id: number;
+  text: string;
+  /** not seen by a decision yet: the commander should acknowledge it (`reply`) */
+  fresh: boolean;
+}
+
 export interface DecisionInput {
   context: BattleContext;
   situation: Situation;
   memory: CommanderMemory;
+  /** the battle's instructions so far, oldest first (the latest wins where they conflict) */
+  instructions: Instruction[];
 }
 
 /**

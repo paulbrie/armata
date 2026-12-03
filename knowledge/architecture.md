@@ -38,6 +38,10 @@ opens into the list, with filter, clear and per-call details. It is fixed to the
 reserves `--api-console-height` (globals.css) for it, and full-height views subtract it from their
 `100dvh`. A call that skips `BaseApiClient` won't show up: use an API client.
 
+**Browser extension.** `extension/` is a second client (the Commander chat over the game on armata.game). It
+calls only `/api/ext/*` with a bearer extension token (`knowledge/auth-flow.md`), through its background worker,
+and parses answers with the same `src/schemas/api` schemas. Built by `npm run extension:build` (part of `build`).
+
 ## Configuration
 
 `src/lib/env.ts` (server, `server-only`) is parsed when the server boots (`src/instrumentation.ts`) and

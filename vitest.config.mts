@@ -13,7 +13,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "extension/**/*.test.ts"],
     restoreMocks: true,
     unstubGlobals: true,
     // what src/lib/env.ts needs; services' database is an in-memory PGlite (src/test/pglite.ts), never this URL

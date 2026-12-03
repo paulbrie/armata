@@ -15,6 +15,7 @@ import { CreateAgentRequestSchema } from "@/schemas/api/agents";
 import type { PublicAgent } from "@/schemas/entities/agent";
 import { $agents } from "@/store/subjects";
 import { changeAgent, connectAgent, loadAgents, removeAgent } from "@/store/actions/agents";
+import { ExtensionCard } from "@/components/agents/extension-card";
 
 const selectClass = "h-8 w-full rounded-lg border bg-background px-2 text-sm";
 
@@ -60,6 +61,8 @@ export function AgentsView() {
           ))}
         </ul>
       </div>
+
+      <ExtensionCard />
     </section>
   );
 }

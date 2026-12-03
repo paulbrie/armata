@@ -18,7 +18,8 @@ version: `node_modules/next/dist/docs/` (see AGENTS.md; APIs differ from older N
 | `npm run user:create -- --email a@b.c --password '…' [--role admin] [--reset]` | create a user / reset a password |
 | `npm run armata:fetch [-- --sample]` | download Armata's stream decoder into `vendor/armata-client/` (gitignored) |
 | `npm run agent [-- --agent <id>]` | the agent worker: plays enabled Armata AIs with their commander, records decisions |
-| `npm run agent:host -- --agent <id>` · `npm run agent:try` | host a room vs the built-in AI · one decision on a fixture |
+| `npm run agent:host -- --agent <id>` · `npm run agent:try` | host a room vs the built-in AI · one decision on a fixture (`-- --say "…"`: with an instruction) |
+| `npm run extension:build [-- --test]` | the Commander browser extension → `extension/dist/` + `public/extension/armata-commander.zip` (APP_URL baked in) |
 
 Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lint).
 
@@ -103,3 +104,7 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
 - The worker shells out to `claude -p` per decision (no tools, no MCP, no settings, no session); keep the
   decision schema free of `z.tuple` (the CLI's JSON Schema has no `prefixItems`).
 - Every decision row (situation → orders → outcomes) is training data: change `Situation` deliberately.
+- A person's instructions (the chat, `agent_messages`) reach the commander as `DecisionInput.instructions` and
+  are recorded on the decision; the commander answers in `reply`. They come from the browser extension
+  (`extension/`), which calls only `/api/ext/*` with a bearer extension token (`api_tokens`): public +
+  csrfExempt rows, `requireApiToken()` first thing in every handler.

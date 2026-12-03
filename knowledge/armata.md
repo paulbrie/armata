@@ -57,7 +57,9 @@ npm run agent (worker) ───────────────────
 | `src/lib/armata/runner.ts` | one AI end to end: seat → battle → decisions beside the stream → recorder |
 | `scripts/agent-worker.ts` | `npm run agent`: runs every enabled agent, restarts one whose settings change |
 | `scripts/armata-host.ts` | `npm run agent:host -- --agent <id>`: host a private room, the agent vs the built-in AI |
-| `scripts/agent-try.ts` | `npm run agent:try`: one decision on a recorded situation (prompt work, no game needed) |
+| `scripts/agent-try.ts` | `npm run agent:try`: one decision on a recorded situation (prompt work, no game needed); `--say "…"` adds an instruction |
+| `src/services/server/agentMessagesService.ts` | the chat: a person's instructions, the agent's replies; the worker's `battleInstructions` |
+| `extension/` | the Commander browser extension: the chat over the game on armata.game (`npm run extension:build`) |
 
 ## Claude as the commander
 
@@ -72,6 +74,34 @@ purchases (or on its second look), so a room never waits on the model.
 
 Gotchas: the CLI's JSON Schema has no `prefixItems`, so points are fixed-length arrays, not `z.tuple`. The
 worker inherits the shell's Claude login (`CLAUDE_BIN`, default `claude`).
+
+## Instructions: the chat over the game
+
+A person tells their AI what to do ("in 2v2, focus red-2", "hold the bridge") from the **Commander**
+browser extension: a panel over the game on armata.game (and over the game in /play's iframe).
+
+- **Lines** (`agent_messages`): a user line sent while the agent plays belongs to that battle; one sent between
+  battles is claimed by the next battle when it starts (`startBattle`). The runner fetches the battle's lines at
+  the start and every 2 s (`recorder.instructions`); a new one makes the next decision due at once (within a
+  tick), whatever the decision interval.
+- **The commander** gets the battle's last 12 instructions with every decision (`DecisionInput.instructions`,
+  `fresh` on the ones no decision has read yet), under INSTRUCTIONS before its plan. The brief tells it to follow
+  them over its own plan until a later one changes them (latest wins), and to answer a new one in `reply`. The
+  scripted baseline replies that it can't read them.
+- **Recording** (`recordDecision`, one transaction): the decision row keeps `instructions` (training input:
+  the same situation with different instructions should give different orders); the fresh lines get its
+  `decision_id` ("seen ✓" in the panel); a non-empty reply becomes an agent line. A failed decision marks
+  nothing read and isn't retried on every tick (it waits for the interval).
+- **2v2**: the view doesn't say which enemy player owns a spotted unit (fog). `BattleContext.players` lists every
+  seat (you / ally / enemy, side, faction, controller, lane entry), so "focus red-2" is resolved from where its
+  units come from and which lane they fight on.
+
+The extension (`extension/src`): `content.tsx` (document_start: keyboard guard, then the panel in a closed
+shadow root), `overlay/` (panel, styles, keyboard isolation: keys typed in the panel are stopped at a window
+capture listener so game hotkeys never fire), `store/` (subjecto, store-first like the app), `api.ts` (the
+app's own Zod schemas parse every answer), `background.ts` (the only thing that talks to the app: bearer token,
+no cookies). `npm run extension:build` bakes `APP_URL` + `NEXT_BASE_PATH` in (its host permission must name the
+app) and writes `public/extension/armata-commander.zip`, linked from the Agents page with install steps.
 
 ## Data (the training set for step 2)
 

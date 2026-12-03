@@ -32,9 +32,24 @@ export interface ShopItem {
   seats: number | null;
 }
 
+/** A seat in the battle, as the briefing lists it: who, which side, and where its purchases come in. */
+export interface PlayerInfo {
+  index: number;
+  id: string;
+  side: string;
+  faction: string | null;
+  /** "human", "active_ai", … as the briefing says */
+  controller: string | null;
+  relation: "you" | "ally" | "enemy";
+  /** its lane's entry: where its units arrive from (null when the briefing doesn't say) */
+  entry: Point | null;
+}
+
 export interface BattleContext {
   me: { index: number; id: string; side: string; faction: string | null };
   enemySide: string;
+  /** every seat (2v2: you, your ally, two enemies), so a person can point at one ("focus red-2") */
+  players: PlayerInfo[];
   tickHz: number;
   mapSize: Point;
   /** where this seat's purchases come in */
@@ -87,10 +102,23 @@ export function buildBattleContext(briefing: Briefing): BattleContext {
   const home = (lane >= 0 ? entries[lane] : undefined) ?? entries.find((entry) => entry.side === player.side) ?? entries[0];
   const enemy = entries.find((entry) => entry.side !== player.side) ?? null;
   const enemySide = enemy?.side ?? briefing.players.find((other) => other.side !== player.side)?.side ?? "enemy";
+  const players = briefing.players.map((seat, index): PlayerInfo => {
+    const entry = entries[briefing.lanes.findIndex((laneEntry) => laneEntry.holder === seat.id)];
+    return {
+      index,
+      id: seat.id,
+      side: seat.side,
+      faction: seat.faction ?? null,
+      controller: seat.controller ?? null,
+      relation: index === briefing.you ? "you" : seat.side === player.side ? "ally" : "enemy",
+      entry: entry ? round2(entry.center) : null,
+    };
+  });
 
   return {
     me: { index: briefing.you, id: player.id, side: player.side, faction },
     enemySide,
+    players,
     tickHz: briefing.rules.tick_hz,
     mapSize: briefing.map.size,
     home: home ? round2(home.center) : [0, 0],
