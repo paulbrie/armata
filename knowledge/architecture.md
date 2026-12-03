@@ -29,6 +29,15 @@ handler (`src/store/handlers`) writes the result into a `$subject` (`src/store/s
 re-render through `useDeepSubject`. Actions receive `navigate` (the component's `router.replace`) so
 they decide where to go without importing Next.
 
+**API console.** `BaseApiClient` reports every call (start, then status, duration, bodies) through
+`src/services/client/api-call-events.ts`. Bodies are masked first: keys like password/token/secret/apiKey
+show `••••`. Reporting happens in the browser only, and calls made before the console mounts are replayed.
+`startApiConsole()` (`src/store/actions/console.ts`) records them into `$console`, keeping the latest 200.
+`ApiConsole` (`src/components/layout/api-console.tsx`, mounted in the root layout) is the bottom bar that
+opens into the list, with filter, clear and per-call details. It is fixed to the viewport. The body
+reserves `--api-console-height` (globals.css) for it, and full-height views subtract it from their
+`100dvh`. A call that skips `BaseApiClient` won't show up: use an API client.
+
 ## Configuration
 
 `src/lib/env.ts` (server, `server-only`) is parsed when the server boots (`src/instrumentation.ts`) and

@@ -1,5 +1,5 @@
 import { DeepSubject } from "subjecto";
-import type { AgentsState, AuthState, PlayState } from "@/store/types";
+import type { AgentsState, AuthState, ConsoleState, PlayState } from "@/store/types";
 
 // One $subject per domain. Components read them with useDeepSubject / useSubject and never write:
 // actions (src/store/actions) decide, handlers (src/store/handlers) apply results to state.
@@ -36,3 +36,12 @@ export const initialPlayState = (): PlayState => ({
 });
 
 export const $play = new DeepSubject<PlayState>(initialPlayState(), { name: "play" });
+
+export const initialConsoleState = (): ConsoleState => ({
+  open: false,
+  entries: [],
+  selectedId: null,
+  filter: "",
+});
+
+export const $console = new DeepSubject<ConsoleState>(initialConsoleState(), { name: "console" });

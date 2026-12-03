@@ -42,3 +42,34 @@ export interface PlayState {
   drawerOpen: boolean;
   gamePage: GamePage;
 }
+
+export type ApiCallState = "pending" | "ok" | "error";
+
+/** One browser → API call, as the console shows it (from src/services/client/api-call-events.ts). */
+export interface ApiCallEntry {
+  id: string;
+  method: string;
+  /** with the base path, as fetched */
+  url: string;
+  /** epoch ms */
+  startedAt: number;
+  state: ApiCallState;
+  /** null while pending; 0 when no answer came (network error) */
+  status: number | null;
+  durationMs: number | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  /** masked, pretty-printed JSON (null: no body) */
+  requestBody: string | null;
+  responseBody: string | null;
+}
+
+/** The API console (bottom bar): the latest calls, newest last. */
+export interface ConsoleState {
+  open: boolean;
+  entries: ApiCallEntry[];
+  /** the call whose details are expanded */
+  selectedId: string | null;
+  /** narrows the list by method, path or status */
+  filter: string;
+}

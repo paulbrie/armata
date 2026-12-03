@@ -117,12 +117,19 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+/* the closed API console bar: its 2.25rem row plus the device's bottom inset. Full-height views subtract it. */
+:root {
+  --api-console-height: calc(2.25rem + env(safe-area-inset-bottom));
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
   body {
     @apply bg-background text-foreground;
+    /* room for the closed API console bar, fixed at the bottom (src/components/layout/api-console.tsx) */
+    padding-bottom: var(--api-console-height);
   }
   html {
     @apply font-sans;

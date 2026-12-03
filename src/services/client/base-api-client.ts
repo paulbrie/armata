@@ -2,6 +2,7 @@ import type { z } from "zod";
 import { CSRF_COOKIE, CSRF_HEADER } from "@/lib/auth/constants";
 import { withBasePath } from "@/lib/base-path";
 import { ApiErrorBodySchema, type ApiIssue } from "@/schemas/api/common";
+import { trackApiCall } from "@/services/client/api-call-events";
 
 /** Every failure a client call can throw: HTTP errors (the server's code/message), network (status 0), bad responses. */
 export class ApiError extends Error {
@@ -31,7 +32,7 @@ type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 /**
  * Base of every src/services/client/*-api-client.ts: prefixes the app base path and the client's own
  * resource path, sends the CSRF header on mutating calls, parses responses with the shared Zod schema
- * and turns failures into ApiError.
+ * and turns failures into ApiError. Every call is reported to the API console (api-call-events.ts).
  */
 export abstract class BaseApiClient {
   protected constructor(
@@ -69,6 +70,7 @@ export abstract class BaseApiClient {
     }
 
     const url = withBasePath(`${this.resourcePath}${path}`, this.basePath);
+    const finished = trackApiCall(method, url, body);
     let response: Response;
     try {
       response = await this.fetcher(url, {
@@ -79,21 +81,35 @@ export abstract class BaseApiClient {
         cache: "no-store",
       });
     } catch (error) {
-      throw new ApiError(error instanceof Error ? error.message : "Network error", 0, "network_error");
+      const failure = new ApiError(error instanceof Error ? error.message : "Network error", 0, "network_error");
+      finished({ status: 0, ok: false, error: { code: failure.code, message: failure.message } });
+      throw failure;
     }
 
     const payload: unknown = await response.json().catch(() => undefined);
+    const fail = (failure: ApiError): ApiError => {
+      finished({
+        status: response.status,
+        ok: false,
+        responseBody: payload,
+        error: { code: failure.code, message: failure.message },
+      });
+      return failure;
+    };
     if (!response.ok) {
       const parsed = ApiErrorBodySchema.safeParse(payload);
       if (parsed.success) {
         const { code, message, issues } = parsed.data.error;
-        throw new ApiError(message, response.status, code, issues);
+        throw fail(new ApiError(message, response.status, code, issues));
       }
-      throw new ApiError(`Request failed (${response.status})`, response.status, "http_error");
+      throw fail(new ApiError(`Request failed (${response.status})`, response.status, "http_error"));
     }
 
     const parsed = schema.safeParse(payload);
-    if (!parsed.success) throw new ApiError("Unexpected response from the server", response.status, "invalid_response");
+    if (!parsed.success) {
+      throw fail(new ApiError("Unexpected response from the server", response.status, "invalid_response"));
+    }
+    finished({ status: response.status, ok: true, responseBody: payload });
     return parsed.data;
   }
 }
