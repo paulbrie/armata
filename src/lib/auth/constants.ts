@@ -7,3 +7,6 @@ export const CSRF_HEADER = "x-csrf-token";
 
 export const JWT_ISSUER = "armata";
 export const JWT_AUDIENCE = "armata";
+
+/** Short-lived, signed record of an OAuth sign-in in progress (state, nonce, PKCE verifier, return path). */
+export const OAUTH_FLOW_COOKIE = "armata_oauth";

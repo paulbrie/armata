@@ -8,6 +8,13 @@
       "when": 1796322820203,
       "tag": "0000_init_users",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796324077855,
+      "tag": "0001_google_sign_in",
+      "breakpoints": true
     }
   ]
 }

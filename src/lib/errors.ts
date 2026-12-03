@@ -45,3 +45,16 @@ export class ConflictError extends AppError {
     super(message, 409, "conflict");
   }
 }
+
+/**
+ * A browser-facing sign-in redirect (OAuth) that failed: the callback sends the user to `/login?error=<code>`
+ * (codes and their messages: SIGN_IN_ERRORS in src/schemas/api/google-auth.ts).
+ */
+export class SignInFlowError extends AppError {
+  constructor(
+    readonly reason: "google_unavailable" | "google_cancelled" | "google_expired" | "google_unverified" | "google_failed",
+    message: string,
+  ) {
+    super(message, reason === "google_unavailable" ? 503 : 400, reason);
+  }
+}

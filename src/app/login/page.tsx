@@ -13,7 +13,7 @@ export default function LoginPage() {
           <CardTitle>
             <h1 className="text-xl font-semibold">Sign in</h1>
           </CardTitle>
-          <CardDescription>Use your email and password.</CardDescription>
+          <CardDescription>Use your Google account, or your email and password.</CardDescription>
         </CardHeader>
         <CardContent>
           {/* LoginForm reads ?next= (useSearchParams), so it renders at request time behind the boundary */}

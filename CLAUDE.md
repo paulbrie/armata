@@ -77,6 +77,10 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
 - Rate limits: login 10 / 15 min / IP, logout 30 / min / IP — in memory, per process (client IP from
   `X-Real-IP`, else the last `X-Forwarded-For` hop: nginx must set `X-Real-IP $remote_addr`).
 - Passwords: bcrypt cost 12, 10–72 bytes for new ones; unknown emails still pay a bcrypt compare.
+- Google sign-in (`knowledge/auth-flow.md`): OIDC code flow + PKCE/state/nonce on `jose` (no auth library),
+  `GET /api/auth/google` → `GET /api/auth/callback/google`. Env: `AUTH_GOOGLE_ID`/`AUTH_GOOGLE_SECRET`,
+  `APP_URL` (public origin for the redirect URI), `SUPER_ADMIN_EMAILS` (get admin on Google sign-in).
+  Any verified Google account may sign up (role `user`); same email links to the existing account.
 - Emails stored lower-cased (Zod normalizes; a CHECK constraint enforces it).
 - Audit trail goes to the pino log (`audit: true` lines), not a table.
 - shadcn/ui `base-nova` style (Base UI primitives) with the `cn` package for class merging (current

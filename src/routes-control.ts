@@ -63,6 +63,20 @@ export const routesTable: readonly RouteRule[] = [
     description: "Clear the session cookie (public so an expired session can still log out)",
   },
   { route: "/api/auth/me", methods: ["GET"], roles: SIGNED_IN, description: "The current user" },
+  {
+    route: "/api/auth/google",
+    methods: ["GET"],
+    public: true,
+    rateLimit: { limit: 30, windowMs: 15 * 60 * 1000 },
+    description: "Start Google sign-in (sets the OAuth flow cookie, redirects to Google)",
+  },
+  {
+    route: "/api/auth/callback/google",
+    methods: ["GET"],
+    public: true,
+    rateLimit: { limit: 30, windowMs: 15 * 60 * 1000 },
+    description: "Google's OAuth redirect: checks state + ID token, sets the session cookie",
+  },
 ];
 
 // --- matching ---------------------------------------------------------------------------------

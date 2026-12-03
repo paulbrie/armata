@@ -5,7 +5,8 @@
 | cookie | set by | flags | purpose |
 |---|---|---|---|
 | `armata_csrf` | `src/proxy.ts`, on any response when missing | readable by JS, SameSite=Strict, path = base path | double-submit CSRF token |
-| `armata_session` | `POST /api/auth/login` | httpOnly, SameSite=Lax, Secure in production, path = base path, 7 days | the session JWT |
+| `armata_session` | `POST /api/auth/login`, `GET /api/auth/callback/google` | httpOnly, SameSite=Lax, Secure in production, path = base path, 7 days | the session JWT |
+| `armata_oauth` | `GET /api/auth/google` (cleared by the callback) | httpOnly, SameSite=Lax, Secure in production, path = base path + `/api/auth`, 10 min | signed Google sign-in flow: state, nonce, PKCE verifier, return path |
 
 Names are prefixed and paths scoped because several apps share the host under different base paths.
 
@@ -22,6 +23,37 @@ Names are prefixed and paths scoped because several apps share the host under di
    `exp` = `SESSION_TTL_HOURS`), set as the session cookie; body `{ user }` (PublicUser, no hash).
 6. The action stores the user in `$auth` and navigates to `safeRedirectPath(next)` (same-app paths only,
    default `/dashboard`).
+
+## Sign in with Google
+
+OpenID Connect authorization-code flow with PKCE, state and nonce, built on `jose` (no auth library).
+Protocol: `src/lib/auth/google.ts`; orchestration: `src/services/server/googleAuthService.ts`.
+
+1. `/login` shows "Continue with Google": a plain link (full navigation) to
+   `GET /api/auth/google?next=<path>` (public, 30 / 15 min / IP).
+2. `startGoogleSignIn()` makes a random state, nonce and PKCE verifier and signs them, plus
+   `safeRedirectPath(next)`, into the `armata_oauth` cookie (HS256 with `JWT_SECRET`, audience
+   `armata:oauth-flow`, so it can never pass for a session and a session can never pass for it). The
+   browser goes to Google with `code_challenge` (S256), `state`, `nonce`, `scope=openid email profile`,
+   `prompt=select_account`.
+3. Google redirects to `GET /api/auth/callback/google` (public, rate limited; the URI registered with the
+   OAuth client is `APP_URL` + base path + `/api/auth/callback/google`, i.e.
+   `https://paul.cloud.teleporthq.ai/projects/armata/api/auth/callback/google`). `completeGoogleSignIn()`:
+   `?error=` means cancelled. The flow cookie must verify and its state must equal `?state=` (else
+   "expired": this also blocks login CSRF). Then the code + verifier are exchanged at Google's token
+   endpoint. The ID token is verified against Google's JWKS (RS256, iss `accounts.google.com`, aud =
+   `AUTH_GOOGLE_ID`, exp) and must carry our nonce and `email_verified: true`.
+4. `upsertGoogleUser()` (audited `user.google-sign-in`) takes the user linked to that Google `sub`. Failing
+   that, it takes the user with the same email and links it (Google vouched for the address; their
+   password keeps working). Failing that, it creates a password-less `user`. An email listed in
+   `SUPER_ADMIN_EMAILS` gets (and keeps) the `admin` role. Nothing here demotes anyone.
+5. Success: the usual session cookie, 303 to the saved path (relative `Location`, so the public host
+   behind nginx is kept). Failure: 303 to `/login?error=<code>`; the login form shows the message from
+   `SIGN_IN_ERRORS` (`src/schemas/api/google-auth.ts`), and the details only go to the log. The flow
+   cookie is cleared either way.
+
+Unset `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` → `/login?error=google_unavailable`. Accounts created by
+Google have `password_hash = null`: password login fails for them with the usual message.
 
 ## Protected pages and APIs
 

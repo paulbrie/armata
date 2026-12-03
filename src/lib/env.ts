@@ -17,6 +17,25 @@ export const EnvSchema = z.object({
     .enum(["true", "false"])
     .transform((value) => value === "true")
     .optional(),
+  /** Public origin the app is reached at ("https://example.com", no path): builds the OAuth redirect URI. */
+  APP_URL: z
+    .url({ protocol: /^https?$/, error: "APP_URL must be an http(s) URL" })
+    .transform((value) => new URL(value).origin)
+    .optional(),
+  /** Google sign-in (OAuth client of type "Web application"); the Google button is refused while unset. */
+  AUTH_GOOGLE_ID: z.string().min(1).optional(),
+  AUTH_GOOGLE_SECRET: z.string().min(1).optional(),
+  /** Comma-separated emails that get the admin role when they sign in with Google. */
+  SUPER_ADMIN_EMAILS: z
+    .string()
+    .default("")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((email) => email.trim().toLowerCase())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.email({ error: "SUPER_ADMIN_EMAILS must be a comma-separated list of emails" }))),
 });
 
 export type Env = z.output<typeof EnvSchema>;

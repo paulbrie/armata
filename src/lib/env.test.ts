@@ -37,4 +37,18 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ ...valid, COOKIE_SECURE: "yes" })).toThrow();
   });
 
+  it("parses the Google sign-in settings", () => {
+    const env = parseEnv({
+      ...valid,
+      APP_URL: "https://example.com/ignored/path",
+      AUTH_GOOGLE_ID: "id.apps.googleusercontent.com",
+      AUTH_GOOGLE_SECRET: "secret",
+      SUPER_ADMIN_EMAILS: " Boss@Example.com , second@example.com,",
+    });
+    expect(env.APP_URL).toBe("https://example.com");
+    expect(env.SUPER_ADMIN_EMAILS).toEqual(["boss@example.com", "second@example.com"]);
+    expect(parseEnv(valid).SUPER_ADMIN_EMAILS).toEqual([]);
+    expect(() => parseEnv({ ...valid, SUPER_ADMIN_EMAILS: "not-an-email" })).toThrow(/SUPER_ADMIN_EMAILS/);
+    expect(() => parseEnv({ ...valid, APP_URL: "ftp://example.com" })).toThrow(/APP_URL/);
+  });
 });

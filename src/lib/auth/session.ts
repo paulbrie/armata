@@ -2,7 +2,7 @@ import "server-only";
 import { jwtVerify, SignJWT } from "jose";
 import { env } from "@/lib/env";
 import { publicEnv } from "@/lib/public-env";
-import { JWT_AUDIENCE, JWT_ISSUER, SESSION_COOKIE } from "@/lib/auth/constants";
+import { JWT_AUDIENCE, JWT_ISSUER, OAUTH_FLOW_COOKIE, SESSION_COOKIE } from "@/lib/auth/constants";
 import { SessionClaimsSchema, type SessionClaims } from "@/schemas/common/auth";
 import type { Role } from "@/schemas/common/roles";
 
@@ -58,4 +58,12 @@ export function sessionCookieOptions(maxAge = SESSION_TTL_SECONDS): CookieOption
   return { httpOnly: true, secure: cookieSecure, sameSite: "lax", path: cookiePath, maxAge };
 }
 
-export { SESSION_COOKIE };
+/**
+ * The OAuth flow cookie: httpOnly, SameSite=Lax (it must come back on Google's top-level redirect to the
+ * callback), only sent to the auth API.
+ */
+export function oauthFlowCookieOptions(maxAge: number): CookieOptions {
+  return { httpOnly: true, secure: cookieSecure, sameSite: "lax", path: `${publicEnv.basePath}/api/auth`, maxAge };
+}
+
+export { OAUTH_FLOW_COOKIE, SESSION_COOKIE };

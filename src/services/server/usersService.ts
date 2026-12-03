@@ -5,9 +5,10 @@ import { users, type UserRow } from "@/lib/db/schema";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { withAuditLog } from "@/lib/audit";
 import { hashPassword } from "@/lib/auth/password";
-import { ConflictError, NotFoundError } from "@/lib/errors";
+import { ConflictError, NotFoundError, SignInFlowError } from "@/lib/errors";
 import { CreateUserInputSchema, PublicUserSchema, type CreateUserInput, type PublicUser } from "@/schemas/entities/user";
 import { EmailSchema, NewPasswordSchema } from "@/schemas/common/primitives";
+import type { Role } from "@/schemas/common/roles";
 
 export function toPublicUser(row: UserRow): PublicUser {
   return PublicUserSchema.parse({
@@ -55,4 +56,72 @@ export const setUserPassword = withAuditLog(
     return toPublicUser(row);
   },
   { describe: ([userId]) => ({ userId }) },
+);
+
+export async function findUserByGoogleSub(sub: string): Promise<UserRow | null> {
+  const [row] = await db.select().from(users).where(eq(users.googleSub, sub)).limit(1);
+  return row ?? null;
+}
+
+export interface GoogleAccount {
+  sub: string;
+  /** lower-cased and verified by Google */
+  email: string;
+}
+
+export interface GoogleUserResult {
+  user: PublicUser;
+  created: boolean;
+}
+
+/**
+ * The user for a verified Google account: the one already linked to it, else the one with the same email
+ * (linked now: Google vouched for the address), else a new password-less account. `admin` (a super admin
+ * email) makes sure the account has the admin role; it never demotes anyone.
+ */
+export const upsertGoogleUser = withAuditLog(
+  "user.google-sign-in",
+  async (account: GoogleAccount, options: { admin: boolean }): Promise<GoogleUserResult> => {
+    const email = EmailSchema.parse(account.email);
+    const role: Role | undefined = options.admin ? "admin" : undefined;
+
+    const linked = await findUserByGoogleSub(account.sub);
+    if (linked) {
+      if (!role || linked.role === role) return { user: toPublicUser(linked), created: false };
+      const [row] = await db.update(users).set({ role }).where(eq(users.id, linked.id)).returning();
+      return { user: toPublicUser(row), created: false };
+    }
+
+    const existing = await findUserByEmail(email);
+    if (existing) {
+      // another Google account already owns this email's user (Google reassigned the address): refuse
+      if (existing.googleSub) throw new SignInFlowError("google_failed", "Email is linked to another Google account");
+      const [row] = await db
+        .update(users)
+        .set({ googleSub: account.sub, ...(role ? { role } : {}) })
+        .where(eq(users.id, existing.id))
+        .returning();
+      return { user: toPublicUser(row), created: false };
+    }
+
+    try {
+      const [row] = await db
+        .insert(users)
+        .values({ email, googleSub: account.sub, passwordHash: null, role: role ?? "user" })
+        .returning();
+      return { user: toPublicUser(row), created: true };
+    } catch (error) {
+      // a concurrent first sign-in of the same account won the race: signing in again finds it
+      if (isUniqueViolation(error)) throw new SignInFlowError("google_failed", "Concurrent first Google sign-in");
+      throw error;
+    }
+  },
+  {
+    describe: ([account, options], result) => ({
+      email: account.email,
+      admin: options.admin,
+      userId: result?.user.id,
+      created: result?.created,
+    }),
+  },
 );

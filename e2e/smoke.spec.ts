@@ -42,3 +42,17 @@ test("login reaches the dashboard with the current user, logout leaves it", asyn
   await page.goto("dashboard");
   await expect(page).toHaveURL(/\/login\?next=/);
 });
+
+test("the login page offers Google sign-in, keeping the return path", async ({ page }) => {
+  await page.goto("login?next=%2Fdashboard%3Ftab%3D2");
+  const google = page.getByRole("link", { name: "Continue with Google" });
+  await expect(google).toBeVisible();
+  expect(await google.getAttribute("href")).toMatch(/\/api\/auth\/google\?next=%2Fdashboard%3Ftab%3D2$/);
+});
+
+test("a failed Google sign-in comes back to login with its message", async ({ page }) => {
+  // no OAuth flow cookie: the callback refuses and redirects
+  await page.goto("api/auth/callback/google?code=x&state=y");
+  await expect(page).toHaveURL(/\/login\?error=google_expired$/);
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Google sign-in took too long");
+});
