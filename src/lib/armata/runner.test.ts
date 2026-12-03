@@ -1,0 +1,187 @@
+import { describe, expect, it } from "vitest";
+import pino from "pino";
+import { runAgent, type AgentRecorder, type BattleOutcome, type DecisionRecord } from "@/lib/armata/runner";
+import type { ViewDecoder } from "@/lib/armata/decoder";
+import { ScriptedCommander } from "@/lib/armata/commanders/scripted";
+import type { Commander } from "@/lib/armata/commanders/types";
+import { fakeServer, jsonReply, streamReply, type FakeRecord, type FakeRequest } from "@/lib/armata/fake-server.test-helper";
+import { rawSampleViews, sampleBriefing } from "@/lib/armata/fixtures";
+
+const LOBBY = "https://lobby.test";
+const CREDENTIAL = "0123456789abcdef0123456789abcdef";
+const ticket = { address: "https://battle.test", battle: "b1", player: "blue-1", side: "blue" };
+
+function publication(tick: number): FakeRecord {
+  const bytes = new Uint8Array(28);
+  new DataView(bytes.buffer).setUint32(0, tick, true);
+  return { kind: "publication", bytes };
+}
+
+/** A decoder stand-in: every record decodes, and the view is the docs' sample (Blue, preparation). */
+function fakeDecoder(log: string[]): () => ViewDecoder {
+  return () => ({
+    open: (layout) => log.push(`open ${layout}`),
+    decode: () => true,
+    plainView: () => structuredClone(rawSampleViews[1]),
+  });
+}
+
+function session(
+  options: {
+    briefing?: unknown;
+    commander?: Commander;
+    stream?: (request: FakeRequest) => Response;
+    timing?: { stallMs?: number; giveUpMs?: number };
+  } = {},
+) {
+  let seatCalls = 0;
+  const server = fakeServer({
+    "GET /seat": (request) => {
+      seatCalls += 1;
+      const states = seatCalls === 1 ? [{ room: null }, { room: "ABC123" }] : [{ room: null }];
+      return streamReply(
+        [{ kind: "open", json: { resume: "keyframe" } }, ...states.map((json) => ({ kind: "state" as const, json }))],
+        { hold: true, signal: request.signal },
+      );
+    },
+    "GET /rooms/ABC123": () =>
+      streamReply([
+        { kind: "state", json: { you: "seat-2", phase: { kind: "lobby" } } },
+        { kind: "state", json: { you: "seat-2", phase: { kind: "battle", ticket } } },
+      ]),
+    "POST /rooms/ABC123/act": () => jsonReply({ ok: true }),
+    "GET /battles/b1/briefing": () => jsonReply(options.briefing ?? sampleBriefing),
+    "GET /battles/b1/stream":
+      options.stream ??
+      (() =>
+        streamReply([
+          { kind: "open", json: { resume: "keyframe", tickHz: 10, layout: "LAYOUT" } },
+          publication(114),
+          publication(115),
+          { kind: "chat", json: { text: "gl hf" } },
+          publication(116),
+          { kind: "status", json: { status: "finished" } },
+        ])),
+    "POST /battles/b1/up": (request) => {
+      const body = request.body as { seq: number; items: { id: number }[] };
+      return jsonReply({ seq: body.seq, results: body.items.map((item) => ({ id: item.id, ack: { error: null, refused: [] } })) });
+    },
+  });
+
+  const controller = new AbortController();
+  const statuses: string[] = [];
+  const decisions: DecisionRecord[] = [];
+  const outcomes: BattleOutcome[] = [];
+  const started: string[] = [];
+  const decoderLog: string[] = [];
+  const recorder: AgentRecorder = {
+    status: async (update) => void statuses.push(update.status),
+    battleStarted: async ({ room, context }) => {
+      started.push(`${room} ${context.me.id}`);
+      return "battle-row";
+    },
+    decision: async (_battleId, record) => void decisions.push(record),
+    battleEnded: async (_battleId, outcome) => {
+      outcomes.push(outcome);
+      controller.abort();
+    },
+  };
+  const done = runAgent({
+    lobby: LOBBY,
+    credential: CREDENTIAL,
+    commander: options.commander ?? new ScriptedCommander(),
+    recorder,
+    decoderFactory: fakeDecoder(decoderLog),
+    decisionIntervalMs: 60_000,
+    log: pino({ level: "silent" }),
+    signal: controller.signal,
+    fetcher: server.fetcher,
+    retryDelayMs: 10,
+    ...options.timing,
+  });
+  return { done, controller, server, statuses, decisions, outcomes, started, decoderLog };
+}
+
+describe("runAgent", () => {
+  it("plays a whole session: seat, ready, briefing, stream, a decision with its orders sent, the end", async () => {
+    const run = session();
+    await run.done;
+
+    expect(run.statuses[0]).toBe("waiting");
+    expect(run.statuses).toEqual(expect.arrayContaining(["seated", "playing"]));
+    expect(run.statuses.at(-1)).toBe("offline");
+    expect(run.started).toEqual(["ABC123 blue-1"]);
+    expect(run.decoderLog).toEqual(["open LAYOUT"]);
+
+    // one decision (the interval is a minute): the scripted buy, and the agent's ready in preparation
+    expect(run.decisions).toHaveLength(1);
+    const [decision] = run.decisions;
+    expect(decision!).toMatchObject({ tick: 114, phase: "preparation", commander: "scripted", error: null });
+    expect(decision!.orders.map((order) => order.kind)).toEqual(["confirm_purchase", "ready"]);
+    expect(decision!.orders[0]).toMatchObject({ variant: "us_army_scouts_light_patrol", destination: [888, 900], carrier: null });
+    expect(decision!.outcomes.every((outcome) => outcome.status === "admitted")).toBe(true);
+    expect(decision!.snapshot).toMatchObject({ credits: 80, ownUnits: 9 });
+
+    const up = run.server.requests.find((request) => request.url.endsWith("/battles/b1/up"))!;
+    expect(up.player).toBe(CREDENTIAL);
+    expect((up.body as { items: { id: number; queued: boolean }[] }).items.map((item) => [item.id, item.queued])).toEqual([
+      [0, false],
+      [1, false],
+    ]);
+    expect(run.outcomes).toEqual([{ status: "finished", result: null, scores: { us: 0, them: 0 } }]);
+  });
+
+  it("records a commander's failure as a decision with an error (and sends nothing)", async () => {
+    let calls = 0;
+    const failing: Commander = {
+      kind: "claude",
+      model: "haiku",
+      decide: async () => {
+        calls += 1;
+        throw new Error("claude exited with 1: not logged in");
+      },
+    };
+    const run = session({ commander: failing });
+    await run.done;
+    expect(calls).toBe(1);
+    expect(run.decisions[0]).toMatchObject({ error: "The commander failed: claude exited with 1: not logged in", orders: [], model: "haiku" });
+  });
+
+  it("refuses a battle speaking another api version, and waits again", async () => {
+    const run = session({ briefing: { ...sampleBriefing, api: 2 } });
+    // nothing ends this battle: stop once the refusal is reported
+    const timer = setInterval(() => {
+      if (run.statuses.includes("error")) run.controller.abort();
+    }, 5);
+    await run.done;
+    clearInterval(timer);
+    expect(run.started).toEqual([]);
+    expect(run.statuses).toContain("error");
+  });
+
+  it("reopens a stream gone silent, and leaves a battle whose server answers 404", async () => {
+    let calls = 0;
+    const run = session({
+      timing: { stallMs: 100 },
+      stream: (request) => {
+        calls += 1;
+        if (calls > 1) return jsonReply({ refused: "no such battle" }, 404);
+        return streamReply([{ kind: "open", json: { resume: "keyframe", tickHz: 10, layout: "L" } }, publication(114)], {
+          hold: true,
+          signal: request.signal,
+        });
+      },
+    });
+    await run.done;
+    expect(calls).toBe(2);
+    const reopened = run.server.requests.filter((request) => request.url.includes("/stream"));
+    expect(reopened[1]!.url).toMatch(/\/stream\?after=2$/);
+    expect(run.outcomes).toEqual([{ status: "abandoned", result: null, scores: { us: 0, them: 0 } }]);
+  });
+
+  it("gives up on a battle unreachable for too long", async () => {
+    const run = session({ timing: { stallMs: 50, giveUpMs: 150 }, stream: () => jsonReply({ refused: "busy" }, 503) });
+    await run.done;
+    expect(run.outcomes).toEqual([{ status: "abandoned", result: null, scores: null }]);
+  });
+});

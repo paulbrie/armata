@@ -1,0 +1,154 @@
+import { spawn as nodeSpawn } from "node:child_process";
+import { tmpdir } from "node:os";
+import { z } from "zod";
+import { CommanderDecisionSchema, type CommanderDecision } from "@/schemas/armata/orders";
+import type { Commander, DecisionInput } from "@/lib/armata/commanders/types";
+import { decisionJsonSchema, decisionMessage, systemPrompt } from "@/lib/armata/commanders/prompt";
+
+/**
+ * Claude as the commander, through Claude Code's CLI in print mode: one `claude -p` per decision, with the
+ * battle brief as its system prompt, no tools, no MCP servers, no session kept, and the decision's JSON
+ * Schema as its structured output. Each call stands alone: the plan and the last orders' fate come back in
+ * the message (CommanderMemory), which keeps calls fast and every decision a self-contained example.
+ */
+
+export interface ClaudeCliOptions {
+  bin: string;
+  /** an alias (sonnet, haiku, opus) or a model id; null for the CLI's default */
+  model: string | null;
+  decisionIntervalS: number;
+  timeoutMs?: number;
+  spawn?: typeof nodeSpawn;
+}
+
+/** The print-mode result line (`--output-format json`): only what we read. */
+const CliResultSchema = z.looseObject({
+  type: z.literal("result"),
+  subtype: z.string().optional(),
+  is_error: z.boolean().optional(),
+  result: z.string().optional(),
+  structured_output: z.unknown().optional(),
+  total_cost_usd: z.number().optional(),
+  modelUsage: z.record(z.string(), z.unknown()).optional(),
+});
+
+export class ClaudeCliError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ClaudeCliError";
+  }
+}
+
+export function claudeArgs(options: { model: string | null; system: string; schema: string }): string[] {
+  const args = [
+    "-p",
+    "--output-format",
+    "json",
+    "--json-schema",
+    options.schema,
+    "--system-prompt",
+    options.system,
+    // a commander needs no tools, MCP servers, settings, or a session to resume
+    "--tools",
+    "",
+    "--strict-mcp-config",
+    "--setting-sources",
+    "",
+    "--no-session-persistence",
+  ];
+  if (options.model) args.push("--model", options.model);
+  return args;
+}
+
+/** Reads the CLI's JSON result: the structured output, validated as a decision. */
+export function parseClaudeOutput(stdout: string): { decision: CommanderDecision; costUsd: number | null; model: string | null } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(stdout.trim());
+  } catch {
+    throw new ClaudeCliError(`claude printed no JSON result: ${stdout.trim().slice(0, 200) || "(nothing)"}`);
+  }
+  const result = CliResultSchema.safeParse(raw);
+  if (!result.success) throw new ClaudeCliError("claude's result has an unexpected shape");
+  if (result.data.is_error) throw new ClaudeCliError(`claude failed: ${result.data.result ?? result.data.subtype ?? "error"}`);
+  let output = result.data.structured_output;
+  if (output === undefined && result.data.result) {
+    try {
+      output = JSON.parse(result.data.result);
+    } catch {
+      throw new ClaudeCliError("claude answered without a structured decision");
+    }
+  }
+  const decision = CommanderDecisionSchema.safeParse(output);
+  if (!decision.success) {
+    const issue = decision.error.issues[0];
+    throw new ClaudeCliError(`claude's decision is invalid: ${issue ? `${issue.path.join(".")}: ${issue.message}` : "?"}`);
+  }
+  const models = Object.keys(result.data.modelUsage ?? {});
+  return { decision: decision.data, costUsd: result.data.total_cost_usd ?? null, model: models[0] ?? null };
+}
+
+export class ClaudeCliCommander implements Commander {
+  readonly kind = "claude" as const;
+  private readonly schema = decisionJsonSchema();
+  private system: { context: DecisionInput["context"]; text: string } | null = null;
+  /** the model the CLI reported for the last decision (resolves aliases) */
+  lastModel: string | null = null;
+  lastCostUsd: number | null = null;
+
+  constructor(private readonly options: ClaudeCliOptions) {}
+
+  get model(): string | null {
+    return this.lastModel ?? this.options.model;
+  }
+
+  async decide(input: DecisionInput, signal?: AbortSignal): Promise<CommanderDecision> {
+    if (this.system?.context !== input.context) {
+      this.system = { context: input.context, text: systemPrompt(input.context, { decisionIntervalS: this.options.decisionIntervalS }) };
+    }
+    const args = claudeArgs({ model: this.options.model, system: this.system.text, schema: this.schema });
+    const stdout = await this.run(args, decisionMessage(input.situation, input.memory), signal);
+    const { decision, costUsd, model } = parseClaudeOutput(stdout);
+    this.lastModel = model ?? this.options.model;
+    this.lastCostUsd = costUsd;
+    return decision;
+  }
+
+  private run(args: string[], stdin: string, signal?: AbortSignal): Promise<string> {
+    const spawn = this.options.spawn ?? nodeSpawn;
+    const timeoutMs = this.options.timeoutMs ?? 120_000;
+    return new Promise((resolve, reject) => {
+      // a neutral working directory: no project CLAUDE.md or settings leak into the commander
+      const child = spawn(this.options.bin, args, { cwd: tmpdir(), stdio: ["pipe", "pipe", "pipe"] });
+      let stdout = "";
+      let stderr = "";
+      let settled = false;
+      const finish = (error: Error | null, value?: string) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        if (error) reject(error);
+        else resolve(value ?? "");
+      };
+      const timer = setTimeout(() => {
+        child.kill("SIGTERM");
+        finish(new ClaudeCliError(`claude took longer than ${Math.round(timeoutMs / 1000)} s`));
+      }, timeoutMs);
+      const onAbort = () => {
+        child.kill("SIGTERM");
+        finish(new ClaudeCliError("aborted"));
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      child.stdout?.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+      child.stderr?.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+      child.on("error", (error) => finish(new ClaudeCliError(`could not run ${this.options.bin}: ${error.message}`)));
+      child.on("close", (code) => {
+        if (code === 0) finish(null, stdout);
+        else finish(new ClaudeCliError(`claude exited with ${code}: ${(stderr || stdout).trim().slice(-300)}`));
+      });
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(stdin);
+    });
+  }
+}

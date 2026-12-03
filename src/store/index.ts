@@ -1,3 +1,5 @@
 export * from "@/store/subjects";
 export * from "@/store/actions/auth";
+export * from "@/store/actions/agents";
+export * from "@/store/actions/play";
 export type * from "@/store/types";

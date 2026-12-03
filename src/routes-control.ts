@@ -40,11 +40,20 @@ export interface RouteRule {
 
 const SIGNED_IN: readonly Role[] = ["admin", "user"];
 
+/**
+ * Agent routes: the id must be a uuid here; whether this user may touch that agent needs the database, so
+ * agentsService checks ownership (owner or admin) and answers 404 otherwise.
+ */
+const agentIdShape: ResourceValidator = ({ params }) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.id ?? "");
+
 export const routesTable: readonly RouteRule[] = [
   // pages
   { route: "/", methods: ["GET"], public: true, description: "Home" },
   { route: "/login", methods: ["GET"], public: true, description: "Sign-in page" },
   { route: "/dashboard", methods: ["GET"], roles: SIGNED_IN, description: "The signed-in user's dashboard" },
+  { route: "/play", methods: ["GET"], roles: SIGNED_IN, description: "Armata in an iframe, beside the agent's decision feed" },
+  { route: "/agents", methods: ["GET"], roles: SIGNED_IN, description: "Connect and manage Armata AIs" },
 
   // API
   { route: "/api/health", methods: ["GET"], public: true, description: "Liveness + database check" },
@@ -76,6 +85,21 @@ export const routesTable: readonly RouteRule[] = [
     public: true,
     rateLimit: { limit: 30, windowMs: 15 * 60 * 1000 },
     description: "Google's OAuth redirect: checks state + ID token, sets the session cookie",
+  },
+  { route: "/api/agents", methods: ["GET", "POST"], roles: SIGNED_IN, description: "The user's Armata AIs; connect one" },
+  {
+    route: "/api/agents/:id",
+    methods: ["PATCH", "DELETE"],
+    roles: SIGNED_IN,
+    resourceValidator: agentIdShape,
+    description: "Change or disconnect an AI (owner or admin: agentsService checks)",
+  },
+  {
+    route: "/api/agents/:id/feed",
+    methods: ["GET"],
+    roles: SIGNED_IN,
+    resourceValidator: agentIdShape,
+    description: "An AI's latest battle and decisions (owner or admin: agentsService checks)",
   },
 ];
 

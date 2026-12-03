@@ -1,0 +1,847 @@
+{
+ "about": "Trimmed from the Armata developer docs sample stream (Blue side, ticks 95 and 114): the fields a commander reads.",
+ "views": [
+  {
+   "tick": 95.0,
+   "own": [
+    {
+     "id": 0.0,
+     "owner": 0.0,
+     "kind": "rifle_squad",
+     "position": [
+      961.76708984375,
+      1271.7916259765625,
+      0.0
+     ],
+     "hp": 0.0,
+     "memberHp": [
+      100.0,
+      65.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      30.0
+     ],
+     "state": "moving",
+     "engagement": "fire_at_will",
+     "suppression": "none",
+     "goal": [
+      964.555908203125,
+      1270.0574951171875
+     ],
+     "smoke": null,
+     "withdrawing": false,
+     "hold": null,
+     "steps": [
+      {
+       "kind": "garrison",
+       "point": [
+        964.555908203125,
+        1270.0574951171875
+       ],
+       "attackMove": false
+      }
+     ]
+    },
+    {
+     "id": 1.0,
+     "owner": 0.0,
+     "kind": "rifle_squad",
+     "position": [
+      1030.0,
+      1300.0,
+      0.0
+     ],
+     "hp": 0.0,
+     "memberHp": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "state": "idle",
+     "engagement": "fire_at_will",
+     "suppression": "none",
+     "goal": null,
+     "smoke": null,
+     "withdrawing": false,
+     "hold": null,
+     "steps": []
+    },
+    {
+     "id": 2.0,
+     "owner": 0.0,
+     "kind": "us_m2_bradley_ifv_m2a4",
+     "position": [
+      1000.0,
+      1325.0,
+      0.0
+     ],
+     "hp": 90.0,
+     "memberHp": [],
+     "state": "idle",
+     "engagement": "fire_at_will",
+     "suppression": "none",
+     "goal": null,
+     "smoke": 1.0,
+     "withdrawing": false,
+     "hold": null,
+     "steps": []
+    },
+    {
+     "id": 3.0,
+     "owner": 0.0,
+     "kind": "rifle_squad",
+     "position": [
+      1007.4763793945312,
+      1333.851806640625,
+      0.0
+     ],
+     "hp": 0.0,
+     "memberHp": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "state": "moving",
+     "engagement": "fire_at_will",
+     "suppression": "none",
+     "goal": [
+      1000.0,
+      1325.0
+     ],
+     "smoke": null,
+     "withdrawing": false,
+     "hold": null,
+     "steps": [
+      {
+       "kind": "move",
+       "point": [
+        1000.0,
+        1325.0
+       ],
+       "attackMove": false
+      },
+      {
+       "kind": "board",
+       "point": [
+        1000.0,
+        1325.0
+       ],
+       "attackMove": false
+      }
+     ]
+    },
+    {
+     "id": 4.0,
+     "owner": 0.0,
+     "kind": "us_m977_hemtt_general_resupply",
+     "position": [
+      1045.0,
+      1345.0,
+      0.0
+     ],
+     "hp": 60.0,
+     "memberHp": [],
+     "state": "idle",
+     "engagement": "fire_at_will",
+     "suppression": "none",
+     "goal": null,
+     "smoke": null,
+     "withdrawing": false,
+     "hold": null,
+     "steps": []
+    },
+    {
+     "id": 5.0,
+     "owner": 0.0,
+     "kind": "rifle_squad",
+     "position": [
+      300.0,
+      1400.0,
+      0.0
+     ],
+     "hp": 0.0,
+     "memberHp": [
+      100000.0,
+      100000.0,
+      100000.0,
+      100000.0,
+      100000.0,
+      100000.0,
+      100000.0,
+      100000.0
+     ],
+     "state": "idle",
+     "engagement": "return_fire_only",
+     "suppression": "none",
+     "goal": null,
+     "smoke": null,
+     "withdrawing": false,
+     "hold": null,
+     "steps": []
+    },
+    {
+     "id": 6.0,
+     "owner": 0.0,
+     "kind": "us_ea_18g_growler_electronic_warfare_aircraft",
+     "position": [
+      1178.564697265625,
+      329.4388732910156,
+      250.0
+     ],
+     "hp": 120.0,
+     "memberHp": [],
+     "state": "moving",
+     "engagement": "fire_at_will",
+     "suppression": "none",
+     "goal": null,
+     "smoke": null,
+     "withdrawing": false,
+     "hold": null,
+     "steps": []
+    },
+    {
+     "id": 7.0,
+     "owner": 0.0,
+     "kind": "us_force_recon_recon_patrol",
+     "position": [
+      1500.0,
+      450.0,
+      0.0
+     ],
+     "hp": 0.0,
+     "memberHp": [
+      100.0,
+      100.0,
+      100.0
+     ],
+     "state": "idle",
+     "engagement": "return_fire_only",
+     "suppression": "none",
+     "goal": null,
+     "smoke": 1.0,
+     "withdrawing": false,
+     "hold": null,
+     "steps": []
+    },
+    {
+     "id": 8.0,
+     "owner": 0.0,
+     "kind": "us_m270_mlrs_m270a2",
+     "position": [
+      1750.0,
+      1450.0,
+      0.0
+     ],
+     "hp": 125.0,
+     "memberHp": [],
+     "state": "idle",
+     "engagement": "return_fire_only",
+     "suppression": "none",
+     "goal": null,
+     "smoke": null,
+     "withdrawing": false,
+     "hold": null,
+     "steps": []
+    }
+   ],
+   "identified": [
+    {
+     "id": 1.0,
+     "kind": "eastern_rifle_squad",
+     "cost": 90.0,
+     "position": [
+      1501.655517578125,
+      150.4250946044922,
+      0.0
+     ],
+     "smoking": false,
+     "building": null
+    },
+    {
+     "id": 2.0,
+     "kind": "eastern_rifle_squad",
+     "cost": 90.0,
+     "position": [
+      950.7177734375,
+      1059.73046875,
+      0.0
+     ],
+     "smoking": false,
+     "building": null
+    },
+    {
+     "id": 3.0,
+     "kind": "eastern_rifle_squad",
+     "cost": 90.0,
+     "position": [
+      299.2987060546875,
+      899.5394897460938,
+      0.0
+     ],
+     "smoking": false,
+     "building": null
+    },
+    {
+     "id": 4.0,
+     "kind": "eastern_ural_4320_general_resupply",
+     "cost": 150.0,
+     "position": [
+      1070.0,
+      1150.0,
+      0.0
+     ],
+     "smoking": false,
+     "building": null
+    }
+   ],
+   "contacts": [
+    {
+     "id": 1.0,
+     "source": "radar",
+     "center": [
+      778.77392578125,
+      127.6689682006836,
+      0.0
+     ],
+     "layer": "ground",
+     "radius": 50.0,
+     "kind": null,
+     "evidenceTick": 95.0
+    }
+   ],
+   "skirmish": {
+    "objectives": [
+     {
+      "captureProgress": 0.0,
+      "capturing": null,
+      "center": [
+       887.75,
+       900.0
+      ],
+      "contested": false,
+      "id": "crossroads",
+      "owner": null,
+      "radiusM": 50.0
+     },
+     {
+      "captureProgress": 0.0,
+      "capturing": null,
+      "center": [
+       794.0,
+       294.0
+      ],
+      "contested": false,
+      "id": "bridge",
+      "owner": null,
+      "radiusM": 50.0
+     },
+     {
+      "captureProgress": 0.0,
+      "capturing": null,
+      "center": [
+       160.0,
+       220.0
+      ],
+      "contested": false,
+      "id": "hill",
+      "owner": null,
+      "radiusM": 50.0
+     }
+    ],
+    "phase": "preparation",
+    "players": [
+     {
+      "cap": 30.0,
+      "controller": "human",
+      "credits": 80.0,
+      "id": "blue-1",
+      "incomePerMinute": 200.0,
+      "index": 0.0,
+      "offered": [
+       {
+        "carrier": null,
+        "kind": "us_army_scouts_light_patrol"
+       },
+       {
+        "carrier": "us_m2_bradley_ifv_m2a4",
+        "kind": "rifle_squad"
+       }
+      ],
+      "pending": [
+       {
+        "arrivalTick": 0.0,
+        "blocked": false,
+        "carrier": "us_m2_bradley_ifv_m2a4",
+        "confirmedTick": 1.0,
+        "destination": [
+         1000.0,
+         1450.0
+        ],
+        "id": 0.0,
+        "kind": "rifle_squad",
+        "owner": 0.0
+       }
+      ],
+      "ready": false,
+      "unitCount": 11.0
+     }
+    ],
+    "preparationRemainingS": 3596.833251953125,
+    "result": null,
+    "scores": [
+     0.0,
+     0.0
+    ]
+   },
+   "notes": [
+    {
+     "player": 0.0,
+     "text": "holding the farm; supply at the crossroads",
+     "tick": 1.0
+    }
+   ]
+  },
+  {
+   "tick": 114.0,
+   "own": [
+    {
+     "id": 0.0,
+     "owner": 0.0,
+     "kind": "rifle_squad",
+     "position": [
+      962.6951293945312,
+      1271.4193115234375,
+      0.0
+     ],
+     "hp": 0.0,
+     "memberHp": [
+      100.0,
+      20.0,
+      100.0,
+      65.0,
+      100.0,
+      100.0,
+      100.0,
+      30.0
+     ],
+     "state": "idle",
+     "engagement": "fire_at_will",
+     "suppression": "none",
+     "goal": null,
+     "smoke": null,
+     "withdrawing": false,
+     "hold": {
+      "host": {
+       "id": 147.0,
+       "kind": "building"
+      },
+      "phase": "entering"
+     },
+     "steps": [
+      {
+       "kind": "garrison",
+       "point": [
+        964.555908203125,
+        1270.0574951171875
+       ],
+       "attackMove": false
+      }
+     ]
+    },
+    {
+     "id": 1.0,
+     "owner": 0.0,
+     "kind": "rifle_squad",
+     "position": [
+      1030.0,
+      1300.0,
+      0.0
+     ],
+     "hp": 0.0,
+     "memberHp": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "state": "idle",
+     "engagement": "fire_at_will",
+     "suppression": "none",
+     "goal": null,
+     "smoke": null,
+     "withdrawing": false,
+     "hold": null,
+     "steps": []
+    },
+    {
+     "id": 2.0,
+     "owner": 0.0,
+     "kind": "us_m2_bradley_ifv_m2a4",
+     "position": [
+      1000.0,
+      1325.0,
+      0.0
+     ],
+     "hp": 90.0,
+     "memberHp": [],
+     "state": "idle",
+     "engagement": "fire_at_will",
+     "suppression": "none",
+     "goal": null,
+     "smoke": 1.0,
+     "withdrawing": false,
+     "hold": null,
+     "steps": []
+    },
+    {
+     "id": 3.0,
+     "owner": 0.0,
+     "kind": "rifle_squad",
+     "position": [
+      1006.362548828125,
+      1332.5426025390625,
+      0.0
+     ],
+     "hp": 0.0,
+     "memberHp": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "state": "moving",
+     "engagement": "fire_at_will",
+     "suppression": "none",
+     "goal": [
+      1000.0,
+      1325.0
+     ],
+     "smoke": null,
+     "withdrawing": false,
+     "hold": null,
+     "steps": [
+      {
+       "kind": "move",
+       "point": [
+        1000.0,
+        1325.0
+       ],
+       "attackMove": false
+      },
+      {
+       "kind": "board",
+       "point": [
+        1000.0,
+        1325.0
+       ],
+       "attackMove": false
+      }
+     ]
+    },
+    {
+     "id": 4.0,
+     "owner": 0.0,
+     "kind": "us_m977_hemtt_general_resupply",
+     "position": [
+      1045.0,
+      1345.0,
+      0.0
+     ],
+     "hp": 60.0,
+     "memberHp": [],
+     "state": "idle",
+     "engagement": "fire_at_will",
+     "suppression": "none",
+     "goal": null,
+     "smoke": null,
+     "withdrawing": false,
+     "hold": null,
+     "steps": []
+    },
+    {
+     "id": 5.0,
+     "owner": 0.0,
+     "kind": "rifle_squad",
+     "position": [
+      300.0,
+      1400.0,
+      0.0
+     ],
+     "hp": 0.0,
+     "memberHp": [
+      100000.0,
+      100000.0,
+      100000.0,
+      100000.0,
+      100000.0,
+      100000.0,
+      100000.0,
+      100000.0
+     ],
+     "state": "idle",
+     "engagement": "return_fire_only",
+     "suppression": "none",
+     "goal": null,
+     "smoke": null,
+     "withdrawing": false,
+     "hold": null,
+     "steps": []
+    },
+    {
+     "id": 6.0,
+     "owner": 0.0,
+     "kind": "us_ea_18g_growler_electronic_warfare_aircraft",
+     "position": [
+      1251.8524169921875,
+      414.8141784667969,
+      250.0
+     ],
+     "hp": 120.0,
+     "memberHp": [],
+     "state": "moving",
+     "engagement": "fire_at_will",
+     "suppression": "none",
+     "goal": null,
+     "smoke": null,
+     "withdrawing": false,
+     "hold": null,
+     "steps": []
+    },
+    {
+     "id": 7.0,
+     "owner": 0.0,
+     "kind": "us_force_recon_recon_patrol",
+     "position": [
+      1500.0,
+      450.0,
+      0.0
+     ],
+     "hp": 0.0,
+     "memberHp": [
+      100.0,
+      100.0,
+      100.0
+     ],
+     "state": "idle",
+     "engagement": "return_fire_only",
+     "suppression": "none",
+     "goal": null,
+     "smoke": 1.0,
+     "withdrawing": false,
+     "hold": null,
+     "steps": []
+    },
+    {
+     "id": 8.0,
+     "owner": 0.0,
+     "kind": "us_m270_mlrs_m270a2",
+     "position": [
+      1750.0,
+      1450.0,
+      0.0
+     ],
+     "hp": 125.0,
+     "memberHp": [],
+     "state": "idle",
+     "engagement": "return_fire_only",
+     "suppression": "none",
+     "goal": null,
+     "smoke": null,
+     "withdrawing": false,
+     "hold": null,
+     "steps": []
+    }
+   ],
+   "identified": [
+    {
+     "id": 1.0,
+     "kind": "eastern_rifle_squad",
+     "cost": 90.0,
+     "position": [
+      1502.3294677734375,
+      150.4641876220703,
+      0.0
+     ],
+     "smoking": false,
+     "building": null
+    },
+    {
+     "id": 2.0,
+     "kind": "eastern_rifle_squad",
+     "cost": 90.0,
+     "position": [
+      950.4071655273438,
+      1059.78271484375,
+      0.0
+     ],
+     "smoking": false,
+     "building": null
+    },
+    {
+     "id": 3.0,
+     "kind": "eastern_rifle_squad",
+     "cost": 90.0,
+     "position": [
+      299.2987060546875,
+      899.5394897460938,
+      0.0
+     ],
+     "smoking": false,
+     "building": null
+    },
+    {
+     "id": 4.0,
+     "kind": "eastern_ural_4320_general_resupply",
+     "cost": 150.0,
+     "position": [
+      1070.0,
+      1150.0,
+      0.0
+     ],
+     "smoking": false,
+     "building": null
+    }
+   ],
+   "contacts": [
+    {
+     "id": 1.0,
+     "source": "radar",
+     "center": [
+      778.77392578125,
+      127.6689682006836,
+      0.0
+     ],
+     "layer": "ground",
+     "radius": 50.0,
+     "kind": null,
+     "evidenceTick": 114.0
+    },
+    {
+     "id": 2.0,
+     "source": "firing",
+     "center": [
+      309.72705078125,
+      705.7511596679688,
+      0.0
+     ],
+     "layer": "ground",
+     "radius": 11.613884925842285,
+     "kind": null,
+     "evidenceTick": 107.0
+    }
+   ],
+   "skirmish": {
+    "objectives": [
+     {
+      "captureProgress": 0.0,
+      "capturing": null,
+      "center": [
+       887.75,
+       900.0
+      ],
+      "contested": false,
+      "id": "crossroads",
+      "owner": null,
+      "radiusM": 50.0
+     },
+     {
+      "captureProgress": 0.0,
+      "capturing": null,
+      "center": [
+       794.0,
+       294.0
+      ],
+      "contested": false,
+      "id": "bridge",
+      "owner": null,
+      "radiusM": 50.0
+     },
+     {
+      "captureProgress": 0.0,
+      "capturing": null,
+      "center": [
+       160.0,
+       220.0
+      ],
+      "contested": false,
+      "id": "hill",
+      "owner": null,
+      "radiusM": 50.0
+     }
+    ],
+    "phase": "preparation",
+    "players": [
+     {
+      "cap": 30.0,
+      "controller": "human",
+      "credits": 80.0,
+      "id": "blue-1",
+      "incomePerMinute": 200.0,
+      "index": 0.0,
+      "offered": [
+       {
+        "carrier": null,
+        "kind": "us_army_scouts_light_patrol"
+       },
+       {
+        "carrier": "us_m2_bradley_ifv_m2a4",
+        "kind": "rifle_squad"
+       }
+      ],
+      "pending": [
+       {
+        "arrivalTick": 0.0,
+        "blocked": false,
+        "carrier": "us_m2_bradley_ifv_m2a4",
+        "confirmedTick": 1.0,
+        "destination": [
+         1000.0,
+         1450.0
+        ],
+        "id": 0.0,
+        "kind": "rifle_squad",
+        "owner": 0.0
+       }
+      ],
+      "ready": false,
+      "unitCount": 11.0
+     }
+    ],
+    "preparationRemainingS": 3596.199951171875,
+    "result": null,
+    "scores": [
+     0.0,
+     0.0
+    ]
+   },
+   "notes": [
+    {
+     "player": 0.0,
+     "text": "holding the farm; supply at the crossroads",
+     "tick": 1.0
+    }
+   ]
+  }
+ ]
+}

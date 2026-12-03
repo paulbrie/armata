@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LayoutDashboard, LogIn, LogOut } from "lucide-react";
+import { Bot, Gamepad2, LayoutDashboard, LogIn, LogOut } from "lucide-react";
 import { useDeepSubject } from "subjecto/react";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -35,6 +35,22 @@ export function HeaderBar({ variant, className }: { variant: HeaderVariant; clas
         Armata
       </Link>
       <nav aria-label="Main" className="ml-auto flex min-w-0 items-center gap-2">
+        <Link
+          href="/play"
+          aria-label={compact ? "Play" : undefined}
+          className={buttonVariants({ variant: "ghost", size: compact ? "icon" : "default" })}
+        >
+          <Gamepad2 aria-hidden />
+          {!compact && "Play"}
+        </Link>
+        <Link
+          href="/agents"
+          aria-label={compact ? "Agents" : undefined}
+          className={buttonVariants({ variant: "ghost", size: compact ? "icon" : "default" })}
+        >
+          <Bot aria-hidden />
+          {!compact && "Agents"}
+        </Link>
         <Link
           href="/dashboard"
           aria-label={compact ? "Dashboard" : undefined}

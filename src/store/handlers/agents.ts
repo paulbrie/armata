@@ -1,0 +1,156 @@
+import { batch } from "subjecto";
+import { $agents, $play } from "@/store/subjects";
+import { ApiError } from "@/services/client/base-api-client";
+import type { AgentFeedResponse } from "@/schemas/api/agents";
+import type { PublicAgent } from "@/schemas/entities/agent";
+import type { GamePage } from "@/store/types";
+
+// Handlers apply an outcome to the store: no I/O, no decisions beyond the mapping itself.
+
+/** The message a failed agents / feed call shows. */
+export function agentsErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "network_error") return "Can't reach the server. Check your connection and try again.";
+    if (error.status === 401) return "Your session expired. Sign in again.";
+    if (error.status === 403 && error.code === "csrf_failed") return "Your session expired. Reload the page and try again.";
+    if (error.status < 500) return error.issues[0]?.message ?? error.message;
+  }
+  return "Something went wrong. Try again.";
+}
+
+// --- $agents -----------------------------------------------------------------------------------
+
+export function handleAgentsLoading(): void {
+  batch(() => {
+    const state = $agents.getValue();
+    state.status = "loading";
+    state.error = null;
+  });
+}
+
+export function handleAgentsLoaded(list: PublicAgent[]): void {
+  batch(() => {
+    const state = $agents.getValue();
+    state.list = list;
+    state.status = "ready";
+    state.error = null;
+  });
+}
+
+export function handleAgentsFailed(error: unknown): void {
+  batch(() => {
+    const state = $agents.getValue();
+    state.status = "error";
+    state.error = agentsErrorMessage(error);
+  });
+}
+
+export function handleAgentFormStarted(): void {
+  batch(() => {
+    const state = $agents.getValue();
+    state.saving = true;
+    state.formError = null;
+  });
+}
+
+export function handleAgentFormFailed(error: unknown): void {
+  batch(() => {
+    const state = $agents.getValue();
+    state.saving = false;
+    state.formError = agentsErrorMessage(error);
+  });
+}
+
+/** A created or changed agent: replaces its row (or adds it), here and in the feed's header. */
+export function handleAgentSaved(agent: PublicAgent): void {
+  batch(() => {
+    const state = $agents.getValue();
+    const index = state.list.findIndex((item) => item.id === agent.id);
+    if (index >= 0) state.list.splice(index, 1, agent);
+    else state.list.push(agent);
+    state.saving = false;
+    state.formError = null;
+    const play = $play.getValue();
+    if (play.agentId === agent.id) play.agent = agent;
+  });
+}
+
+export function handleAgentRemoved(id: string): void {
+  batch(() => {
+    const state = $agents.getValue();
+    const index = state.list.findIndex((item) => item.id === id);
+    if (index >= 0) state.list.splice(index, 1);
+  });
+}
+
+export function handleAgentBusy(id: string, busy: boolean): void {
+  const state = $agents.getValue();
+  const index = state.busyIds.indexOf(id);
+  if (busy && index < 0) state.busyIds.push(id);
+  if (!busy && index >= 0) state.busyIds.splice(index, 1);
+}
+
+export function handleAgentActionFailed(error: unknown): void {
+  $agents.getValue().error = agentsErrorMessage(error);
+}
+
+// --- $play -------------------------------------------------------------------------------------
+
+/** The most decisions the drawer keeps (the oldest go first). */
+export const MAX_FEED_DECISIONS = 300;
+
+export function handleAgentSelected(agentId: string | null): void {
+  batch(() => {
+    const play = $play.getValue();
+    if (play.agentId === agentId) return;
+    play.agentId = agentId;
+    play.agent = $agents.getValue().list.find((agent) => agent.id === agentId) ?? null;
+    play.battle = null;
+    play.decisions = [];
+    play.feedStatus = agentId ? "loading" : "idle";
+    play.feedError = null;
+  });
+}
+
+/**
+ * A feed answer: the agent and its latest battle, and decisions after the last one held (or the last ones).
+ * A different battle than the one shown replaces the list; the same battle appends what's new.
+ */
+export function handleFeedLoaded(feed: AgentFeedResponse): void {
+  batch(() => {
+    const play = $play.getValue();
+    if (play.agentId !== feed.agent.id) return;
+    play.agent = feed.agent;
+    const sameBattle = play.battle !== null && feed.battle !== null && play.battle.id === feed.battle.id;
+    play.battle = feed.battle;
+    if (!sameBattle) {
+      play.decisions = feed.decisions.slice(-MAX_FEED_DECISIONS);
+    } else if (feed.decisions.length) {
+      const known = new Set(play.decisions.map((decision) => decision.id));
+      const fresh = feed.decisions.filter((decision) => !known.has(decision.id));
+      if (fresh.length) {
+        play.decisions.push(...fresh);
+        const excess = play.decisions.length - MAX_FEED_DECISIONS;
+        if (excess > 0) play.decisions.splice(0, excess);
+      }
+    }
+    play.feedStatus = "ready";
+    play.feedError = null;
+  });
+}
+
+export function handleFeedFailed(error: unknown): void {
+  batch(() => {
+    const play = $play.getValue();
+    play.feedStatus = "error";
+    play.feedError = agentsErrorMessage(error);
+  });
+}
+
+export function handleDrawerToggled(open: boolean): void {
+  $play.getValue().drawerOpen = open;
+}
+
+export function handleGamePageChanged(page: GamePage): void {
+  $play.getValue().gamePage = page;
+}

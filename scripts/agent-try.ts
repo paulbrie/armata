@@ -1,0 +1,60 @@
+/**
+ * Asks a commander for one decision on a recorded situation, without the game: for working on the prompt
+ * and seeing what Claude would order. Uses the fixture briefing and a view from the docs' sample stream.
+ *
+ *   npm run agent:try                               Claude CLI, its default model
+ *   npm run agent:try -- --model haiku --view 1     another model, the later view (0: tick 95, 1: tick 114)
+ *   npm run agent:try -- --commander scripted
+ *   npm run agent:try -- --prompt                   print the prompt only
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { env } from "@/lib/env";
+import { BriefingSchema } from "@/schemas/armata/briefing";
+import { PlainViewSchema } from "@/schemas/armata/view";
+import { buildBattleContext, buildSituation } from "@/lib/armata/situation";
+import { decisionMessage, systemPrompt } from "@/lib/armata/commanders/prompt";
+import { ClaudeCliCommander } from "@/lib/armata/commanders/claude-cli";
+import { ScriptedCommander } from "@/lib/armata/commanders/scripted";
+import { emptyMemory } from "@/lib/armata/commanders/types";
+import { labelOrder } from "@/lib/armata/orders";
+import { sampleBriefing } from "@/lib/armata/fixtures/briefing";
+
+const { values } = parseArgs({
+  options: {
+    commander: { type: "string", default: "claude" },
+    model: { type: "string" },
+    view: { type: "string", default: "1" },
+    prompt: { type: "boolean", default: false },
+  },
+});
+
+const fixture = JSON.parse(readFileSync(join(process.cwd(), "src/lib/armata/fixtures/sample-views.json"), "utf8")) as {
+  views: unknown[];
+};
+const context = buildBattleContext(BriefingSchema.parse(sampleBriefing));
+const situation = buildSituation(context, PlainViewSchema.parse(fixture.views[Number(values.view)]));
+const memory = emptyMemory();
+
+if (values.prompt) {
+  console.log(`--- system ---\n${systemPrompt(context, { decisionIntervalS: 15 })}\n\n--- message ---\n${decisionMessage(situation, memory)}`);
+  process.exit(0);
+}
+
+async function main(): Promise<void> {
+  const commander =
+    values.commander === "scripted"
+      ? new ScriptedCommander()
+      : new ClaudeCliCommander({ bin: env.CLAUDE_BIN, model: values.model ?? null, decisionIntervalS: 15 });
+  const started = Date.now();
+  const decision = await commander.decide({ context, situation, memory });
+  console.log(`${commander.kind}${commander.model ? ` (${commander.model})` : ""}, ${((Date.now() - started) / 1000).toFixed(1)} s`);
+  console.log(`\nRATIONALE: ${decision.rationale}\n\nPLAN: ${decision.plan}\n\nORDERS:`);
+  for (const order of decision.orders) console.log(`- ${labelOrder(order, context)}   ${JSON.stringify(order)}`);
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+});

@@ -12,6 +12,14 @@ describe("parseEnv", () => {
     expect(env).toMatchObject({ NODE_ENV: "development", SESSION_TTL_HOURS: 168, LOG_LEVEL: "info" });
     expect(env.CRON_SECRET).toBeUndefined();
     expect(env.COOKIE_SECURE).toBeUndefined();
+    expect(env.ARMATA_LOBBY_URL).toBe("https://battle-lobby--armata.public.bento.ing");
+    expect(env.ARMATA_SITE_URL).toBe("https://www.armata.game");
+    expect(env.CLAUDE_BIN).toBe("claude");
+  });
+
+  it("requires the Armata URLs to be http(s)", () => {
+    expect(() => parseEnv({ ...valid, ARMATA_LOBBY_URL: "ftp://lobby" })).toThrow(/ARMATA_LOBBY_URL/);
+    expect(parseEnv({ ...valid, ARMATA_LOBBY_URL: "http://127.0.0.1:8787" }).ARMATA_LOBBY_URL).toBe("http://127.0.0.1:8787");
   });
 
   it("requires DATABASE_URL to be a postgres URL", () => {

@@ -16,6 +16,9 @@ version: `node_modules/next/dist/docs/` (see AGENTS.md; APIs differ from older N
 | `npm run test:e2e` | Playwright smoke (starts `npm run dev` unless one is running; needs the DB) |
 | `npm run db:generate` | after editing `src/lib/db/schema.ts`: writes the next numbered SQL migration — commit it |
 | `npm run user:create -- --email a@b.c --password '…' [--role admin] [--reset]` | create a user / reset a password |
+| `npm run armata:fetch [-- --sample]` | download Armata's stream decoder into `vendor/armata-client/` (gitignored) |
+| `npm run agent [-- --agent <id>]` | the agent worker: plays enabled Armata AIs with their commander, records decisions |
+| `npm run agent:host -- --agent <id>` · `npm run agent:try` | host a room vs the built-in AI · one decision on a fixture |
 
 Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lint).
 
@@ -89,3 +92,14 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
   (with Cache Components any `cookies()` read must be behind Suspense).
 - CI (`.github/workflows/ci.yml`; this folder is its own git repository) uses a Postgres service
   because `build` migrates first. E2E isn't in CI (the recipe's CI list stops at build).
+
+## Armata agents (`knowledge/armata.md`)
+
+- The game is a third party (armata.game): its AI API is read from its developer docs; its decoder is fetched,
+  never committed, and only the worker loads it (`src/lib/armata/decoder.ts`). `src/schemas/armata/` holds the
+  wire shapes (a fifth schemas folder: external contract, not ours).
+- `src/lib/armata/*` has no DB access: the worker (`scripts/agent-worker.ts`) injects a recorder built on
+  `agentsService`/`battlesService`. The commander is behind `Commander` (Claude CLI, scripted; tiny nets next).
+- The worker shells out to `claude -p` per decision (no tools, no MCP, no settings, no session); keep the
+  decision schema free of `z.tuple` (the CLI's JSON Schema has no `prefixItems`).
+- Every decision row (situation → orders → outcomes) is training data: change `Situation` deliberately.

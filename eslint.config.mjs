@@ -22,6 +22,8 @@ const eslintConfig = defineConfig([
     "coverage/**",
     "test-results/**",
     "playwright-report/**",
+    // Armata's reference decoder (npm run armata:fetch), not ours
+    "vendor/**",
   ]),
 ]);
 

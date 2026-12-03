@@ -15,6 +15,13 @@
       "when": 1796324077855,
       "tag": "0001_google_sign_in",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796324369833,
+      "tag": "0002_hesitant_kang",
+      "breakpoints": true
     }
   ]
 }

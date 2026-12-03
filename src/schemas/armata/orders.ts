@@ -1,0 +1,104 @@
+import { z } from "zod";
+
+/**
+ * Armata's orders, as the battle server's `POST /battles/:id/up` takes them (developer docs, "API reference →
+ * Orders"). `CommanderOrderSchema` is the subset a commander (Claude, the scripted baseline, later a tiny net)
+ * may give: no `gesture` (the agent adds it) and only the orders a commander plays with. Ids are JSON integers:
+ * the server refuses a whole batch `invalid` on `37.0`.
+ */
+
+// fixed-length arrays rather than z.tuple: the structured-output JSON Schema (claude --json-schema) has no prefixItems
+export const PointSchema = z
+  .array(z.number().finite())
+  .length(2)
+  .transform((point) => point as [number, number]);
+export type Point = z.output<typeof PointSchema>;
+
+const IdSchema = z.number().int().nonnegative();
+const UnitsSchema = z.array(IdSchema).min(1).max(40).describe("ids of your own units (the `id`s in `own`)");
+
+export const RoutePolicySchema = z.enum(["shortest", "fastest"]);
+export const EngagementSchema = z.enum(["fire_at_will", "return_fire_only"]);
+
+export const TargetRefSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("identified"), id: IdSchema.describe("an identified enemy's id") }),
+  z.object({ kind: z.literal("contact"), id: IdSchema.describe("a contact's id: fire at the area it marks") }),
+  z.object({
+    kind: z.literal("ground"),
+    point: z
+      .array(z.number().finite())
+      .length(3)
+      .transform((point) => point as [number, number, number])
+      .describe("[x, y, z]: area fire"),
+  }),
+]);
+
+export const CommanderOrderSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("confirm_purchase"),
+    variant: z.string().min(1).describe("a shop unit's key"),
+    carrier: z.string().min(1).nullable().optional().describe("a carrier's key, to buy a squad aboard it"),
+    destination: PointSchema.describe("where the purchase heads once it arrives"),
+  }),
+  z.object({ kind: z.literal("ready").describe("end your preparation") }),
+  z.object({
+    kind: z.literal("move"),
+    units: UnitsSchema,
+    goal: PointSchema,
+    route: RoutePolicySchema.optional().describe("fastest (roads, default) or shortest"),
+    facing: z.number().finite().nullable().optional().describe("bearing in radians once there"),
+  }),
+  z.object({ kind: z.literal("attack_move"), units: UnitsSchema, goal: PointSchema }),
+  z.object({ kind: z.literal("attack"), units: UnitsSchema, target: TargetRefSchema }),
+  z.object({ kind: z.literal("patrol"), units: UnitsSchema, goal: PointSchema }),
+  z.object({ kind: z.literal("stop"), units: UnitsSchema }),
+  z.object({ kind: z.literal("set_engagement"), units: UnitsSchema, policy: EngagementSchema }),
+  z.object({ kind: z.literal("set_deployment"), units: UnitsSchema, deployed: z.boolean() }),
+  z.object({ kind: z.literal("occupy_building"), units: UnitsSchema, building: IdSchema }),
+  z.object({ kind: z.literal("exit_building"), units: UnitsSchema }),
+  z.object({ kind: z.literal("board"), units: UnitsSchema, carrier: IdSchema }),
+  z.object({ kind: z.literal("unload"), units: UnitsSchema, goal: PointSchema.nullable().optional() }),
+  z.object({ kind: z.literal("pop_smoke"), units: UnitsSchema }),
+  z.object({ kind: z.literal("refund"), units: UnitsSchema }),
+  z.object({ kind: z.literal("cancel_pending"), purchase: IdSchema }),
+  z.object({ kind: z.literal("note"), text: z.string().max(400) }),
+]);
+export type CommanderOrder = z.output<typeof CommanderOrderSchema>;
+export type CommanderOrderKind = CommanderOrder["kind"];
+
+/** What a commander answers each time it is asked. */
+export const CommanderDecisionSchema = z.object({
+  plan: z.string().max(1200).describe("your standing plan, handed back to you next time: keep it short"),
+  rationale: z.string().max(1200).describe("why these orders now, for the people watching"),
+  orders: z.array(CommanderOrderSchema).max(30),
+});
+export type CommanderDecision = z.output<typeof CommanderDecisionSchema>;
+
+/** An order as sent: the commander's, with the gesture token and defaults the wire wants. */
+export type WireOrder = Record<string, unknown> & { kind: CommanderOrderKind };
+
+export const OrderBatchSchema = z.object({
+  seq: z.number().int().positive(),
+  items: z.array(z.object({ id: IdSchema, order: z.record(z.string(), z.unknown()), queued: z.boolean() })),
+});
+export type OrderBatch = z.output<typeof OrderBatchSchema>;
+
+// --- what comes back -----------------------------------------------------------------------------
+
+export const OrderErrorSchema = z.looseObject({ reason: z.string() });
+export type OrderError = z.output<typeof OrderErrorSchema>;
+
+export const CommandAckSchema = z.looseObject({
+  seq: z.number().optional(),
+  applied_tick: z.number().optional(),
+  error: OrderErrorSchema.nullable(),
+  refused: z.array(z.object({ unit: z.number(), reason: OrderErrorSchema })).default([]),
+});
+export type CommandAck = z.output<typeof CommandAckSchema>;
+
+/** One ack per order, or the whole batch refused (`rate`, `invalid`, `sequence`, `not_seated`, `unavailable`). */
+export const BatchReplySchema = z.union([
+  z.object({ seq: z.number(), results: z.array(z.object({ id: z.number(), ack: CommandAckSchema })) }),
+  z.object({ seq: z.number().optional(), refused: z.string() }),
+]);
+export type BatchReply = z.output<typeof BatchReplySchema>;

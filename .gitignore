@@ -46,3 +46,6 @@ next-env.d.ts
 /playwright-report/
 /blob-report/
 /playwright/.cache/
+
+# Armata's reference decoder, fetched from the game by `npm run armata:fetch` (always the live game's version)
+/vendor/armata-client/

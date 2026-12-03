@@ -1,0 +1,104 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { $agents, $play, initialAgentsState, initialPlayState } from "@/store/subjects";
+import { changeAgent, connectAgent, loadAgents, removeAgent } from "@/store/actions/agents";
+import { refreshFeed, selectAgent, startPlay, stopFeed } from "@/store/actions/play";
+import { agentsApiClient } from "@/services/client/agents-api-client";
+import { ApiError } from "@/services/client/base-api-client";
+import { agent, battle, decision } from "@/test/agents";
+
+const B1 = "11111111-1111-4111-8111-111111111111";
+const OTHER = "7f1c2b3a-6a4e-4a8e-9d3b-0b2a4c5d6e7f";
+
+describe("agents actions", () => {
+  beforeEach(() => {
+    $agents.next(initialAgentsState());
+    $play.next(initialPlayState());
+  });
+
+  it("loads the list", async () => {
+    vi.spyOn(agentsApiClient, "list").mockResolvedValue({ agents: [agent()] });
+    await loadAgents();
+    expect($agents.getValue()).toMatchObject({ status: "ready", list: [{ name: "Claude" }] });
+  });
+
+  it("connects an AI, or keeps the form's error", async () => {
+    vi.spyOn(agentsApiClient, "create").mockResolvedValueOnce({ agent: agent() });
+    await expect(connectAgent({ name: "Claude", credential: "0123456789abcdef0123456789abcdef" })).resolves.toBe(true);
+    expect($agents.getValue()).toMatchObject({ saving: false, list: [{ name: "Claude" }] });
+
+    vi.spyOn(agentsApiClient, "create").mockRejectedValueOnce(new ApiError("This AI is already connected", 409, "conflict"));
+    await expect(connectAgent({ name: "Claude", credential: "0123456789abcdef0123456789abcdef" })).resolves.toBe(false);
+    expect($agents.getValue().formError).toBe("This AI is already connected");
+  });
+
+  it("changes and removes agents, one change at a time per agent", async () => {
+    $agents.getValue().list = [agent()];
+    let resolve: () => void = () => {};
+    const update = vi
+      .spyOn(agentsApiClient, "update")
+      .mockImplementation(() => new Promise((done) => (resolve = () => done({ agent: agent({ enabled: false }) }))));
+    const first = changeAgent(agent().id, { enabled: false });
+    expect($agents.getValue().busyIds).toEqual([agent().id]);
+    await changeAgent(agent().id, { enabled: false });
+    resolve();
+    await first;
+    expect(update).toHaveBeenCalledTimes(1);
+    expect($agents.getValue()).toMatchObject({ busyIds: [], list: [{ enabled: false }] });
+
+    vi.spyOn(agentsApiClient, "remove").mockResolvedValue({ ok: true });
+    await removeAgent(agent().id);
+    expect($agents.getValue().list).toEqual([]);
+  });
+});
+
+describe("play actions", () => {
+  beforeEach(() => {
+    $agents.next(initialAgentsState());
+    $play.next(initialPlayState());
+  });
+  afterEach(() => stopFeed());
+
+  it("opens on the first agent and loads its feed, then asks only for what's new", async () => {
+    vi.spyOn(agentsApiClient, "list").mockResolvedValue({ agents: [agent(), agent({ id: OTHER, name: "Other" })] });
+    const feed = vi
+      .spyOn(agentsApiClient, "feed")
+      .mockResolvedValueOnce({ agent: agent(), battle: battle(B1), decisions: [decision(1, B1), decision(2, B1)] })
+      .mockResolvedValueOnce({ agent: agent(), battle: battle(B1), decisions: [decision(3, B1)] });
+    await startPlay();
+    expect($play.getValue()).toMatchObject({ agentId: agent().id, feedStatus: "ready" });
+    expect(feed).toHaveBeenLastCalledWith(agent().id, null);
+    await refreshFeed();
+    expect(feed).toHaveBeenLastCalledWith(agent().id, 2);
+    expect($play.getValue().decisions.map((item) => item.id)).toEqual([1, 2, 3]);
+  });
+
+  it("switches agents", async () => {
+    $agents.getValue().list = [agent(), agent({ id: OTHER, name: "Other" })];
+    const feed = vi.spyOn(agentsApiClient, "feed").mockResolvedValue({ agent: agent({ id: OTHER, name: "Other" }), battle: null, decisions: [] });
+    selectAgent(OTHER);
+    await vi.waitFor(() => expect($play.getValue().feedStatus).toBe("ready"));
+    expect(feed).toHaveBeenCalledWith(OTHER, null);
+    expect($play.getValue().agent?.name).toBe("Other");
+  });
+
+  it("sends an expired session to log in, and moves on from a disconnected agent", async () => {
+    $agents.getValue().list = [agent()];
+    $play.getValue().agentId = agent().id;
+    vi.spyOn(agentsApiClient, "feed").mockRejectedValueOnce(new ApiError("Not signed in", 401, "unauthorized"));
+    const navigate = vi.fn();
+    await refreshFeed({ navigate });
+    expect(navigate).toHaveBeenCalledWith("/login?next=%2Fplay");
+
+    vi.spyOn(agentsApiClient, "feed").mockRejectedValueOnce(new ApiError("Agent not found", 404, "not_found"));
+    vi.spyOn(agentsApiClient, "list").mockResolvedValue({ agents: [] });
+    await refreshFeed();
+    expect($play.getValue()).toMatchObject({ agentId: null, feedStatus: "idle" });
+  });
+
+  it("shows a feed error to retry", async () => {
+    $play.getValue().agentId = agent().id;
+    vi.spyOn(agentsApiClient, "feed").mockRejectedValueOnce(new ApiError("x", 0, "network_error"));
+    await refreshFeed();
+    expect($play.getValue()).toMatchObject({ feedStatus: "error", feedError: expect.stringMatching(/reach the server/) });
+  });
+});

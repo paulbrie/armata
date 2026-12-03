@@ -1,0 +1,138 @@
+import "server-only";
+import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { agents, type AgentRow } from "@/lib/db/schema";
+import { isUniqueViolation } from "@/lib/db/errors";
+import { withAuditLog } from "@/lib/audit";
+import { ConflictError, NotFoundError } from "@/lib/errors";
+import type { SessionClaims } from "@/schemas/common/auth";
+import {
+  CreateAgentInputSchema,
+  PublicAgentSchema,
+  UpdateAgentInputSchema,
+  type AgentStatus,
+  type CreateAgentInput,
+  type PublicAgent,
+  type UpdateAgentInput,
+} from "@/schemas/entities/agent";
+
+/**
+ * Agents: the Armata AIs people connect (by the credential the game's Developer page made). Owners see and
+ * change their own; admins see all. The credential never leaves the server (`credentialHint` instead).
+ */
+
+type Viewer = Pick<SessionClaims, "sub" | "role">;
+
+export function toPublicAgent(row: AgentRow): PublicAgent {
+  return PublicAgentSchema.parse({
+    id: row.id,
+    name: row.name,
+    commander: row.commander,
+    model: row.model,
+    decisionIntervalS: row.decisionIntervalS,
+    enabled: row.enabled,
+    status: row.status,
+    statusDetail: row.statusDetail,
+    room: row.room,
+    credentialHint: row.credential.slice(-4),
+    lastSeenAt: row.lastSeenAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  });
+}
+
+const visibleTo = (viewer: Viewer) => (viewer.role === "admin" ? undefined : eq(agents.ownerId, viewer.sub));
+
+export async function listAgents(viewer: Viewer): Promise<PublicAgent[]> {
+  const rows = await db.select().from(agents).where(visibleTo(viewer)).orderBy(asc(agents.createdAt));
+  return rows.map(toPublicAgent);
+}
+
+/** The agent, if the viewer may see it; a 404 otherwise (whether or not it exists). */
+export async function getAgentRow(viewer: Viewer, id: string): Promise<AgentRow> {
+  const [row] = await db
+    .select()
+    .from(agents)
+    .where(and(eq(agents.id, id), visibleTo(viewer)))
+    .limit(1);
+  if (!row) throw new NotFoundError("Agent not found");
+  return row;
+}
+
+export const createAgent = withAuditLog(
+  "agent.create",
+  async (viewer: Viewer, input: CreateAgentInput): Promise<PublicAgent> => {
+    const { name, credential, commander, model, decisionIntervalS } = CreateAgentInputSchema.parse(input);
+    try {
+      const [row] = await db
+        .insert(agents)
+        .values({ ownerId: viewer.sub, name, credential, commander, model: model || null, decisionIntervalS })
+        .returning();
+      return toPublicAgent(row);
+    } catch (error) {
+      if (isUniqueViolation(error, "agents_credential_unique")) throw new ConflictError("This AI is already connected");
+      throw error;
+    }
+  },
+  { describe: ([viewer, input], agent) => ({ userId: viewer.sub, commander: input.commander ?? "claude", agentId: agent?.id }) },
+);
+
+export const updateAgent = withAuditLog(
+  "agent.update",
+  async (viewer: Viewer, id: string, input: UpdateAgentInput): Promise<PublicAgent> => {
+    const patch = UpdateAgentInputSchema.parse(input);
+    await getAgentRow(viewer, id);
+    const [row] = await db
+      .update(agents)
+      .set({ ...patch, ...(patch.model !== undefined ? { model: patch.model || null } : {}) })
+      .where(eq(agents.id, id))
+      .returning();
+    return toPublicAgent(row);
+  },
+  { describe: ([viewer, id, input]) => ({ userId: viewer.sub, agentId: id, fields: Object.keys(input) }) },
+);
+
+export const deleteAgent = withAuditLog(
+  "agent.delete",
+  async (viewer: Viewer, id: string): Promise<void> => {
+    await getAgentRow(viewer, id);
+    await db.delete(agents).where(eq(agents.id, id));
+  },
+  { describe: ([viewer, id]) => ({ userId: viewer.sub, agentId: id }) },
+);
+
+// --- for the agent worker (scripts/agent-worker.ts) ------------------------------------------------
+
+/** Every enabled agent, credential included: only the worker calls this. */
+export async function listRunnableAgents(): Promise<AgentRow[]> {
+  return db.select().from(agents).where(eq(agents.enabled, true)).orderBy(asc(agents.createdAt));
+}
+
+/** The worker's report of where an agent is; bumps lastSeenAt. Not audited: it's the worker's heartbeat. */
+export async function setAgentStatus(
+  id: string,
+  update: { status: AgentStatus; detail: string | null; room: string | null },
+): Promise<void> {
+  // status writes must not bump updatedAt: the worker restarts an agent whose settings changed (updatedAt)
+  await db
+    .update(agents)
+    .set({ status: update.status, statusDetail: update.detail, room: update.room, lastSeenAt: new Date(), updatedAt: sql`${agents.updatedAt}` })
+    .where(eq(agents.id, id));
+}
+
+/** Marks the agents the worker is running as alive. */
+export async function touchAgents(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await db
+    .update(agents)
+    .set({ lastSeenAt: new Date(), updatedAt: sql`${agents.updatedAt}` })
+    .where(inArray(agents.id, ids));
+}
+
+/** On worker start and stop: nothing it isn't running is online. */
+export async function markAgentsOffline(exceptIds: string[] = []): Promise<void> {
+  await db
+    .update(agents)
+    .set({ status: "offline", statusDetail: null, room: null, updatedAt: sql`${agents.updatedAt}` })
+    .where(exceptIds.length ? notInArray(agents.id, exceptIds) : undefined);
+}

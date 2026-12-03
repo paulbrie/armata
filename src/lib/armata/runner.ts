@@ -1,0 +1,328 @@
+import type { Logger } from "pino";
+import { SUPPORTED_API, type Briefing } from "@/schemas/armata/briefing";
+import { BattleStatusSchema, StreamOpenSchema, type Ticket } from "@/schemas/armata/lobby";
+import type { CommanderDecision, CommanderOrder, WireOrder } from "@/schemas/armata/orders";
+import { PlainViewSchema, type PlainView } from "@/schemas/armata/view";
+import type { AgentStatus, BattleStatus, Commander as CommanderKind, DecisionSnapshot, OrderOutcome } from "@/schemas/entities/agent";
+import { BattleConnection, type SendResult } from "@/lib/armata/battle";
+import type { ViewDecoder } from "@/lib/armata/decoder";
+import { seatUpdates, takeSeat } from "@/lib/armata/lobby";
+import { orderOutcomes, toWireOrders } from "@/lib/armata/orders";
+import { buildBattleContext, buildSituation, snapshotOf, type BattleContext, type Situation } from "@/lib/armata/situation";
+import { ArmataHttpError, publicationTick, publicationWords, recordJson, type Fetcher } from "@/lib/armata/stream";
+import { emptyMemory, type Commander, type CommanderMemory } from "@/lib/armata/commanders/types";
+
+/**
+ * One AI seat, played end to end (developer docs, "A whole session"): wait on the seat stream, take the seat
+ * in the room that names it, read the briefing, decode every record of the battle stream, and every
+ * `decisionIntervalMs` (and at once when the phase changes) ask the commander for orders, send them, and
+ * record what happened. Decisions run beside the stream: a slow commander never stalls the decoding.
+ */
+
+export interface DecisionRecord {
+  tick: number;
+  timeS: number;
+  phase: string;
+  commander: CommanderKind;
+  model: string | null;
+  situation: Situation;
+  snapshot: DecisionSnapshot;
+  plan: string;
+  rationale: string;
+  orders: WireOrder[];
+  outcomes: OrderOutcome[];
+  error: string | null;
+  durationMs: number;
+}
+
+export interface BattleOutcome {
+  status: BattleStatus;
+  result: string | null;
+  scores: { us: number; them: number } | null;
+}
+
+/** Where the runner reports to (the worker writes it to the database). */
+export interface AgentRecorder {
+  status(update: { status: AgentStatus; detail: string | null; room: string | null }): Promise<void>;
+  battleStarted(info: { room: string; ticket: Ticket; briefing: Briefing; context: BattleContext }): Promise<string>;
+  decision(battleId: string, record: DecisionRecord): Promise<void>;
+  battleEnded(battleId: string, outcome: BattleOutcome): Promise<void>;
+}
+
+export interface AgentRunnerOptions {
+  lobby: string;
+  credential: string;
+  commander: Commander;
+  recorder: AgentRecorder;
+  decoderFactory: () => ViewDecoder;
+  decisionIntervalMs: number;
+  log: Logger;
+  signal: AbortSignal;
+  fetcher?: Fetcher;
+  /** wait before reopening a dropped lobby or battle stream */
+  retryDelayMs?: number;
+  /** a battle stream silent this long is dead: reopen it (it sends a record every tick) */
+  stallMs?: number;
+  /** a battle unreachable this long is over for us (its server went away without an end record) */
+  giveUpMs?: number;
+}
+
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal?.aborted) return resolve();
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true });
+  });
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Runs until the signal aborts: waits to be seated, plays each room that seats it, waits again. */
+export async function runAgent(options: AgentRunnerOptions): Promise<void> {
+  const { recorder, log, signal } = options;
+  const retryDelayMs = options.retryDelayMs ?? 3000;
+  while (!signal.aborted) {
+    try {
+      await recorder.status({ status: "waiting", detail: "Waiting to be seated in a room", room: null });
+      for await (const room of seatUpdates({ lobby: options.lobby, credential: options.credential, signal, fetcher: options.fetcher })) {
+        if (room === null) {
+          await recorder.status({ status: "waiting", detail: "Waiting to be seated in a room", room: null });
+          continue;
+        }
+        log.info({ room }, "seated");
+        await recorder.status({ status: "seated", detail: `Seated in room ${room}: readying`, room });
+        try {
+          await playRoom({ ...options, room });
+          // the seat stream speaks again when the seat changes (the room ends, or another seats it)
+          await recorder.status({ status: "seated", detail: `Battle over in room ${room}`, room });
+        } catch (error) {
+          if (signal.aborted) break;
+          log.warn({ room, err: message(error) }, "the room went without a battle");
+          await recorder.status({ status: "error", detail: `Room ${room}: ${message(error)}`, room });
+          // ask again where this AI sits now
+          break;
+        }
+      }
+    } catch (error) {
+      if (signal.aborted) break;
+      log.warn({ err: message(error) }, "lobby unreachable");
+      await recorder.status({ status: "error", detail: `Lobby unreachable: ${message(error)}`, room: null }).catch(() => {});
+    }
+    await sleep(retryDelayMs, signal);
+  }
+  await recorder.status({ status: "offline", detail: null, room: null }).catch(() => {});
+}
+
+async function playRoom(options: AgentRunnerOptions & { room: string }): Promise<void> {
+  const { recorder, log, signal } = options;
+  const ticket = await takeSeat({ lobby: options.lobby, credential: options.credential, room: options.room, signal, fetcher: options.fetcher });
+  const battle = new BattleConnection(ticket, options.credential, options.fetcher);
+  const briefing = await battle.briefing();
+  if (briefing.api !== SUPPORTED_API) {
+    // docs, "Versioning": an old bot should stop rather than guess
+    throw new Error(`the battle speaks api ${briefing.api}; this agent knows ${SUPPORTED_API} (update the agent and run npm run armata:fetch)`);
+  }
+  const context = buildBattleContext(briefing);
+  const battleId = await recorder.battleStarted({ room: options.room, ticket, briefing, context });
+  log.info({ room: options.room, battle: ticket.battle, player: ticket.player }, "battle started");
+  await recorder.status({ status: "playing", detail: `Playing ${context.me.side} in room ${options.room}`, room: options.room });
+  const outcome = await playBattle({ ...options, battle, context, battleId });
+  await recorder.battleEnded(battleId, outcome);
+  log.info({ room: options.room, ...outcome }, "battle over");
+}
+
+interface BattlePlay extends AgentRunnerOptions {
+  battle: BattleConnection;
+  context: BattleContext;
+  battleId: string;
+}
+
+async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
+  const { battle, context, signal, log } = play;
+  const decoder = play.decoderFactory();
+  const memory: CommanderMemory = emptyMemory();
+  const ticksPerSecond = Math.max(1, Math.round(context.tickHz));
+
+  let after: number | null = null;
+  let opened = false;
+  let ended: BattleStatus | null = null;
+  let deciding: Promise<void> | null = null;
+  let lastDecisionAt = 0;
+  let lastPhase: string | null = null;
+  let gesture = 0;
+  const preparation = { decisions: 0, readySent: false };
+
+  const readView = (): PlainView | null => {
+    const parsed = PlainViewSchema.safeParse(decoder.plainView());
+    if (!parsed.success) {
+      log.warn({ issue: parsed.error.issues[0] }, "the view doesn't read as expected");
+      return null;
+    }
+    return parsed.data;
+  };
+
+  const decide = async (view: PlainView): Promise<void> => {
+    const started = Date.now();
+    const situation = buildSituation(context, view);
+    let decision: CommanderDecision | null = null;
+    let error: string | null = null;
+    try {
+      decision = await play.commander.decide({ context, situation, memory }, signal);
+    } catch (failure) {
+      error = `The commander failed: ${message(failure)}`;
+    }
+    const orders: CommanderOrder[] = [...(decision?.orders ?? [])];
+    // the agent readies after the first purchases (or on its second look), so preparation never stalls on it
+    if (situation.phase === "preparation" && !preparation.readySent) {
+      const buys = orders.some((order) => order.kind === "confirm_purchase");
+      if ((buys || preparation.decisions >= 1) && !orders.some((order) => order.kind === "ready")) orders.push({ kind: "ready" });
+      preparation.decisions += 1;
+    }
+    if (orders.some((order) => order.kind === "ready")) preparation.readySent = true;
+
+    const wire = toWireOrders(orders, ++gesture);
+    let result: SendResult | null = null;
+    if (wire.length && !signal.aborted) {
+      try {
+        result = await battle.send(wire, { perSecond: context.rules.ordersPerS, signal });
+      } catch (failure) {
+        error = [error, `Sending failed: ${message(failure)}`].filter(Boolean).join(" ");
+      }
+    }
+    const outcomes = orderOutcomes(orders, result, context);
+    if (decision) memory.plan = decision.plan;
+    memory.recent = [
+      ...memory.recent,
+      {
+        timeS: situation.timeS,
+        orders: outcomes.map((outcome) => outcome.label),
+        problems: outcomes.flatMap((outcome) => [
+          ...(outcome.status === "admitted" ? [] : [`${outcome.label}: ${outcome.error}`]),
+          ...outcome.refusedUnits.map((unit) => `${outcome.label}: unit ${unit}`),
+        ]),
+      },
+    ].slice(-3);
+
+    const record: DecisionRecord = {
+      tick: situation.tick,
+      timeS: situation.timeS,
+      phase: situation.phase,
+      commander: play.commander.kind,
+      model: play.commander.model,
+      situation,
+      snapshot: snapshotOf(situation),
+      plan: decision?.plan ?? memory.plan ?? "",
+      rationale: decision?.rationale ?? "",
+      orders: wire,
+      outcomes,
+      error,
+      durationMs: Date.now() - started,
+    };
+    await play.recorder.decision(play.battleId, record).catch((failure) => log.error({ err: message(failure) }, "could not record a decision"));
+    log.info(
+      { tick: record.tick, orders: outcomes.length, admitted: outcomes.filter((o) => o.status === "admitted").length, error, ms: record.durationMs },
+      "decided",
+    );
+  };
+
+  const stallMs = play.stallMs ?? 20_000;
+  const giveUpMs = play.giveUpMs ?? 90_000;
+  let lastRecordAt = Date.now();
+  let outageSince: number | null = null;
+
+  while (!signal.aborted && ended === null) {
+    // a stream that goes silent is aborted and reopened from the last record handled
+    const stream = new AbortController();
+    const watchdog = setInterval(() => {
+      if (Date.now() - lastRecordAt > stallMs) stream.abort();
+    }, Math.min(1000, stallMs));
+    try {
+      for await (const record of battle.stream({ after, signal: AbortSignal.any([signal, stream.signal]) })) {
+        lastRecordAt = Date.now();
+        outageSince = null;
+        if (record.kind === "end") {
+          ended = "finished";
+          break;
+        }
+        if (record.kind === "status") {
+          const { status } = recordJson(record, BattleStatusSchema);
+          if (status === "finished" || status === "failed") {
+            ended = status;
+            break;
+          }
+          continue;
+        }
+        if (record.kind === "open") {
+          const open = recordJson(record, StreamOpenSchema);
+          if (open.resume === "keyframe" || !opened) {
+            if (!open.layout) throw new Error("the stream opened without a layout");
+            decoder.open(open.layout);
+            opened = true;
+          }
+          continue;
+        }
+        // chat, unknown kinds: pass over them, counting their id as handled
+        if (record.kind !== "publication" || !opened) {
+          after = record.id;
+          continue;
+        }
+        let fresh: boolean;
+        try {
+          fresh = decoder.decode(publicationWords(record));
+        } catch {
+          // a record that doesn't follow the last (one was lost): start again from a keyframe
+          after = null;
+          opened = false;
+          break;
+        }
+        after = record.id;
+        if (!fresh || deciding) continue;
+
+        const tick = publicationTick(record);
+        const due = Date.now() - lastDecisionAt >= play.decisionIntervalMs;
+        const phaseCheck = tick % ticksPerSecond === 0;
+        if (!due && !phaseCheck) continue;
+        const view = readView();
+        if (!view) continue;
+        const phase = view.skirmish?.phase ?? null;
+        const phaseChanged = phase !== lastPhase;
+        lastPhase = phase;
+        if (!due && !phaseChanged) continue;
+        if (phase === "finished") continue;
+
+        deciding = decide(view).finally(() => {
+          deciding = null;
+          lastDecisionAt = Date.now();
+        });
+      }
+    } catch (error) {
+      if (signal.aborted) break;
+      // docs, "Requests": 404 no such battle, 410 a battle that has ended
+      if (error instanceof ArmataHttpError && (error.status === 404 || error.status === 410)) {
+        log.info({ status: error.status }, "the battle is gone");
+        ended = error.status === 410 ? "finished" : "abandoned";
+        break;
+      }
+      log.warn({ err: stream.signal.aborted ? `silent for ${Math.round(stallMs / 1000)} s` : message(error) }, "battle stream dropped; reopening");
+    } finally {
+      clearInterval(watchdog);
+    }
+    if (ended !== null || signal.aborted) break;
+    outageSince ??= Date.now();
+    if (Date.now() - outageSince > giveUpMs) {
+      log.warn("the battle has been unreachable too long; leaving it");
+      ended = "abandoned";
+      break;
+    }
+    await sleep(play.retryDelayMs ?? 1000, signal);
+    lastRecordAt = Date.now();
+  }
+
+  if (deciding) await Promise.race([deciding, sleep(5000)]);
+  const final = opened ? readView() : null;
+  const situation = final ? buildSituation(context, final) : null;
+  return {
+    status: ended ?? "abandoned",
+    result: situation?.result ?? null,
+    scores: situation?.scores ?? null,
+  };
+}
