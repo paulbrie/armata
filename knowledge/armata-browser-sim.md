@@ -3,8 +3,9 @@
 Question: can the game's simulation be taken from the files the site downloads, and used to train tiny
 networks in the browser? **Short answer: technically yes. The site ships the whole battle engine and the
 built-in AI as one self-contained WebAssembly module. But it is an internal, undocumented interface, and the
-documented route for training is the `armata` command line (#400).** Done by reading the files only. Running
-the module was not allowed in this session (see "Not verified yet").
+documented route for training is the `armata` command line (#400).** Done by reading the files; the costs are
+inferred from #400's runs of the command line, the same engine. Running the module itself was not allowed in
+this session.
 
 ## What the site ships
 
@@ -86,19 +87,55 @@ possible home for training as well, but a page of our own is simpler.
   building on it.
 - **Size.** 12.3 MB per worker load (cached after the first), and the scenario is ~3.5 MB of JSON per battle.
 
-## Not verified yet
+## Costs, inferred from the command line (#400)
 
-Loading and stepping the module (in Node or a browser) was blocked in this session by the permission check
-on running downloaded third-party code. Still unknown:
-- whether `Battle.resume` accepts a state the CLI made;
-- the milliseconds per tick;
-- the memory per battle;
-- `HostedSeats`'s exact inputs;
-- how to make a scenario without the CLI.
+The site's module was not run (the permission check blocked running downloaded third-party code). The
+`armata` command line is the same engine compiled natively ("the same simulation the site runs, in one
+program"), so #400's measurements stand in for it. They were taken on this server: 16 shared Xeon cores,
+Linux x64.
 
-The probe that answers them:
+| | `armata` CLI |
+| --- | --- |
+| a `tick` call | ~1 s fixed + a replay of every tick so far + the new ticks: ~1 s + 0.04 s per battle-second so far |
+| replay with armies fighting (~25 units a side) | ~2 ms a tick (~480 ticks/s) on ~1.1 cores |
+| empty map (preparation) | 0.3–0.6 ms a tick |
+| `new` (map generation) | 5.8 s; state 3.5 MB (scenario 3.2 M characters); `briefing` 0.37 s, 3.2 MB |
+| memory | ~250 MB at tick 0, ~330 MB with armies on the map |
+| a 532 s battle, a decision every 10 s | 888 s wall: quadratic in the number of decisions |
+| a 300 s game, a decision every 20 s | ~60–100 s |
+
+`tick_hz` is 30, and preparation lasts 60 s (1,800 ticks). The game is deterministic: tick 1's digest matches
+the docs. `--observe` prints the same plain view as the decoder's `toPlain`, so `buildSituation` reads it
+unchanged. The built-in AI (`active_ai`) buys, deploys, contests objectives and beat the scripted baseline
+120–220.
+
+**An in-memory engine drops the replay**, which is what dominates: a 300 s game is 9,000 ticks.
+- Natively: ~10–20 s per game, as #400 also estimates.
+- As WebAssembly in a browser Worker: WebAssembly typically runs 1.5–3× slower than native, so ~15–60 s per
+  game per core on this server's cores. A recent Apple-silicon laptop core is faster per core, so roughly
+  10–40 s.
+- With 8 Workers, a training generation of 16 candidate networks × 2 starting positions (32 games) takes
+  ~1–3 min. The CLI on this server takes ~4–7 min with 8 processes, and that grows quadratically with game
+  length.
+- Memory: ~8 × 300 MB ≈ 2.5 GB for 8 Workers.
+- Map generation (~6 s): make a pool of starting scenarios once and resume each episode from tick 0. They are
+  also the training's fixed starting positions.
+
+**The compute is the CPU's.** One battle runs on one core, and the tiny networks cost microseconds per
+decision. A laptop's GPU or neural engine wouldn't speed this up; only more and faster cores do (one Worker
+per core). WebGPU pays off only with much bigger networks or batched decisions.
+
+**Still to confirm by running the module:** the actual WebAssembly-to-native ratio, that `Battle.resume`
+accepts a CLI-made state (same digest), and `HostedSeats`'s exact inputs. The probe:
 1. `initSync({ module })` with the `.wasm` bytes.
-2. `Battle.resume(state.battle.scenario, state.replay, state.tick)` on a CLI state file; compare its `digest()`
-   with the file's.
+2. `Battle.resume(state.battle.scenario, state.replay, state.tick)` on a CLI state file; compare `digest()`.
 3. 600 × `step()`, timed.
 4. `publish("blue")` decoded with frame_reader.
+
+## Direction (the user's, 2026-12-03)
+
+Training should run on the user's own computer, in the browser: a lab page in our app runs one engine Worker
+per core and the training loop, and the server only coordinates and stores runs and networks. This needs:
+- #400's network and trainer kept free of server-only code;
+- permission to run the game's module (both ours, to build and test it, and the Armata developers');
+- a loader that finds the current engine files and checks the functions it needs.
