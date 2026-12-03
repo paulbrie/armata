@@ -1,10 +1,10 @@
 import "server-only";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { agents, type AgentRow } from "@/lib/db/schema";
+import { agents, tnnNetworks, type AgentRow } from "@/lib/db/schema";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { withAuditLog } from "@/lib/audit";
-import { ConflictError, NotFoundError } from "@/lib/errors";
+import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import type { SessionClaims } from "@/schemas/common/auth";
 import {
   CreateAgentInputSchema,
@@ -30,6 +30,7 @@ export function toPublicAgent(row: AgentRow): PublicAgent {
     commander: row.commander,
     model: row.model,
     decisionIntervalS: row.decisionIntervalS,
+    networkId: row.networkId,
     enabled: row.enabled,
     status: row.status,
     statusDetail: row.statusDetail,
@@ -59,14 +60,30 @@ export async function getAgentRow(viewer: Viewer, id: string): Promise<AgentRow>
   return row;
 }
 
+/**
+ * A "tnn" commander plays a network the agent's owner may use (their own; an admin's agent any): checked
+ * whenever the commander or the network changes.
+ */
+async function checkNetwork(viewer: Viewer, commander: string, networkId: string | null | undefined): Promise<void> {
+  if (commander !== "tnn") return;
+  if (!networkId) throw new ValidationError("Pick the network this AI plays", [{ path: "networkId", message: "Pick a network" }]);
+  const [network] = await db
+    .select({ id: tnnNetworks.id })
+    .from(tnnNetworks)
+    .where(and(eq(tnnNetworks.id, networkId), viewer.role === "admin" ? undefined : eq(tnnNetworks.ownerId, viewer.sub)))
+    .limit(1);
+  if (!network) throw new ValidationError("That network isn't yours", [{ path: "networkId", message: "Not one of your networks" }]);
+}
+
 export const createAgent = withAuditLog(
   "agent.create",
   async (viewer: Viewer, input: CreateAgentInput): Promise<PublicAgent> => {
-    const { name, credential, commander, model, decisionIntervalS } = CreateAgentInputSchema.parse(input);
+    const { name, credential, commander, model, decisionIntervalS, networkId } = CreateAgentInputSchema.parse(input);
+    await checkNetwork(viewer, commander, networkId);
     try {
       const [row] = await db
         .insert(agents)
-        .values({ ownerId: viewer.sub, name, credential, commander, model: model || null, decisionIntervalS })
+        .values({ ownerId: viewer.sub, name, credential, commander, model: model || null, decisionIntervalS, networkId: networkId ?? null })
         .returning();
       return toPublicAgent(row);
     } catch (error) {
@@ -81,7 +98,10 @@ export const updateAgent = withAuditLog(
   "agent.update",
   async (viewer: Viewer, id: string, input: UpdateAgentInput): Promise<PublicAgent> => {
     const patch = UpdateAgentInputSchema.parse(input);
-    await getAgentRow(viewer, id);
+    const current = await getAgentRow(viewer, id);
+    if (patch.commander !== undefined || patch.networkId !== undefined) {
+      await checkNetwork(viewer, patch.commander ?? current.commander, patch.networkId === undefined ? current.networkId : patch.networkId);
+    }
     const [row] = await db
       .update(agents)
       .set({ ...patch, ...(patch.model !== undefined ? { model: patch.model || null } : {}) })

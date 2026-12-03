@@ -1,0 +1,176 @@
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { copyFile, mkdir, rename } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { BriefingSchema } from "@/schemas/armata/briefing";
+import type { WireOrder } from "@/schemas/armata/orders";
+import {
+  SimNewResultSchema,
+  SimTickResultSchema,
+  type SimNewResult,
+  type SimSettings,
+  type SimTickResult,
+} from "@/schemas/armata/sim";
+import { buildBattleContext } from "@/lib/armata/situation";
+import type { MapInfo, SimBackend, SimGame } from "@/lib/armata/sim/types";
+
+/**
+ * `armata`, Armata's battle simulation as a command line (developer docs, "Running the simulation"), fetched by
+ * `npm run armata:fetch -- --sim` into vendor/armata-sim/. A battle is a JSON state file; each `tick` replays
+ * it from its start to its tick (deterministic: the digest proves it), admits the orders and runs on. So a
+ * call costs more the longer the battle has gone on: run several ticks per call.
+ */
+
+export const DEFAULT_SIM_BIN = "vendor/armata-sim/armata";
+
+/** Runs the program with these arguments (and this standard input), resolving its standard output. */
+export type SimRunner = (args: string[], stdin?: string, signal?: AbortSignal) => Promise<string>;
+
+export class SimMissingError extends Error {
+  constructor(bin: string) {
+    super(`Armata's simulation is not at ${bin}: run \`npm run armata:fetch -- --sim\``);
+    this.name = "SimMissingError";
+  }
+}
+
+export class SimFailedError extends Error {
+  constructor(
+    readonly args: string[],
+    readonly stderr: string,
+  ) {
+    super(`armata ${args[0]} failed: ${stderr.trim().split("\n").slice(-3).join(" ") || "no reason given"}`);
+    this.name = "SimFailedError";
+  }
+}
+
+/** The real program. Its output is one line, but a briefing is a few MB: the buffer is generous. */
+export function processRunner(bin: string): SimRunner {
+  const path = resolve(bin);
+  if (!existsSync(path)) throw new SimMissingError(path);
+  return (args, stdin, signal) =>
+    new Promise((resolvePromise, reject) => {
+      const child = execFile(path, args, { maxBuffer: 256 * 1024 * 1024, signal }, (error, stdout, stderr) => {
+        if (error) reject(signal?.aborted ? error : new SimFailedError(args, String(stderr || error.message)));
+        else resolvePromise(String(stdout));
+      });
+      if (stdin !== undefined) child.stdin?.end(stdin);
+    });
+}
+
+/** An order for a player the command line commands. */
+export interface SimOrder {
+  player: string;
+  order: WireOrder;
+  queued?: boolean;
+}
+
+export interface TickOptions {
+  orders?: SimOrder[];
+  /** ticks to run (1 if left out); stops early when the battle ends */
+  ticks?: number;
+  /** print that side's view after the ticks */
+  observe?: string;
+  /** write the state here rather than back over the file */
+  out?: string;
+  signal?: AbortSignal;
+}
+
+const lastLine = (stdout: string) => stdout.trim().split("\n").at(-1) ?? "";
+
+export class ArmataSim {
+  constructor(private readonly run: SimRunner) {}
+
+  static fromBinary(bin: string = DEFAULT_SIM_BIN): ArmataSim {
+    return new ArmataSim(processRunner(bin));
+  }
+
+  /** Makes a battle as a room's Start does (`humans`: the sides we command; the others are the built-in AI). */
+  async newBattle(
+    out: string,
+    { settings, humans = ["blue"], signal }: { settings?: SimSettings; humans?: string[]; signal?: AbortSignal } = {},
+  ): Promise<SimNewResult> {
+    const args = ["new", "--out", out];
+    if (settings) args.push("--settings", JSON.stringify(settings));
+    for (const side of humans) args.push("--human", side);
+    return SimNewResultSchema.parse(JSON.parse(lastLine(await this.run(args, undefined, signal))));
+  }
+
+  /** The player's briefing, as a battle server answers it (parse it with `BriefingSchema`). */
+  async briefing(state: string, player: string, signal?: AbortSignal): Promise<unknown> {
+    return JSON.parse(lastLine(await this.run(["briefing", state, player], undefined, signal)));
+  }
+
+  async tick(state: string, { orders = [], ticks, observe, out, signal }: TickOptions = {}): Promise<SimTickResult> {
+    const args = ["tick", state];
+    // orders go in on standard input: a decision's list can outgrow an argument
+    if (orders.length) args.push("--orders", "-");
+    if (ticks !== undefined) args.push("--ticks", String(ticks));
+    if (observe) args.push("--observe", observe);
+    if (out) args.push("--out", out);
+    const stdin = orders.length
+      ? JSON.stringify(orders.map((item) => ({ player: item.player, order: item.order, queued: item.queued ?? false })))
+      : undefined;
+    return SimTickResultSchema.parse(JSON.parse(lastLine(await this.run(args, stdin, signal))));
+  }
+}
+
+// --- the backend the episodes play on ------------------------------------------------------------------
+
+export const mapKey = (settings: SimSettings) =>
+  `seed-${settings.map?.seed ?? "default"}-${settings.map?.size ?? "small"}-${settings.map?.type ?? "mixed"}`;
+
+interface CliMap extends MapInfo {
+  /** the tick-0 state file every game on this map starts from */
+  state: string;
+}
+
+/**
+ * Episodes on the command line: a map's battle is made once (`new` takes seconds: it builds the map) and kept
+ * in `mapsDir`; each game copies it into `workDir` (one file per slot) and ticks it there.
+ */
+export class CliBackend implements SimBackend {
+  private readonly maps = new Map<string, Promise<CliMap>>();
+
+  constructor(
+    private readonly sim: ArmataSim,
+    private readonly dirs: { mapsDir: string; workDir: string },
+  ) {}
+
+  prepare(settings: SimSettings, { side = "blue", signal }: { side?: string; signal?: AbortSignal } = {}): Promise<MapInfo> {
+    const key = `${mapKey(settings)}-${side}`;
+    let map = this.maps.get(key);
+    if (!map) {
+      map = this.make(settings, side, signal);
+      map.catch(() => this.maps.delete(key));
+      this.maps.set(key, map);
+    }
+    return map;
+  }
+
+  private async make(settings: SimSettings, side: string, signal?: AbortSignal): Promise<CliMap> {
+    await mkdir(this.dirs.mapsDir, { recursive: true });
+    const key = mapKey(settings);
+    // one file per map and side we command (the other side is the built-in AI's)
+    const state = join(this.dirs.mapsDir, `${key}-${side}.json`);
+    if (!existsSync(state)) {
+      await this.sim.newBattle(`${state}.part`, { settings, humans: [side], signal });
+      // made aside, then renamed: another trainer reading the cache never sees half a file
+      await rename(`${state}.part`, state);
+    }
+    const player = `${side}-1`;
+    const briefing = BriefingSchema.parse(await this.sim.briefing(state, player, signal));
+    return { key, state, context: buildBattleContext(briefing), player, side };
+  }
+
+  async open(map: MapInfo, slot: number): Promise<SimGame> {
+    const start = (map as CliMap).state;
+    if (!start) throw new Error(`the map ${map.key} was not prepared by this backend`);
+    await mkdir(this.dirs.workDir, { recursive: true });
+    const file = join(this.dirs.workDir, `game-${slot}.json`);
+    await copyFile(start, file);
+    return {
+      look: (signal) => this.sim.tick(file, { ticks: 0, observe: map.side, signal }),
+      step: (orders, ticks, signal) => this.sim.tick(file, { orders, ticks, observe: map.side, signal }),
+    };
+  }
+}

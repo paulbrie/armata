@@ -41,6 +41,10 @@ export const EnvSchema = z.object({
   ARMATA_SITE_URL: z.url({ protocol: /^https?$/ }).default("https://www.armata.game"),
   // the Claude Code CLI the agent worker asks for decisions (`claude -p`)
   CLAUDE_BIN: z.string().min(1).default("claude"),
+  // the tiny nets' trainer (`npm run trainer`): Armata's simulation (`npm run armata:fetch -- --sim`), and
+  // where it keeps the maps' starting states and each training's game files
+  ARMATA_SIM_BIN: z.string().min(1).default("vendor/armata-sim/armata"),
+  TNN_DIR: z.string().min(1).default(".tnn"),
 });
 
 export type Env = z.output<typeof EnvSchema>;

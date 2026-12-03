@@ -49,6 +49,10 @@ next-env.d.ts
 
 # Armata's reference decoder, fetched from the game by `npm run armata:fetch` (always the live game's version)
 /vendor/armata-client/
+# and its command-line simulation (`npm run armata:fetch -- --sim`, ~100 MB), what the tiny nets train against
+/vendor/armata-sim/
+# the trainer's maps and game files (TNN_DIR)
+/.tnn/
 
 # the browser extension's builds (npm run extension:build)
 /extension/dist/

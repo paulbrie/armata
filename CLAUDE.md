@@ -16,7 +16,8 @@ version: `node_modules/next/dist/docs/` (see AGENTS.md; APIs differ from older N
 | `npm run test:e2e` | Playwright smoke (starts `npm run dev` unless one is running; needs the DB) |
 | `npm run db:generate` | after editing `src/lib/db/schema.ts`: writes the next numbered SQL migration — commit it |
 | `npm run user:create -- --email a@b.c --password '…' [--role admin] [--reset]` | create a user / reset a password |
-| `npm run armata:fetch [-- --sample]` | download Armata's stream decoder into `vendor/armata-client/` (gitignored) |
+| `npm run armata:fetch [-- --sample] [-- --sim]` | download Armata's stream decoder into `vendor/armata-client/` (and its simulation into `vendor/armata-sim/`; gitignored) |
+| `npm run trainer` | the tiny nets' trainer: plays queued trainings (the Lab) on Armata's simulation |
 | `npm run agent [-- --agent <id>]` | the agent worker: plays enabled Armata AIs with their commander, records decisions |
 | `npm run agent:host -- --agent <id>` · `npm run agent:try` | host a room vs the built-in AI · one decision on a fixture (`-- --say "…"`: with an instruction) |
 | `npm run extension:build [-- --test]` | the Commander browser extension → `extension/dist/` + `public/extension/armata-commander.zip` (APP_URL baked in) |
@@ -100,7 +101,7 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
   never committed, and only the worker loads it (`src/lib/armata/decoder.ts`). `src/schemas/armata/` holds the
   wire shapes (a fifth schemas folder: external contract, not ours).
 - `src/lib/armata/*` has no DB access: the worker (`scripts/agent-worker.ts`) injects a recorder built on
-  `agentsService`/`battlesService`. The commander is behind `Commander` (Claude CLI, scripted; tiny nets next).
+  `agentsService`/`battlesService`. The commander is behind `Commander` (Claude CLI, scripted, tiny net).
 - The worker shells out to `claude -p` per decision (no tools, no MCP, no settings, no session); keep the
   decision schema free of `z.tuple` (the CLI's JSON Schema has no `prefixItems`).
 - Every decision row (situation → orders → outcomes) is training data: change `Situation` deliberately.
@@ -108,3 +109,13 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
   are recorded on the decision; the commander answers in `reply`. They come from the browser extension
   (`extension/`), which calls only `/api/ext/*` with a bearer extension token (`api_tokens`): public +
   csrfExempt rows, `requireApiToken()` first thing in every handler.
+
+## Tiny nets (`knowledge/tnn.md`)
+
+- `src/lib/armata/tnn/*` (the network, its inputs and outputs, the evolution, the trainer loop) and
+  `src/lib/armata/sim/episode.ts` stay pure: no `node:` imports, no CLI, no DB, so a browser backend can reuse
+  them. The simulation is behind `SimBackend` / `SimGame` (`sim/types.ts`); `sim/cli.ts` is the command line's.
+- A network's weights are in the order of `INPUTS` (`tnn/features.ts`) and `OUTPUTS` (`tnn/policy.ts`): a new
+  input or output goes at the end **and** bumps `INPUT_VERSION` (kept networks of another version are refused).
+- `npm run trainer` claims queued trainings (`tnnService.claimNextTraining`), writes one history line per whole
+  generation (a stop keeps the last whole one); the agent worker builds a `TnnCommander` from an agent's network.

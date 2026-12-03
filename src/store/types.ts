@@ -1,6 +1,7 @@
 import type { PublicUser } from "@/schemas/entities/user";
 import type { DecisionEntry, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
 import type { PublicApiToken } from "@/schemas/entities/api-token";
+import type { PublicNetwork, PublicTraining } from "@/schemas/entities/tnn";
 
 /** "unknown" until the first /api/auth/me answer; "loading" while one is in flight. */
 export type AuthStatus = "unknown" | "loading" | "authenticated" | "anonymous";
@@ -85,4 +86,20 @@ export interface ConsoleState {
   selectedId: string | null;
   /** narrows the list by method, path or status */
   filter: string;
+}
+
+/** /lab: the user's tiny-net trainings (the trainer plays them) and the networks kept from them. */
+export interface LabState {
+  /** newest first */
+  trainings: PublicTraining[];
+  networks: PublicNetwork[];
+  status: LoadStatus;
+  error: string | null;
+  /** the training whose chart is shown */
+  selectedId: string | null;
+  /** the new-training form is being submitted */
+  creating: boolean;
+  formError: string | null;
+  /** trainings and networks with a change in flight */
+  busyIds: string[];
 }

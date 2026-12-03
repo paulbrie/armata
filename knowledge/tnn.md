@@ -1,0 +1,63 @@
+# Tiny nets (#400)
+
+Small neural networks that command an Armata side, trained by evolution on **Armata's own simulation**
+(`armata`, the command line from https://www.armata.game/developer/docs/simulation) against the game's built-in
+AI. The method is carsim's (its car and arm labs): a tiny MLP, an evolution strategy, an exam after each
+generation, and the best network kept.
+
+```
+/lab (browser) ── POST /api/trainings ──► tnn_trainings (queued)
+   ▲ polls 3 s                                   │ claimed by
+   └── GET /api/trainings ◄── history, progress ─┤
+                                                 ▼
+npm run trainer ── per generation: pop variations × maps games + the exam, `parallel` at a time
+   └ each game: CliBackend (copy the map's tick-0 state) → playEpisode (TnnCommander every decideEveryS) → fitness
+keep → tnn_networks ── /agents: commander "tnn" + network ── npm run agent (TnnCommander online)
+```
+
+## The simulation
+
+- `npm run armata:fetch -- --sim` downloads `armata-<os>-<arch>` into `vendor/armata-sim/armata` (gitignored,
+  ~100 MB). It is built with the site: a state made by another build is refused, so fetch it again when the game
+  updates (the trainer's error says so).
+- `armata new [--settings] [--human <side>]` makes a battle (~6 s: it generates the map); the other side is the
+  built-in AI. `armata tick <state> [--orders -] [--ticks n] [--observe side]` admits orders, runs n ticks, writes
+  the state back, prints acks and the side's view (the decoder's plain view, so `buildSituation` reads it as is).
+- **Each `tick` replays the battle from its start.** Measured (16 cores, 2026-12-03): ~1 s per call, plus
+  ~2 ms per tick played so far once both armies are out (a call at 8 min of battle: ~30 s). A game's cost grows
+  with the square of its decisions: decide rarely (`decideEveryS`, default 20) and cut games short (`maxS`,
+  default 300 s, preparation included). A 300 s game ≈ 1–2.5 min of wall clock; ~1.2 cores and ~300 MB each.
+- Maps are made once per seed and cached in `TNN_DIR/maps` (default `.tnn/`, gitignored); every game copies
+  the tick-0 file into the training's folder (one file per parallel slot).
+
+## The network
+
+`src/lib/armata/tnn/`, pure (no `node:`, no DB):
+
+| | |
+|---|---|
+| `net.ts` | the MLP: inputs → `hidden` tanh units → outputs (linear); carsim's flat weight order; seeded dice |
+| `features.ts` | `INPUTS` (25): phase, time, credits, units, purchases on the way, health, score lead, enemies, contacts, bias; for the 3 objectives nearest our entry: holder, capture, distance, ours near, theirs near |
+| `policy.ts` | `OUTPUTS` (12): each objective's share of the army (softmax), attack-move or move, spend or save, how dear, a wish per shop category; `act()` turns them into orders (largest-remainder split, units kept where they were sent, nearest free units fill gaps; purchases sent to the most wanted objective) |
+| `commander.ts` | `TnnCommander` (a `Commander`, like Claude's): its rationale lists the outputs, so the feed shows the net at work |
+| `es.ts` | one generation: pop/2 antithetic Gaussian nudges, rank-shaped fitness, Adam; the exam; back to the best after `back` generations without progress |
+| `evaluate.ts` | the games: `fitnessOf` (lead/100 ± 3 for a win or loss + ½ per objective held more), `inParallel` |
+| `trainer.ts` | a training's loop over an injected store and evaluator: start state, generations, stop / interrupt / fail |
+
+Weights are stored in the order of `INPUTS`/`OUTPUTS`, with `INPUT_VERSION`: change either list and bump it.
+
+## Data
+
+- `tnn_trainings`: `config` (TrainingConfig: hidden, pop, sigma, lr, maps, generations, decideEveryS, maxS,
+  parallel, mapPool, examMaps, seed), `state` (the whole ES state, so a restart carries on), `history` (one line
+  per generation: exam, mean, top, seconds), `progress` (the generation under way), `status` (queued → running →
+  finished | stopping → stopped | failed).
+- `tnn_networks`: name, hidden, inputVersion, weights, the training and generation it came from, its exam.
+- `agents.network_id`: the network a `tnn` agent plays (set null when the network is deleted: the worker then
+  reports the agent in error).
+
+## Next
+
+- An in-memory backend: the site's game module (`knowledge/armata-browser-sim.md`) steps a battle without the
+  replay, ~5–10× cheaper per game, and could run in browser workers. `SimBackend`/`SimGame` is the seam.
+- Supervised warm start from the `decisions` table (Claude's games: situation → orders).

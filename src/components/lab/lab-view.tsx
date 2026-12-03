@@ -1,0 +1,508 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
+import { useDeepSubject } from "subjecto/react";
+import { formatDistanceToNow, parseISO } from "date-fns";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { TrainingChart } from "@/components/lab/training-chart";
+import { NetworkDrawing } from "@/components/lab/network-drawing";
+import { CreateTrainingRequestSchema } from "@/schemas/api/tnn";
+import { TrainingConfigSchema, type Exam, type PublicNetwork, type PublicTraining, type TrainingStatus } from "@/schemas/entities/tnn";
+import { $lab } from "@/store/subjects";
+import {
+  keepNetwork,
+  removeNetwork,
+  removeTraining,
+  resumeTraining,
+  selectTraining,
+  startLab,
+  startTraining,
+  stopLab,
+  stopTraining,
+} from "@/store/actions/lab";
+
+const selectClass = "h-8 w-full rounded-lg border bg-background px-2 text-sm";
+
+const STATUS_TEXT: Record<TrainingStatus, string> = {
+  queued: "Waiting for the trainer",
+  running: "Training",
+  stopping: "Stopping",
+  stopped: "Stopped",
+  finished: "Done",
+  failed: "Failed",
+};
+
+export function TrainingStatusBadge({ status }: { status: TrainingStatus }) {
+  const tone =
+    status === "running"
+      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+      : status === "failed"
+        ? "bg-destructive/15 text-destructive"
+        : status === "queued" || status === "stopping"
+          ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+          : "bg-muted text-muted-foreground";
+  return (
+    <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium", tone)}>
+      <span aria-hidden className={cn("size-1.5 rounded-full bg-current", status === "running" && "animate-pulse")} />
+      {STATUS_TEXT[status]}
+    </span>
+  );
+}
+
+const examText = (exam: Exam) =>
+  `${exam.wins}/${exam.games} won, ${exam.losses} lost, lead ${exam.lead >= 0 ? "+" : ""}${Math.round(exam.lead)}, fitness ${exam.fitness.toFixed(2)}`;
+
+/**
+ * /lab: train tiny nets on Armata's simulation (the trainer process plays the games), watch each training's
+ * chart grow, keep its best network, and hand it to an agent on the Agents page.
+ */
+export function LabView() {
+  const router = useRouter();
+  const [trainings] = useDeepSubject($lab, "trainings");
+  const [status] = useDeepSubject($lab, "status");
+  const [error] = useDeepSubject($lab, "error");
+  const [selectedId] = useDeepSubject($lab, "selectedId");
+  const selected = trainings.find((training) => training.id === selectedId) ?? null;
+
+  useEffect(() => {
+    void startLab({ navigate: (href) => router.replace(href) });
+    return () => stopLab();
+  }, [router]);
+
+  return (
+    <section className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Lab</h1>
+          <p className="max-w-3xl text-muted-foreground">
+            Tiny neural networks that command an Armata side, trained by evolution on the game&apos;s own simulation against its
+            built-in AI. Keep the best one, then give it to an AI on{" "}
+            <Link href="/agents" className="underline">
+              Agents
+            </Link>{" "}
+            to play online.
+          </p>
+        </div>
+      </div>
+
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+
+      {/* on a phone: the list, the training shown, the networks, then the form; side by side from lg */}
+      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+        <div className="contents lg:flex lg:flex-col lg:gap-6">
+          <Card className="order-1">
+            <CardHeader>
+              <CardTitle>Trainings</CardTitle>
+              <CardDescription>
+                The trainer (<code>npm run trainer</code>) plays one at a time, oldest first.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {status === "loading" && trainings.length === 0 && <div className="h-16 animate-pulse rounded-lg bg-muted" aria-label="Loading" />}
+              {status === "ready" && trainings.length === 0 && <p className="text-sm text-muted-foreground">None yet: start one below.</p>}
+              <ul className="flex flex-col gap-1" data-testid="training-list">
+                {trainings.map((training) => (
+                  <li key={training.id}>
+                    <button
+                      type="button"
+                      aria-current={training.id === selectedId ? "true" : undefined}
+                      onClick={() => selectTraining(training.id)}
+                      className={cn(
+                        "flex w-full flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left text-sm",
+                        training.id === selectedId ? "bg-muted" : "hover:bg-muted/60",
+                      )}
+                    >
+                      <span className="flex items-center gap-2">
+                        <span className="truncate font-medium">{training.name}</span>
+                        <span className="ml-auto">
+                          <TrainingStatusBadge status={training.status} />
+                        </span>
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        gen {training.generation}/{training.config.generations}
+                        {training.best && ` · best ${training.best.exam.wins}/${training.best.exam.games} won (gen ${training.best.gen})`}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+          <div className="order-4">
+            <NewTrainingForm />
+          </div>
+        </div>
+
+        <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-6">
+          <div className="order-2 min-w-0">{selected ? <TrainingDetail training={selected} /> : <HowItWorks />}</div>
+          <div className="order-3 min-w-0">
+            <NetworksCard />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function HowItWorks() {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>How a network learns</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <ol className="flex list-decimal flex-col gap-2 pl-5 text-sm">
+          <li>
+            The network reads 25 numbers about its side (credits, units, the score, and for each of the three objectives nearest its
+            entry: who holds it, who is near) and answers 12: how much of the army each objective gets, attack-move or move, spend or
+            save, and what to buy.
+          </li>
+          <li>
+            Each generation tries a few variations of it (small random nudges, each one way and the opposite) in whole battles against
+            the built-in AI, on the simulation. The better ones pull the network their way.
+          </li>
+          <li>After each generation it sits an exam on fixed maps; the best exam so far is the network you can keep.</li>
+          <li>
+            A game is cut at the battle time you set and judged as it stands: the score lead, objectives held, and ±3 for a win or a loss.
+          </li>
+        </ol>
+      </CardContent>
+    </Card>
+  );
+}
+
+function TrainingDetail({ training }: { training: PublicTraining }) {
+  const [busyIds] = useDeepSubject($lab, "busyIds");
+  const [networks] = useDeepSubject($lab, "networks");
+  const busy = busyIds.includes(training.id);
+  const [name, setName] = useState("");
+  const kept = networks.filter((network) => training.networkIds.includes(network.id));
+  const from = networks.find((network) => network.id === training.fromNetworkId);
+  const { config, progress } = training;
+  const canStop = training.status === "queued" || training.status === "running";
+  const canResume = training.status === "stopped" || training.status === "finished" || training.status === "failed";
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2">
+          <span className="truncate">{training.name}</span>
+          <TrainingStatusBadge status={training.status} />
+        </CardTitle>
+        <CardDescription>
+          {config.hidden ? `${config.hidden} hidden units` : "no hidden layer"} · {config.pop} variations × {config.maps} map
+          {config.maps > 1 ? "s" : ""} a generation · exam on {config.examMaps.length} · games of {config.maxS}s, deciding every{" "}
+          {config.decideEveryS}s · {config.parallel} at once
+          {from && ` · from “${from.name}”`}
+          {training.createdAt && ` · started ${formatDistanceToNow(parseISO(training.createdAt), { addSuffix: true })}`}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4 text-sm">
+        {training.error && (
+          <p role="alert" className="text-destructive">
+            {training.error}
+          </p>
+        )}
+        {progress && (training.status === "running" || training.status === "stopping") && (
+          <div className="flex flex-col gap-1">
+            <div className="flex justify-between text-xs text-muted-foreground">
+              <span>
+                Generation {progress.gen} of {config.generations}: game {Math.min(progress.played + 1, progress.games)} of {progress.games}
+              </span>
+              {progress.last && (
+                <span>
+                  last: map {progress.last.seed}, {progress.last.us}–{progress.last.them}
+                  {progress.last.result ? ` (${progress.last.result})` : ""} in {progress.last.seconds}s
+                </span>
+              )}
+            </div>
+            <div
+              role="progressbar"
+              aria-label="Games played this generation"
+              aria-valuemin={0}
+              aria-valuemax={progress.games}
+              aria-valuenow={progress.played}
+              className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+            >
+              <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${(100 * progress.played) / Math.max(1, progress.games)}%` }} />
+            </div>
+          </div>
+        )}
+        {training.status === "queued" && (
+          <p className="text-muted-foreground">
+            Waiting for the trainer. Is <code>npm run trainer</code> running?
+          </p>
+        )}
+        <p>
+          {training.best ? (
+            <>
+              <span className="font-medium">Best so far</span>: generation {training.best.gen}, {examText(training.best.exam)}.
+            </>
+          ) : (
+            <span className="text-muted-foreground">No generation finished yet.</span>
+          )}
+        </p>
+
+        <TrainingChart history={training.history} />
+
+        <div className="flex flex-wrap items-end gap-2">
+          {canStop && (
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => void stopTraining(training.id)}>
+              Stop
+            </Button>
+          )}
+          {canResume && (
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => void resumeTraining(training.id, 10)}>
+              Train 10 more generations
+            </Button>
+          )}
+          {training.generation > 0 && (
+            <form
+              className="flex items-end gap-2"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                if (name.trim() && (await keepNetwork(training.id, name.trim()))) setName("");
+              }}
+            >
+              <div className="flex flex-col gap-1">
+                <Label htmlFor={`keep-${training.id}`} className="text-xs">
+                  Keep the best network as
+                </Label>
+                <Input
+                  id={`keep-${training.id}`}
+                  value={name}
+                  maxLength={80}
+                  placeholder={`${training.name} gen ${training.best?.gen ?? training.generation}`}
+                  onChange={(event) => setName(event.target.value)}
+                  className="h-7 w-52"
+                />
+              </div>
+              <Button type="submit" size="sm" disabled={busy || !name.trim()}>
+                Keep
+              </Button>
+            </form>
+          )}
+          {training.status !== "running" && training.status !== "stopping" && (
+            <Button
+              variant="destructive"
+              size="sm"
+              className="ml-auto"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(`Delete the training “${training.name}”? Networks kept from it stay.`)) void removeTraining(training.id);
+              }}
+            >
+              Delete
+            </Button>
+          )}
+        </div>
+        {kept.length > 0 && <p className="text-xs text-muted-foreground">Kept from it: {kept.map((network) => network.name).join(", ")}.</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+function NewTrainingForm() {
+  const [creating] = useDeepSubject($lab, "creating");
+  const [formError] = useDeepSubject($lab, "formError");
+  const [networks] = useDeepSubject($lab, "networks");
+  const defaults = TrainingConfigSchema.parse({});
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm({
+    resolver: zodResolver(CreateTrainingRequestSchema),
+    defaultValues: { name: "", config: defaults, fromNetworkId: null as string | null },
+  });
+
+  const onSubmit = handleSubmit(async (values) => {
+    if (await startTraining(values)) reset();
+  });
+
+  const seeds = (value: unknown) =>
+    typeof value === "string"
+      ? value
+          .split(/[\s,]+/)
+          .map((part) => part.trim())
+          .filter(Boolean)
+      : value;
+  const configErrors = errors.config ?? {};
+  const number = (id: keyof typeof defaults, label: string, step?: string) => {
+    const message = (configErrors as Record<string, { message?: string } | undefined>)[id]?.message;
+    return (
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`training-${id}`}>{label}</Label>
+        <Input
+          id={`training-${id}`}
+          type="number"
+          step={step}
+          aria-invalid={message ? true : undefined}
+          aria-describedby={message ? `training-${id}-error` : undefined}
+          {...register(`config.${id}` as const)}
+        />
+        {message && (
+          <p id={`training-${id}-error`} className="text-xs text-destructive">
+            {message}
+          </p>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>New training</CardTitle>
+        <CardDescription>A game takes about a minute or two of the trainer&apos;s time; a generation, a few minutes.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={onSubmit} noValidate className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="training-name">Name</Label>
+            <Input
+              id="training-name"
+              autoComplete="off"
+              placeholder="Scout"
+              aria-invalid={errors.name ? true : undefined}
+              aria-describedby={errors.name ? "training-name-error" : undefined}
+              {...register("name")}
+            />
+            {errors.name && (
+              <p id="training-name-error" className="text-xs text-destructive">
+                {errors.name.message}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="training-from">Start from</Label>
+            <select id="training-from" className={selectClass} {...register("fromNetworkId", { setValueAs: (value: string) => value || null })}>
+              <option value="">Scratch (small random weights)</option>
+              {networks.map((network) => (
+                <option key={network.id} value={network.id}>
+                  {network.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            {number("generations", "Generations")}
+            {number("hidden", "Hidden units")}
+            {number("pop", "Variations")}
+            {number("maps", "Maps each")}
+            {number("maxS", "Game length (s)")}
+            {number("decideEveryS", "Decide every (s)")}
+          </div>
+          <details className="text-sm">
+            <summary className="cursor-pointer text-muted-foreground">More settings</summary>
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              {number("sigma", "Nudge size", "0.01")}
+              {number("lr", "Step", "0.01")}
+              {number("parallel", "Games at once")}
+              {number("seed", "Dice seed")}
+              <div className="col-span-2 flex flex-col gap-1.5">
+                <Label htmlFor="training-pool">Training maps (seeds)</Label>
+                <Input id="training-pool" {...register("config.mapPool", { setValueAs: seeds })} />
+              </div>
+              <div className="col-span-2 flex flex-col gap-1.5">
+                <Label htmlFor="training-exam">Exam maps (seeds)</Label>
+                <Input id="training-exam" {...register("config.examMaps", { setValueAs: seeds })} />
+              </div>
+              {(configErrors.mapPool || configErrors.examMaps) && (
+                <p className="col-span-2 text-xs text-destructive">
+                  {configErrors.mapPool?.message ?? configErrors.examMaps?.message ?? "Seeds are whole numbers, separated by commas"}
+                </p>
+              )}
+            </div>
+          </details>
+          {formError && (
+            <p role="alert" className="text-sm text-destructive">
+              {formError}
+            </p>
+          )}
+          <Button type="submit" disabled={creating} className="self-start">
+            {creating ? "Starting…" : "Start training"}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+function NetworksCard() {
+  const [networks] = useDeepSubject($lab, "networks");
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Kept networks</CardTitle>
+        <CardDescription>
+          Give one to an AI on{" "}
+          <Link href="/agents" className="underline">
+            Agents
+          </Link>{" "}
+          (commander: Tiny net) and watch it play on{" "}
+          <Link href="/play" className="underline">
+            Play
+          </Link>
+          .
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {networks.length === 0 && <p className="text-sm text-muted-foreground">None kept yet.</p>}
+        <ul className="flex flex-col gap-3" data-testid="network-list">
+          {networks.map((network) => (
+            <NetworkRow key={network.id} network={network} />
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
+
+function NetworkRow({ network }: { network: PublicNetwork }) {
+  const [busyIds] = useDeepSubject($lab, "busyIds");
+  const busy = busyIds.includes(network.id);
+  return (
+    <li className="rounded-lg border p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">{network.name}</span>
+        <span className="text-xs text-muted-foreground">
+          {network.hidden ? `${network.hidden} hidden` : "no hidden layer"}
+          {network.generation != null && ` · gen ${network.generation}`}
+          {network.exam && ` · ${examText(network.exam)}`}
+        </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto"
+          disabled={busy}
+          onClick={() => {
+            if (window.confirm(`Delete the network “${network.name}”? AIs playing it lose it.`)) void removeNetwork(network.id);
+          }}
+        >
+          Delete
+        </Button>
+      </div>
+      <details className="mt-2">
+        <summary className="cursor-pointer text-xs text-muted-foreground">Its weights</summary>
+        <div className="mt-2">
+          <NetworkDrawing hidden={network.hidden} weights={network.weights} />
+        </div>
+      </details>
+    </li>
+  );
+}
+

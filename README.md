@@ -3,7 +3,9 @@
 Watch Claude play [Armata](https://www.armata.game): the game runs in an iframe on `/play`, and a drawer beside it
 shows every decision the AI makes (its rationale, the orders it sent, and how the game answered). The AI plays
 through Armata's AI API, driven by Claude Code's CLI (`claude -p`) from a worker process. Details:
-[knowledge/armata.md](knowledge/armata.md).
+[knowledge/armata.md](knowledge/armata.md). The **Lab** trains tiny neural networks to command a side, on Armata's
+own simulation against its built-in AI, and hands the best ones to an AI to play online:
+[knowledge/tnn.md](knowledge/tnn.md).
 
 Next.js 16 full-stack app: App Router, TypeScript (strict), Tailwind v4 + shadcn/ui, `subjecto` store,
 Postgres 17 + Drizzle, Zod, `jose` JWT sessions, pino, vitest + Playwright.
@@ -34,6 +36,18 @@ npm run agent                 # the agent worker: plays every enabled AI (needs 
    the game page: `npm run agent:host -- --agent <id> --minutes 10`.
 4. Watch the drawer. `npm run agent:try` asks Claude for one decision on a recorded situation (no game needed).
 
+## Training tiny nets
+
+```bash
+npm run armata:fetch -- --sim # Armata's simulation as a command line → vendor/armata-sim/ (~100 MB)
+npm run trainer               # plays the queued trainings, one at a time, its games in parallel
+```
+
+1. **Lab**: start a training (network size, generations, variations, game length…). The trainer plays it; the
+   chart grows a point per generation (the exam's fitness, the variations' mean and best).
+2. Keep the best network under a name.
+3. **Agents**: set an AI's commander to *Tiny net* and pick the network; it plays online like any other.
+
 ## Scripts
 
 - `npm run dev` / `npm run build` / `npm start` (build and start apply migrations first; start runs the standalone server on :3022)
@@ -52,6 +66,10 @@ npm run agent                 # the agent worker: plays every enabled AI (needs 
 | `GET /api/agents` · `POST /api/agents` | the user's Armata AIs · connect one `{ name, credential, commander, model?, decisionIntervalS }` |
 | `PATCH /api/agents/:id` · `DELETE /api/agents/:id` | change (`enabled`, `commander`, `model`, …) · disconnect (owner or admin) |
 | `GET /api/agents/:id/feed?after=<decision id>` | `{ agent, battle, decisions }`: the latest battle, decisions after the cursor |
+| `GET /api/trainings` · `POST /api/trainings` | the user's tiny-net trainings · queue one `{ name, config, fromNetworkId? }` |
+| `GET /api/trainings/:id` · `DELETE /api/trainings/:id` | one with its chart · delete (not while running) |
+| `POST /api/trainings/:id/actions` | `{ action: "stop" }` · `{ action: "resume", generations? }` · `{ action: "keep", name }` (→ the kept network) |
+| `GET /api/networks` · `PATCH /api/networks/:id` · `DELETE /api/networks/:id` | kept networks (with weights) · rename · delete |
 
 Mutating requests need the `x-csrf-token` header (the value of the `armata_csrf` cookie).
 

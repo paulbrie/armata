@@ -47,6 +47,8 @@ export const PublicAgentSchema = z.object({
   commander: CommanderSchema,
   model: z.string().nullable(),
   decisionIntervalS: z.number().int(),
+  /** the trained network a "tnn" commander plays */
+  networkId: UuidSchema.nullable(),
   enabled: z.boolean(),
   status: AgentStatusSchema,
   statusDetail: z.string().nullable(),
@@ -65,6 +67,7 @@ export const CreateAgentInputSchema = z.object({
   commander: CommanderSchema.default("claude"),
   model: z.union([ModelSchema, z.literal("")]).optional(),
   decisionIntervalS: DecisionIntervalSchema.default(15),
+  networkId: UuidSchema.nullable().optional(),
 });
 export type CreateAgentInput = z.input<typeof CreateAgentInputSchema>;
 
@@ -74,6 +77,7 @@ export const UpdateAgentInputSchema = z
     commander: CommanderSchema,
     model: z.union([ModelSchema, z.literal("")]).nullable(),
     decisionIntervalS: DecisionIntervalSchema,
+    networkId: UuidSchema.nullable(),
     enabled: z.boolean(),
   })
   .partial()

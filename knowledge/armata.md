@@ -3,7 +3,7 @@
 Armata (https://www.armata.game) is a real-time combined-arms skirmish game, pre-alpha. Its developer docs
 (https://www.armata.game/developer/docs: an SPA, so the text lives in its JS bundle) describe an **AI API**:
 an AI is a player over HTTP. This app connects such AIs, plays them with a *commander* (Claude through Claude
-Code's CLI, or a scripted baseline), and shows the game in an iframe beside the AI's decisions.
+Code's CLI, a scripted baseline, or a tiny net trained in the Lab: [tnn.md](tnn.md)), and shows the game in an iframe beside the AI's decisions.
 
 ```
 /play (browser) ── iframe ──► www.armata.game  (a person hosts a room there and seats the AI)
@@ -58,6 +58,8 @@ npm run agent (worker) ───────────────────
 | `scripts/agent-worker.ts` | `npm run agent`: runs every enabled agent, restarts one whose settings change |
 | `scripts/armata-host.ts` | `npm run agent:host -- --agent <id>`: host a private room, the agent vs the built-in AI |
 | `scripts/agent-try.ts` | `npm run agent:try`: one decision on a recorded situation (prompt work, no game needed); `--say "…"` adds an instruction |
+| `src/lib/armata/sim/` | Armata's simulation (`armata` CLI) behind `SimBackend`; `playEpisode`: one offline game ([tnn.md](tnn.md)) |
+| `src/lib/armata/tnn/` | tiny nets: network, inputs/outputs, `TnnCommander`, evolution, trainer loop ([tnn.md](tnn.md)) |
 | `src/services/server/agentMessagesService.ts` | the chat: a person's instructions, the agent's replies; the worker's `battleInstructions` |
 | `extension/` | the Commander browser extension: the chat over the game on armata.game (`npm run extension:build`) |
 

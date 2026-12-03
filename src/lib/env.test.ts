@@ -15,6 +15,8 @@ describe("parseEnv", () => {
     expect(env.ARMATA_LOBBY_URL).toBe("https://battle-lobby--armata.public.bento.ing");
     expect(env.ARMATA_SITE_URL).toBe("https://www.armata.game");
     expect(env.CLAUDE_BIN).toBe("claude");
+    expect(env.ARMATA_SIM_BIN).toBe("vendor/armata-sim/armata");
+    expect(env.TNN_DIR).toBe(".tnn");
   });
 
   it("requires the Armata URLs to be http(s)", () => {

@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  type AnyPgColumn,
   index,
   integer,
   jsonb,
@@ -15,7 +16,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { ROLES } from "../../schemas/common/roles";
-import { AGENT_STATUSES, BATTLE_STATUSES, COMMANDERS, MESSAGE_AUTHORS } from "../../schemas/common/armata";
+import { AGENT_STATUSES, BATTLE_STATUSES, COMMANDERS, MESSAGE_AUTHORS, TRAINING_STATUSES } from "../../schemas/common/armata";
 
 // Only services (src/services/server/*Service.ts) import this. After a change: `npm run db:generate` (then commit it).
 
@@ -94,6 +95,8 @@ export const agents = pgTable(
     // Claude CLI model alias or id; null = the CLI's default
     model: text("model"),
     decisionIntervalS: integer("decision_interval_s").notNull().default(15),
+    // the trained network a "tnn" commander plays (null for the others; set null when the network is deleted)
+    networkId: uuid("network_id").references((): AnyPgColumn => tnnNetworks.id, { onDelete: "set null" }),
     enabled: boolean("enabled").notNull().default(true),
     // written by the worker
     status: agentStatus("status").notNull().default("offline"),
@@ -205,3 +208,73 @@ export const agentMessages = pgTable(
 
 export type AgentMessageRow = typeof agentMessages.$inferSelect;
 export type NewAgentMessageRow = typeof agentMessages.$inferInsert;
+
+// Tiny neural networks (knowledge/tnn.md): trainings on Armata's simulation (`npm run trainer` plays them), and
+// the networks people keep from them. A network's weights fit its `hidden` size and the inputs' version
+// (src/lib/armata/tnn/features.ts INPUT_VERSION) it was trained on.
+
+export const trainingStatus = pgEnum("training_status", TRAINING_STATUSES);
+
+export const tnnNetworks = pgTable(
+  "tnn_networks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    hidden: integer("hidden").notNull(),
+    inputVersion: integer("input_version").notNull(),
+    weights: jsonb("weights").$type<number[]>().notNull(),
+    // where it came from (null once that training is deleted, or for an imported one)
+    trainingId: uuid("training_id").references((): AnyPgColumn => tnnTrainings.id, { onDelete: "set null" }),
+    generation: integer("generation"),
+    // its exam when it was kept (src/lib/armata/tnn/es.ts Exam)
+    exam: jsonb("exam"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("tnn_networks_owner_idx").on(table.ownerId, table.createdAt),
+    check("tnn_networks_name_length", sql`char_length(${table.name}) between 1 and 80`),
+  ],
+);
+
+export type TnnNetworkRow = typeof tnnNetworks.$inferSelect;
+export type NewTnnNetworkRow = typeof tnnNetworks.$inferInsert;
+
+export const tnnTrainings = pgTable(
+  "tnn_trainings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    status: trainingStatus("status").notNull().default("queued"),
+    // the settings (src/schemas/entities/tnn.ts TrainingConfig)
+    config: jsonb("config").notNull(),
+    // the network it started from (null: from scratch)
+    fromNetworkId: uuid("from_network_id").references((): AnyPgColumn => tnnNetworks.id, { onDelete: "set null" }),
+    // written by the trainer: the evolution's whole state (to carry on after a restart), one line per generation,
+    // and the generation under way (games played of how many)
+    state: jsonb("state"),
+    history: jsonb("history").notNull().default([]),
+    progress: jsonb("progress"),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    index("tnn_trainings_owner_idx").on(table.ownerId, table.createdAt),
+    index("tnn_trainings_status_idx").on(table.status, table.createdAt),
+    check("tnn_trainings_name_length", sql`char_length(${table.name}) between 1 and 80`),
+  ],
+);
+
+export type TnnTrainingRow = typeof tnnTrainings.$inferSelect;
+export type NewTnnTrainingRow = typeof tnnTrainings.$inferInsert;

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bot, Gamepad2, LayoutDashboard, LogIn, LogOut } from "lucide-react";
+import { Bot, FlaskConical, Gamepad2, LayoutDashboard, LogIn, LogOut } from "lucide-react";
 import { useDeepSubject } from "subjecto/react";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -50,6 +50,14 @@ export function HeaderBar({ variant, className }: { variant: HeaderVariant; clas
         >
           <Bot aria-hidden />
           {!compact && "Agents"}
+        </Link>
+        <Link
+          href="/lab"
+          aria-label={compact ? "Lab" : undefined}
+          className={buttonVariants({ variant: "ghost", size: compact ? "icon" : "default" })}
+        >
+          <FlaskConical aria-hidden />
+          {!compact && "Lab"}
         </Link>
         <Link
           href="/dashboard"

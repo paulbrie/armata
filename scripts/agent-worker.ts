@@ -15,10 +15,12 @@ import { runAgent, type AgentRecorder } from "@/lib/armata/runner";
 import { ClaudeCliCommander } from "@/lib/armata/commanders/claude-cli";
 import { ScriptedCommander } from "@/lib/armata/commanders/scripted";
 import type { Commander } from "@/lib/armata/commanders/types";
+import { TnnCommander } from "@/lib/armata/tnn/commander";
 import type { AgentRow } from "@/lib/db/schema";
 import { listRunnableAgents, markAgentsOffline, setAgentStatus, touchAgents } from "@/services/server/agentsService";
 import { finishBattle, recordDecision, startBattle } from "@/services/server/battlesService";
 import { battleInstructions } from "@/services/server/agentMessagesService";
+import { getNetworkRow } from "@/services/server/tnnService";
 
 const POLL_MS = 10_000;
 const log = logger.child({ module: "agent-worker" });
@@ -29,8 +31,14 @@ interface Running {
   done: Promise<void>;
 }
 
-function commanderFor(row: AgentRow): Commander {
+async function commanderFor(row: AgentRow): Promise<Commander> {
   if (row.commander === "scripted") return new ScriptedCommander();
+  if (row.commander === "tnn") {
+    const network = row.networkId ? await getNetworkRow(row.networkId) : null;
+    if (!network) throw new Error("No network to play: pick one on the Agents page");
+    // throws for a network trained on other inputs than this code's
+    return new TnnCommander({ name: network.name, hidden: network.hidden, weights: network.weights, inputVersion: network.inputVersion });
+  }
   return new ClaudeCliCommander({ bin: env.CLAUDE_BIN, model: row.model, decisionIntervalS: row.decisionIntervalS });
 }
 
@@ -65,17 +73,27 @@ async function main(): Promise<void> {
   const start = (row: AgentRow) => {
     const controller = new AbortController();
     const agentLog = log.child({ agent: row.id, name: row.name });
-    agentLog.info({ commander: row.commander, model: row.model }, "starting");
-    const done = runAgent({
-      lobby: env.ARMATA_LOBBY_URL,
-      credential: row.credential,
-      commander: commanderFor(row),
-      recorder: recorderFor(row),
-      decoderFactory,
-      decisionIntervalMs: row.decisionIntervalS * 1000,
-      log: agentLog,
-      signal: controller.signal,
-    }).catch((error: unknown) => agentLog.error({ err: error }, "agent stopped"));
+    agentLog.info({ commander: row.commander, model: row.model, network: row.networkId }, "starting");
+    const done = commanderFor(row)
+      .then(
+        (commander) =>
+          runAgent({
+            lobby: env.ARMATA_LOBBY_URL,
+            credential: row.credential,
+            commander,
+            recorder: recorderFor(row),
+            decoderFactory,
+            decisionIntervalMs: row.decisionIntervalS * 1000,
+            log: agentLog,
+            signal: controller.signal,
+          }),
+        // no commander (a tnn agent without its network): say so on the agent, and wait for its settings to change
+        async (error: unknown) => {
+          agentLog.warn({ err: error }, "no commander");
+          await setAgentStatus(row.id, { status: "error", detail: error instanceof Error ? error.message : String(error), room: null });
+        },
+      )
+      .catch((error: unknown) => agentLog.error({ err: error }, "agent stopped"));
     running.set(row.id, { controller, version: row.updatedAt.getTime(), done });
   };
 

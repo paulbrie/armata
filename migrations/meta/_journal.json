@@ -29,6 +29,13 @@
       "when": 1796335504726,
       "tag": "0003_agent_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796336996199,
+      "tag": "0004_melted_namor",
+      "breakpoints": true
     }
   ]
 }

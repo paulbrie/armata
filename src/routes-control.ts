@@ -50,6 +50,9 @@ const agentIdShape: ResourceValidator = ({ params }) =>
 /** Token routes: the same uuid shape; apiTokensService checks the token is the user's own. */
 const tokenIdShape = agentIdShape;
 
+/** Training and network routes: the same uuid shape; tnnService checks ownership (owner or admin). */
+const tnnIdShape = agentIdShape;
+
 /** /api/ext/*: authenticated in the handler by the extension token; the feed polls every 2 s */
 const EXTENSION = { public: true, csrfExempt: true, rateLimit: { limit: 240, windowMs: 60 * 1000 } } as const;
 
@@ -60,6 +63,7 @@ export const routesTable: readonly RouteRule[] = [
   { route: "/dashboard", methods: ["GET"], roles: SIGNED_IN, description: "The signed-in user's dashboard" },
   { route: "/play", methods: ["GET"], roles: SIGNED_IN, description: "Armata in an iframe, beside the agent's decision feed" },
   { route: "/agents", methods: ["GET"], roles: SIGNED_IN, description: "Connect and manage Armata AIs" },
+  { route: "/lab", methods: ["GET"], roles: SIGNED_IN, description: "Train tiny neural networks on Armata's simulation; keep them" },
   {
     route: "/extension/armata-commander.zip",
     methods: ["GET"],
@@ -112,6 +116,29 @@ export const routesTable: readonly RouteRule[] = [
     roles: SIGNED_IN,
     resourceValidator: agentIdShape,
     description: "An AI's latest battle and decisions (owner or admin: agentsService checks)",
+  },
+  { route: "/api/trainings", methods: ["GET", "POST"], roles: SIGNED_IN, description: "The user's tiny-net trainings; start one" },
+  {
+    route: "/api/trainings/:id",
+    methods: ["GET", "DELETE"],
+    roles: SIGNED_IN,
+    resourceValidator: tnnIdShape,
+    description: "A training with its chart; delete a stopped one (owner or admin: tnnService checks)",
+  },
+  {
+    route: "/api/trainings/:id/actions",
+    methods: ["POST"],
+    roles: SIGNED_IN,
+    resourceValidator: tnnIdShape,
+    description: "Stop or resume a training, or keep its best network (owner or admin: tnnService checks)",
+  },
+  { route: "/api/networks", methods: ["GET"], roles: SIGNED_IN, description: "The user's kept tiny nets (with their weights)" },
+  {
+    route: "/api/networks/:id",
+    methods: ["PATCH", "DELETE"],
+    roles: SIGNED_IN,
+    resourceValidator: tnnIdShape,
+    description: "Rename or delete a kept network (owner or admin: tnnService checks)",
   },
   { route: "/api/tokens", methods: ["GET", "POST"], roles: SIGNED_IN, description: "The user's browser-extension tokens; create one" },
   {

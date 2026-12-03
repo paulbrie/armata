@@ -22,6 +22,7 @@
     "agent": "tsx --conditions=react-server --env-file-if-exists=.env scripts/agent-worker.ts",
     "agent:try": "tsx --conditions=react-server --env-file-if-exists=.env scripts/agent-try.ts",
     "agent:host": "tsx --conditions=react-server --env-file-if-exists=.env scripts/armata-host.ts",
+    "trainer": "tsx --conditions=react-server --env-file-if-exists=.env scripts/tnn-trainer.ts",
     "armata:fetch": "node --env-file-if-exists=.env scripts/armata-fetch.mjs",
     "extension:build": "node --env-file-if-exists=.env scripts/build-extension.mjs",
     "typecheck": "next typegen && tsc --noEmit",

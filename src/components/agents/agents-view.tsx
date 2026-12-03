@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { useDeepSubject } from "subjecto/react";
 import { formatDistanceToNow, parseISO } from "date-fns";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -13,8 +13,10 @@ import { Label } from "@/components/ui/label";
 import { StatusBadge } from "@/components/play/decision-feed";
 import { CreateAgentRequestSchema } from "@/schemas/api/agents";
 import type { PublicAgent } from "@/schemas/entities/agent";
-import { $agents } from "@/store/subjects";
+import type { PublicNetwork } from "@/schemas/entities/tnn";
+import { $agents, $lab } from "@/store/subjects";
 import { changeAgent, connectAgent, loadAgents, removeAgent } from "@/store/actions/agents";
+import { loadNetworks } from "@/store/actions/lab";
 import { ExtensionCard } from "@/components/agents/extension-card";
 
 const selectClass = "h-8 w-full rounded-lg border bg-background px-2 text-sm";
@@ -26,6 +28,7 @@ export function AgentsView() {
 
   useEffect(() => {
     void loadAgents();
+    void loadNetworks();
   }, []);
 
   return (
@@ -33,7 +36,11 @@ export function AgentsView() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Agents</h1>
-          <p className="text-muted-foreground">AIs that play Armata: Claude (through Claude Code&apos;s CLI) or the scripted baseline.</p>
+          <p className="text-muted-foreground">AIs that play Armata: Claude (through Claude Code&apos;s CLI), the scripted baseline, or a tiny net trained in the{" "}
+            <Link href="/lab" className="underline">
+              Lab
+            </Link>
+            .</p>
         </div>
         <Link href="/play" className={buttonVariants({ variant: "outline" })}>
           Open the game
@@ -95,15 +102,25 @@ function SetupSteps() {
 function ConnectForm() {
   const [saving] = useDeepSubject($agents, "saving");
   const [formError] = useDeepSubject($agents, "formError");
+  const [networks] = useDeepSubject($lab, "networks");
   const {
     register,
     handleSubmit,
     reset,
+    control,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(CreateAgentRequestSchema),
-    defaultValues: { name: "Claude", credential: "", commander: "claude" as const, model: "sonnet", decisionIntervalS: 15 },
+    defaultValues: {
+      name: "Claude",
+      credential: "",
+      commander: "claude" as PublicAgent["commander"],
+      model: "sonnet",
+      decisionIntervalS: 15,
+      networkId: null as string | null,
+    },
   });
+  const commander = useWatch({ control, name: "commander" });
 
   const onSubmit = handleSubmit(async (values) => {
     if (await connectAgent(values)) reset();
@@ -150,6 +167,7 @@ function ConnectForm() {
               <select id="agent-commander" className={selectClass} {...register("commander")}>
                 <option value="claude">Claude CLI</option>
                 <option value="scripted">Scripted</option>
+                <option value="tnn">Tiny net</option>
               </select>
             </div>
             <div className="flex flex-col gap-1.5">
@@ -161,6 +179,25 @@ function ConnectForm() {
               <Input id="agent-interval" type="number" min={5} max={300} {...field("decisionIntervalS")} {...register("decisionIntervalS")} />
             </div>
           </div>
+          {commander === "tnn" && (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="agent-network">Network</Label>
+              <select
+                id="agent-network"
+                className={selectClass}
+                {...field("networkId")}
+                {...register("networkId", { setValueAs: (value: string) => value || null })}
+              >
+                <option value="">{networks.length ? "Pick a network" : "None kept yet: train one in the Lab"}</option>
+                {networks.map((network) => (
+                  <option key={network.id} value={network.id}>
+                    {networkLabel(network)}
+                  </option>
+                ))}
+              </select>
+              {fieldError("networkId")}
+            </div>
+          )}
           {fieldError("model")}
           {fieldError("decisionIntervalS")}
           {formError && (
@@ -177,8 +214,15 @@ function ConnectForm() {
   );
 }
 
+/** "Scout v2 · gen 14 · 2/2 won" */
+function networkLabel(network: PublicNetwork): string {
+  const exam = network.exam ? ` · ${network.exam.wins}/${network.exam.games} won` : "";
+  return `${network.name}${network.generation != null ? ` · gen ${network.generation}` : ""}${exam}`;
+}
+
 function AgentCard({ agent }: { agent: PublicAgent }) {
   const [busyIds] = useDeepSubject($agents, "busyIds");
+  const [networks] = useDeepSubject($lab, "networks");
   const busy = busyIds.includes(agent.id);
   return (
     <li>
@@ -204,11 +248,40 @@ function AgentCard({ agent }: { agent: PublicAgent }) {
               className="h-7 rounded-lg border bg-background px-2 text-sm"
               value={agent.commander}
               disabled={busy}
-              onChange={(event) => void changeAgent(agent.id, { commander: event.target.value as PublicAgent["commander"] })}
+              onChange={(event) => {
+                const commander = event.target.value as PublicAgent["commander"];
+                // a tiny net needs its network: the one it had, or the newest kept
+                const networkId = commander === "tnn" ? (agent.networkId ?? networks[0]?.id) : undefined;
+                void changeAgent(agent.id, networkId ? { commander, networkId } : { commander });
+              }}
             >
               <option value="claude">Claude CLI{agent.model ? ` (${agent.model})` : ""}</option>
               <option value="scripted">Scripted</option>
+              <option value="tnn" disabled={!networks.length && agent.commander !== "tnn"}>
+                Tiny net{networks.length ? "" : " (train one in the Lab)"}
+              </option>
             </select>
+            {agent.commander === "tnn" && (
+              <>
+                <label className="sr-only" htmlFor={`network-${agent.id}`}>
+                  Network
+                </label>
+                <select
+                  id={`network-${agent.id}`}
+                  className="h-7 max-w-48 rounded-lg border bg-background px-2 text-sm"
+                  value={agent.networkId ?? ""}
+                  disabled={busy}
+                  onChange={(event) => event.target.value && void changeAgent(agent.id, { networkId: event.target.value })}
+                >
+                  {!agent.networkId && <option value="">No network: pick one</option>}
+                  {networks.map((network) => (
+                    <option key={network.id} value={network.id}>
+                      {networkLabel(network)}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
             <span className="text-muted-foreground">every {agent.decisionIntervalS}s</span>
             <div className="ml-auto flex gap-2">
               <Button

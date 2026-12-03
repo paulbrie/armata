@@ -1,0 +1,145 @@
+import { z } from "zod";
+import { IsoDateTimeSchema, UuidSchema } from "@/schemas/common/primitives";
+import { TRAINING_STATUSES } from "@/schemas/common/armata";
+
+export { TRAINING_STATUSES } from "@/schemas/common/armata";
+
+/**
+ * Tiny neural networks (knowledge/tnn.md): a training's settings and progress, and the networks kept from
+ * trainings. The trainer (`npm run trainer`) plays the games on Armata's simulation; these are what the lab
+ * page and the agents page see.
+ */
+
+export const TrainingStatusSchema = z.enum(TRAINING_STATUSES);
+export type TrainingStatus = z.output<typeof TrainingStatusSchema>;
+
+export const TnnNameSchema = z
+  .string({ error: "Name is required" })
+  .trim()
+  .min(1, { error: "Name is required" })
+  .max(80, { error: "Name is too long (80 characters max)" });
+
+/** A map's seed: a whole number, as a string of digits (Armata's `map.seed`). */
+export const MapSeedSchema = z.string().trim().regex(/^\d{1,19}$/, { error: "A map seed is a whole number" });
+
+const whole = (label: string, min: number, max: number) =>
+  z.coerce
+    .number({ error: `Enter ${label}` })
+    .int({ error: "A whole number" })
+    .min(min, { error: `At least ${min}` })
+    .max(max, { error: `At most ${max}` });
+const decimal = (label: string, min: number, max: number) =>
+  z.coerce
+    .number({ error: `Enter ${label}` })
+    .min(min, { error: `At least ${min}` })
+    .max(max, { error: `At most ${max}` });
+
+/** How a training trains: the network's size, the evolution's settings, the games it plays. */
+export const TrainingConfigSchema = z.object({
+  /** hidden units (0: inputs straight to outputs) */
+  hidden: whole("a size", 0, 16).default(6),
+  /** variations a generation (pairs of opposite nudges) */
+  pop: whole("a number", 2, 32)
+    .refine((value) => value % 2 === 0, { error: "An even number (pairs of opposite nudges)" })
+    .default(8),
+  sigma: decimal("the nudges' size", 0.01, 2).default(0.3),
+  lr: decimal("a step", 0.001, 1).default(0.1),
+  /** maps each variation plays a generation */
+  maps: whole("a number", 1, 4).default(1),
+  generations: whole("a number", 1, 1000).default(30),
+  /** a game: decide every n seconds of battle, cut after maxS seconds (preparation included) */
+  decideEveryS: whole("seconds", 5, 120).default(20),
+  maxS: whole("seconds", 90, 1800).default(300),
+  /** games played at once (each a little over a core) */
+  parallel: whole("a number", 1, 16).default(6),
+  /** the maps a generation draws from, and the exam's (fixed) maps */
+  mapPool: z.array(MapSeedSchema).min(1, { error: "At least one map" }).max(32).default(["1", "2", "3", "4", "5", "6"]),
+  examMaps: z.array(MapSeedSchema).min(1, { error: "At least one map" }).max(8).default(["101", "102"]),
+  /** the training's dice */
+  seed: whole("a number", 0, 2_147_483_647).default(1),
+});
+export type TrainingConfig = z.output<typeof TrainingConfigSchema>;
+export type TrainingConfigInput = z.input<typeof TrainingConfigSchema>;
+
+export const ExamSchema = z.object({
+  games: z.number().int(),
+  wins: z.number().int(),
+  losses: z.number().int(),
+  lead: z.number(),
+  fitness: z.number(),
+});
+export type Exam = z.output<typeof ExamSchema>;
+
+/** One generation, as the chart draws it. */
+export const GenerationLineSchema = z.object({
+  gen: z.number().int(),
+  exam: ExamSchema,
+  mean: z.number(),
+  top: z.number(),
+  seconds: z.number(),
+});
+export type GenerationLine = z.output<typeof GenerationLineSchema>;
+
+/** The generation under way. */
+export const TrainingProgressSchema = z.object({
+  gen: z.number().int(),
+  played: z.number().int(),
+  games: z.number().int(),
+  /** the last game: its map, how it ended, how long it took */
+  last: z
+    .object({ seed: z.string(), us: z.number(), them: z.number(), result: z.string().nullable(), seconds: z.number() })
+    .nullable(),
+});
+export type TrainingProgress = z.output<typeof TrainingProgressSchema>;
+
+export const PublicTrainingSchema = z.object({
+  id: UuidSchema,
+  name: z.string(),
+  status: TrainingStatusSchema,
+  config: TrainingConfigSchema,
+  fromNetworkId: UuidSchema.nullable(),
+  generation: z.number().int(),
+  best: z.object({ gen: z.number().int(), exam: ExamSchema }).nullable(),
+  history: z.array(GenerationLineSchema),
+  progress: TrainingProgressSchema.nullable(),
+  error: z.string().nullable(),
+  /** the networks kept from it */
+  networkIds: z.array(UuidSchema),
+  createdAt: IsoDateTimeSchema,
+  startedAt: IsoDateTimeSchema.nullable(),
+  finishedAt: IsoDateTimeSchema.nullable(),
+  updatedAt: IsoDateTimeSchema,
+});
+export type PublicTraining = z.output<typeof PublicTrainingSchema>;
+
+export const CreateTrainingInputSchema = z.object({
+  name: TnnNameSchema,
+  config: TrainingConfigSchema,
+  /** carry on from a kept network (its size wins over `config.hidden`) */
+  fromNetworkId: UuidSchema.nullable().optional(),
+});
+export type CreateTrainingInput = z.input<typeof CreateTrainingInputSchema>;
+
+/** stop: after the game under way; resume: a stopped (or finished, with more generations) training goes on. */
+export const TrainingActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("stop") }),
+  z.object({ action: z.literal("resume"), generations: whole("a number", 1, 1000).optional() }),
+  z.object({ action: z.literal("keep"), name: TnnNameSchema }),
+]);
+export type TrainingAction = z.input<typeof TrainingActionSchema>;
+
+export const PublicNetworkSchema = z.object({
+  id: UuidSchema,
+  name: z.string(),
+  hidden: z.number().int(),
+  inputVersion: z.number().int(),
+  weights: z.array(z.number()),
+  trainingId: UuidSchema.nullable(),
+  generation: z.number().int().nullable(),
+  exam: ExamSchema.nullable(),
+  createdAt: IsoDateTimeSchema,
+});
+export type PublicNetwork = z.output<typeof PublicNetworkSchema>;
+
+export const RenameNetworkInputSchema = z.object({ name: TnnNameSchema });
+export type RenameNetworkInput = z.input<typeof RenameNetworkInputSchema>;

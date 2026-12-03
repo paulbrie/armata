@@ -1,0 +1,164 @@
+import { describe, expect, it } from "vitest";
+import pino from "pino";
+import { runTraining, type TrainingStore } from "@/lib/armata/tnn/trainer";
+import { fitnessOf, inParallel, simEvaluator } from "@/lib/armata/tnn/evaluate";
+import type { EsState, Evaluate, GenerationLine } from "@/lib/armata/tnn/es";
+import { TrainingConfigSchema, type TrainingProgress, type TrainingStatus } from "@/schemas/entities/tnn";
+import { sampleContext } from "@/lib/armata/fixtures";
+import type { SimBackend } from "@/lib/armata/sim/types";
+import { rawSampleViews } from "@/lib/armata/fixtures";
+import { shapeOf } from "@/lib/armata/tnn/commander";
+import { weightCount } from "@/lib/armata/tnn/net";
+
+const N = weightCount(shapeOf(2));
+import type { EpisodeResult } from "@/lib/armata/sim/episode";
+
+const log = pino({ level: "silent" });
+const config = TrainingConfigSchema.parse({ hidden: 2, pop: 4, generations: 3, examMaps: ["9"], mapPool: ["1"] });
+
+function memoryStore(statusOf: () => TrainingStatus | null = () => "running") {
+  const saved: { start: EsState | null; lines: GenerationLine[]; progress: (TrainingProgress | null)[]; end: string[] } = {
+    start: null,
+    lines: [],
+    progress: [],
+    end: [],
+  };
+  const store: TrainingStore = {
+    saveStart: async (state) => void (saved.start = structuredClone(state)),
+    saveGeneration: async (_state, line) => void saved.lines.push(line),
+    progress: async (progress) => void saved.progress.push(progress),
+    status: async () => statusOf(),
+    end: async (status, error) => void saved.end.push(error ? `${status}: ${error}` : status),
+  };
+  return { store, saved };
+}
+
+const fair: Evaluate = async (games) => games.map((game) => ({ fitness: -Math.abs(game.weights[0]!), won: false, lost: false, lead: 0 }));
+
+describe("runTraining", () => {
+  it("plays its generations from random weights, saving each, and finishes", async () => {
+    const { store, saved } = memoryStore();
+    const end = await runTraining({
+      job: { config, state: null, from: null },
+      store,
+      evaluator: (_signal, onGame) => async (games) => {
+        for (const game of games) onGame({ seed: game.seed, us: 1, them: 2, result: null, seconds: 1 });
+        return fair(games);
+      },
+      log,
+      signal: new AbortController().signal,
+    });
+    expect(end).toBe("finished");
+    expect(saved.start!.gen).toBe(0);
+    expect(saved.lines.map((line) => line.gen)).toEqual([1, 2, 3]);
+    expect(saved.end).toEqual(["finished"]);
+    // per generation: 4 variations × 1 map + 1 exam game
+    expect(saved.progress.find((progress) => progress?.played === 5)).toMatchObject({ games: 5 });
+  });
+
+  it("carries on from a saved state, and stops when asked (keeping the last whole generation)", async () => {
+    const { store, saved } = memoryStore(() => "stopping");
+    const start: EsState = { w: new Array(N).fill(0), m: new Array(N).fill(0), v: new Array(N).fill(0), k: 1, gen: 1, rnd: 5, best: null, since: 0 };
+    const end = await runTraining({
+      job: { config, state: start, from: null },
+      store,
+      evaluator: (signal) => () =>
+        new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))),
+      log,
+      signal: new AbortController().signal,
+      statusPollMs: 5,
+    });
+    expect(end).toBe("stopped");
+    expect(saved.start).toBeNull();
+    expect(saved.lines).toEqual([]);
+    expect(saved.end).toEqual(["stopped"]);
+  });
+
+  it("is interrupted by the trainer's shutdown (nothing ended), and fails on an error", async () => {
+    const shutdown = new AbortController();
+    const first = memoryStore();
+    const interrupted = runTraining({
+      job: { config, state: null, from: null },
+      store: first.store,
+      evaluator: (signal) => () => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("cut")))),
+      log,
+      signal: shutdown.signal,
+    });
+    setTimeout(() => shutdown.abort(), 5);
+    await expect(interrupted).resolves.toBe("interrupted");
+    expect(first.saved.end).toEqual([]);
+
+    const second = memoryStore();
+    const failed = await runTraining({
+      job: { config, state: null, from: null },
+      store: second.store,
+      evaluator: () => async () => {
+        throw new Error("armata tick failed: another build");
+      },
+      log,
+      signal: new AbortController().signal,
+    });
+    expect(failed).toBe("failed");
+    expect(second.saved.end).toEqual(["failed: armata tick failed: another build"]);
+  });
+});
+
+describe("the games", () => {
+  const result = (overrides: Partial<EpisodeResult>): EpisodeResult => ({
+    ticks: 9000,
+    timeS: 300,
+    finished: false,
+    result: null,
+    scores: { us: 50, them: 20 },
+    held: { us: 2, them: 1 },
+    own: 5,
+    enemies: 2,
+    decisions: 15,
+    refused: 0,
+    ms: 1000,
+    ...overrides,
+  });
+
+  it("count the lead, the objectives held and the result", () => {
+    expect(fitnessOf(result({}))).toEqual({ fitness: 0.8, won: false, lost: false, lead: 30 });
+    expect(fitnessOf(result({ result: "won" }))).toMatchObject({ fitness: 3.8, won: true });
+    expect(fitnessOf(result({ result: "lost", scores: { us: 0, them: 100 }, held: { us: 0, them: 3 } }))).toMatchObject({ fitness: -5.5, lost: true });
+  });
+
+  it("run at most n at once, in order", async () => {
+    let open = 0;
+    let most = 0;
+    const out = await inParallel([5, 1, 3, 2, 4], 2, async (value) => {
+      open += 1;
+      most = Math.max(most, open);
+      await new Promise((resolve) => setTimeout(resolve, value));
+      open -= 1;
+      return value * 10;
+    });
+    expect(out).toEqual([50, 10, 30, 20, 40]);
+    expect(most).toBe(2);
+  });
+
+  it("are played by a tiny net per variation, each on its own slot", async () => {
+    const context = { ...sampleContext(), tickHz: 30 };
+    const slots: number[] = [];
+    const backend: SimBackend = {
+      prepare: async () => ({ key: "m", context, player: "blue-1", side: "blue" }),
+      open: async (_map, slot) => {
+        slots.push(slot);
+        const observation = structuredClone(rawSampleViews[1]) as { skirmish: { result?: string } };
+        observation.skirmish.result = "red";
+        const view = { tick: 0, digest: "d", finished: true, acks: [], observation };
+        return { look: async () => view, step: async () => view };
+      },
+    };
+    const evaluate = simEvaluator({ backend, hidden: 2, parallel: 2, decideEveryS: 10, maxS: 60 });
+    const scores = await evaluate([
+      { weights: new Array(N).fill(0), seed: "1" },
+      { weights: new Array(N).fill(0), seed: "2" },
+      { weights: new Array(N).fill(0), seed: "3" },
+    ]);
+    expect(scores.every((score) => score.lost)).toBe(true);
+    expect(new Set(slots)).toEqual(new Set([0, 1]));
+  });
+});
