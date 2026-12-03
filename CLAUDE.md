@@ -1,0 +1,87 @@
+# armata
+
+Next.js 16 (App Router, Turbopack, Cache Components) full-stack app, built from the `next-starter` recipe.
+Architecture notes: `knowledge/` (start with `knowledge/architecture.md`). Next's own docs for this exact
+version: `node_modules/next/dist/docs/` (see AGENTS.md; APIs differ from older Next).
+
+## Commands
+
+| | |
+|---|---|
+| `docker compose up -d` | Postgres 17 on `127.0.0.1:5560` (`--profile tools` adds pgAdmin :5561, MailHog :5562 / SMTP :5563) |
+| `npm run migrate` | apply `migrations/` (advisory-locked; also runs before `build` and `start`) |
+| `npm run dev` | dev server on :3022, under `NEXT_BASE_PATH` (`http://localhost:3022/projects/armata`) |
+| `npm run build` / `npm start` | migrate + standalone build / migrate + `node .next/standalone/server.js` on :3022 |
+| `npm run typecheck` · `npm run lint` · `npm test` | `next typegen && tsc`, eslint, vitest |
+| `npm run test:e2e` | Playwright smoke (starts `npm run dev` unless one is running; needs the DB) |
+| `npm run db:generate` | after editing `src/lib/db/schema.ts`: writes the next numbered SQL migration — commit it |
+| `npm run user:create -- --email a@b.c --password '…' [--role admin] [--reset]` | create a user / reset a password |
+
+Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lint).
+
+## Conventions (the rules — keep them)
+
+1. **Zod is the single contract.** `src/lib/env.ts` parses `process.env` at boot and throws (`DATABASE_URL`
+   required, `JWT_SECRET` ≥ 32 chars). Nothing else reads `process.env`, except `src/lib/public-env.ts` (the
+   build-inlined base path, client-safe), `NEXT_RUNTIME` in `src/instrumentation.ts`, and build/test config files (`next.config.ts`, `drizzle.config.ts`,
+   `playwright.config.ts`, `scripts/*.mjs`). Schemas live in `src/schemas/{entities,api,common,validators}` and
+   are shared by route handlers, react-hook-form (`zodResolver`) and the API clients. Responses are parsed
+   with their schema on both ends (`jsonResponse` on the server, `BaseApiClient` on the client).
+2. **Declarative access control.** `src/routes-control.ts` is the one table of
+   `{ route, methods, roles | public, resourceValidator?, csrfExempt?, rateLimit?, description }`.
+   `src/proxy.ts` enforces it: unknown path → 404, unlisted method → 405, CSRF double-submit on mutating
+   methods, JWT (`jose`) + role + resourceValidator for non-public rules (pages redirect to `/login?next=`,
+   APIs get 401/403), per-IP in-memory rate limit where declared. **A new page or API route needs a row
+   here or it is unreachable.** The table is validated and printed at dev startup (`src/instrumentation.ts`).
+3. **Thin layers.** `src/app/api/**/route.ts`: `withRoute` → `parseJsonBody(request, Schema)` → a
+   `src/services/server/*Service.ts` function → `jsonResponse(Schema, data)`. Only services import Drizzle
+   (`@/lib/db`, `@/lib/db/schema`). Services throw `AppError`s (`src/lib/errors.ts`), mapped to
+   `{ error: { code, message, issues? } }`. DB errors: `src/lib/db/errors.ts` (`isUniqueViolation`, …).
+   Route handlers re-verify the session themselves (`requireSession()`), not trusting the proxy alone.
+   Client side, each `src/services/client/*-api-client.ts` extends `BaseApiClient` (base path, CSRF header,
+   typed `ApiError`) and exports a singleton.
+4. **Store-first UI** (`subjecto`). `src/store/subjects.ts` holds one `$subject` per domain (`$auth`);
+   `types.ts` their shapes; `actions/` the logic (call API clients, decide, navigate via an injected
+   `navigate`); `handlers/` apply outcomes to state (no I/O), with `batch()` for multi-field updates.
+   Components only render (`useDeepSubject` / `useSubject`) and call actions. Form field state is
+   react-hook-form's; submit calls an action. Actions run in the browser only (the store is module state,
+   shared across requests on the server).
+5. **One surface, many layouts.** Desktop and mobile share a component with a `variant` prop
+   (`HeaderBar variant="desktop" | "mobile"`, CSS picks which shows). No feature exists in only one layout.
+   Playwright runs the smoke on both a desktop and a mobile device.
+6. **Migrations.** `npm run db:generate` (drizzle-kit) writes `migrations/NNNN_name.sql` + `meta/`; commit
+   both, never hand-edit the journal or an applied migration. `scripts/migrate.mjs` applies them under a
+   Postgres advisory lock. CI fails if the schema and the migrations drift.
+7. **Ops.** `src/lib/logger.ts` (pino, JSON, redacts password/token/authorization/cookie/secrets). Wrap
+   every mutating service function in `withAuditLog(action, fn, { describe })` (logs outcome, never raw
+   args). Cron routes: `public: true, csrfExempt: true` in the table + `verifyCronRequest(request)` in the
+   handler. `GET /api/health` checks the DB (200 / 503).
+8. **Deploy-aware config.** `output: "standalone"`, `basePath` from `NEXT_BASE_PATH`, `allowedDevOrigins`
+   from `PUBLIC_HOST`. `<Link>`/`router` add the base path themselves; for `fetch`/`<a href>` use
+   `withBasePath()` (BaseApiClient does). Cookies are prefixed `armata_` and scoped to the base path
+   (other apps share the host).
+9. **Tests next to the code.** `*.test.ts` beside each action, handler, service and lib. Services run their
+   real SQL against in-memory PGlite with the real migrations (`src/test/pglite.ts`). `e2e/` holds the
+   Playwright smoke; use relative paths (`page.goto("login")`) so the base path is kept.
+10. **One library per job.** `jose` (auth), `bcryptjs`, `date-fns`, `zod`, `pino`, `subjecto`, Drizzle + `pg`.
+    For AI features use the `ai` SDK (not `openai` directly). No duplicates, no demo pages, no dumps in git.
+
+## Defaults chosen (the recipe left these open)
+
+- Node 24 (`.nvmrc`, `engines`), npm. Ports: app 3022, Postgres 5560, pgAdmin 5561, MailHog 5562/5563
+  (picked to avoid the other projects on this box). nginx should map `/projects/armata` → `127.0.0.1:3022`.
+- Session: HS256 JWT (iss/aud `armata`), 7 days (`SESSION_TTL_HOURS`), cookie `armata_session`
+  (httpOnly, SameSite=Lax, Secure in production unless `COOKIE_SECURE=false`). Stateless: logout clears the
+  cookie; a stolen token stays valid until it expires (add a session table / token version to revoke).
+- CSRF: cookie `armata_csrf` (readable, SameSite=Strict) + header `x-csrf-token`, login included.
+- Rate limits: login 10 / 15 min / IP, logout 30 / min / IP — in memory, per process (client IP from
+  `X-Real-IP`, else the last `X-Forwarded-For` hop: nginx must set `X-Real-IP $remote_addr`).
+- Passwords: bcrypt cost 12, 10–72 bytes for new ones; unknown emails still pay a bcrypt compare.
+- Emails stored lower-cased (Zod normalizes; a CHECK constraint enforces it).
+- Audit trail goes to the pino log (`audit: true` lines), not a table.
+- shadcn/ui `base-nova` style (Base UI primitives) with the `cn` package for class merging (current
+  shadcn default). Tailwind v4 via the `@tailwindcss/turbopack` loader (no PostCSS config).
+- Dashboard loads the user client-side from `/api/auth/me` into `$auth`, so pages stay static shells
+  (with Cache Components any `cookies()` read must be behind Suspense).
+- CI (`.github/workflows/ci.yml`; this folder is its own git repository) uses a Postgres service
+  because `build` migrates first. E2E isn't in CI (the recipe's CI list stops at build).

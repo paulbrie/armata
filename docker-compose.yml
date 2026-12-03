@@ -1,0 +1,44 @@
+# Local services. Host ports sit at 555x to stay clear of the other projects' databases on this box.
+#   docker compose up -d                      Postgres only
+#   docker compose --profile tools up -d      + pgAdmin (http://localhost:5561) and MailHog (http://localhost:5562)
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: armata
+      POSTGRES_PASSWORD: armata
+      POSTGRES_DB: armata
+    ports:
+      - "127.0.0.1:5560:5432"
+    volumes:
+      - armata-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U armata -d armata"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    profiles: ["tools"]
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+    ports:
+      - "127.0.0.1:5561:80"
+    depends_on:
+      - postgres
+
+  mailhog:
+    image: mailhog/mailhog:latest
+    profiles: ["tools"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5562:8025" # web UI
+      - "127.0.0.1:5563:1025" # SMTP
+
+volumes:
+  armata-pg:

@@ -1,0 +1,53 @@
+# Architecture
+
+```
+browser ──► nginx /projects/armata ──► next (standalone, :3022)
+                                              │
+                                              ├─ src/proxy.ts            every request: access table, CSRF, rate limit, JWT
+                                              ├─ src/app/**/page.tsx     static shells; client components read the store
+                                              ├─ src/app/api/**/route.ts thin: Zod in → service → Zod out
+                                              └─ src/services/server/*   the only Drizzle callers ──► Postgres 17
+```
+
+## Request path
+
+1. **Proxy** (`src/proxy.ts`, Node runtime) matches the path (without the base path) against
+   `routesTable` in `src/routes-control.ts`. No match → 404; method not listed → 405. Then the rule's rate
+   limit, the CSRF check for POST/PUT/PATCH/DELETE, and for non-public rules the session JWT, role and
+   optional `resourceValidator`. Every response gets a CSRF cookie if the browser has none.
+2. **Route handler** (`withRoute`) parses input with the schema from `src/schemas/api`, calls a service,
+   and returns `jsonResponse(ResponseSchema, data)`. Thrown `AppError`s become
+   `{ error: { code, message, issues? } }` with their status; anything else is logged and becomes a 500.
+   Next's own control-flow errors are rethrown (`unstable_rethrow`).
+3. **Service** (`src/services/server/*Service.ts`) holds the logic and the SQL (Drizzle over a `pg` pool,
+   `src/lib/db`). Mutating functions are wrapped in `withAuditLog`.
+
+## Client path
+
+Component → action (`src/store/actions`) → API client (`src/services/client`, extends `BaseApiClient`) →
+handler (`src/store/handlers`) writes the result into a `$subject` (`src/store/subjects.ts`) → components
+re-render through `useDeepSubject`. Actions receive `navigate` (the component's `router.replace`) so
+they decide where to go without importing Next.
+
+## Configuration
+
+`src/lib/env.ts` (server, `server-only`) is parsed when the server boots (`src/instrumentation.ts`) and
+exits on a bad environment (`src/instrumentation-node.ts`). The base path is a build-time value: `NEXT_BASE_PATH` → `next.config.ts`
+`basePath` and `env.APP_BASE_PATH` → `src/lib/public-env.ts`, used by `withBasePath()`, the API clients
+and the cookie path.
+
+## Build and deploy
+
+`npm run build` = migrate, `next build` (`output: "standalone"`), then `scripts/copy-standalone-assets.mjs`
+puts `.next/static` and `public/` into `.next/standalone`. `npm start` = migrate, then
+`node --env-file-if-exists=.env .next/standalone/server.js` (PORT defaults to 3022). `SKIP_MIGRATIONS=1`
+skips the migrate step (e.g. an image build without a database).
+
+## Tests
+
+- vitest, colocated `*.test.ts`, node environment. `server-only` is stubbed (`vitest.config.mts`).
+- Services run against PGlite (in-memory Postgres) migrated with the real `migrations/`
+  (`src/test/pglite.ts` + `vi.mock("@/lib/db", …)`).
+- `src/proxy.test.ts` drives the real proxy with `NextRequest`s.
+- Playwright (`e2e/`): home, protected redirect, failed and successful login, logout, on a desktop
+  and a mobile device. `e2e/global-setup.ts` creates/resets the smoke user via `npm run user:create`.

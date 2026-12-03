@@ -1,0 +1,190 @@
+import type { Role } from "@/schemas/common/roles";
+import type { SessionClaims } from "@/schemas/common/auth";
+import type { RateLimitRule } from "@/lib/security/rate-limit";
+
+/**
+ * The access table: every page and API route the app serves, once. src/proxy.ts enforces it on every
+ * request; a path no rule matches is denied (404), a listed path with an unlisted method gets 405.
+ *
+ * Patterns: "/exact", "/users/:id" (one segment, passed to resourceValidator as params.id),
+ * "/docs/*" (the rest of the path, zero or more segments). The most specific rule wins.
+ * HEAD is allowed wherever GET is.
+ */
+
+export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+export interface ResourceContext {
+  user: SessionClaims;
+  params: Record<string, string>;
+  method: HttpMethod;
+  pathname: string;
+}
+
+/** Runs after the role check, for ownership rules ("a user may only read their own record"). */
+export type ResourceValidator = (context: ResourceContext) => boolean | Promise<boolean>;
+
+export interface RouteRule {
+  route: string;
+  methods: readonly HttpMethod[];
+  /** who may call it when signed in; required unless `public` */
+  roles?: readonly Role[];
+  /** no session needed (still CSRF-checked when mutating, unless csrfExempt) */
+  public?: boolean;
+  resourceValidator?: ResourceValidator;
+  /** skip the CSRF check: server-to-server callers only (cron, webhooks), which must authenticate otherwise */
+  csrfExempt?: boolean;
+  /** per client IP, in memory (src/lib/security/rate-limit.ts) */
+  rateLimit?: RateLimitRule;
+  description: string;
+}
+
+const SIGNED_IN: readonly Role[] = ["admin", "user"];
+
+export const routesTable: readonly RouteRule[] = [
+  // pages
+  { route: "/", methods: ["GET"], public: true, description: "Home" },
+  { route: "/login", methods: ["GET"], public: true, description: "Sign-in page" },
+  { route: "/dashboard", methods: ["GET"], roles: SIGNED_IN, description: "The signed-in user's dashboard" },
+
+  // API
+  { route: "/api/health", methods: ["GET"], public: true, description: "Liveness + database check" },
+  {
+    route: "/api/auth/login",
+    methods: ["POST"],
+    public: true,
+    rateLimit: { limit: 10, windowMs: 15 * 60 * 1000 },
+    description: "Exchange email + password for a session cookie",
+  },
+  {
+    route: "/api/auth/logout",
+    methods: ["POST"],
+    public: true,
+    rateLimit: { limit: 30, windowMs: 60 * 1000 },
+    description: "Clear the session cookie (public so an expired session can still log out)",
+  },
+  { route: "/api/auth/me", methods: ["GET"], roles: SIGNED_IN, description: "The current user" },
+];
+
+// --- matching ---------------------------------------------------------------------------------
+
+export interface RouteMatch {
+  rule: RouteRule;
+  params: Record<string, string>;
+}
+
+function segments(path: string): string[] {
+  return path.split("/").filter(Boolean);
+}
+
+/** Static segments beat params, params beat a wildcard, longer beats shorter. */
+function specificity(route: string): number {
+  return segments(route).reduce((score, segment) => {
+    if (segment === "*") return score;
+    return score + (segment.startsWith(":") ? 10 : 100);
+  }, route.endsWith("/*") ? 0 : 1);
+}
+
+function matchPattern(route: string, pathname: string): Record<string, string> | null {
+  const pattern = segments(route);
+  const actual = segments(pathname);
+  const params: Record<string, string> = {};
+  for (let i = 0; i < pattern.length; i++) {
+    const part = pattern[i];
+    if (part === "*") {
+      params["*"] = actual.slice(i).join("/");
+      return params;
+    }
+    const value = actual[i];
+    if (value === undefined) return null;
+    if (part.startsWith(":")) {
+      try {
+        params[part.slice(1)] = decodeURIComponent(value);
+      } catch {
+        return null;
+      }
+    } else if (part !== value) {
+      return null;
+    }
+  }
+  return pattern.length === actual.length ? params : null;
+}
+
+export function normalizePathname(pathname: string): string {
+  const trimmed = pathname.replace(/\/+$/, "");
+  return trimmed === "" ? "/" : trimmed;
+}
+
+export function matchRoute(table: readonly RouteRule[], pathname: string): RouteMatch | null {
+  const path = normalizePathname(pathname);
+  let best: (RouteMatch & { score: number }) | null = null;
+  for (const rule of table) {
+    const params = matchPattern(rule.route, path);
+    if (!params) continue;
+    const score = specificity(rule.route);
+    if (!best || score > best.score) best = { rule, params, score };
+  }
+  return best ? { rule: best.rule, params: best.params } : null;
+}
+
+export function methodAllowed(rule: RouteRule, method: string): boolean {
+  const upper = method.toUpperCase();
+  const effective = upper === "HEAD" ? "GET" : upper;
+  return (rule.methods as readonly string[]).includes(effective);
+}
+
+export function roleAllowed(rule: RouteRule, role: Role): boolean {
+  return rule.roles?.includes(role) ?? false;
+}
+
+// --- validation (run at dev startup by src/instrumentation.ts) ---------------------------------
+
+export interface TableValidation {
+  errors: string[];
+  warnings: string[];
+}
+
+export function validateRoutesTable(table: readonly RouteRule[]): TableValidation {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const seen = new Set<string>();
+
+  for (const rule of table) {
+    const label = `"${rule.route}"`;
+    const parts = segments(rule.route);
+    if (!rule.route.startsWith("/")) errors.push(`${label} must start with "/"`);
+    if (rule.route !== "/" && rule.route.endsWith("/")) errors.push(`${label} must not end with "/"`);
+    if (parts.slice(0, -1).includes("*")) errors.push(`${label}: "*" is only allowed as the last segment`);
+    if (parts.some((part) => part === ":")) errors.push(`${label}: a ":" param needs a name`);
+
+    const shape = parts.map((part) => (part.startsWith(":") ? ":" : part)).join("/");
+    if (seen.has(shape)) errors.push(`${label} duplicates another rule's pattern`);
+    seen.add(shape);
+
+    if (rule.methods.length === 0) errors.push(`${label} allows no methods`);
+    if (new Set(rule.methods).size !== rule.methods.length) errors.push(`${label} lists a method twice`);
+    if (rule.public && rule.roles?.length) errors.push(`${label} is public and also lists roles`);
+    if (!rule.public && !rule.roles?.length) errors.push(`${label} is neither public nor restricted to roles`);
+    if (rule.public && rule.resourceValidator) errors.push(`${label} is public: its resourceValidator would never run`);
+    if (rule.csrfExempt && !rule.public) warnings.push(`${label} is CSRF-exempt but needs a session cookie`);
+    if (rule.rateLimit && (rule.rateLimit.limit < 1 || rule.rateLimit.windowMs < 1000)) {
+      errors.push(`${label} has an unusable rateLimit`);
+    }
+    if (!rule.public && parts.some((part) => part.startsWith(":")) && !rule.resourceValidator) {
+      warnings.push(`${label} takes a resource id but has no resourceValidator (any allowed role reaches every id)`);
+    }
+    if (!rule.description.trim()) warnings.push(`${label} has no description`);
+  }
+  return { errors, warnings };
+}
+
+export function describeRoutesTable(table: readonly RouteRule[]): string[] {
+  return table.map((rule) => {
+    const who = rule.public ? "public" : (rule.roles ?? []).join("|");
+    const extras = [
+      rule.resourceValidator ? "owner-check" : "",
+      rule.csrfExempt ? "no-csrf" : "",
+      rule.rateLimit ? `rate ${rule.rateLimit.limit}/${Math.round(rule.rateLimit.windowMs / 1000)}s` : "",
+    ].filter(Boolean);
+    return `${rule.methods.join(",").padEnd(12)} ${rule.route.padEnd(24)} ${who}${extras.length ? ` (${extras.join(", ")})` : ""}`;
+  });
+}
