@@ -35,6 +35,8 @@ function session(
     timing?: { stallMs?: number; giveUpMs?: number; instructionPollMs?: number };
     /** the person's instructions the recorder hands out (the test may push more) */
     instructions?: { id: number; text: string }[];
+    /** the agent's general instructions (the test may change `text`) */
+    general?: { text: string };
   } = {},
 ) {
   let seatCalls = 0;
@@ -92,6 +94,7 @@ function session(
       expect(battleId).toBe("battle-row");
       return (options.instructions ?? []).filter((item) => item.id > afterId);
     },
+    ...(options.general ? { generalInstructions: async () => options.general!.text } : {}),
   };
   const done = runAgent({
     lobby: LOBBY,
@@ -252,6 +255,35 @@ describe("runAgent with a person's instructions", () => {
     expect(run.decisions[1]).toMatchObject({ seenInstructionIds: [2], reply: "On it (2)." });
 
     // nothing new: no third decision, and no reply when nothing was new
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(run.decisions).toHaveLength(2);
+    run.controller.abort();
+    await run.done;
+  });
+
+  it("gives the commander the agent's general instructions, and decides at once when they change (no restart)", async () => {
+    const inputs: DecisionInput[] = [];
+    const listening: Commander = {
+      kind: "claude",
+      model: "sonnet",
+      decide: async (input) => {
+        inputs.push(structuredClone(input));
+        return { plan: "p", rationale: "r", orders: [], reply: "" };
+      },
+    };
+    const general = { text: "Prefer helicopters to move troops quickly" };
+    const run = session({ commander: listening, stream: tickingStream, general, timing: { instructionPollMs: 10 } });
+
+    await until(() => run.decisions.length === 1);
+    expect(inputs[0]).toMatchObject({ instructions: [], general: "Prefer helicopters to move troops quickly" });
+    expect(run.decisions[0]).toMatchObject({ generalInstructions: "Prefer helicopters to move troops quickly", seenInstructionIds: [], reply: "" });
+
+    // the interval is a minute: only the change can bring the next decision this soon
+    general.text = "  Keep the tanks back  ";
+    await until(() => run.decisions.length === 2);
+    expect(inputs[1]!.general).toBe("Keep the tanks back");
+    expect(run.decisions[1]!.generalInstructions).toBe("Keep the tanks back");
+
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(run.decisions).toHaveLength(2);
     run.controller.abort();

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { $agents, $play, initialAgentsState, initialPlayState } from "@/store/subjects";
 import { changeAgent, connectAgent, loadAgents, removeAgent } from "@/store/actions/agents";
-import { refreshFeed, selectAgent, startPlay, stopFeed } from "@/store/actions/play";
+import { refreshFeed, selectAgent, showDrawerView, startPlay, stopFeed } from "@/store/actions/play";
 import { agentsApiClient } from "@/services/client/agents-api-client";
 import { ApiError } from "@/services/client/base-api-client";
 import { agent, battle, decision } from "@/test/agents";
@@ -46,8 +46,20 @@ describe("agents actions", () => {
     expect($agents.getValue()).toMatchObject({ busyIds: [], list: [{ enabled: false }] });
 
     vi.spyOn(agentsApiClient, "remove").mockResolvedValue({ ok: true });
-    await removeAgent(agent().id);
+    await expect(removeAgent(agent().id)).resolves.toBe(true);
     expect($agents.getValue().list).toEqual([]);
+  });
+
+  it("saves an agent's general instructions, or says why not", async () => {
+    $agents.getValue().list = [agent()];
+    const update = vi.spyOn(agentsApiClient, "update").mockResolvedValueOnce({ agent: agent({ generalInstructions: "Prefer helicopters" }) });
+    await expect(changeAgent(agent().id, { generalInstructions: "Prefer helicopters" })).resolves.toBe(true);
+    expect(update).toHaveBeenCalledWith(agent().id, { generalInstructions: "Prefer helicopters" });
+    expect($agents.getValue().list).toMatchObject([{ generalInstructions: "Prefer helicopters" }]);
+
+    update.mockRejectedValueOnce(new ApiError("Invalid input", 400, "validation_error", [{ path: "generalInstructions", message: "Keep them under 1000 characters" }]));
+    await expect(changeAgent(agent().id, { generalInstructions: "x" })).resolves.toBe(false);
+    expect($agents.getValue().error).toBeTruthy();
   });
 });
 
@@ -100,5 +112,11 @@ describe("play actions", () => {
     vi.spyOn(agentsApiClient, "feed").mockRejectedValueOnce(new ApiError("x", 0, "network_error"));
     await refreshFeed();
     expect($play.getValue()).toMatchObject({ feedStatus: "error", feedError: expect.stringMatching(/reach the server/) });
+  });
+
+  it("switches the drawer between decisions and orders", () => {
+    expect($play.getValue().drawerView).toBe("decisions");
+    showDrawerView("orders");
+    expect($play.getValue().drawerView).toBe("orders");
   });
 });

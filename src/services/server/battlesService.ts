@@ -53,6 +53,7 @@ export function toDecisionEntry(row: DecisionRow): DecisionEntry {
     rationale: row.rationale,
     outcomes: outcomes.success ? outcomes.data : [],
     instructions: instructions.success ? instructions.data : [],
+    generalInstructions: row.generalInstructions,
     snapshot: snapshot.success ? snapshot.data : null,
     error: row.error,
     durationMs: row.durationMs,
@@ -138,6 +139,7 @@ export async function recordDecision(battleId: string, record: DecisionRecord): 
         orders: record.orders,
         outcomes: record.outcomes,
         instructions: record.instructions,
+        generalInstructions: record.generalInstructions,
         error: record.error,
         durationMs: record.durationMs,
       })

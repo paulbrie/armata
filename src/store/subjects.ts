@@ -43,6 +43,7 @@ export const initialPlayState = (): PlayState => ({
   feedStatus: "idle",
   feedError: null,
   drawerOpen: true,
+  drawerView: "decisions",
   gamePage: "home",
 });
 

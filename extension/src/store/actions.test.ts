@@ -9,9 +9,11 @@ import {
   configureCommander,
   refreshFeed,
   resetCommanderActions,
+  saveGeneralInstructions,
   saveToken,
   sendInstruction,
   setCollapsed,
+  showTab,
   signOut,
   PREFS_KEY,
   type Storage,
@@ -167,6 +169,58 @@ describe("Commander panel actions", () => {
     expect($commander.getValue()).toMatchObject({ sending: false, sendError: "Too many requests" });
   });
 
+  it("keeps the battle's decisions for the Orders tab: new ones appended, a new battle starts over", async () => {
+    const B2 = "22222222-2222-4222-8222-222222222222";
+    let answer = { agent: agent(), battle: battle(B1), decisions: [decision(1, B1), decision(2, B1)], messages: [] as AgentMessage[] };
+    const server = fakeServer({ [`GET ${feedPath}`]: () => ok(answer) });
+    configureCommander({ api: server.api, storage: memoryStorage() });
+    Object.assign($commander.getValue(), { auth: "signedIn", agentId: agent().id });
+
+    await refreshFeed();
+    expect($commander.getValue().decisions.map((item) => item.id)).toEqual([1, 2]);
+    answer = { ...answer, decisions: [decision(3, B1)] };
+    await refreshFeed();
+    expect(server.calls.at(-1)!.path).toContain("after=2");
+    // an answer that repeats one already held doesn't duplicate it
+    answer = { ...answer, decisions: [decision(3, B1), decision(4, B1)] };
+    await refreshFeed();
+    expect($commander.getValue()).toMatchObject({ latest: { id: 4 } });
+    expect($commander.getValue().decisions.map((item) => item.id)).toEqual([1, 2, 3, 4]);
+
+    answer = { ...answer, battle: battle(B2), decisions: [decision(5, B2)] };
+    await refreshFeed();
+    expect($commander.getValue().decisions.map((item) => item.id)).toEqual([5]);
+  });
+
+  it("saves the general instructions, and remembers the tab", async () => {
+    let fail = false;
+    const storage = memoryStorage();
+    const server = fakeServer({
+      [`PUT /api/ext/agents/${agent().id}/instructions`]: (request) =>
+        fail
+          ? { ok: false, status: 400, data: { error: { code: "validation_error", message: "Invalid input", issues: [{ path: "generalInstructions", message: "Keep them under 1000 characters" }] } } }
+          : ok({ agent: agent({ generalInstructions: (request.body as { generalInstructions: string }).generalInstructions }) }),
+    });
+    configureCommander({ api: server.api, storage });
+    Object.assign($commander.getValue(), { auth: "signedIn", agentId: agent().id, agent: agent(), agents: [agent()] });
+
+    await showTab("general");
+    expect(storage.data[PREFS_KEY]).toMatchObject({ tab: "general" });
+    await expect(saveGeneralInstructions("  Prefer helicopters to move troops quickly ")).resolves.toBe(true);
+    expect(server.calls.at(-1)).toMatchObject({ method: "PUT", body: { generalInstructions: "Prefer helicopters to move troops quickly" } });
+    expect($commander.getValue()).toMatchObject({
+      savingGeneral: false,
+      generalError: null,
+      agent: { generalInstructions: "Prefer helicopters to move troops quickly" },
+      agents: [{ generalInstructions: "Prefer helicopters to move troops quickly" }],
+    });
+    expect($commander.getValue().generalSavedAt).not.toBeNull();
+
+    fail = true;
+    await expect(saveGeneralInstructions("x")).resolves.toBe(false);
+    expect($commander.getValue()).toMatchObject({ savingGeneral: false, generalError: "Keep them under 1000 characters" });
+  });
+
   it("signs out: forgets the token and the chat", async () => {
     const storage = memoryStorage({ [TOKEN_KEY]: TOKEN });
     configureCommander({ api: fakeServer({}).api, storage });
@@ -181,6 +235,7 @@ describe("the background's guard", () => {
   it("only relays /api/ext calls", () => {
     expect(isApiRequest({ type: "api", method: "GET", path: "/api/ext/agents" })).toBe(true);
     expect(isApiRequest({ type: "api", method: "GET", path: "/api/ext/agents/x/feed?after=1&afterMessage=2" })).toBe(true);
+    expect(isApiRequest({ type: "api", method: "PUT", path: "/api/ext/agents/x/instructions" })).toBe(true);
     expect(isApiRequest({ type: "api", method: "DELETE", path: "/api/ext/agents" })).toBe(false);
     expect(isApiRequest({ type: "api", method: "GET", path: "/api/agents" })).toBe(false);
     expect(isApiRequest({ type: "api", method: "GET", path: "/api/ext/../tokens" })).toBe(false);

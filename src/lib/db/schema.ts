@@ -97,6 +97,8 @@ export const agents = pgTable(
     decisionIntervalS: integer("decision_interval_s").notNull().default(15),
     // the trained network a "tnn" commander plays (null for the others; set null when the network is deleted)
     networkId: uuid("network_id").references((): AnyPgColumn => tnnNetworks.id, { onDelete: "set null" }),
+    // standing orders the commander reads with every decision; written without bumping updatedAt (no restart)
+    generalInstructions: text("general_instructions").notNull().default(""),
     enabled: boolean("enabled").notNull().default(true),
     // written by the worker
     status: agentStatus("status").notNull().default("offline"),
@@ -114,6 +116,7 @@ export const agents = pgTable(
     index("agents_owner_idx").on(table.ownerId),
     check("agents_credential_hex", sql`${table.credential} ~ '^[0-9a-f]{32}$'`),
     check("agents_decision_interval", sql`${table.decisionIntervalS} between 5 and 300`),
+    check("agents_general_instructions_length", sql`char_length(${table.generalInstructions}) <= 1000`),
   ],
 );
 
@@ -171,6 +174,8 @@ export const decisions = pgTable(
     outcomes: jsonb("outcomes").notNull(),
     // the person's instructions the commander had in mind (agent_messages, oldest first): part of the input
     instructions: jsonb("instructions").$type<string[]>().notNull().default([]),
+    // the agent's general instructions the commander had (also part of the input)
+    generalInstructions: text("general_instructions").notNull().default(""),
     error: text("error"),
     durationMs: integer("duration_ms").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

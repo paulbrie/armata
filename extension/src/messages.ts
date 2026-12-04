@@ -1,9 +1,11 @@
 /** What the content script (the panel) and the background service worker say to each other. */
 
+export type ApiMethod = "GET" | "POST" | "PUT";
+
 /** Panel → background: an /api/ext call (the background adds the token; only it may reach the app's origin). */
 export interface ApiRequestMessage {
   type: "api";
-  method: "GET" | "POST";
+  method: ApiMethod;
   /** under /api/ext/, with its query */
   path: string;
   body?: unknown;
@@ -26,7 +28,7 @@ export function isApiRequest(message: unknown): message is ApiRequestMessage {
   const candidate = message as Partial<ApiRequestMessage>;
   return (
     candidate.type === "api" &&
-    (candidate.method === "GET" || candidate.method === "POST") &&
+    (candidate.method === "GET" || candidate.method === "POST" || candidate.method === "PUT") &&
     typeof candidate.path === "string" &&
     /^\/api\/ext\/[A-Za-z0-9/_\-?=&.%]*$/.test(candidate.path) &&
     !candidate.path.includes("..")

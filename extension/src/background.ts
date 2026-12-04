@@ -1,4 +1,4 @@
-import { isApiRequest, TOKEN_KEY, type ApiResponseMessage } from "./messages";
+import { isApiRequest, TOKEN_KEY, type ApiMethod, type ApiResponseMessage } from "./messages";
 
 /**
  * The service worker: makes the panel's /api/ext calls. A content script's own fetch would be cross-origin
@@ -6,7 +6,7 @@ import { isApiRequest, TOKEN_KEY, type ApiResponseMessage } from "./messages";
  * token from the extension's storage (the game's page can't) and sends it as a bearer token, no cookies.
  */
 
-async function call(method: "GET" | "POST", path: string, body: unknown): Promise<ApiResponseMessage> {
+async function call(method: ApiMethod, path: string, body: unknown): Promise<ApiResponseMessage> {
   const { [TOKEN_KEY]: token } = await chrome.storage.local.get(TOKEN_KEY);
   const headers: Record<string, string> = { accept: "application/json" };
   if (typeof token === "string") headers.authorization = `Bearer ${token}`;

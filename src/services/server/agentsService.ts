@@ -31,6 +31,7 @@ export function toPublicAgent(row: AgentRow): PublicAgent {
     model: row.model,
     decisionIntervalS: row.decisionIntervalS,
     networkId: row.networkId,
+    generalInstructions: row.generalInstructions,
     enabled: row.enabled,
     status: row.status,
     statusDetail: row.statusDetail,
@@ -102,9 +103,16 @@ export const updateAgent = withAuditLog(
     if (patch.commander !== undefined || patch.networkId !== undefined) {
       await checkNetwork(viewer, patch.commander ?? current.commander, patch.networkId === undefined ? current.networkId : patch.networkId);
     }
+    // general instructions alone don't restart the agent (the worker restarts one whose updatedAt moved): a
+    // battle under way reads them within seconds instead
+    const onlyInstructions = Object.keys(patch).every((key) => key === "generalInstructions");
     const [row] = await db
       .update(agents)
-      .set({ ...patch, ...(patch.model !== undefined ? { model: patch.model || null } : {}) })
+      .set({
+        ...patch,
+        ...(patch.model !== undefined ? { model: patch.model || null } : {}),
+        ...(onlyInstructions ? { updatedAt: sql`${agents.updatedAt}` } : {}),
+      })
       .where(eq(agents.id, id))
       .returning();
     return toPublicAgent(row);
@@ -122,6 +130,12 @@ export const deleteAgent = withAuditLog(
 );
 
 // --- for the agent worker (scripts/agent-worker.ts) ------------------------------------------------
+
+/** The agent's general instructions as they are now ("" when it has none, or is gone). */
+export async function agentGeneralInstructions(agentId: string): Promise<string> {
+  const [row] = await db.select({ text: agents.generalInstructions }).from(agents).where(eq(agents.id, agentId)).limit(1);
+  return row?.text ?? "";
+}
 
 /** Every enabled agent, credential included: only the worker calls this. */
 export async function listRunnableAgents(): Promise<AgentRow[]> {

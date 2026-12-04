@@ -134,4 +134,27 @@
   html {
     @apply font-sans;
   }
+  /* scrollbars: a thin thumb on a transparent track (no light gutter beside dark or tinted panels) */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklch, var(--foreground) 25%, transparent) transparent;
+  }
+}
+
+/* browsers without scrollbar-color (Safari before 26.2) style scrollbars with the -webkit- pseudo-elements */
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+    background: transparent;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    background: color-mix(in oklch, var(--foreground) 25%, transparent) padding-box;
+  }
 }

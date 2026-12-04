@@ -3,7 +3,11 @@ import type { AgentMessage, PublicAgent } from "@/schemas/entities/agent";
 import type { ExtFeedResponse } from "@/schemas/api/extension";
 import { ExtApiError } from "../api";
 import { $commander } from "./subjects";
-import type { Side, StoredPrefs } from "./types";
+import type { PanelTab, Side, StoredPrefs } from "./types";
+
+/** The Orders tab keeps this many of the battle's decisions (the newest). */
+export const MAX_DECISIONS = 300;
+export const PANEL_TABS: readonly PanelTab[] = ["chat", "orders", "general"];
 
 // Handlers apply outcomes to $commander: no I/O.
 
@@ -20,6 +24,7 @@ export function handlePrefsLoaded(prefs: Partial<StoredPrefs>): void {
     if (prefs.collapsed !== undefined) state.collapsed = prefs.collapsed;
     if (prefs.side !== undefined) state.side = prefs.side;
     if (prefs.agentId !== undefined) state.agentId = prefs.agentId;
+    if (prefs.tab !== undefined && PANEL_TABS.includes(prefs.tab)) state.tab = prefs.tab;
   });
 }
 
@@ -51,6 +56,7 @@ export function handleSignedOut(reason: string | null): void {
     state.agent = null;
     state.battle = null;
     state.latest = null;
+    state.decisions = [];
     state.messages = [];
     state.unread = 0;
     state.feedError = null;
@@ -77,10 +83,13 @@ function resetFeed(agentId: string | null): void {
   state.agent = state.agents.find((agent) => agent.id === agentId) ?? null;
   state.battle = null;
   state.latest = null;
+  state.decisions = [];
   state.messages = [];
   state.unread = 0;
   state.feedError = null;
   state.sendError = null;
+  state.generalError = null;
+  state.generalSavedAt = null;
 }
 
 export function handleAgentSelected(agentId: string | null): void {
@@ -95,8 +104,17 @@ export function handleFeedLoaded(feed: ExtFeedResponse): void {
     state.agent = feed.agent;
     const index = state.agents.findIndex((agent) => agent.id === feed.agent.id);
     if (index >= 0) state.agents.splice(index, 1, feed.agent);
-    if (state.battle?.id !== feed.battle?.id) state.latest = null;
+    if (state.battle?.id !== feed.battle?.id) {
+      state.latest = null;
+      state.decisions = [];
+    }
     state.battle = feed.battle;
+    const known = state.decisions.at(-1)?.id ?? 0;
+    const fresh = feed.decisions.filter((decision) => decision.id > known);
+    if (fresh.length) {
+      state.decisions.push(...fresh);
+      if (state.decisions.length > MAX_DECISIONS) state.decisions.splice(0, state.decisions.length - MAX_DECISIONS);
+    }
     const newest = feed.decisions.at(-1);
     if (newest && (!state.latest || newest.id > state.latest.id)) state.latest = newest;
     mergeMessages(feed.messages, true);
@@ -161,4 +179,38 @@ export function handleCollapsed(collapsed: boolean): void {
 
 export function handleSide(side: Side): void {
   $commander.getValue().side = side;
+}
+
+export function handleTab(tab: PanelTab): void {
+  $commander.getValue().tab = tab;
+}
+
+export function handleGeneralSaving(): void {
+  batch(() => {
+    const state = $commander.getValue();
+    state.savingGeneral = true;
+    state.generalError = null;
+  });
+}
+
+/** The agent as saved: its general instructions are the ones the panel now shows. */
+export function handleGeneralSaved(agent: PublicAgent, at: string): void {
+  batch(() => {
+    const state = $commander.getValue();
+    state.savingGeneral = false;
+    const index = state.agents.findIndex((known) => known.id === agent.id);
+    if (index >= 0) state.agents.splice(index, 1, agent);
+    if (state.agentId === agent.id) {
+      state.agent = agent;
+      state.generalSavedAt = at;
+    }
+  });
+}
+
+export function handleGeneralFailed(error: unknown): void {
+  batch(() => {
+    const state = $commander.getValue();
+    state.savingGeneral = false;
+    state.generalError = errorMessage(error);
+  });
 }

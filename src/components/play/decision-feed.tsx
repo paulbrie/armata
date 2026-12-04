@@ -6,7 +6,8 @@ import { useDeepSubject } from "subjecto/react";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { $agents, $play } from "@/store/subjects";
-import { refreshFeed, selectAgent } from "@/store/actions/play";
+import { refreshFeed, selectAgent, showDrawerView } from "@/store/actions/play";
+import type { DrawerView } from "@/store/types";
 import type { AgentStatus, DecisionEntry, OrderOutcome, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
 
 /** The drawer's content: which AI, where it is, and every decision it made in its latest battle (newest first). */
@@ -19,6 +20,8 @@ export function DecisionFeed({ compact = false }: { compact?: boolean }) {
   const [decisions] = useDeepSubject($play, "decisions");
   const [feedStatus] = useDeepSubject($play, "feedStatus");
   const [feedError] = useDeepSubject($play, "feedError");
+  const [view] = useDeepSubject($play, "drawerView");
+  const prefix = compact ? "feed-mobile" : "feed";
 
   if (agentsStatus === "ready" && agents.length === 0) {
     return (
@@ -71,20 +74,119 @@ export function DecisionFeed({ compact = false }: { compact?: boolean }) {
         </div>
       )}
 
-      <ol aria-label="Decisions, newest first" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3" data-testid="decision-list">
-        {newestFirst.map((decision) => (
-          <DecisionCard key={decision.id} decision={decision} />
-        ))}
-        {newestFirst.length === 0 && (
-          <li className="text-sm text-muted-foreground">
-            {feedStatus === "loading"
-              ? "Loading…"
-              : battle
-                ? "No decisions yet in this battle."
-                : "No battle yet. Host a room in the game, seat this AI, and start: its decisions appear here."}
-          </li>
+      <ViewTabs prefix={prefix} view={view} />
+
+      <div id={`${prefix}-panel`} role="tabpanel" aria-labelledby={`${prefix}-tab-${view}`} className="flex min-h-0 flex-1 flex-col">
+        {view === "orders" ? (
+          <OrderLog decisions={newestFirst} empty={battle ? "No orders yet in this battle." : "No battle yet: every order this AI sends shows here."} />
+        ) : (
+          <ol aria-label="Decisions, newest first" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3" data-testid="decision-list">
+            {newestFirst.map((decision) => (
+              <DecisionCard key={decision.id} decision={decision} />
+            ))}
+            {newestFirst.length === 0 && (
+              <li className="text-sm text-muted-foreground">
+                {feedStatus === "loading"
+                  ? "Loading…"
+                  : battle
+                    ? "No decisions yet in this battle."
+                    : "No battle yet. Host a room in the game, seat this AI, and start: its decisions appear here."}
+              </li>
+            )}
+          </ol>
         )}
-      </ol>
+      </div>
+    </div>
+  );
+}
+
+const VIEWS: { view: DrawerView; label: string }[] = [
+  { view: "decisions", label: "Decisions" },
+  { view: "orders", label: "Orders" },
+];
+
+/** Decisions (each with its reasoning and orders) or Orders (every order sent, as the game answered it). */
+function ViewTabs({ prefix, view }: { prefix: string; view: DrawerView }) {
+  const select = (next: DrawerView) => {
+    showDrawerView(next);
+    document.getElementById(`${prefix}-tab-${next}`)?.focus();
+  };
+  return (
+    <div
+      role="tablist"
+      aria-label="Feed view"
+      className="flex shrink-0 gap-1 border-b px-3"
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        const index = VIEWS.findIndex((entry) => entry.view === view);
+        select(VIEWS[(index + (event.key === "ArrowRight" ? 1 : VIEWS.length - 1)) % VIEWS.length]!.view);
+      }}
+    >
+      {VIEWS.map((entry) => (
+        <button
+          key={entry.view}
+          id={`${prefix}-tab-${entry.view}`}
+          type="button"
+          role="tab"
+          aria-selected={view === entry.view}
+          aria-controls={`${prefix}-panel`}
+          tabIndex={view === entry.view ? 0 : -1}
+          onClick={() => showDrawerView(entry.view)}
+          className={cn(
+            "-mb-px border-b-2 px-2 py-1.5 text-sm",
+            view === entry.view ? "border-foreground font-medium" : "border-transparent text-muted-foreground hover:text-foreground",
+          )}
+          data-testid={`feed-view-${entry.view}`}
+        >
+          {entry.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Every order the AI sent this battle, newest first, grouped by the decision that sent it. */
+function OrderLog({ decisions, empty }: { decisions: DecisionEntry[]; empty: string }) {
+  const sent = decisions.filter((decision) => decision.outcomes.length > 0 || decision.error);
+  const total = sent.reduce((sum, decision) => sum + decision.outcomes.length, 0);
+  const admitted = sent.reduce((sum, decision) => sum + decision.outcomes.filter((outcome) => outcome.status === "admitted").length, 0);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3 text-sm" data-testid="order-log">
+      {sent.length === 0 ? (
+        <p className="text-muted-foreground">{empty}</p>
+      ) : (
+        <>
+          <p className="mb-2 text-xs text-muted-foreground">
+            {total} orders this battle, {admitted} admitted
+          </p>
+          <ol aria-label="Orders, newest first" className="flex flex-col gap-3">
+            {sent.map((decision) => {
+              const ok = decision.outcomes.filter((outcome) => outcome.status === "admitted").length;
+              return (
+                <li key={decision.id} className="flex flex-col gap-1">
+                  <p className="text-xs text-muted-foreground">
+                    <span className="font-mono text-foreground">{decision.snapshot ? clock(decision.snapshot.timeS) : `tick ${decision.tick}`}</span>
+                    {decision.snapshot && ` · ${decision.snapshot.phase}`}
+                    {decision.outcomes.length > 0 && ` · ${ok}/${decision.outcomes.length} admitted`}
+                  </p>
+                  {decision.error && (
+                    <p className="flex items-start gap-1.5 text-destructive">
+                      <CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+                      {decision.error}
+                    </p>
+                  )}
+                  <ul className="flex flex-col gap-1">
+                    {decision.outcomes.map((outcome, index) => (
+                      <OutcomeLine key={index} outcome={outcome} />
+                    ))}
+                  </ul>
+                </li>
+              );
+            })}
+          </ol>
+        </>
+      )}
     </div>
   );
 }
@@ -116,6 +218,11 @@ function AgentLine({ agent }: { agent: PublicAgent }) {
     <p className="text-xs text-muted-foreground">
       {who} · every {agent.decisionIntervalS}s{!agent.enabled && " · disabled"}
       {agent.statusDetail && <span className="block">{agent.statusDetail}</span>}
+      {agent.generalInstructions && (
+        <span className="mt-1 line-clamp-2 block text-foreground/80" title={agent.generalInstructions}>
+          <span className="font-medium">General instructions:</span> {agent.generalInstructions}
+        </span>
+      )}
     </p>
   );
 }

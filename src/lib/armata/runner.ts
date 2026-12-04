@@ -18,7 +18,8 @@ import { emptyMemory, type Commander, type CommanderMemory, type Instruction } f
  * `decisionIntervalMs` (and at once when the phase changes) ask the commander for orders, send them, and
  * record what happened. Decisions run beside the stream: a slow commander never stalls the decoding.
  * A person's instructions (the chat beside the game) are polled during the battle: a new one makes the next
- * decision due at once, and every decision gets the battle's instructions so far.
+ * decision due at once, and every decision gets the battle's instructions so far. The agent's general
+ * instructions (standing orders for every battle) are polled with them: a change, too, makes a decision due.
  */
 
 export interface DecisionRecord {
@@ -35,6 +36,8 @@ export interface DecisionRecord {
   outcomes: OrderOutcome[];
   /** the instructions the commander had, oldest first */
   instructions: string[];
+  /** the agent's general instructions the commander had ("" = none) */
+  generalInstructions: string;
   /** the new ones this decision read (null-free ids; empty when the commander failed) */
   seenInstructionIds: number[];
   /** the commander's answer to the new ones ("" for none) */
@@ -56,6 +59,8 @@ export interface AgentRecorder {
   decision(battleId: string, record: DecisionRecord): Promise<void>;
   /** the person's instructions for this battle with an id above `afterId`, oldest first */
   instructions(battleId: string, afterId: number): Promise<{ id: number; text: string }[]>;
+  /** the agent's general instructions as they are now (none when absent) */
+  generalInstructions?(): Promise<string>;
   battleEnded(battleId: string, outcome: BattleOutcome): Promise<void>;
 }
 
@@ -172,19 +177,26 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
   let seenUpTo = 0;
   let triedUpTo = 0;
   let fetchingInstructions = false;
+  // the general instructions as last read, and as the last decision was started with
+  let general = "";
+  let generalTried: string | null = null;
   const fetchInstructions = async (): Promise<void> => {
     if (fetchingInstructions) return;
     fetchingInstructions = true;
     try {
-      const fresh = await play.recorder.instructions(play.battleId, instructions.at(-1)?.id ?? 0);
+      const [fresh, standing] = await Promise.all([
+        play.recorder.instructions(play.battleId, instructions.at(-1)?.id ?? 0),
+        play.recorder.generalInstructions?.() ?? Promise.resolve(""),
+      ]);
       for (const item of fresh) if (item.id > (instructions.at(-1)?.id ?? 0)) instructions.push(item);
+      general = standing.trim();
     } catch (failure) {
       log.warn({ err: message(failure) }, "could not read the instructions");
     } finally {
       fetchingInstructions = false;
     }
   };
-  const instructionDue = () => (instructions.at(-1)?.id ?? 0) > triedUpTo;
+  const instructionDue = () => (instructions.at(-1)?.id ?? 0) > triedUpTo || (generalTried !== null && general !== generalTried);
   await fetchInstructions();
   const instructionPoll = setInterval(() => void fetchInstructions(), play.instructionPollMs ?? 2000);
 
@@ -206,8 +218,10 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
       .slice(-MAX_INSTRUCTIONS)
       .map((item) => ({ id: item.id, text: item.text, fresh: item.id > seenUpTo }));
     triedUpTo = Math.max(triedUpTo, given.at(-1)?.id ?? 0);
+    const standing = general;
+    generalTried = standing;
     try {
-      decision = await play.commander.decide({ context, situation, memory, instructions: given }, signal);
+      decision = await play.commander.decide({ context, situation, memory, instructions: given, general: standing }, signal);
     } catch (failure) {
       error = `The commander failed: ${message(failure)}`;
     }
@@ -260,6 +274,7 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
       orders: wire,
       outcomes,
       instructions: given.map((item) => item.text),
+      generalInstructions: standing,
       seenInstructionIds: seen,
       reply: seen.length ? (decision?.reply.trim() ?? "") : "",
       error,

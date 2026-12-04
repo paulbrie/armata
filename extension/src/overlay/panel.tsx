@@ -1,10 +1,23 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useDeepSubject } from "subjecto/react";
 import { format, parseISO } from "date-fns";
-import type { AgentMessage, AgentStatus } from "@/schemas/entities/agent";
-import { MESSAGE_MAX_CHARS } from "@/schemas/entities/agent";
+import type { AgentMessage, AgentStatus, DecisionEntry, OrderOutcome, PublicAgent } from "@/schemas/entities/agent";
+import { GENERAL_INSTRUCTIONS_MAX_CHARS, MESSAGE_MAX_CHARS } from "@/schemas/entities/agent";
 import { $commander } from "../store/subjects";
-import { saveToken, selectAgent, sendInstruction, setCollapsed, signOut, switchSide, toggleVisible, checkSignIn } from "../store/actions";
+import {
+  checkSignIn,
+  saveGeneralInstructions,
+  saveToken,
+  selectAgent,
+  sendInstruction,
+  setCollapsed,
+  showTab,
+  signOut,
+  switchSide,
+  toggleVisible,
+} from "../store/actions";
+import { PANEL_TABS } from "../store/handlers";
+import type { PanelTab } from "../store/types";
 import { onPanelKey } from "./keyboard";
 
 /** Examples for an empty chat: a click puts one in the box. */
@@ -76,8 +89,7 @@ function Panel({ root }: { root: ShadowRoot }) {
       ) : (
         <>
           <Latest />
-          <Thread />
-          <Composer root={root} />
+          <Tabs root={root} />
         </>
       )}
       {auth === "signedIn" && <Footer />}
@@ -191,8 +203,10 @@ function Thread() {
 // the suggestion chips write into the composer: a tiny channel, so the draft stays the composer's own state
 let fill: ((text: string) => void) | null = null;
 const fillComposer = (text: string) => fill?.(text);
+// Enter in the composer sends: the panel's key handler (Tabs) calls it
+let composer: { box: HTMLTextAreaElement | null; submit: () => void } | null = null;
 
-function Composer({ root }: { root: ShadowRoot }) {
+function Composer() {
   const [sending] = useDeepSubject($commander, "sending");
   const [sendError] = useDeepSubject($commander, "sendError");
   const [draft, setDraft] = useState("");
@@ -212,22 +226,12 @@ function Composer({ root }: { root: ShadowRoot }) {
       setDraft(text);
       box.current?.focus();
     };
-    // keys never reach React here (keyboard.ts stops them for the game's sake): Enter sends, Escape folds
-    onPanelKey((event) => {
-      if (event.key === "Escape") {
-        void setCollapsed(true);
-        return;
-      }
-      if (event.key === "Enter" && !event.shiftKey && !event.isComposing && root.activeElement === box.current) {
-        event.preventDefault();
-        void submitRef.current();
-      }
-    });
+    composer = { box: box.current, submit: () => void submitRef.current() };
     return () => {
       fill = null;
-      onPanelKey(null);
+      composer = null;
     };
-  }, [root]);
+  }, []);
 
   return (
     <>
@@ -261,6 +265,204 @@ function Composer({ root }: { root: ShadowRoot }) {
         </p>
       )}
     </>
+  );
+}
+
+const TAB_LABEL: Record<PanelTab, string> = { chat: "Chat", orders: "Orders", general: "General" };
+
+/**
+ * The chat, the orders the AI sent, its general instructions. Keys never reach React here (keyboard.ts stops
+ * them for the game's sake), so the panel's shortcuts are handled in one place: Escape folds, Enter in the
+ * composer sends, the arrow keys move between the tabs.
+ */
+function Tabs({ root }: { root: ShadowRoot }) {
+  const [tab] = useDeepSubject($commander, "tab");
+  const ids = useId();
+  const tabId = (name: PanelTab) => `${ids}-tab-${name}`;
+  const panelId = `${ids}-panel`;
+
+  useEffect(() => {
+    onPanelKey((event) => {
+      const active = root.activeElement;
+      if (event.key === "Escape") {
+        void setCollapsed(true);
+        return;
+      }
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing && composer && active === composer.box) {
+        event.preventDefault();
+        composer.submit();
+        return;
+      }
+      if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && active?.getAttribute("role") === "tab") {
+        event.preventDefault();
+        const current = PANEL_TABS.indexOf($commander.getValue().tab);
+        const next = PANEL_TABS[(current + (event.key === "ArrowRight" ? 1 : PANEL_TABS.length - 1)) % PANEL_TABS.length]!;
+        void showTab(next);
+        // the tab buttons stay mounted: focus follows the selection
+        requestAnimationFrame(() => (root.getElementById(tabId(next)) as HTMLElement | null)?.focus());
+      }
+    });
+    return () => onPanelKey(null);
+    // tabId only depends on the stable useId
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [root]);
+
+  return (
+    <>
+      <div className="tabs" role="tablist" aria-label="Commander views">
+        {PANEL_TABS.map((name) => (
+          <button
+            key={name}
+            id={tabId(name)}
+            type="button"
+            role="tab"
+            aria-selected={tab === name}
+            aria-controls={panelId}
+            tabIndex={tab === name ? 0 : -1}
+            className="tab"
+            onClick={() => void showTab(name)}
+            data-testid={`commander-tab-${name}`}
+          >
+            {TAB_LABEL[name]}
+          </button>
+        ))}
+      </div>
+      <div className="tabpanel" id={panelId} role="tabpanel" aria-labelledby={tabId(tab)}>
+        {tab === "chat" ? (
+          <>
+            <Thread />
+            <Composer />
+          </>
+        ) : tab === "orders" ? (
+          <Orders />
+        ) : (
+          <General />
+        )}
+      </div>
+    </>
+  );
+}
+
+const MARK: Record<OrderOutcome["status"], string> = { admitted: "✓", refused: "✗", unsent: "–" };
+
+/** Every order the AI sent this battle, newest first, as the game answered it. */
+function Orders() {
+  const [decisions] = useDeepSubject($commander, "decisions");
+  const [battle] = useDeepSubject($commander, "battle");
+  const sent = decisions.filter((decision) => decision.outcomes.length > 0 || decision.error);
+  if (sent.length === 0) {
+    return (
+      <div className="thread">
+        <div className="empty">
+          {battle ? "No orders yet in this battle." : "No battle yet. When the AI plays, every order it sends shows here, with the game's answer."}
+        </div>
+      </div>
+    );
+  }
+  const total = sent.reduce((sum, decision) => sum + decision.outcomes.length, 0);
+  const admitted = sent.reduce((sum, decision) => sum + decision.outcomes.filter((outcome) => outcome.status === "admitted").length, 0);
+  return (
+    <div className="thread orders" data-testid="commander-orders">
+      <p className="summary">
+        {total} orders this battle, {admitted} admitted
+      </p>
+      <ol aria-label="Orders sent this battle, newest first">
+        {[...sent].reverse().map((decision) => (
+          <OrderGroup key={decision.id} decision={decision} />
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function OrderGroup({ decision }: { decision: DecisionEntry }) {
+  const admitted = decision.outcomes.filter((outcome) => outcome.status === "admitted").length;
+  return (
+    <li className="group">
+      <div className="meta">
+        {decision.snapshot ? clock(decision.snapshot.timeS) : `tick ${decision.tick}`}
+        {decision.snapshot && ` · ${decision.snapshot.phase}`}
+        {decision.outcomes.length > 0 && ` · ${admitted}/${decision.outcomes.length} admitted`}
+      </div>
+      {decision.error && <div className="order refused">{decision.error}</div>}
+      <ul>
+        {decision.outcomes.map((outcome, index) => (
+          <li key={index} className={`order ${outcome.status}`} data-status={outcome.status}>
+            <span className="mark" aria-hidden>
+              {MARK[outcome.status]}
+            </span>
+            <span className="sr-only">{outcome.status}: </span>
+            <span>
+              {outcome.label}
+              {outcome.error && <span className="why"> ({outcome.error})</span>}
+              {outcome.refusedUnits.length > 0 && <span className="units">refused by {outcome.refusedUnits.join("; ")}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </li>
+  );
+}
+
+/** The agent's general instructions: standing orders for every battle. */
+function General() {
+  const [agent] = useDeepSubject($commander, "agent");
+  if (!agent) return null;
+  // a fresh form whenever the saved text changes (here or elsewhere): the draft starts from it
+  return <GeneralForm key={`${agent.id}:${agent.generalInstructions}`} agent={agent} />;
+}
+
+function GeneralForm({ agent }: { agent: PublicAgent }) {
+  const [saving] = useDeepSubject($commander, "savingGeneral");
+  const [error] = useDeepSubject($commander, "generalError");
+  const [savedAt] = useDeepSubject($commander, "generalSavedAt");
+  const [draft, setDraft] = useState(agent.generalInstructions);
+  const id = useId();
+  const changed = draft.trim() !== agent.generalInstructions;
+  return (
+    <form
+      className="form general"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void saveGeneralInstructions(draft);
+      }}
+    >
+      <label htmlFor={id}>Standing orders for every battle</label>
+      <p>
+        {agent.commander === "claude"
+          ? `${agent.name} reads them with each decision. An instruction in the chat overrides them for the moment.`
+          : `Only a Claude commander reads them: ${agent.name} plays ${agent.commander === "tnn" ? "a tiny net" : "the scripted baseline"} (change it on the Agents page).`}
+      </p>
+      <textarea
+        id={id}
+        rows={5}
+        maxLength={GENERAL_INSTRUCTIONS_MAX_CHARS}
+        placeholder="e.g. Prefer helicopters to move troops quickly in the field"
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        data-testid="commander-general"
+      />
+      <div className="row">
+        <button type="submit" className="primary" disabled={saving || !changed}>
+          {saving ? "Saving…" : "Save"}
+        </button>
+        <span className="count">
+          {draft.length}/{GENERAL_INSTRUCTIONS_MAX_CHARS}
+        </span>
+      </div>
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : (
+        savedAt &&
+        !changed && (
+          <p className="saved" role="status">
+            Saved: a battle under way reads them within seconds.
+          </p>
+        )
+      )}
+    </form>
   );
 }
 

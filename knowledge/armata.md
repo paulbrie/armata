@@ -94,6 +94,16 @@ browser extension: a panel over the game on armata.game (and over the game in /p
   the same situation with different instructions should give different orders); the fresh lines get its
   `decision_id` ("seen ✓" in the panel); a non-empty reply becomes an agent line. A failed decision marks
   nothing read and isn't retried on every tick (it waits for the interval).
+- **General instructions** (#403, `agents.general_instructions`, ≤ 1000 chars): the agent's standing orders for
+  every battle ("prefer helicopters to move troops quickly"), set on /agents or in the extension's General tab
+  (`PUT /api/ext/agents/:id/instructions`). The commander gets them with every decision (`DecisionInput.general`,
+  under GENERAL INSTRUCTIONS before the battle's lines; a chat line overrides them where they conflict); each
+  decision row keeps the text it had (`decisions.general_instructions`, training input like `instructions`).
+  Saving only them keeps `updatedAt` (the worker restarts an agent whose `updatedAt` moved): the runner polls them
+  with the chat lines (`recorder.generalInstructions`) and a change makes the next decision due at once.
+- **Orders**: every order the AI sent this battle, as the game answered it (admitted / refused and why /
+  unsent), newest first: /play's drawer (Decisions | Orders) and the extension's Orders tab (it keeps the battle's
+  last 300 decisions from the feed it already polls).
 - **2v2**: the view doesn't say which enemy player owns a spotted unit (fog). `BattleContext.players` lists every
   seat (you / ally / enemy, side, faction, controller, lane entry), so "focus red-2" is resolved from where its
   units come from and which lane they fight on.

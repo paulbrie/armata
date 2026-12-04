@@ -53,6 +53,15 @@ describe("prompt", () => {
     expect(decisionMessage(situation, emptyMemory(), [])).not.toContain("INSTRUCTIONS");
   });
 
+  it("puts the agent's general instructions first, before the battle's", () => {
+    const text = decisionMessage(situation, emptyMemory(), [{ id: 2, text: "Hold the bridge", fresh: true }], "  Prefer helicopters to move troops  ");
+    expect(text).toContain(
+      "GENERAL INSTRUCTIONS (standing orders for every battle):\nPrefer helicopters to move troops\nINSTRUCTIONS FROM YOUR HUMAN COMMANDER",
+    );
+    expect(decisionMessage(situation, emptyMemory(), [], "  ")).not.toContain("GENERAL");
+    expect(systemPrompt(context, { decisionIntervalS: 20 })).toContain("GENERAL INSTRUCTIONS, when given");
+  });
+
   it("gives the CLI a JSON Schema it accepts (no tuples' prefixItems)", () => {
     const schema = decisionJsonSchema();
     expect(schema).not.toContain("prefixItems");

@@ -7,6 +7,7 @@
  *   npm run agent:try -- --commander scripted
  *   npm run agent:try -- --prompt                   print the prompt only
  *   npm run agent:try -- --say "focus the tanks"    with a person's instruction (repeat for several)
+ *   npm run agent:try -- --general "prefer helicopters to move troops"   with the agent's general instructions
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -29,6 +30,7 @@ const { values } = parseArgs({
     view: { type: "string", default: "1" },
     prompt: { type: "boolean", default: false },
     say: { type: "string", multiple: true, default: [] },
+    general: { type: "string", default: "" },
   },
 });
 
@@ -41,7 +43,7 @@ const memory = emptyMemory();
 const instructions: Instruction[] = values.say.map((text, index) => ({ id: index + 1, text, fresh: true }));
 
 if (values.prompt) {
-  console.log(`--- system ---\n${systemPrompt(context, { decisionIntervalS: 15 })}\n\n--- message ---\n${decisionMessage(situation, memory, instructions)}`);
+  console.log(`--- system ---\n${systemPrompt(context, { decisionIntervalS: 15 })}\n\n--- message ---\n${decisionMessage(situation, memory, instructions, values.general)}`);
   process.exit(0);
 }
 
@@ -51,7 +53,7 @@ async function main(): Promise<void> {
       ? new ScriptedCommander()
       : new ClaudeCliCommander({ bin: env.CLAUDE_BIN, model: values.model ?? null, decisionIntervalS: 15 });
   const started = Date.now();
-  const decision = await commander.decide({ context, situation, memory, instructions });
+  const decision = await commander.decide({ context, situation, memory, instructions, general: values.general });
   console.log(`${commander.kind}${commander.model ? ` (${commander.model})` : ""}, ${((Date.now() - started) / 1000).toFixed(1)} s`);
   if (decision.reply) console.log(`\nREPLY: ${decision.reply}`);
   console.log(`\nRATIONALE: ${decision.rationale}\n\nPLAN: ${decision.plan}\n\nORDERS:`);

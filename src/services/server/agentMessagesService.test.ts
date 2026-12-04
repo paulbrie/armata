@@ -25,6 +25,7 @@ const record = (patch: Partial<DecisionRecord>): DecisionRecord => ({
   orders: [],
   outcomes: [],
   instructions: [],
+  generalInstructions: "",
   seenInstructionIds: [],
   reply: "",
   error: null,

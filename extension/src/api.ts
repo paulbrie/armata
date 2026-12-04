@@ -3,15 +3,18 @@ import { AgentsResponseSchema } from "@/schemas/api/agents";
 import {
   AgentMessageResponseSchema,
   ExtFeedResponseSchema,
+  ExtAgentResponseSchema,
   ExtMeResponseSchema,
   SendAgentMessageRequestSchema,
+  SetGeneralInstructionsRequestSchema,
   type AgentMessageResponse,
+  type ExtAgentResponse,
   type ExtFeedResponse,
   type ExtMeResponse,
 } from "@/schemas/api/extension";
 import type { AgentsResponse } from "@/schemas/api/agents";
 import { ApiErrorBodySchema } from "@/schemas/api/common";
-import type { ApiRequestMessage, ApiResponseMessage } from "./messages";
+import type { ApiMethod, ApiRequestMessage, ApiResponseMessage } from "./messages";
 
 /** A failed call: the server's code and message, or `network_error` (status 0), or `invalid_response`. */
 export class ExtApiError extends Error {
@@ -59,7 +62,17 @@ export class ExtApi {
     );
   }
 
-  private async request<S extends z.ZodType>(method: "GET" | "POST", path: string, schema: S, body?: unknown): Promise<z.output<S>> {
+  /** The agent's general instructions (every battle; "" clears them). */
+  setGeneralInstructions(agentId: string, generalInstructions: string): Promise<ExtAgentResponse> {
+    return this.request(
+      "PUT",
+      `/api/ext/agents/${encodeURIComponent(agentId)}/instructions`,
+      ExtAgentResponseSchema,
+      SetGeneralInstructionsRequestSchema.parse({ generalInstructions }),
+    );
+  }
+
+  private async request<S extends z.ZodType>(method: ApiMethod, path: string, schema: S, body?: unknown): Promise<z.output<S>> {
     let answer: ApiResponseMessage;
     try {
       answer = await this.transport({ type: "api", method, path, body });

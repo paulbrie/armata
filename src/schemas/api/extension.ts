@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AgentFeedQuerySchema, AgentFeedResponseSchema } from "@/schemas/api/agents";
-import { AgentMessageSchema, SendAgentMessageInputSchema } from "@/schemas/entities/agent";
+import { AgentMessageSchema, GeneralInstructionsSchema, PublicAgentSchema, SendAgentMessageInputSchema } from "@/schemas/entities/agent";
 import { RoleSchema } from "@/schemas/common/roles";
 
 /**
@@ -28,3 +28,10 @@ export type SendAgentMessageRequest = z.input<typeof SendAgentMessageRequestSche
 
 export const AgentMessageResponseSchema = z.object({ message: AgentMessageSchema });
 export type AgentMessageResponse = z.output<typeof AgentMessageResponseSchema>;
+
+/** PUT /api/ext/agents/:id/instructions: the agent's general instructions (every battle, until changed) */
+export const SetGeneralInstructionsRequestSchema = z.object({ generalInstructions: GeneralInstructionsSchema });
+export type SetGeneralInstructionsRequest = z.input<typeof SetGeneralInstructionsRequestSchema>;
+
+export const ExtAgentResponseSchema = z.object({ agent: PublicAgentSchema });
+export type ExtAgentResponse = z.output<typeof ExtAgentResponseSchema>;

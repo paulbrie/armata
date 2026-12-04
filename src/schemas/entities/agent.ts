@@ -41,6 +41,14 @@ export const DecisionIntervalSchema = z.coerce
   .min(5, { error: "At least 5 seconds" })
   .max(300, { error: "At most 300 seconds" });
 
+/** Standing orders for every battle ("prefer helicopters to move troops quickly"): the commander reads them with each decision. */
+export const GENERAL_INSTRUCTIONS_MAX_CHARS = 1000;
+
+export const GeneralInstructionsSchema = z
+  .string()
+  .trim()
+  .max(GENERAL_INSTRUCTIONS_MAX_CHARS, { error: `Keep them under ${GENERAL_INSTRUCTIONS_MAX_CHARS} characters` });
+
 export const PublicAgentSchema = z.object({
   id: UuidSchema,
   name: z.string(),
@@ -49,6 +57,8 @@ export const PublicAgentSchema = z.object({
   decisionIntervalS: z.number().int(),
   /** the trained network a "tnn" commander plays */
   networkId: UuidSchema.nullable(),
+  /** standing orders for every battle ("" = none) */
+  generalInstructions: z.string(),
   enabled: z.boolean(),
   status: AgentStatusSchema,
   statusDetail: z.string().nullable(),
@@ -79,6 +89,8 @@ export const UpdateAgentInputSchema = z
     decisionIntervalS: DecisionIntervalSchema,
     networkId: UuidSchema.nullable(),
     enabled: z.boolean(),
+    /** changing only these doesn't restart a battle under way: the worker reads them every few seconds */
+    generalInstructions: GeneralInstructionsSchema,
   })
   .partial()
   .refine((patch) => Object.keys(patch).length > 0, { error: "Nothing to change" });
@@ -138,6 +150,8 @@ export const DecisionEntrySchema = z.object({
   outcomes: z.array(OrderOutcomeSchema),
   /** the person's instructions the commander had (oldest first) */
   instructions: z.array(z.string()),
+  /** the agent's general instructions it had ("" = none) */
+  generalInstructions: z.string(),
   snapshot: DecisionSnapshotSchema.nullable(),
   error: z.string().nullable(),
   durationMs: z.number().int(),

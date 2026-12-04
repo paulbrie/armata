@@ -2,6 +2,9 @@ import type { AgentMessage, DecisionEntry, PublicAgent, PublicBattle } from "@/s
 
 export type Side = "left" | "right";
 
+/** The panel's views: the chat, every order the AI sent this battle, its general instructions. */
+export type PanelTab = "chat" | "orders" | "general";
+
 /** The Commander panel over the game. */
 export interface CommanderState {
   /** "unknown" until the stored token is checked; "signedOut": no token, or a refused one */
@@ -20,6 +23,14 @@ export interface CommanderState {
   battle: PublicBattle | null;
   /** the selected agent's latest decision */
   latest: DecisionEntry | null;
+  /** its battle's decisions, oldest first (the last MAX_DECISIONS): the Orders tab */
+  decisions: DecisionEntry[];
+  tab: PanelTab;
+  /** the General tab's save */
+  savingGeneral: boolean;
+  generalError: string | null;
+  /** when they were last saved from this panel (ISO), for a "Saved" note */
+  generalSavedAt: string | null;
   /** its chat, oldest first */
   messages: AgentMessage[];
   /** the agent's answers that came while the panel was folded */
@@ -36,4 +47,5 @@ export interface StoredPrefs {
   collapsed: boolean;
   side: Side;
   agentId: string | null;
+  tab: PanelTab;
 }

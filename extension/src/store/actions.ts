@@ -11,6 +11,9 @@ import {
   handleCollapsed,
   handleFeedFailed,
   handleFeedLoaded,
+  handleGeneralFailed,
+  handleGeneralSaved,
+  handleGeneralSaving,
   handlePrefsLoaded,
   handleSendFailed,
   handleSending,
@@ -18,9 +21,10 @@ import {
   handleSide,
   handleSignedIn,
   handleSignedOut,
+  handleTab,
   handleVisibility,
 } from "./handlers";
-import type { StoredPrefs } from "./types";
+import type { PanelTab, StoredPrefs } from "./types";
 
 /** How often the panel asks for what's new while it's shown and the tab visible. */
 export const POLL_MS = 2000;
@@ -48,8 +52,8 @@ function need() {
 }
 
 async function savePrefs(): Promise<void> {
-  const { visible, collapsed, side, agentId } = $commander.getValue();
-  const prefs: StoredPrefs = { visible, collapsed, side, agentId };
+  const { visible, collapsed, side, agentId, tab } = $commander.getValue();
+  const prefs: StoredPrefs = { visible, collapsed, side, agentId, tab };
   await need().storage.set(PREFS_KEY, prefs).catch(() => {});
 }
 
@@ -190,6 +194,28 @@ export async function sendInstruction(body: string): Promise<boolean> {
     handleSendFailed(error);
     return false;
   }
+}
+
+/** The selected agent's general instructions ("" clears them). Resolves to whether they were saved. */
+export async function saveGeneralInstructions(text: string): Promise<boolean> {
+  const { agentId, savingGeneral } = $commander.getValue();
+  if (!agentId || savingGeneral) return false;
+  handleGeneralSaving();
+  try {
+    const { agent } = await need().api.setGeneralInstructions(agentId, text);
+    handleGeneralSaved(agent, new Date().toISOString());
+    return true;
+  } catch (error) {
+    if (error instanceof ExtApiError && error.status === 401) await failed(error);
+    handleGeneralFailed(error);
+    return false;
+  }
+}
+
+export async function showTab(tab: PanelTab): Promise<void> {
+  if ($commander.getValue().tab === tab) return;
+  handleTab(tab);
+  await savePrefs();
 }
 
 export async function toggleVisible(visible?: boolean): Promise<void> {

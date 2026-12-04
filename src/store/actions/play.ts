@@ -2,6 +2,7 @@ import { $agents, $play } from "@/store/subjects";
 import {
   handleAgentSelected,
   handleDrawerToggled,
+  handleDrawerView,
   handleFeedFailed,
   handleFeedLoaded,
   handleGamePageChanged,
@@ -10,7 +11,7 @@ import { loadAgents } from "@/store/actions/agents";
 import { agentsApiClient } from "@/services/client/agents-api-client";
 import { ApiError } from "@/services/client/base-api-client";
 import type { Navigate } from "@/store/actions/auth";
-import type { GamePage } from "@/store/types";
+import type { DrawerView, GamePage } from "@/store/types";
 
 /** How often the drawer asks for new decisions while the page is visible. */
 export const FEED_POLL_MS = 2000;
@@ -87,6 +88,10 @@ export function selectAgent(agentId: string | null): void {
 
 export function setDrawerOpen(open: boolean): void {
   if ($play.getValue().drawerOpen !== open) handleDrawerToggled(open);
+}
+
+export function showDrawerView(view: DrawerView): void {
+  if ($play.getValue().drawerView !== view) handleDrawerView(view);
 }
 
 export function showGamePage(page: GamePage): void {

@@ -205,6 +205,14 @@ export const routesTable: readonly RouteRule[] = [
     rateLimit: { limit: 30, windowMs: 60 * 1000 },
     description: "Send an AI an instruction (owner or admin)",
   },
+  {
+    route: "/api/ext/agents/:id/instructions",
+    methods: ["PUT"],
+    public: true,
+    csrfExempt: true,
+    rateLimit: { limit: 30, windowMs: 60 * 1000 },
+    description: "Set an AI's general instructions (owner or admin)",
+  },
 ];
 
 // --- matching ---------------------------------------------------------------------------------

@@ -39,20 +39,26 @@ export async function connectAgent(input: CreateAgentRequest): Promise<boolean> 
   }
 }
 
-async function withBusy(id: string, run: () => Promise<void>): Promise<void> {
-  if ($agents.getValue().busyIds.includes(id)) return;
+/** Runs an action on one agent, one at a time each; resolves to whether it went through. */
+async function withBusy(id: string, run: () => Promise<void>): Promise<boolean> {
+  if ($agents.getValue().busyIds.includes(id)) return false;
   handleAgentBusy(id, true);
   try {
     await run();
+    return true;
   } catch (error) {
     handleAgentActionFailed(error);
+    return false;
   } finally {
     handleAgentBusy(id, false);
   }
 }
 
-/** Changes an agent's settings (enabled, commander, model, interval, name). */
-export function changeAgent(id: string, patch: UpdateAgentRequest): Promise<void> {
+/**
+ * Changes an agent's settings (enabled, commander, model, interval, name, general instructions). Resolves to
+ * whether it was saved. General instructions alone don't restart a battle under way.
+ */
+export function changeAgent(id: string, patch: UpdateAgentRequest): Promise<boolean> {
   return withBusy(id, async () => {
     const { agent } = await agentsApiClient.update(id, patch);
     handleAgentSaved(agent);
@@ -60,7 +66,7 @@ export function changeAgent(id: string, patch: UpdateAgentRequest): Promise<void
 }
 
 /** Disconnects an agent (its battles and decisions go with it). */
-export function removeAgent(id: string): Promise<void> {
+export function removeAgent(id: string): Promise<boolean> {
   return withBusy(id, async () => {
     await agentsApiClient.remove(id);
     handleAgentRemoved(id);

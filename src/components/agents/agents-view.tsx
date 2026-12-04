@@ -11,8 +11,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { StatusBadge } from "@/components/play/decision-feed";
+import { z } from "zod";
 import { CreateAgentRequestSchema } from "@/schemas/api/agents";
-import type { PublicAgent } from "@/schemas/entities/agent";
+import { GENERAL_INSTRUCTIONS_MAX_CHARS, GeneralInstructionsSchema, type PublicAgent } from "@/schemas/entities/agent";
 import type { PublicNetwork } from "@/schemas/entities/tnn";
 import { $agents, $lab } from "@/store/subjects";
 import { changeAgent, connectAgent, loadAgents, removeAgent } from "@/store/actions/agents";
@@ -304,8 +305,64 @@ function AgentCard({ agent }: { agent: PublicAgent }) {
               </Button>
             </div>
           </div>
+          <GeneralInstructions key={`${agent.id}:${agent.generalInstructions}`} agent={agent} busy={busy} />
         </CardContent>
       </Card>
     </li>
+  );
+}
+
+const GeneralFormSchema = z.object({ generalInstructions: GeneralInstructionsSchema });
+
+/**
+ * The agent's general instructions: standing orders for every battle, read with each decision. Saving them
+ * doesn't restart a battle under way (it reads them within seconds). Remounted (`key`) when the saved text
+ * changes, so the form starts from it.
+ */
+function GeneralInstructions({ agent, busy }: { agent: PublicAgent; busy: boolean }) {
+  const {
+    register,
+    handleSubmit,
+    control,
+    formState: { errors, isDirty },
+  } = useForm({ resolver: zodResolver(GeneralFormSchema), defaultValues: { generalInstructions: agent.generalInstructions } });
+  const draft = useWatch({ control, name: "generalInstructions" }) ?? "";
+  const id = `general-${agent.id}`;
+  const onSubmit = handleSubmit(async (values) => {
+    await changeAgent(agent.id, values);
+  });
+  return (
+    <form onSubmit={onSubmit} noValidate className="flex flex-col gap-1.5 border-t pt-3">
+      <Label htmlFor={id}>General instructions</Label>
+      <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+        {agent.commander === "claude"
+          ? "Standing orders for every battle, read with each decision. A chat instruction overrides them for the moment."
+          : "Standing orders for every battle. Only a Claude commander reads them."}
+      </p>
+      <textarea
+        id={id}
+        rows={3}
+        maxLength={GENERAL_INSTRUCTIONS_MAX_CHARS}
+        placeholder="e.g. Prefer helicopters to move troops quickly in the field"
+        aria-describedby={errors.generalInstructions ? `${id}-error` : `${id}-hint`}
+        aria-invalid={errors.generalInstructions ? true : undefined}
+        className="field-sizing-content max-h-48 min-h-16 w-full resize-y rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive dark:bg-input/30"
+        data-testid="agent-general"
+        {...register("generalInstructions")}
+      />
+      {errors.generalInstructions && (
+        <p id={`${id}-error`} className="text-sm text-destructive">
+          {errors.generalInstructions.message}
+        </p>
+      )}
+      <div className="flex items-center gap-2">
+        <Button type="submit" size="sm" variant="outline" disabled={busy || !isDirty}>
+          Save instructions
+        </Button>
+        <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+          {draft.length}/{GENERAL_INSTRUCTIONS_MAX_CHARS}
+        </span>
+      </div>
+    </form>
   );
 }

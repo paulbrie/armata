@@ -44,6 +44,9 @@ export interface TokensState {
 /** The pages of the game the iframe can show. */
 export type GamePage = "home" | "developer";
 
+/** The drawer's views: each decision with its orders, or just the orders (every one the AI sent). */
+export type DrawerView = "decisions" | "orders";
+
 /** /play: the game in its iframe, and the selected agent's decision feed in the drawer. */
 export interface PlayState {
   agentId: string | null;
@@ -54,6 +57,7 @@ export interface PlayState {
   feedStatus: LoadStatus;
   feedError: string | null;
   drawerOpen: boolean;
+  drawerView: DrawerView;
   gamePage: GamePage;
 }
 

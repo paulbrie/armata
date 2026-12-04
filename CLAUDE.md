@@ -107,7 +107,9 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
   decision schema free of `z.tuple` (the CLI's JSON Schema has no `prefixItems`).
 - Every decision row (situation → orders → outcomes) is training data: change `Situation` deliberately.
 - A person's instructions (the chat, `agent_messages`) reach the commander as `DecisionInput.instructions` and
-  are recorded on the decision; the commander answers in `reply`. They come from the browser extension
+  are recorded on the decision; the commander answers in `reply`. An agent's general instructions (standing orders,
+  `agents.general_instructions`) reach it as `DecisionInput.general`; saving only them must not bump
+  `updatedAt` (that restarts the agent mid-battle): the runner polls them. They come from the browser extension
   (`extension/`), which calls only `/api/ext/*` with a bearer extension token (`api_tokens`): public +
   csrfExempt rows, `requireApiToken()` first thing in every handler.
 

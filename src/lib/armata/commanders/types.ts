@@ -22,6 +22,8 @@ export interface DecisionInput {
   memory: CommanderMemory;
   /** the battle's instructions so far, oldest first (the latest wins where they conflict) */
   instructions: Instruction[];
+  /** the agent's general instructions: standing orders for every battle (absent or "" = none) */
+  general?: string;
 }
 
 /**

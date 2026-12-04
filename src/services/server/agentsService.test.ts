@@ -64,6 +64,24 @@ describe("agentsService and battlesService", () => {
     await expect(agentsService.updateAgent(ana, agentId, { decisionIntervalS: 2 })).rejects.toThrow();
   });
 
+  it("keeps general instructions without restarting the agent (updatedAt stays), and gives them to the worker", async () => {
+    const [before] = await agentsService.listRunnableAgents();
+    const saved = await agentsService.updateAgent(ana, agentId, { generalInstructions: "  Prefer helicopters to move troops quickly  " });
+    expect(saved.generalInstructions).toBe("Prefer helicopters to move troops quickly");
+    expect(saved.updatedAt).toBe(before!.updatedAt.toISOString());
+    expect(await agentsService.agentGeneralInstructions(agentId)).toBe("Prefer helicopters to move troops quickly");
+    await expect(agentsService.updateAgent(ana, agentId, { generalInstructions: "x".repeat(1001) })).rejects.toThrow(/under 1000/);
+    await expect(agentsService.updateAgent(bob, agentId, { generalInstructions: "mine now" })).rejects.toBeInstanceOf(NotFoundError);
+
+    // with a setting, it is a settings change (the worker restarts the agent)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const changed = await agentsService.updateAgent(ana, agentId, { generalInstructions: "", decisionIntervalS: 20 });
+    expect(changed).toMatchObject({ generalInstructions: "", decisionIntervalS: 20 });
+    expect(changed.updatedAt).not.toBe(before!.updatedAt.toISOString());
+    expect(await agentsService.agentGeneralInstructions(agentId)).toBe("");
+    expect(await agentsService.agentGeneralInstructions("00000000-0000-4000-8000-000000000000")).toBe("");
+  });
+
   it("lets the worker report status without looking like a settings change", async () => {
     const [before] = await agentsService.listRunnableAgents();
     await agentsService.setAgentStatus(agentId, { status: "playing", detail: "Playing blue", room: "ABC123" });
@@ -101,6 +119,7 @@ describe("agentsService and battlesService", () => {
     orders: [{ kind: "ready" }],
     outcomes: [{ kind: "ready", label: "Ready: end preparation", status: "admitted", error: null, refusedUnits: [] }],
     instructions: [],
+    generalInstructions: tick === 20 ? "Prefer helicopters" : "",
     seenInstructionIds: [],
     reply: "",
     error: null,
@@ -125,7 +144,8 @@ describe("agentsService and battlesService", () => {
     const feed = await battlesService.getAgentFeed(ana, agentId, {});
     expect(feed.battle).toMatchObject({ id: first, room: "ABC123", side: "blue", faction: "us", status: "running" });
     expect(feed.decisions.map((decision) => decision.tick)).toEqual([10, 20]);
-    expect(feed.decisions[0]).toMatchObject({ rationale: "At 10.", plan: "Hold.", durationMs: 1234, outcomes: [{ status: "admitted" }] });
+    expect(feed.decisions[0]).toMatchObject({ rationale: "At 10.", plan: "Hold.", durationMs: 1234, outcomes: [{ status: "admitted" }], generalInstructions: "" });
+    expect(feed.decisions[1]!.generalInstructions).toBe("Prefer helicopters");
 
     const newer = await battlesService.recordDecision(first, record(30));
     expect((await battlesService.getAgentFeed(ana, agentId, { after: ids[1] })).decisions.map((decision) => decision.id)).toEqual([newer]);

@@ -59,6 +59,7 @@ ECONOMY: credits buy units${rules.creditsPerMinute ? `; income about ${rules.cre
 PREPARATION: the battle opens with a preparation phase: buy your opening army, send its units where they should go, then {"kind":"ready"}. The agent sends ready for you after your first purchases.
 FOG OF WAR: you only see what your units see. \`enemies\` are identified enemy units: attack them by id. \`contacts\` are uncertain areas (radar, gunfire heard): you can fire at their area. Recon units see furthest. The view doesn't say which enemy player owns a unit: tell them apart by where they come from (each player's entry) and which lane or objective they fight over.
 YOUR HUMAN COMMANDER: a person watching the battle may send you instructions (which target or player to focus, what to hold, when to push or fall back). They come with every decision under INSTRUCTIONS. Follow them as long as they are possible, over your own plan, and keep following them until a later instruction changes them; the latest wins where two conflict. When one is new, answer it in \`reply\` (what you will do, or why you can't) and let your orders carry it out now.
+GENERAL INSTRUCTIONS, when given, are your human commander's standing orders for every battle (how they like you to fight: which units to favour, how to move, what to avoid). Let them shape your purchases and orders all battle long, whenever the situation allows; an instruction sent during the battle overrides them where the two conflict.
 
 SHOP (key: name, category, cost, roles):
 ${shop || "- (nothing)"}
@@ -85,7 +86,12 @@ ANSWER with:
 - reply: only when an instruction is new: a sentence or two back to your human commander. Empty otherwise.`;
 }
 
-export function decisionMessage(situation: Situation, memory: CommanderMemory, instructions: readonly Instruction[] = []): string {
+export function decisionMessage(
+  situation: Situation,
+  memory: CommanderMemory,
+  instructions: readonly Instruction[] = [],
+  general = "",
+): string {
   const { tick, timeS, phase, preparationRemainingS, ...state } = situation;
   const header =
     `Battle time ${timeS} s (tick ${tick}). Phase: ${phase}` +
@@ -105,8 +111,9 @@ export function decisionMessage(situation: Situation, memory: CommanderMemory, i
 ${instructions.map((instruction) => `- ${instruction.fresh ? "NEW: " : ""}${instruction.text.replace(/\s+/g, " ").trim()}`).join("\n")}
 `
     : "";
+  const standing = general.trim() ? `GENERAL INSTRUCTIONS (standing orders for every battle):\n${general.trim()}\n` : "";
   return `${header}
-${orders}YOUR PLAN SO FAR: ${memory.plan?.trim() || "none yet"}
+${standing}${orders}YOUR PLAN SO FAR: ${memory.plan?.trim() || "none yet"}
 YOUR LAST ORDERS:
 ${recent}
 SITUATION (JSON):
