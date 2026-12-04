@@ -142,3 +142,24 @@ tiny nets; `battles.result`/`scores` label the games.
    Or without a person: `npm run agent:host -- --agent <id> [--minutes 10]`.
 4. `/play`: the drawer shows each decision as it lands (rationale, orders with ✓/✗ and the game's reason,
    plan, credits / units / enemies / objectives).
+
+## Replays (#411, checked 2026-12-04)
+
+**The AI API offers none.** The developer docs list only the lobby (`/build`, `/hello`, `/rooms…`, `/seat`) and a
+battle's `GET /battles/:id/briefing`, `GET /battles/:id/stream` and `POST /battles/:id/up`. "Replay" appears once,
+as the ack reason `replay_in_progress` ("input is disabled while a replay feeds recorded commands").
+
+**The game's client has more than its servers.** The online battle page (`onlineBattle-*.js`) has "save replay":
+`POST <address>/battles/<id>/replay` with `X-Player` and `{}` → `{ replay }`, saved with the battle as
+`battle-online-<id>-tick<n>.json` (`{ battle, replay, camera, input, light_preset }`). Tried on live battles
+(hosted with `agent:host`), with the AI's credential and the human host's, GET and POST, during the battle and up
+to 5 s after it: `404 {"refused":"unknown"}`. That is the same answer as a made-up path (`/no-such-thing`),
+while `/briefing` on the same base answers 200. So today's battle servers don't serve that route. About 15 s after
+a battle ends, its server answers `Not found`, then a 302 once the box is gone, so nothing can be fetched afterwards.
+
+**What does exist: replays of battles simulated locally.** A battle is its scenario plus the commands every side
+gave. The `armata` CLI's state file is `{ battle: { scenario, report }, replay, tick, digest }`. The game module's
+`Battle.from_replay(scenario, replay)` / the client's `replayBattle(scenario, replay)` play it back exactly
+(`knowledge/armata-browser-sim.md`), and the site's battle page takes a `replay` parameter for a saved one.
+The Lab's games (CLI or browser) could be kept and watched that way. An online battle can't, because we only see
+our own side's orders and a fogged view; the other side's commands never reach us.
