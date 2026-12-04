@@ -6,6 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
 import { useDeepSubject } from "subjecto/react";
 import { formatDistanceToNow, parseISO } from "date-fns";
+import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -162,7 +163,7 @@ function ConnectForm() {
             />
             {fieldError("credential")}
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className={cn("grid gap-3", commander === "claude" ? "grid-cols-3" : "grid-cols-2")}>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="agent-commander">Commander</Label>
               <select id="agent-commander" className={selectClass} {...register("commander")}>
@@ -171,10 +172,13 @@ function ConnectForm() {
                 <option value="tnn">Tiny net</option>
               </select>
             </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="agent-model">Model</Label>
-              <Input id="agent-model" placeholder="sonnet" {...field("model")} {...register("model")} />
-            </div>
+            {/* only Claude has a model: hidden, it isn't sent (shouldUnregister), and comes back as "sonnet" */}
+            {commander === "claude" && (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="agent-model">Model</Label>
+                <Input id="agent-model" placeholder="sonnet" defaultValue="sonnet" {...field("model")} {...register("model", { shouldUnregister: true })} />
+              </div>
+            )}
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="agent-interval">Every (s)</Label>
               <Input id="agent-interval" type="number" min={5} max={300} {...field("decisionIntervalS")} {...register("decisionIntervalS")} />
@@ -199,7 +203,7 @@ function ConnectForm() {
               {fieldError("networkId")}
             </div>
           )}
-          {fieldError("model")}
+          {commander === "claude" && fieldError("model")}
           {fieldError("decisionIntervalS")}
           {formError && (
             <p role="alert" className="text-sm text-destructive">
