@@ -122,6 +122,23 @@ describe("WasmBackend (Armata's engine in memory)", () => {
     expect(result.decisions).toBeGreaterThan(0);
   });
 
+  it("decodes another side's view with that side's own decoder, opened once (the battle movie)", async () => {
+    const { engine, calls } = fakeEngine();
+    const opened: string[] = [];
+    const backend = new WasmBackend(engine, () => fakeDecoder(opened), async () => source);
+    const map = await backend.prepare({ map: { seed: "7" } });
+    const game = await backend.open(map);
+    await game.step([], 5);
+    calls.published.length = 0;
+    expect(game.view("red")).toMatchObject({ tick: 5 });
+    await game.step([], 3);
+    expect(game.view("red")).toMatchObject({ tick: 8 });
+    expect(game.view("blue")).toMatchObject({ tick: 8 });
+    expect(calls.published).toEqual(["red", "blue", "red", "blue"]);
+    // ours at open, red's at its first view: one each
+    expect(opened).toEqual(["open layout-1", "open layout-1"]);
+  });
+
   it("says when the engine refuses the map (most often: the site was updated since the map was made)", async () => {
     const backend = new WasmBackend(fakeEngine({ refuse: true }).engine, () => fakeDecoder([]), async () => source);
     const map = await backend.prepare({ map: { seed: "7" } });

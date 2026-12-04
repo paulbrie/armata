@@ -1,6 +1,7 @@
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import type { EngineFiles } from "@/lib/armata/lab/engine";
+import type { BattleFrame, BattleScene } from "@/lib/armata/sim/frames";
 
 /** The messages between the lab page and its game workers (public/lab/sim-worker.js, built from sim-worker.ts). */
 
@@ -16,10 +17,15 @@ export interface GameJob {
 export type ToWorker =
   | { type: "init"; engine: EngineFiles }
   /** `map`: sent once per worker and map, the worker keeps it */
-  | { type: "game"; id: number; job: GameJob; map: WasmMapSource | null; mapKey: string };
+  | { type: "game"; id: number; job: GameJob; map: WasmMapSource | null; mapKey: string }
+  /** one game to watch (#411): its scene, then its frames as they are played, then its result */
+  | { type: "watch"; id: number; job: GameJob; map: WasmMapSource; mapKey: string; frameEveryS: number };
 
 export type FromWorker =
   | { type: "ready"; ms: number }
   | { type: "result"; id: number; result: EpisodeResult }
+  | { type: "scene"; id: number; scene: BattleScene }
+  /** the frames played since the last batch, in order */
+  | { type: "frames"; id: number; frames: BattleFrame[] }
   /** `id` null: the worker itself failed (its engine or its decoder) */
   | { type: "error"; id: number | null; message: string };

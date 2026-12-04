@@ -161,5 +161,5 @@ a battle ends, its server answers `Not found`, then a 302 once the box is gone, 
 gave. The `armata` CLI's state file is `{ battle: { scenario, report }, replay, tick, digest }`. The game module's
 `Battle.from_replay(scenario, replay)` / the client's `replayBattle(scenario, replay)` play it back exactly
 (`knowledge/armata-browser-sim.md`), and the site's battle page takes a `replay` parameter for a saved one.
-The Lab's games (CLI or browser) could be kept and watched that way. An online battle can't, because we only see
+The Lab draws its own games from above instead ("Watch a game", `knowledge/tnn.md`). An online battle can't, because we only see
 our own side's orders and a fogged view; the other side's commands never reach us.

@@ -30,6 +30,7 @@ test("lab lists trainings and networks, and checks a new training's settings", a
   await expect(page.getByRole("heading", { name: "Lab", level: 1 })).toBeVisible();
   await expect(page.getByText("Trainings", { exact: true })).toBeVisible();
   await expect(page.getByText("Kept networks")).toBeVisible();
+  await expect(page.getByText("Watch a game", { exact: true })).toBeVisible();
 
   await page.getByLabel("Name", { exact: true }).fill("");
   await page.getByLabel("Variations", { exact: true }).fill("3");

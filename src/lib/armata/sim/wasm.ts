@@ -60,14 +60,39 @@ export class EngineError extends Error {
 
 export class WasmGame implements SimGame {
   private freed = false;
+  /** the other sides' decoders (`view()`), one per side: a side's publications are decoded in order */
+  private readonly others = new Map<string, ViewDecoder>();
 
   constructor(
     private readonly engine: GameEngine,
     private readonly battle: EngineBattle,
     private readonly decoder: ViewDecoder,
     private readonly side: string,
+    /** makes a decoder for another side's view (`view()`); without it, only our side's */
+    private readonly newDecoder?: () => ViewDecoder,
   ) {
     decoder.open(battle.observation_layout());
+  }
+
+  /**
+   * A side's view now (the plain view, as `observation`): our side's is the last step's, decoded again from a
+   * fresh publication; another side's needs `newDecoder`. What the lab's battle movie draws from (#411).
+   */
+  view(side: string): unknown {
+    this.check();
+    if (side === this.side) {
+      this.decoder.decode(this.words(side));
+      return this.decoder.plainView();
+    }
+    let decoder = this.others.get(side);
+    if (!decoder) {
+      if (!this.newDecoder) throw new EngineError("this game decodes only its own side's view");
+      decoder = this.newDecoder();
+      decoder.open(this.battle.observation_layout());
+      this.others.set(side, decoder);
+    }
+    decoder.decode(this.words(side));
+    return decoder.plainView();
   }
 
   private words(side: string): Uint32Array {
@@ -155,6 +180,6 @@ export class WasmBackend implements SimBackend {
       // most often: the site was updated and the map was made by the previous build's command line
       throw new EngineError(`Armata's engine refused the map ${map.key}: ${error instanceof Error ? error.message : String(error)}`);
     }
-    return new WasmGame(this.engine, battle, this.decoders(), map.side);
+    return new WasmGame(this.engine, battle, this.decoders(), map.side, this.decoders);
   }
 }

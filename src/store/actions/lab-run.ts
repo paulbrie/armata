@@ -70,7 +70,21 @@ export function readLabCores(): void {
   handleLabCores(deps.cores());
 }
 
-function mapOf(seed: string): Promise<WasmMapSource> {
+/** The engine's files on armata.game, looked up once per page (a failure is retried next time). */
+export function labEngineFiles(): Promise<EngineFiles> {
+  return (engine ??= deps.findEngine().catch((error: unknown) => {
+    engine = null;
+    throw error;
+  }));
+}
+
+/** A game worker (public/lab/sim-worker.js; tests: a fake). */
+export function spawnLabWorker(): WorkerLike {
+  return deps.spawn();
+}
+
+/** A map's tick-0 state and briefing from the server, once per page and seed. */
+export function mapOf(seed: string): Promise<WasmMapSource> {
   let map = maps.get(seed);
   if (!map) {
     map = labMapsApiClient.map(seed).then((response) => response.map);
@@ -132,10 +146,7 @@ export async function trainHere(id: string): Promise<void> {
     handleTrainingSaved(claimed.training);
     const { run } = claimed;
     leaseId = run.leaseId;
-    const files = await (engine ??= deps.findEngine().catch((error: unknown) => {
-      engine = null;
-      throw error;
-    }));
+    const files = await labEngineFiles();
     const workers = workersFor(run.config, deps.cores());
     pool = new LabPool({ size: workers, spawn: deps.spawn, engine: files });
     handleRunPlaying(files.wasm.split("/").pop() ?? files.wasm);

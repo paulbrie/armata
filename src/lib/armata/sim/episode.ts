@@ -5,6 +5,7 @@ import { emptyMemory, type Commander } from "@/lib/armata/commanders/types";
 import { orderOutcomes, toWireOrders, unitNamesOf } from "@/lib/armata/orders";
 import { buildSituation, type Situation } from "@/lib/armata/situation";
 import type { MapInfo, SimGame } from "@/lib/armata/sim/types";
+import type { SimTickResult } from "@/schemas/armata/sim";
 
 /**
  * One battle played offline, start to end: our side's commander against the built-in AI, deciding every
@@ -47,6 +48,13 @@ export interface EpisodeOptions {
   maxS?: number;
   signal?: AbortSignal;
   onDecision?: (decision: EpisodeDecision) => void;
+  /**
+   * A frame every n seconds of battle (the lab's battle movie): the ticks between two decisions are stepped in
+   * runs of n seconds and `onFrame` is called after each (and once at the start). The game plays the same: our
+   * orders still go in at the decisions only.
+   */
+  frameEveryS?: number;
+  onFrame?: (step: SimTickResult) => void | Promise<void>;
   /** the clock (tests) */
   now?: () => number;
 }
@@ -68,7 +76,25 @@ export async function playEpisode(options: EpisodeOptions): Promise<EpisodeResul
   let finished = false;
   let situation: Situation;
 
+  const frameTicks = options.onFrame && options.frameEveryS ? Math.max(1, Math.round(options.frameEveryS * hz)) : 0;
+  /** n ticks with these orders: in one call, or in runs of `frameTicks` with a frame after each */
+  const advance = async (orders: Parameters<SimGame["step"]>[0], ticks: number): Promise<SimTickResult> => {
+    if (!frameTicks) return game.step(orders, ticks, signal);
+    let left = ticks;
+    let first: SimTickResult | null = null;
+    let last: SimTickResult;
+    do {
+      last = await game.step(first ? [] : orders, Math.min(frameTicks, left), signal);
+      first ??= last;
+      left -= Math.min(frameTicks, left);
+      await options.onFrame!(last);
+    } while (left > 0 && !last.finished);
+    // the decision's acks came back with its first run
+    return { ...last, acks: first.acks };
+  };
+
   let step = await game.look(signal);
+  if (frameTicks) await options.onFrame!(step);
   for (;;) {
     situation = buildSituation(map.context, PlainViewSchema.parse(step.observation ?? { tick: step.tick }));
     finished = step.finished || situation.result !== null;
@@ -88,10 +114,9 @@ export async function playEpisode(options: EpisodeOptions): Promise<EpisodeResul
     decisions += 1;
 
     const wire = toWireOrders(orders, ++gesture);
-    step = await game.step(
+    step = await advance(
       wire.map((order) => ({ player: map.player, order })),
       Math.min(every, maxTicks - step.tick),
-      signal,
     );
     const acks = step.acks.filter((entry) => entry.player === map.player).map((entry) => entry.ack);
     const outcomes = orderOutcomes(orders, { acks, refused: [] }, map.context, unitNamesOf(situation));

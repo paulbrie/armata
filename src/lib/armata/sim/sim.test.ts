@@ -135,6 +135,25 @@ describe("playEpisode", () => {
     expect(result).toMatchObject({ finished: true, result: "won", ticks: 600, decisions: 2 });
   });
 
+  it("with frames: steps between decisions in runs of frameEveryS, orders only at the decisions, the same game", async () => {
+    const game = fakeGame();
+    const frames: number[] = [];
+    const result = await playEpisode({
+      game,
+      map,
+      commander: new ScriptedCommander(),
+      decideEveryS: 10,
+      maxS: 25,
+      frameEveryS: 4,
+      onFrame: (step) => void frames.push(step.tick),
+    });
+    // a frame at the start, then every 4 s (120 ticks) and at each decision (every 300 ticks), up to 25 s
+    expect(frames).toEqual([0, 120, 240, 300, 420, 540, 600, 720, 750]);
+    const ordered = game.sent.filter((step) => step.kinds.length > 0).map((step) => step.tick);
+    expect(ordered).toEqual([0, 300, 600]);
+    expect(result).toMatchObject({ ticks: 750, timeS: 25, decisions: 3, refused: 0 });
+  });
+
   it("stops when aborted", async () => {
     const controller = new AbortController();
     controller.abort();

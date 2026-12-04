@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vitest";
+import { frameIndexAt, trailsOf } from "@/components/lab/battle-replay";
+import type { BattleFrame } from "@/lib/armata/sim/frames";
+
+const frame = (timeS: number, units: [string, number, number][]): BattleFrame => ({
+  tick: timeS * 30,
+  timeS,
+  phase: "active",
+  units: units.map(([side, id, x]) => ({ id, side, kind: "rifle_squad", x, y: 0, health: 100 })),
+  holders: {},
+  scores: {},
+  result: null,
+});
+
+describe("the battle movie's clock", () => {
+  it("finds the last frame at or before a time", () => {
+    const frames = [frame(0, []), frame(1, []), frame(2, []), frame(2.5, []), frame(4, [])];
+    expect(frameIndexAt(frames, 0)).toBe(0);
+    expect(frameIndexAt(frames, 1.9)).toBe(1);
+    expect(frameIndexAt(frames, 2.5)).toBe(3);
+    expect(frameIndexAt(frames, 99)).toBe(4);
+    expect(frameIndexAt([], 3)).toBe(-1);
+  });
+
+  it("draws each unit's path over the frames asked, a side's ids apart from the other's", () => {
+    const frames = [
+      frame(0, [["blue", 1, 0]]),
+      frame(1, [["blue", 1, 5], ["red", 1, 50]]),
+      frame(2, [["blue", 1, 9], ["red", 1, 40]]),
+    ];
+    const trails = trailsOf(frames, 1, 2);
+    expect(trails.get("blue:1")).toEqual([[5, 0], [9, 0]]);
+    expect(trails.get("red:1")).toEqual([[50, 0], [40, 0]]);
+  });
+});

@@ -3,7 +3,9 @@ import * as frames from "armata-vendor/frame_reader.js";
 import * as views from "armata-vendor/observation.ts";
 import { mapKey } from "@/lib/armata/sim/maps";
 import { playEpisode } from "@/lib/armata/sim/episode";
-import { WasmBackend, type GameEngine, type WasmMapSource } from "@/lib/armata/sim/wasm";
+import { WasmBackend, type GameEngine, type WasmGame, type WasmMapSource } from "@/lib/armata/sim/wasm";
+import { frameOf, sceneOf, type BattleFrame } from "@/lib/armata/sim/frames";
+import { PlainViewSchema } from "@/schemas/armata/view";
 import { decoderFactory, type ViewDecoder } from "@/lib/armata/view-decoder";
 import { TnnCommander } from "@/lib/armata/tnn/commander";
 import { INPUT_VERSION } from "@/lib/armata/tnn/features";
@@ -55,6 +57,50 @@ async function play(id: number, message: Extract<ToWorker, { type: "game" }>): P
   }
 }
 
+/** Frames are sent in batches at most this often (wall clock): a whole battle is ~2,000 of them. */
+const FRAMES_EVERY_MS = 500;
+
+/** One game to watch: the scene, then both sides' units every `frameEveryS` seconds of battle, then the result. */
+async function watch(id: number, message: Extract<ToWorker, { type: "watch" }>): Promise<void> {
+  if (!ready) throw new Error("the worker was not started");
+  const { engine, decoders } = await ready;
+  maps.set(message.mapKey, message.map);
+  const backend = new WasmBackend(engine, decoders, async () => message.map);
+  const { job } = message;
+  const map = await backend.prepare({ map: { seed: job.seed } });
+  post({ type: "scene", id, scene: sceneOf(message.map.scenario, map.context) });
+  const game = (await backend.open(map)) as WasmGame;
+  let batch: BattleFrame[] = [];
+  let sent = performance.now();
+  const flush = () => {
+    if (batch.length) post({ type: "frames", id, frames: batch });
+    batch = [];
+    sent = performance.now();
+  };
+  try {
+    const result = await playEpisode({
+      game,
+      map,
+      commander: new TnnCommander({ name: "watched", hidden: job.hidden, weights: job.weights, inputVersion: INPUT_VERSION }),
+      decideEveryS: job.decideEveryS,
+      maxS: job.maxS,
+      frameEveryS: message.frameEveryS,
+      onFrame: (step) => {
+        const views = [
+          { side: map.side, view: PlainViewSchema.parse(step.observation ?? { tick: step.tick }) },
+          { side: map.context.enemySide, view: PlainViewSchema.parse(game.view(map.context.enemySide) ?? { tick: step.tick }) },
+        ];
+        batch.push(frameOf(map.context, views));
+        if (performance.now() - sent >= FRAMES_EVERY_MS) flush();
+      },
+    });
+    flush();
+    post({ type: "result", id, result });
+  } finally {
+    game.free();
+  }
+}
+
 self.onmessage = (event: MessageEvent<ToWorker>) => {
   const message = event.data;
   if (message.type === "init") {
@@ -66,7 +112,7 @@ self.onmessage = (event: MessageEvent<ToWorker>) => {
     );
     return;
   }
-  play(message.id, message).catch((error: unknown) =>
+  (message.type === "watch" ? watch(message.id, message) : play(message.id, message)).catch((error: unknown) =>
     post({ type: "error", id: message.id, message: error instanceof Error ? error.message : String(error) }),
   );
 };

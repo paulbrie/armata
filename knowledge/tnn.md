@@ -94,6 +94,28 @@ same networks; only the `SimBackend` differs.
   while the person moves between the app's pages; a `beforeunload` prompt guards the tab. Workers: the
   training's `parallel`, at most the cores less one.
 
+## Watching a game (#411)
+
+The Lab's "Watch a game" card: a kept network plays one game against the built-in AI in a lab worker, exactly as
+its training played them (its training's `decideEveryS` and `maxS`, its first exam map by default), and the page
+draws both sides from above while it plays (`components/lab/battle-replay.tsx`).
+
+- **Frames**: `playEpisode({ frameEveryS, onFrame })` steps the ticks between two decisions in runs of
+  `frameEveryS` (1 s) and calls `onFrame` after each; orders still go in at the decisions only, so the game is the
+  same. The worker's `watch` message (`lab/protocol.ts`) answers `scene`, then `frames` in batches (every 0.5 s of
+  wall clock), then `result`.
+- **Both sides**: each side's own units come from that side's view. `WasmGame.view(side)` publishes and decodes
+  another side's view with its own decoder (a side's publications must be decoded in order). The engine's
+  `referee_view()` has only counts and credits, no positions. `sim/frames.ts` (pure): `sceneOf` takes the map
+  from the scenario (road centre lines, forests thinned to 12 m, building centres, objectives, entries), and
+  `frameOf` takes every unit (position, health as the situation reckons it), objective holders and scores.
+- **Cost**: a 240 s game recorded at 1 Hz takes ~8 s in headless Chrome, and a game the built-in AI won at 451 s
+  took 13 s. A whole battle is up to ~1,900 frames, held in `$watch`, a plain `Subject` (not proxied).
+- **When armata.game deploys** (as at 22:57 UTC on 2026-12-04), the site's engine refuses every cached map
+  ("replay was recorded by a different simulation build"), and that breaks browser training and watching alike.
+  Fix: `npm run armata:fetch -- --sim`, move `TNN_DIR/maps` aside, run `npm run lab:build`, and restart
+  `npm run trainer` and `npm run agent`.
+
 ## Next
 
 - Supervised warm start from the `decisions` table (Claude's games: situation → orders).

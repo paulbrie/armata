@@ -86,6 +86,8 @@ export class LabPool {
           lane.pending.resolve(message.result);
           lane.pending = null;
         }
+      } else if (message.type !== "error") {
+        // a watched game's scene and frames: the pool only plays training games
       } else if (message.id === null) lane.fail(new WorkerFailedError(message.message));
       else if (lane.pending?.id === message.id) {
         lane.pending.reject(new Error(message.message));

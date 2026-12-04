@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TrainingChart } from "@/components/lab/training-chart";
 import { NetworkDrawing } from "@/components/lab/network-drawing";
+import { WatchCard } from "@/components/lab/watch-card";
 import { CreateTrainingRequestSchema } from "@/schemas/api/tnn";
 import {
   SERVER_GAME_S,
@@ -176,6 +177,8 @@ export function LabView() {
           </div>
         </div>
       </div>
+
+      <WatchCard />
     </section>
   );
 }

@@ -208,3 +208,10 @@ export const TrainingReportSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("release"), leaseId: UuidSchema }),
 ]);
 export type TrainingReport = z.input<typeof TrainingReportSchema>;
+
+/** /lab's "Watch a game" form (#411): a kept network on a map (the movie plays in this browser). */
+export const WatchGameFormSchema = z.object({
+  networkId: z.string().min(1, { error: "Pick a network" }),
+  seed: MapSeedSchema,
+});
+export type WatchGameForm = z.input<typeof WatchGameFormSchema>;

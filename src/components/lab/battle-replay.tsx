@@ -1,0 +1,303 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Pause, Play } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import type { BattleFrame, BattleScene, FrameUnit } from "@/lib/armata/sim/frames";
+
+/**
+ * A simulated battle from above (#411): the map (ground, forests, roads, buildings), the objectives tinted by
+ * who holds them, the entries, and every unit of both sides where it stood, with the last seconds of its path
+ * behind it. Frames arrive while the game is still being played; the movie can follow the edge. Colour follows
+ * the side (blue / red, the reference palette's diverging poles), shape the unit's category; the legend says
+ * both, and each mark's tooltip names it, so colour is never alone.
+ */
+
+const SIDE_CLASS: Record<string, { fill: string; stroke: string; tint: string }> = {
+  blue: { fill: "fill-[#2a78d6] dark:fill-[#3987e5]", stroke: "stroke-[#2a78d6] dark:stroke-[#3987e5]", tint: "fill-[#2a78d6]/20 dark:fill-[#3987e5]/25" },
+  red: { fill: "fill-[#e34948] dark:fill-[#e66767]", stroke: "stroke-[#e34948] dark:stroke-[#e66767]", tint: "fill-[#e34948]/20 dark:fill-[#e66767]/25" },
+};
+const NEUTRAL = { fill: "fill-[#898781]", stroke: "stroke-[#898781]", tint: "fill-[#898781]/10" };
+const sideClass = (side: string | null | undefined) => (side ? (SIDE_CLASS[side] ?? NEUTRAL) : NEUTRAL);
+
+const CATEGORY_LABEL: Record<string, string> = {
+  inf: "infantry",
+  veh: "vehicle",
+  rec: "recon",
+  sup: "support",
+  hel: "helicopter",
+  air: "aircraft",
+};
+type Shape = "circle" | "square" | "diamond" | "hexagon" | "triangle" | "down";
+/** one shape per category (the shop's order); anything else is a square */
+const SHAPES: Record<string, Shape> = { inf: "circle", veh: "square", rec: "diamond", sup: "hexagon", hel: "triangle", air: "down" };
+const shapeOf = (category: string | null | undefined): Shape => (category && SHAPES[category]) || "square";
+
+const SPEEDS = [1, 5, 10, 30, 60] as const;
+/** seconds of path drawn behind a unit */
+const TRAIL_S = 20;
+
+const clock = (seconds: number) => {
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+};
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** The last frame at or before `timeS` (frames are in time order). */
+export function frameIndexAt(frames: Pick<BattleFrame, "timeS">[], timeS: number): number {
+  let low = 0;
+  let high = frames.length - 1;
+  if (high < 0) return -1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (frames[middle]!.timeS <= timeS) low = middle;
+    else high = middle - 1;
+  }
+  return low;
+}
+
+/** Each unit's path over the frames from `from` to `to` (inclusive), by unit (side and id). */
+export function trailsOf(frames: BattleFrame[], from: number, to: number): Map<string, [number, number][]> {
+  const trails = new Map<string, [number, number][]>();
+  for (let index = Math.max(0, from); index <= to; index++) {
+    for (const unit of frames[index]?.units ?? []) {
+      const key = `${unit.side}:${unit.id}`;
+      const trail = trails.get(key);
+      if (trail) trail.push([unit.x, unit.y]);
+      else trails.set(key, [[unit.x, unit.y]]);
+    }
+  }
+  return trails;
+}
+
+function Mark({ shape, x, y, r, className }: { shape: Shape; x: number; y: number; r: number; className: string }) {
+  if (shape === "circle") return <circle cx={x} cy={y} r={r} className={className} />;
+  if (shape === "square") return <rect x={x - r} y={y - r} width={2 * r} height={2 * r} className={className} />;
+  if (shape === "diamond") return <polygon points={`${x},${y - r * 1.25} ${x + r * 1.25},${y} ${x},${y + r * 1.25} ${x - r * 1.25},${y}`} className={className} />;
+  if (shape === "hexagon") {
+    const points = Array.from({ length: 6 }, (_, i) => `${x + r * 1.15 * Math.cos((Math.PI / 3) * i)},${y + r * 1.15 * Math.sin((Math.PI / 3) * i)}`);
+    return <polygon points={points.join(" ")} className={className} />;
+  }
+  const flip = shape === "down" ? -1 : 1;
+  return <polygon points={`${x},${y - flip * r * 1.3} ${x + r * 1.15},${y + flip * r * 0.8} ${x - r * 1.15},${y + flip * r * 0.8}`} className={className} />;
+}
+
+export interface BattleReplayProps {
+  scene: BattleScene;
+  frames: BattleFrame[];
+  /** the game is still being played: more frames will come */
+  live: boolean;
+}
+
+export function BattleReplay({ scene, frames, live }: BattleReplayProps) {
+  const [timeS, setTimeS] = useState(0);
+  const [playing, setPlaying] = useState(true);
+  const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(10);
+  const lastS = frames.at(-1)?.timeS ?? 0;
+  const lastRef = useRef(lastS);
+  lastRef.current = lastS;
+  const liveRef = useRef(live);
+  liveRef.current = live;
+
+  // the clock: battle seconds go by at `speed`× while playing; at the edge it waits for more (live) or stops
+  useEffect(() => {
+    if (!playing) return;
+    let previous = performance.now();
+    let frame = requestAnimationFrame(function tick(now) {
+      const elapsed = (now - previous) / 1000;
+      previous = now;
+      setTimeS((current) => {
+        const next = Math.min(current + elapsed * speed, lastRef.current);
+        if (next >= lastRef.current && !liveRef.current) setPlaying(false);
+        return next;
+      });
+      frame = requestAnimationFrame(tick);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [playing, speed]);
+
+  const index = frameIndexAt(frames, timeS);
+  const frame = index >= 0 ? frames[index]! : null;
+  const trailFrom = index >= 0 ? frameIndexAt(frames, Math.max(0, frame!.timeS - TRAIL_S)) : 0;
+  const trails = useMemo(() => (index >= 0 ? trailsOf(frames, trailFrom, index) : new Map<string, [number, number][]>()), [frames, trailFrom, index]);
+
+  const [width, height] = scene.size;
+  const r = Math.max(width, height) * 0.0085;
+  const [us, them] = scene.sides;
+  const counts = (side: string) => frame?.units.filter((unit) => unit.side === side).length ?? 0;
+  const kindName = (unit: FrameUnit) => scene.kinds[unit.kind]?.name ?? unit.kind.replaceAll("_", " ");
+  const seen = new Set(frames.flatMap((item) => item.units.map((unit) => scene.kinds[unit.kind]?.category ?? null)));
+  const categories = [...Object.keys(SHAPES), null].filter((category) => seen.has(category));
+  const atEnd = timeS >= lastS - 1e-6;
+
+  return (
+    <figure className="flex flex-col gap-3">
+      <figcaption className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        {[us, them].map((side) => (
+          <span key={side} className="inline-flex items-center gap-1.5">
+            <svg width="10" height="10" aria-hidden>
+              <circle cx="5" cy="5" r="4" className={sideClass(side).fill} />
+            </svg>
+            <span className="font-medium text-foreground">{capitalize(side)}</span>
+            {side === us ? "(the network)" : "(the built-in AI)"}
+          </span>
+        ))}
+        {categories.map((category) => (
+          <span key={category ?? "other"} className="inline-flex items-center gap-1.5">
+            <svg width="14" height="14" viewBox="-7 -7 14 14" aria-hidden>
+              <Mark shape={shapeOf(category)} x={0} y={0} r={4.6} className="fill-muted-foreground" />
+            </svg>
+            {category ? (CATEGORY_LABEL[category] ?? category) : "other"}
+          </span>
+        ))}
+        <span className="inline-flex items-center gap-1.5">
+          <svg width="14" height="12" aria-hidden>
+            <circle cx="7" cy="6" r="5" className="fill-[#898781]/15 stroke-[#898781]" strokeWidth="1" />
+          </svg>
+          objective (tinted: who holds it)
+        </span>
+      </figcaption>
+
+      <div className="overflow-hidden rounded-lg border bg-[#ecebe4] dark:bg-[#22221f]">
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          className="mx-auto block h-auto max-h-[70vh] w-full"
+          role="img"
+          aria-label={
+            frame
+              ? `The battle at ${clock(frame.timeS)}: ${capitalize(us)} ${counts(us)} units, ${capitalize(them)} ${counts(them)} units; score ${frame.scores[us] ?? 0} to ${frame.scores[them] ?? 0}`
+              : "The battle's map"
+          }
+        >
+          <g aria-hidden>
+            {scene.forests.map((ring, i) => (
+              <polygon key={`f${i}`} points={ring.map((p) => p.join(",")).join(" ")} className="fill-[#5e8c4a]/25 dark:fill-[#5e8c4a]/20" />
+            ))}
+            {scene.roads.map((road, i) => (
+              <polyline
+                key={`r${i}`}
+                points={road.points.map((p) => p.join(",")).join(" ")}
+                fill="none"
+                strokeWidth={Math.max(road.width, 4)}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="stroke-[#c9c7bd] dark:stroke-[#3d3c38]"
+              />
+            ))}
+            {scene.buildings.map((p, i) => (
+              <rect key={`b${i}`} x={p[0] - 5} y={p[1] - 5} width="10" height="10" className="fill-[#a8a69c] dark:fill-[#56544e]" />
+            ))}
+          </g>
+          {scene.objectives.map((objective) => {
+            const holder = frame?.holders[objective.id] ?? null;
+            return (
+              <g key={objective.id}>
+                <title>{`Objective ${objective.kind ?? objective.id}: ${holder ? `held by ${holder}` : "nobody holds it"}`}</title>
+                <circle
+                  cx={objective.center[0]}
+                  cy={objective.center[1]}
+                  r={Math.max(objective.radius, r * 2.5)}
+                  strokeWidth="1.5"
+                  vectorEffect="non-scaling-stroke"
+                  strokeDasharray={holder ? undefined : "4 3"}
+                  className={`${sideClass(holder).tint} ${sideClass(holder).stroke}`}
+                />
+              </g>
+            );
+          })}
+          {scene.entries.map((entry) => (
+            <g key={entry.side} aria-hidden>
+              <rect x={entry.center[0] - r * 2} y={entry.center[1] - r * 0.6} width={r * 4} height={r * 1.2} className={sideClass(entry.side).fill} opacity="0.5" />
+            </g>
+          ))}
+          <g aria-hidden>
+            {[...trails.entries()].map(([key, points]) =>
+              points.length > 1 ? (
+                <polyline
+                  key={key}
+                  points={points.map((p) => p.join(",")).join(" ")}
+                  fill="none"
+                  strokeWidth="2"
+                  vectorEffect="non-scaling-stroke"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  opacity="0.45"
+                  className={sideClass(key.split(":")[0]).stroke}
+                />
+              ) : null,
+            )}
+          </g>
+          {frame?.units.map((unit) => (
+            <g key={`${unit.side}:${unit.id}`} opacity={0.45 + 0.55 * (unit.health / 100)}>
+              <title>{`${capitalize(unit.side)} · ${kindName(unit)} #${unit.id} · ${unit.health}%`}</title>
+              <Mark
+                shape={shapeOf(scene.kinds[unit.kind]?.category)}
+                x={unit.x}
+                y={unit.y}
+                r={r}
+                className={`${sideClass(unit.side).fill} stroke-[#ecebe4] dark:stroke-[#22221f]`}
+              />
+            </g>
+          ))}
+        </svg>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            if (!playing && atEnd && !live) setTimeS(0);
+            setPlaying((value) => !value);
+          }}
+          disabled={frames.length === 0}
+          aria-label={playing ? "Pause" : "Play"}
+        >
+          {playing ? <Pause /> : <Play />}
+          {playing ? "Pause" : "Play"}
+        </Button>
+        <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          Speed
+          <select
+            className="h-8 rounded-md border bg-background px-2 text-sm text-foreground"
+            value={speed}
+            onChange={(event) => setSpeed(Number(event.target.value) as (typeof SPEEDS)[number])}
+          >
+            {SPEEDS.map((value) => (
+              <option key={value} value={value}>
+                {value}×
+              </option>
+            ))}
+          </select>
+        </label>
+        <input
+          type="range"
+          aria-label="Battle time"
+          className="min-w-40 flex-1 accent-[#2a78d6]"
+          min={0}
+          max={Math.max(lastS, 1)}
+          step={0.5}
+          value={Math.min(timeS, lastS)}
+          onChange={(event) => setTimeS(Number(event.target.value))}
+        />
+        <span className="text-sm tabular-nums">
+          {clock(frame?.timeS ?? 0)} <span className="text-muted-foreground">/ {clock(lastS)}{live ? "+" : ""}</span>
+        </span>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        {frame ? (
+          <>
+            <span className="text-foreground">
+              {capitalize(us)} {frame.scores[us] ?? 0} · {capitalize(them)} {frame.scores[them] ?? 0}
+            </span>{" "}
+            points · {counts(us)} vs {counts(them)} units · {frame.phase ?? "…"}
+            {frame.result && ` · ${frame.result}`}
+          </>
+        ) : (
+          "Waiting for the first frame…"
+        )}
+      </p>
+    </figure>
+  );
+}

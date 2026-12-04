@@ -1,3 +1,5 @@
+import type { BattleFrame, BattleScene } from "@/lib/armata/sim/frames";
+import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { PublicUser } from "@/schemas/entities/user";
 import type { DecisionEntry, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
 import type { PublicApiToken } from "@/schemas/entities/api-token";
@@ -127,4 +129,18 @@ export interface LabState {
   run: LabRunState | null;
   /** this computer's cores (navigator.hardwareConcurrency; 0 until known) */
   cores: number;
+}
+
+/** /lab's battle movie (#411): one game of a kept network, played in a Web Worker, drawn as it is played. */
+export interface WatchState {
+  /** what is shown: "Scout gen 1 · map 101" */
+  title: string | null;
+  /** starting: loading the engine and the map; playing: frames arriving; done; failed: see `message` */
+  phase: "idle" | "starting" | "playing" | "done" | "failed";
+  message: string | null;
+  scene: BattleScene | null;
+  /** in order, a frame every `frameEveryS` seconds of battle */
+  frames: BattleFrame[];
+  frameEveryS: number;
+  result: EpisodeResult | null;
 }
