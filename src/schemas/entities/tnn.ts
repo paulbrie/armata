@@ -38,6 +38,15 @@ const decimal = (label: string, min: number, max: number) =>
     .min(min, { error: `At least ${min}` })
     .max(max, { error: `At most ${max}` });
 
+/**
+ * A battle ends by itself (its rules: victory_score 1000, majority_s 1800, preparation_s 60): a whole game is up to
+ * ~31 minutes. `maxS` cuts it sooner (a cut game scores its lead, not a win or a loss).
+ */
+export const WHOLE_GAME_S = 1860;
+export const MAX_GAME_S = 3600;
+/** The server's default cut: the command line replays the battle on every decision (knowledge/tnn.md). */
+export const SERVER_GAME_S = 300;
+
 /** How a training trains: the network's size, the evolution's settings, the games it plays. */
 export const TrainingConfigSchema = z.object({
   /** hidden units (0: inputs straight to outputs) */
@@ -53,7 +62,8 @@ export const TrainingConfigSchema = z.object({
   generations: whole("a number", 1, 1000).default(30),
   /** a game: decide every n seconds of battle, cut after maxS seconds (preparation included) */
   decideEveryS: whole("seconds", 5, 120).default(20),
-  maxS: whole("seconds", 90, 1800).default(300),
+  /** default: a whole battle; one decided sooner ends sooner (the Lab's form uses SERVER_GAME_S on the server) */
+  maxS: whole("seconds", 90, MAX_GAME_S).default(WHOLE_GAME_S),
   /** games played at once (each a little over a core) */
   parallel: whole("a number", 1, 16).default(6),
   /** the maps a generation draws from, and the exam's (fixed) maps */

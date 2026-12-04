@@ -15,7 +15,15 @@ import { Label } from "@/components/ui/label";
 import { TrainingChart } from "@/components/lab/training-chart";
 import { NetworkDrawing } from "@/components/lab/network-drawing";
 import { CreateTrainingRequestSchema } from "@/schemas/api/tnn";
-import { TrainingConfigSchema, type Exam, type PublicNetwork, type PublicTraining, type TrainingStatus } from "@/schemas/entities/tnn";
+import {
+  SERVER_GAME_S,
+  TrainingConfigSchema,
+  WHOLE_GAME_S,
+  type Exam,
+  type PublicNetwork,
+  type PublicTraining,
+  type TrainingStatus,
+} from "@/schemas/entities/tnn";
 import { $lab } from "@/store/subjects";
 import {
   keepNetwork,
@@ -229,7 +237,7 @@ function TrainingDetail({ training }: { training: PublicTraining }) {
         <CardDescription>
           {training.runner === "browser" ? "Played in a browser" : "Played on the server"} ·{" "}
           {config.hidden ? `${config.hidden} hidden units` : "no hidden layer"} · {config.pop} variations × {config.maps} map
-          {config.maps > 1 ? "s" : ""} a generation · exam on {config.examMaps.length} · games of {config.maxS}s, deciding every{" "}
+          {config.maps > 1 ? "s" : ""} a generation · exam on {config.examMaps.length} · games of up to {config.maxS}s, deciding every{" "}
           {config.decideEveryS}s · {config.parallel} at once
           {from && ` · from “${from.name}”`}
           {training.createdAt && ` · started ${formatDistanceToNow(parseISO(training.createdAt), { addSuffix: true })}`}
@@ -416,6 +424,7 @@ function NewTrainingForm() {
     reset,
     setValue,
     getFieldState,
+    getValues,
     control,
     formState: { errors },
   } = useForm({
@@ -430,6 +439,13 @@ function NewTrainingForm() {
     if (!cores || getFieldState("config.parallel").isDirty) return;
     setValue("config.parallel", runner === "browser" ? workersFor({ parallel: 16 }, cores) : defaults.parallel);
   }, [cores, runner, setValue, getFieldState, defaults.parallel]);
+
+  // whole battles in a browser; on the server, short ones (each decision replays the battle there). Only while the
+  // field holds one of these two: a length typed by hand stays.
+  useEffect(() => {
+    if (![WHOLE_GAME_S, SERVER_GAME_S].includes(Number(getValues("config.maxS")))) return;
+    setValue("config.maxS", runner === "browser" ? WHOLE_GAME_S : SERVER_GAME_S);
+  }, [runner, setValue, getValues]);
 
   const onSubmit = handleSubmit(async (values) => {
     const id = await startTraining(values);
@@ -474,8 +490,8 @@ function NewTrainingForm() {
         <CardTitle>New training</CardTitle>
         <CardDescription>
           {runner === "browser"
-            ? `In this browser a game takes ~5–25 s of a core${cores ? `; this computer has ${cores}` : ""}. Keep the tab open while it trains.`
-            : "On the server a game takes about a minute or two of the trainer's time; a generation, a few minutes."}
+            ? `In this browser a whole battle (up to ~31 min of game) takes up to ~2 min of a core${cores ? `; this computer has ${cores}` : ""}. Keep the tab open while it trains.`
+            : "On the server every decision replays the battle from its start: a 300 s game takes a minute or two, a whole battle over an hour."}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -519,7 +535,7 @@ function NewTrainingForm() {
             {number("hidden", "Hidden units")}
             {number("pop", "Variations")}
             {number("maps", "Maps each")}
-            {number("maxS", "Game length (s)")}
+            {number("maxS", "Longest game (s)")}
             {number("decideEveryS", "Decide every (s)")}
           </div>
           <details className="text-sm">

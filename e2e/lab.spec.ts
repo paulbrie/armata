@@ -37,3 +37,17 @@ test("lab lists trainings and networks, and checks a new training's settings", a
   await expect(page.getByText("Name is required")).toBeVisible();
   await expect(page.getByText("An even number (pairs of opposite nudges)")).toBeVisible();
 });
+
+test("a game's length follows where it plays, unless typed by hand", async ({ page }) => {
+  await signIn(page, "/lab");
+  const length = page.getByLabel("Longest game (s)");
+  const runner = page.getByLabel("Where it plays");
+  await expect(length).toHaveValue("1860"); // a whole battle in the browser
+  await runner.selectOption("server");
+  await expect(length).toHaveValue("300"); // each decision replays the battle on the server
+  await runner.selectOption("browser");
+  await expect(length).toHaveValue("1860");
+  await length.fill("2400");
+  await runner.selectOption("server");
+  await expect(length).toHaveValue("2400");
+});

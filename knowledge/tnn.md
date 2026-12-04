@@ -27,8 +27,13 @@ keep → tnn_networks ── /agents: commander "tnn" + network ── npm run a
   the state back, prints acks and the side's view (the decoder's plain view, so `buildSituation` reads it as is).
 - **Each `tick` replays the battle from its start.** Measured (16 cores, 2026-12-03): ~1 s per call, plus
   ~2 ms per tick played so far once both armies are out (a call at 8 min of battle: ~30 s). A game's cost grows
-  with the square of its decisions: decide rarely (`decideEveryS`, default 20) and cut games short (`maxS`,
-  default 300 s, preparation included). A 300 s game ≈ 1–2.5 min of wall clock; ~1.2 cores and ~300 MB each.
+  with the square of its decisions: decide rarely (`decideEveryS`, default 20) and cut games short (`maxS`; the
+  Lab's form uses 300 s, preparation included, for the server). A 300 s game ≈ 1–2.5 min of wall clock; ~1.2 cores
+  and ~300 MB each. A whole battle (~31 min) would be over an hour: play those in the browser.
+- **How long a battle lasts.** Its rules (`battle.scenario.skirmish.rules`): `preparation_s` 60, `victory_score`
+  1000, `majority_s` 1800. A side that does nothing loses at 296 s (seed 1, measured 2026-12-04); two sides that
+  fight go on much longer, up to ~31 min. `maxS` defaults to a whole battle (`WHOLE_GAME_S` = 1860, at most 3600):
+  a game decided sooner ends sooner, and a cut game scores its lead, not a win or a loss.
 - Maps are made once per seed and cached in `TNN_DIR/maps` (default `.tnn/`, gitignored); every game copies
   the tick-0 file into the training's folder (one file per parallel slot).
 
