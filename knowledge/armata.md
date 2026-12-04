@@ -112,7 +112,9 @@ browser extension: a panel over the game on armata.game (and over the game in /p
   units come from and which lane they fight on.
 
 The extension (`extension/src`): `content.tsx` (document_start: keyboard guard, then the panel in a closed
-shadow root), `overlay/` (panel, styles, keyboard isolation: keys typed in the panel are stopped at a window
+shadow root), `overlay/` (panel; styles in the game's own HUD look, #406: its theme values copied from what
+armata.game sets on its root at run time, accent 115 219 255 on glass 5 15 23, the system monospace, square
+edges with two glowing corner brackets, diamond tabs; keyboard isolation: keys typed in the panel are stopped at a window
 capture listener so game hotkeys never fire), `store/` (subjecto, store-first like the app), `api.ts` (the
 app's own Zod schemas parse every answer), `background.ts` (the only thing that talks to the app: bearer token,
 no cookies). `npm run extension:build` bakes `APP_URL` + `NEXT_BASE_PATH` in (its host permission must name the
