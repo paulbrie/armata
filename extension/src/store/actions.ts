@@ -38,6 +38,10 @@ export interface Storage {
 }
 
 let deps: { api: ExtApi; storage: Storage } | null = null;
+/** the toolbar icon asked for the panel: the stored prefs (hidden, folded) don't put it away again */
+let shownByIcon = false;
+/** the stored prefs were read (before that, saving would overwrite them with the defaults) */
+let prefsLoaded = false;
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let inFlight = false;
 
@@ -71,7 +75,11 @@ export function chatCursor(messages: readonly AgentMessage[]): number | null {
 export async function bootCommander(): Promise<void> {
   const { storage } = need();
   const prefs = await storage.get(PREFS_KEY).catch(() => null);
-  if (prefs && typeof prefs === "object") handlePrefsLoaded(prefs as Partial<StoredPrefs>);
+  if (prefs && typeof prefs === "object") {
+    handlePrefsLoaded(shownByIcon ? { ...(prefs as Partial<StoredPrefs>), visible: true, collapsed: false } : (prefs as Partial<StoredPrefs>));
+  }
+  prefsLoaded = true;
+  if (shownByIcon) await savePrefs();
   const token = await storage.get(TOKEN_KEY).catch(() => null);
   if (typeof token !== "string") {
     handleSignedOut(null);
@@ -218,6 +226,16 @@ export async function showTab(tab: PanelTab): Promise<void> {
   await savePrefs();
 }
 
+/** The icon put the panel into this tab: shown and unfolded, whatever the stored prefs say. */
+export async function showPanel(): Promise<void> {
+  shownByIcon = true;
+  handleCollapsed(false);
+  handleVisibility(true);
+  void refreshFeed();
+  // before the boot read the stored prefs, it saves them itself (merged)
+  if (prefsLoaded) await savePrefs();
+}
+
 export async function toggleVisible(visible?: boolean): Promise<void> {
   const next = visible ?? !$commander.getValue().visible;
   handleVisibility(next);
@@ -238,6 +256,8 @@ export async function switchSide(): Promise<void> {
 
 /** Tests only. */
 export function resetCommanderActions(): void {
+  shownByIcon = false;
+  prefsLoaded = false;
   stopPolling();
   inFlight = false;
   deps = null;

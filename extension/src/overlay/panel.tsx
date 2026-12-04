@@ -31,11 +31,17 @@ const STATUS_LABEL: Record<AgentStatus, string> = {
   error: "error",
 };
 
-/** The Commander panel over the game: the chat with your AI. Renders from $commander only. */
-export function Overlay({ root }: { root: ShadowRoot }) {
+/**
+ * The Commander panel over the game: the chat with your AI. Renders from $commander only. `onReady` is called
+ * once it is mounted and subscribed: subjecto's hooks miss a change made between a component's first render
+ * and its subscription, so the content script changes nothing before then.
+ */
+export function Overlay({ root, onReady }: { root: ShadowRoot; onReady?: () => void }) {
   const [visible] = useDeepSubject($commander, "visible");
   const [collapsed] = useDeepSubject($commander, "collapsed");
   const [side] = useDeepSubject($commander, "side");
+  // after the hooks above (and the children's) have subscribed: effects run in that order
+  useEffect(() => onReady?.(), [onReady]);
   if (!visible) return null;
   return <div className={`root ${side}`}>{collapsed ? <Pill /> : <Panel root={root} />}</div>;
 }

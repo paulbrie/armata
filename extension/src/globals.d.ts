@@ -7,6 +7,12 @@
 declare const __APP_URL__: string;
 /** "closed" in the shipped build (the page can't read the panel); "open" in the test build, for Playwright */
 declare const __SHADOW_MODE__: "open" | "closed";
+/** the game's origins, where the panel lives (["https://www.armata.game", "https://armata.game"]) */
+declare const __GAME_ORIGINS__: string[];
+/** the Playwright build (npm run extension:build -- --test) */
+declare const __TEST_BUILD__: boolean;
+/** the game's home page: the icon opens it from a page without the game */
+declare const __GAME_URL__: string;
 
 declare namespace chrome {
   namespace runtime {
@@ -29,9 +35,13 @@ declare namespace chrome {
     const local: StorageArea;
   }
   namespace action {
-    const onClicked: { addListener(callback: (tab: { id?: number }) => void): void };
+    const onClicked: { addListener(callback: (tab: { id?: number; url?: string }) => void): void };
   }
   namespace tabs {
     function sendMessage(tabId: number, message: unknown): Promise<unknown>;
+    function create(properties: { url: string }): Promise<unknown>;
+  }
+  namespace scripting {
+    function executeScript(injection: { target: { tabId: number; allFrames?: boolean }; files: string[] }): Promise<unknown[]>;
   }
 }

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ApiRequestMessage, ApiResponseMessage } from "../messages";
-import { isApiRequest, TOKEN_KEY } from "../messages";
+import { isApiRequest, isGameUrl, TOKEN_KEY } from "../messages";
 import { ExtApi, ExtApiError } from "../api";
 import { $commander, initialCommanderState } from "./subjects";
 import {
@@ -13,6 +13,7 @@ import {
   saveToken,
   sendInstruction,
   setCollapsed,
+  showPanel,
   showTab,
   signOut,
   PREFS_KEY,
@@ -70,6 +71,16 @@ describe("Commander panel actions", () => {
     configureCommander({ api: fakeServer({}).api, storage });
     await bootCommander();
     expect($commander.getValue()).toMatchObject({ auth: "signedOut", authError: null, side: "left", collapsed: true });
+  });
+
+  it("shows the panel the toolbar icon put in, unfolded, whatever the stored prefs say", async () => {
+    const storage = memoryStorage({ [PREFS_KEY]: { visible: false, collapsed: true, side: "left" } });
+    configureCommander({ api: fakeServer({}).api, storage });
+    const shown = showPanel();
+    await bootCommander();
+    await shown;
+    expect($commander.getValue()).toMatchObject({ visible: true, collapsed: false, side: "left" });
+    expect(storage.data[PREFS_KEY]).toMatchObject({ visible: true, collapsed: false });
   });
 
   it("refuses a malformed token without calling the server", async () => {
@@ -232,6 +243,16 @@ describe("Commander panel actions", () => {
 });
 
 describe("the background's guard", () => {
+  it("knows the game's pages (where the panel lives)", () => {
+    const games = ["https://www.armata.game", "https://armata.game"];
+    expect(isGameUrl("https://www.armata.game/play/settings", games)).toBe(true);
+    expect(isGameUrl("https://armata.game/", games)).toBe(true);
+    expect(isGameUrl("https://www.armata.game.evil.test/", games)).toBe(false);
+    expect(isGameUrl("chrome://extensions/", games)).toBe(false);
+    expect(isGameUrl(undefined, games)).toBe(false);
+    expect(isGameUrl("not a url", games)).toBe(false);
+  });
+
   it("only relays /api/ext calls", () => {
     expect(isApiRequest({ type: "api", method: "GET", path: "/api/ext/agents" })).toBe(true);
     expect(isApiRequest({ type: "api", method: "GET", path: "/api/ext/agents/x/feed?after=1&afterMessage=2" })).toBe(true);

@@ -1,4 +1,4 @@
-import { isApiRequest, TOKEN_KEY, type ApiMethod, type ApiResponseMessage } from "./messages";
+import { isApiRequest, TOKEN_KEY, type ApiMethod, type ApiResponseMessage, type ToggleMessage } from "./messages";
 
 /**
  * The service worker: makes the panel's /api/ext calls. A content script's own fetch would be cross-origin
@@ -34,6 +34,35 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true;
 });
 
-chrome.action.onClicked.addListener((tab) => {
-  if (tab.id !== undefined) void chrome.tabs.sendMessage(tab.id, { type: "toggle" }).catch(() => {});
-});
+/** Asks the tab's panel; true when a live one answered. */
+async function tell(tabId: number, type: ToggleMessage["type"]): Promise<boolean> {
+  const message: ToggleMessage = { type };
+  return chrome.tabs.sendMessage(tabId, message).then(
+    (answer) => typeof answer === "object" && answer !== null && (answer as { ok?: unknown }).ok === true,
+    () => false,
+  );
+}
+
+/**
+ * The toolbar icon: shows or hides the panel. A tab opened before the extension was installed, updated or
+ * reloaded has no live panel (Chrome doesn't put content scripts into tabs already open, and an old one is
+ * cut off): the panel is put in then and shown. A page without the game gets the game in a new tab.
+ */
+async function onIconClicked(tab: { id?: number }): Promise<void> {
+  const tabId = tab.id;
+  if (tabId === undefined) return;
+  if (await tell(tabId, "toggle")) return;
+  try {
+    // every frame: the game may be in /play's iframe; the script mounts only on the game's own origin
+    await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ["content.js"] });
+    if (await tell(tabId, "show")) return;
+  } catch {
+    // a page the extension may not script (another site, chrome://): no game here
+  }
+  await chrome.tabs.create({ url: __GAME_URL__ });
+}
+
+chrome.action.onClicked.addListener((tab) => void onIconClicked(tab));
+
+// Playwright can't click the toolbar: the test build lets it call the same handler
+if (__TEST_BUILD__) (globalThis as { armataIconClicked?: typeof onIconClicked }).armataIconClicked = onIconClicked;

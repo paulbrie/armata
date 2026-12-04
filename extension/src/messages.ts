@@ -16,9 +16,25 @@ export type ApiResponseMessage =
   | { ok: true; status: number; data: unknown }
   | { ok: false; status: number; data: unknown; networkError?: string };
 
-/** Background → panel: the toolbar icon was clicked. */
+/** Background → panel: the toolbar icon was clicked ("toggle"), or the panel was just put into the tab ("show"). */
 export interface ToggleMessage {
-  type: "toggle";
+  type: "toggle" | "show";
+}
+
+/** The panel's answer: there is a live panel in this tab. */
+export interface ToggleAnswer {
+  ok: true;
+  visible: boolean;
+}
+
+/** Is this page the game (where the panel lives)? */
+export function isGameUrl(url: string | undefined, gameOrigins: readonly string[]): boolean {
+  if (!url) return false;
+  try {
+    return gameOrigins.includes(new URL(url).origin);
+  } catch {
+    return false;
+  }
 }
 
 export const TOKEN_KEY = "token";

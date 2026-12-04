@@ -117,7 +117,13 @@ armata.game sets on its root at run time, accent 115 219 255 on glass 5 15 23, t
 edges with two glowing corner brackets, diamond tabs; keyboard isolation: keys typed in the panel are stopped at a window
 capture listener so game hotkeys never fire), `store/` (subjecto, store-first like the app), `api.ts` (the
 app's own Zod schemas parse every answer), `background.ts` (the only thing that talks to the app: bearer token,
-no cookies). `npm run extension:build` bakes `APP_URL` + `NEXT_BASE_PATH` in (its host permission must name the
+no cookies). The toolbar icon toggles the panel; the panel answers it. No answer means a tab opened before the
+extension was installed, updated or reloaded (Chrome doesn't put content scripts into open tabs): the icon puts
+`content.js` in (`scripting`, the game's origins) and shows the panel, unfolded, whatever the stored prefs
+say; a page without the game gets the game in a new tab. The content script mounts only on the game's origins
+and replaces a panel the previous extension left. Gotcha: subjecto's `useDeepSubject` misses a change made
+between a component's first render and its subscription, so the content script boots and applies the icon's
+messages only after `Overlay`'s `onReady`. `npm run extension:build` bakes `APP_URL` + `NEXT_BASE_PATH` in (its host permission must name the
 app) and writes `public/extension/armata-commander.zip`, linked from the Agents page with install steps.
 
 ## Data (the training set for step 2)

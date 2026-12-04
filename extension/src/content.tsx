@@ -1,7 +1,8 @@
 import { createRoot } from "react-dom/client";
 import { ExtApi, backgroundTransport } from "./api";
-import type { ToggleMessage } from "./messages";
-import { bootCommander, configureCommander, toggleVisible, type Storage } from "./store/actions";
+import type { ToggleAnswer, ToggleMessage } from "./messages";
+import { bootCommander, configureCommander, showPanel, toggleVisible, type Storage } from "./store/actions";
+import { $commander } from "./store/subjects";
 import { Overlay } from "./overlay/panel";
 import { guardKeyboard, shieldHost } from "./overlay/keyboard";
 import { PANEL_CSS } from "./overlay/styles";
@@ -24,6 +25,8 @@ function mount(): void {
   // game's own inner frames
   const ancestors = Array.from(window.location.ancestorOrigins ?? []);
   if (ancestors.includes(window.location.origin)) return;
+  // a panel left by the extension before it was updated or reloaded is cut off from it: this one replaces it
+  for (const stale of document.querySelectorAll("armata-commander")) stale.remove();
   const host = document.createElement("armata-commander");
   const shadow = host.attachShadow({ mode: __SHADOW_MODE__ });
   const sheet = new CSSStyleSheet();
@@ -35,15 +38,27 @@ function mount(): void {
   shieldHost(host);
 
   configureCommander({ api: new ExtApi(backgroundTransport), storage });
-  createRoot(container).render(<Overlay root={shadow} />);
-  void bootCommander();
+  // nothing changes the state before the panel has subscribed to it (see Overlay's onReady)
+  let ready!: () => void;
+  const mounted = new Promise<void>((resolve) => (ready = resolve));
+  createRoot(container).render(<Overlay root={shadow} onReady={ready} />);
+  void mounted.then(bootCommander);
 
-  chrome.runtime.onMessage.addListener((message) => {
-    if ((message as Partial<ToggleMessage>)?.type === "toggle") void toggleVisible();
+  // the toolbar icon: toggle (or show, when the icon just put the panel in); the answer says a live panel heard it
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    const type = (message as Partial<ToggleMessage>)?.type;
+    if (type !== "toggle" && type !== "show") return false;
+    const visible = type === "show" || !$commander.getValue().visible;
+    void mounted.then(() => (type === "show" ? showPanel() : toggleVisible(visible)));
+    const answer: ToggleAnswer = { ok: true, visible };
+    sendResponse(answer);
     return false;
   });
 }
 
-guardKeyboard();
-if (document.body) mount();
-else document.addEventListener("DOMContentLoaded", mount, { once: true });
+// the game's own pages only (the icon may put this script into any frame of a tab)
+if (__GAME_ORIGINS__.includes(window.location.origin)) {
+  guardKeyboard();
+  if (document.body) mount();
+  else document.addEventListener("DOMContentLoaded", mount, { once: true });
+}

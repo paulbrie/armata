@@ -42,6 +42,9 @@ await build({
   define: {
     __APP_URL__: JSON.stringify(appUrl),
     __SHADOW_MODE__: JSON.stringify(values.test ? "open" : "closed"),
+    __GAME_ORIGINS__: JSON.stringify(gameOrigins),
+    __TEST_BUILD__: JSON.stringify(Boolean(values.test)),
+    __GAME_URL__: JSON.stringify(`${gameOrigins[0]}/`),
     "process.env.NODE_ENV": JSON.stringify("production"),
   },
   logLevel: "warning",
@@ -52,8 +55,10 @@ const manifest = {
   name: "Armata Commander",
   version,
   description: "Command your Armata AI from over the game: tell it what to do, see what it decides.",
-  permissions: ["storage"],
-  host_permissions: [`${origin}/*`],
+  // scripting: the icon puts the panel into a game tab opened before the extension was (re)loaded (Chrome
+  // doesn't inject content scripts into tabs already open); the game's origins are the content script's anyway
+  permissions: ["storage", "scripting"],
+  host_permissions: [`${origin}/*`, ...gameOrigins.map((game) => `${game}/*`)],
   background: { service_worker: "background.js" },
   action: { default_title: "Show or hide the Commander panel" },
   content_scripts: [
