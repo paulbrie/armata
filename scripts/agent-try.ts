@@ -20,7 +20,7 @@ import { decisionMessage, systemPrompt } from "@/lib/armata/commanders/prompt";
 import { ClaudeCliCommander } from "@/lib/armata/commanders/claude-cli";
 import { ScriptedCommander } from "@/lib/armata/commanders/scripted";
 import { emptyMemory, type Instruction } from "@/lib/armata/commanders/types";
-import { labelOrder } from "@/lib/armata/orders";
+import { labelOrder, unitNamesOf } from "@/lib/armata/orders";
 import { sampleBriefing } from "@/lib/armata/fixtures/briefing";
 
 const { values } = parseArgs({
@@ -57,7 +57,7 @@ async function main(): Promise<void> {
   console.log(`${commander.kind}${commander.model ? ` (${commander.model})` : ""}, ${((Date.now() - started) / 1000).toFixed(1)} s`);
   if (decision.reply) console.log(`\nREPLY: ${decision.reply}`);
   console.log(`\nRATIONALE: ${decision.rationale}\n\nPLAN: ${decision.plan}\n\nORDERS:`);
-  for (const order of decision.orders) console.log(`- ${labelOrder(order, context)}   ${JSON.stringify(order)}`);
+  for (const order of decision.orders) console.log(`- ${labelOrder(order, context, unitNamesOf(situation))}   ${JSON.stringify(order)}`);
 }
 
 main().catch((error: unknown) => {

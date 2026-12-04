@@ -7,7 +7,7 @@ import type { AgentStatus, BattleStatus, Commander as CommanderKind, DecisionSna
 import { BattleConnection, type SendResult } from "@/lib/armata/battle";
 import type { ViewDecoder } from "@/lib/armata/decoder";
 import { seatUpdates, takeSeat } from "@/lib/armata/lobby";
-import { orderOutcomes, toWireOrders } from "@/lib/armata/orders";
+import { orderOutcomes, toWireOrders, unitNamesOf } from "@/lib/armata/orders";
 import { buildBattleContext, buildSituation, snapshotOf, type BattleContext, type Situation } from "@/lib/armata/situation";
 import { ArmataHttpError, publicationTick, publicationWords, recordJson, type Fetcher } from "@/lib/armata/stream";
 import { emptyMemory, type Commander, type CommanderMemory, type Instruction } from "@/lib/armata/commanders/types";
@@ -243,7 +243,7 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
         error = [error, `Sending failed: ${message(failure)}`].filter(Boolean).join(" ");
       }
     }
-    const outcomes = orderOutcomes(orders, result, context);
+    const outcomes = orderOutcomes(orders, result, context, unitNamesOf(situation));
     const seen = decision ? given.filter((item) => item.fresh).map((item) => item.id) : [];
     if (decision) {
       memory.plan = decision.plan;

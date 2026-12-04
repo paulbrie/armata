@@ -2,7 +2,7 @@ import type { CommanderOrder } from "@/schemas/armata/orders";
 import { PlainViewSchema } from "@/schemas/armata/view";
 import type { OrderOutcome } from "@/schemas/entities/agent";
 import { emptyMemory, type Commander } from "@/lib/armata/commanders/types";
-import { orderOutcomes, toWireOrders } from "@/lib/armata/orders";
+import { orderOutcomes, toWireOrders, unitNamesOf } from "@/lib/armata/orders";
 import { buildSituation, type Situation } from "@/lib/armata/situation";
 import type { MapInfo, SimGame } from "@/lib/armata/sim/types";
 
@@ -94,7 +94,7 @@ export async function playEpisode(options: EpisodeOptions): Promise<EpisodeResul
       signal,
     );
     const acks = step.acks.filter((entry) => entry.player === map.player).map((entry) => entry.ack);
-    const outcomes = orderOutcomes(orders, { acks, refused: [] }, map.context);
+    const outcomes = orderOutcomes(orders, { acks, refused: [] }, map.context, unitNamesOf(situation));
     refused += outcomes.filter((outcome) => outcome.status !== "admitted" || outcome.refusedUnits.length).length;
     memory.recent = [
       ...memory.recent,

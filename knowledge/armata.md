@@ -103,7 +103,10 @@ browser extension: a panel over the game on armata.game (and over the game in /p
   with the chat lines (`recorder.generalInstructions`) and a change makes the next decision due at once.
 - **Orders**: every order the AI sent this battle, as the game answered it (admitted / refused and why /
   unsent), newest first: /play's drawer (Decisions | Orders) and the extension's Orders tab (it keeps the battle's
-  last 300 decisions from the feed it already polls).
+  last 300 decisions from the feed it already polls). Labels name the units, ids kept ("Attack-move Rifle Squad #99,
+  #106; Javelin Team #102 → (745, 990)", "Attack enemy T-90M #137 …"; #405): `orderOutcomes` gets the names of
+  the situation the commander saw (`unitNamesOf`); a unit it didn't list stays `#id`. Labels are stored on the
+  decision, so older rows keep theirs.
 - **2v2**: the view doesn't say which enemy player owns a spotted unit (fog). `BattleContext.players` lists every
   seat (you / ally / enemy, side, faction, controller, lane entry), so "focus red-2" is resolved from where its
   units come from and which lane they fight on.
