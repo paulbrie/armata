@@ -46,6 +46,13 @@ export class ConflictError extends AppError {
   }
 }
 
+/** Something the server needs is missing or failing (a tool it runs): 503, try again later. */
+export class UnavailableError extends AppError {
+  constructor(message = "Unavailable") {
+    super(message, 503, "unavailable");
+  }
+}
+
 /**
  * A browser-facing sign-in redirect (OAuth) that failed: the callback sends the user to `/login?error=<code>`
  * (codes and their messages: SIGN_IN_ERRORS in src/schemas/api/google-auth.ts).

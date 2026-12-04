@@ -16,7 +16,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { ROLES } from "../../schemas/common/roles";
-import { AGENT_STATUSES, BATTLE_STATUSES, COMMANDERS, MESSAGE_AUTHORS, TRAINING_STATUSES } from "../../schemas/common/armata";
+import { AGENT_STATUSES, BATTLE_STATUSES, COMMANDERS, MESSAGE_AUTHORS, TRAINING_RUNNERS, TRAINING_STATUSES } from "../../schemas/common/armata";
 
 // Only services (src/services/server/*Service.ts) import this. After a change: `npm run db:generate` (then commit it).
 
@@ -214,6 +214,7 @@ export type NewAgentMessageRow = typeof agentMessages.$inferInsert;
 // (src/lib/armata/tnn/features.ts INPUT_VERSION) it was trained on.
 
 export const trainingStatus = pgEnum("training_status", TRAINING_STATUSES);
+export const trainingRunner = pgEnum("training_runner", TRAINING_RUNNERS);
 
 export const tnnNetworks = pgTable(
   "tnn_networks",
@@ -251,6 +252,11 @@ export const tnnTrainings = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     status: trainingStatus("status").notNull().default("queued"),
+    // who plays its games: `npm run trainer`, or a browser tab on the lab page (which holds it by a lease:
+    // the lease's id, renewed with every call it makes; past lease_until another tab may take it over)
+    runner: trainingRunner("runner").notNull().default("server"),
+    leaseId: uuid("lease_id"),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
     // the settings (src/schemas/entities/tnn.ts TrainingConfig)
     config: jsonb("config").notNull(),
     // the network it started from (null: from scratch)

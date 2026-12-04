@@ -20,6 +20,7 @@ version: `node_modules/next/dist/docs/` (see AGENTS.md; APIs differ from older N
 | `npm run trainer` | the tiny nets' trainer: plays queued trainings (the Lab) on Armata's simulation |
 | `npm run agent [-- --agent <id>]` | the agent worker: plays enabled Armata AIs with their commander, records decisions |
 | `npm run agent:host -- --agent <id>` · `npm run agent:try` | host a room vs the built-in AI · one decision on a fixture (`-- --say "…"`: with an instruction) |
+| `npm run lab:build` | the lab's game worker → `public/lab/` (Armata's decoder from vendor/ bundled in; a stub without it; part of `build`) |
 | `npm run extension:build [-- --test]` | the Commander browser extension → `extension/dist/` + `public/extension/armata-commander.zip` (APP_URL baked in) |
 
 Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lint).
@@ -119,3 +120,7 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
   input or output goes at the end **and** bumps `INPUT_VERSION` (kept networks of another version are refused).
 - `npm run trainer` claims queued trainings (`tnnService.claimNextTraining`), writes one history line per whole
   generation (a stop keeps the last whole one); the agent worker builds a `TnnCommander` from an agent's network.
+- A training's `runner` is `server` (the trainer) or `browser`: a /lab tab claims it under a lease and plays its
+  games in Web Workers on Armata's engine, loaded live from www.armata.game (`sim/wasm.ts`, `lab/*`); the
+  server only makes maps (`GET /api/lab/maps/:seed`, the CLI) and stores what the tab reports. The engine's
+  `Battle.step()` plays the built-in AI itself (never add `HostedSeats` on top: the AI would act twice).

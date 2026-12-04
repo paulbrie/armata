@@ -37,9 +37,12 @@ It is an internal, undocumented interface, though; the documented route is the c
 - `observation_layout()`, `referee_view()`, `replay_json()`.
 - `seats_setup()`, `active_seats()`, `send_seat_turns(turns)`, `set_controllers`, `hand_over`, `reset_seat`.
 
-`HostedSeats(setup, seed, layout)`, the built-in AI for the seats no one else plays:
+`HostedSeats(setup, seed, layout)`, the built-in AI as the site's own worker hosts it:
 - `read(side, words)` for every published frame.
 - `turn(active, acks)` returns turns JSON, which goes back with `battle.send_seat_turns(turns)`.
+- **Not needed to play against the AI**: `Battle.step()` already runs the built-in AI's seats (its digests
+  match the command line's); `step_alone()` is the one without them. Feeding `HostedSeats` on top of `step()`
+  makes the AI act twice (found in #402, 2026-12-04).
 
 Also exported: `PreparedWorld` (`from_scenario`, `from_bundle`, `skirmish_scenario(…)`, `into_battle`,
 `into_resumed`), `generate_map`, `battle_briefing`, `synthetic_skirmish_setup`, `skirmish_lanes`,
@@ -119,16 +122,19 @@ battle files #400's `armata` command line made. The probe scripts were kept outs
 - **A battle:** `Battle.resume(scenario, replay, tick)` from a CLI state (or `tick` 0 for a fresh episode).
   Resuming at or after the tick an ended battle finished throws ("the battle had ended by tick N").
   `Battle.from_replay(scenario, replay)` plays a recording back exactly.
-- **The built-in AI:** `seats = new HostedSeats(battle.seats_setup(), battle.seed_text(),
-  battle.observation_layout())`. Then each tick:
-  1. `battle.step()`;
-  2. for each side in `active_seats()`: `seats.read(side, words)`, where words =
-     `new Uint32Array(memory.buffer, battle.publication_ptr(side), battle.publish(side))` (copy it);
-  3. `acks = battle.send_seat_turns(seats.turn(battle.active_seats(), acks))`, with `acks` starting at `"{}"`.
+- **The built-in AI:** nothing to do: `battle.step()` plays its seats (the CLI's digests, tick for tick).
+  The `HostedSeats` loop (`read` each side's words, `send_seat_turns(seats.turn(…))`) is the site's own
+  worker's way and doubles the AI on top of `step()`; the 0.84 ms/tick and fighting rows below were measured
+  that way, so a real game costs somewhat less.
 - **Our side:** `battle.publish("blue")` gives the same words for frame_reader / `toPlain`, then
   `buildSituation`. Orders go in with `battle.accept_order("blue", "blue-1", JSON.stringify(order), false)`.
 - **A quick score:** `battle.referee_view()` (JSON) gives tick, scores, phase, result, and each seat's living
   units and credits.
+
+## Built (#402, 2026-12-04)
+
+The lab trains in the browser now: `knowledge/tnn.md`, "In the browser". A whole tiny-net game in headless
+Chrome gives the command line's digests at every decision, ~7× faster than the CLI on this server.
 
 ## Direction (the user's, 2026-12-03)
 

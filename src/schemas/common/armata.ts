@@ -16,3 +16,5 @@ export const MESSAGE_AUTHORS = ["user", "agent"] as const;
  * game under way), stopped by a person, done (its generations played), or failed.
  */
 export const TRAINING_STATUSES = ["queued", "running", "stopping", "stopped", "finished", "failed"] as const;
+/** where a training's games are played (tnn_trainings.runner): the server's trainer, or a person's browser (the lab page) */
+export const TRAINING_RUNNERS = ["server", "browser"] as const;

@@ -1,0 +1,146 @@
+import type { EpisodeResult } from "@/lib/armata/sim/episode";
+import type { WasmMapSource } from "@/lib/armata/sim/wasm";
+import type { EngineFiles } from "@/lib/armata/lab/engine";
+import type { FromWorker, GameJob, ToWorker } from "@/lib/armata/lab/protocol";
+
+/**
+ * The lab page's game workers (public/lab/sim-worker.js): one per lane, started on first use, each loading
+ * Armata's engine once and then playing the games it is given, one at a time. A lane's game is cut by
+ * terminating its worker (a game is a tight loop: it won't read a message until it ends); the next game on
+ * that lane starts a fresh worker.
+ */
+
+/** The parts of a Worker the pool uses (tests give fakes). */
+export interface WorkerLike {
+  postMessage(message: ToWorker): void;
+  terminate(): void;
+  onmessage: ((event: MessageEvent<FromWorker>) => void) | null;
+  onerror: ((event: ErrorEvent) => void) | null;
+}
+
+export class WorkerFailedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "WorkerFailedError";
+  }
+}
+
+interface Lane {
+  worker: WorkerLike;
+  ready: Promise<void>;
+  /** the maps this worker was sent (it keeps them) */
+  maps: Set<string>;
+  pending: { id: number; resolve: (result: EpisodeResult) => void; reject: (error: Error) => void } | null;
+  /** the worker's own failure (its engine or decoder, or its script) */
+  fail: (error: Error) => void;
+}
+
+export interface LabPoolOptions {
+  size: number;
+  spawn: () => WorkerLike;
+  engine: EngineFiles;
+  /** after a worker loaded its engine (milliseconds it took) */
+  onReady?: (ms: number) => void;
+}
+
+export class LabPool {
+  readonly size: number;
+  private readonly lanes = new Map<number, Lane>();
+  private nextId = 1;
+  private closed = false;
+
+  constructor(private readonly options: LabPoolOptions) {
+    this.size = Math.max(1, options.size);
+  }
+
+  private lane(slot: number): Lane {
+    const existing = this.lanes.get(slot);
+    if (existing) return existing;
+    const worker = this.options.spawn();
+    let readyResolve!: () => void;
+    let readyReject!: (error: Error) => void;
+    const ready = new Promise<void>((resolve, reject) => {
+      readyResolve = resolve;
+      readyReject = reject;
+    });
+    ready.catch(() => {});
+    const lane: Lane = {
+      worker,
+      ready,
+      maps: new Set(),
+      pending: null,
+      fail: (error) => {
+        readyReject(error);
+        lane.pending?.reject(error);
+        lane.pending = null;
+        this.drop(slot, lane);
+      },
+    };
+    worker.onmessage = (event) => {
+      const message = event.data;
+      if (message.type === "ready") {
+        this.options.onReady?.(message.ms);
+        readyResolve();
+      } else if (message.type === "result") {
+        if (lane.pending?.id === message.id) {
+          lane.pending.resolve(message.result);
+          lane.pending = null;
+        }
+      } else if (message.id === null) lane.fail(new WorkerFailedError(message.message));
+      else if (lane.pending?.id === message.id) {
+        lane.pending.reject(new Error(message.message));
+        lane.pending = null;
+      }
+    };
+    worker.onerror = (event) => {
+      event.preventDefault?.();
+      lane.fail(new WorkerFailedError(`The lab's game worker failed: ${event.message || "it could not start"}`));
+    };
+    worker.postMessage({ type: "init", engine: this.options.engine });
+    this.lanes.set(slot, lane);
+    return lane;
+  }
+
+  private drop(slot: number, lane: Lane): void {
+    lane.worker.terminate();
+    if (this.lanes.get(slot) === lane) this.lanes.delete(slot);
+  }
+
+  /** Plays one game on lane `slot` (0 … size − 1, one game at a time each). */
+  async play(slot: number, job: GameJob, mapKey: string, map: WasmMapSource, signal?: AbortSignal): Promise<EpisodeResult> {
+    if (this.closed) throw new Error("the lab's workers were closed");
+    signal?.throwIfAborted();
+    const lane = this.lane(slot);
+    if (lane.pending) throw new Error(`lane ${slot} is already playing a game`);
+    const id = this.nextId++;
+    const result = new Promise<EpisodeResult>((resolve, reject) => {
+      lane.pending = { id, resolve, reject };
+    });
+    const onAbort = () => {
+      lane.pending?.reject(signal!.reason instanceof Error ? signal!.reason : new DOMException("Aborted", "AbortError"));
+      lane.pending = null;
+      this.drop(slot, lane);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      await Promise.race([lane.ready, result]);
+      signal?.throwIfAborted();
+      const send = !lane.maps.has(mapKey);
+      lane.worker.postMessage({ type: "game", id, job, mapKey, map: send ? map : null });
+      lane.maps.add(mapKey);
+      return await result;
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+    }
+  }
+
+  /** Every worker gone (their engines' memory with them). */
+  close(): void {
+    this.closed = true;
+    for (const [slot, lane] of this.lanes) {
+      lane.pending?.reject(new Error("the lab's workers were closed"));
+      lane.pending = null;
+      this.drop(slot, lane);
+    }
+  }
+}

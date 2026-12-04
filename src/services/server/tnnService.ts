@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { tnnNetworks, tnnTrainings, type TnnNetworkRow, type TnnTrainingRow } from "@/lib/db/schema";
@@ -7,6 +8,7 @@ import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import type { SessionClaims } from "@/schemas/common/auth";
 import {
   CreateTrainingInputSchema,
+  EsStateSchema,
   ExamSchema,
   GenerationLineSchema,
   PublicNetworkSchema,
@@ -15,6 +17,7 @@ import {
   TrainingActionSchema,
   TrainingConfigSchema,
   TrainingProgressSchema,
+  TrainingReportSchema,
   type CreateTrainingInput,
   type GenerationLine,
   type PublicNetwork,
@@ -22,15 +25,20 @@ import {
   type RenameNetworkInput,
   type TrainingAction,
   type TrainingProgress,
+  type TrainingReport,
+  type TrainingRun,
   type TrainingStatus,
 } from "@/schemas/entities/tnn";
 import type { EsState } from "@/lib/armata/tnn/es";
 import { INPUT_VERSION } from "@/lib/armata/tnn/features";
+import { shapeOf } from "@/lib/armata/tnn/commander";
+import { weightCount } from "@/lib/armata/tnn/net";
 
 /**
  * Tiny-net trainings and the networks kept from them. People create, stop, resume and delete trainings and
- * keep networks (owners their own, admins all); the trainer (`npm run trainer`) claims queued trainings and
- * writes their progress.
+ * keep networks (owners their own, admins all); the trainer (`npm run trainer`) claims queued server trainings
+ * and writes their progress, and a lab page claims browser trainings (its owner's, under a lease) and reports
+ * theirs through the API.
  */
 
 type Viewer = Pick<SessionClaims, "sub" | "role">;
@@ -40,12 +48,21 @@ const networksOf = (viewer: Viewer) => (viewer.role === "admin" ? undefined : eq
 
 const stateOf = (row: TnnTrainingRow) => (row.state ?? null) as EsState | null;
 
+/** How long a browser tab holds a training without a word from it (its reports renew it every few seconds). */
+export const LEASE_MS = 120_000;
+
+/** A tab holds it (a browser training whose lease runs). */
+const leaseHeld = (row: TnnTrainingRow, now = new Date()) => Boolean(row.leaseId && row.leaseUntil && row.leaseUntil > now);
+const leaseEnd = () => new Date(Date.now() + LEASE_MS);
+
 export function toPublicTraining(row: TnnTrainingRow, networkIds: string[] = []): PublicTraining {
   const state = stateOf(row);
   return PublicTrainingSchema.parse({
     id: row.id,
     name: row.name,
     status: row.status,
+    runner: row.runner,
+    leaseUntil: row.leaseUntil?.toISOString() ?? null,
     config: TrainingConfigSchema.parse(row.config),
     fromNetworkId: row.fromNetworkId,
     generation: state?.gen ?? 0,
@@ -123,7 +140,7 @@ async function getNetworkRowFor(viewer: Viewer, id: string): Promise<TnnNetworkR
 export const createTraining = withAuditLog(
   "tnn.training.create",
   async (viewer: Viewer, input: CreateTrainingInput): Promise<PublicTraining> => {
-    const { name, config, fromNetworkId } = CreateTrainingInputSchema.parse(input);
+    const { name, config, fromNetworkId, runner } = CreateTrainingInputSchema.parse(input);
     if (fromNetworkId) {
       const from = await getNetworkRowFor(viewer, fromNetworkId);
       if (from.inputVersion !== INPUT_VERSION) {
@@ -135,7 +152,7 @@ export const createTraining = withAuditLog(
     }
     const [row] = await db
       .insert(tnnTrainings)
-      .values({ ownerId: viewer.sub, name, config, fromNetworkId: fromNetworkId ?? null })
+      .values({ ownerId: viewer.sub, name, config, fromNetworkId: fromNetworkId ?? null, runner })
       .returning();
     return toPublicTraining(row);
   },
@@ -154,8 +171,9 @@ export const trainingAction = withAuditLog(
     let network: PublicNetwork | null = null;
     if (action.action === "stop") {
       if (!STOPPABLE.includes(row.status)) throw new ConflictError(`The training is ${row.status}`);
-      // a queued one stops at once; a running one after the game under way (the trainer sees "stopping")
-      const status: TrainingStatus = row.status === "queued" ? "stopped" : "stopping";
+      // a queued one stops at once, and so does a browser one no tab is playing; a running one after the game
+      // under way (the trainer, or the tab, sees "stopping")
+      const status: TrainingStatus = row.status === "queued" || (row.runner === "browser" && !leaseHeld(row)) ? "stopped" : "stopping";
       await db
         .update(tnnTrainings)
         .set({ status, ...(status === "stopped" ? { finishedAt: new Date(), progress: null } : {}) })
@@ -166,7 +184,10 @@ export const trainingAction = withAuditLog(
       const gen = stateOf(row)?.gen ?? 0;
       // more generations: n more than it has played, or (without n) carry on to its limit, or 10 more past it
       config.generations = action.generations ? gen + action.generations : Math.max(config.generations, gen + 10);
-      await db.update(tnnTrainings).set({ status: "queued", config, error: null, finishedAt: null }).where(eq(tnnTrainings.id, id));
+      await db
+        .update(tnnTrainings)
+        .set({ status: "queued", config, error: null, finishedAt: null, runner: action.runner ?? row.runner })
+        .where(eq(tnnTrainings.id, id));
     } else {
       const state = stateOf(row);
       const best = state?.best ?? (state ? { w: state.w, exam: null, gen: state.gen } : null);
@@ -238,22 +259,26 @@ export async function getNetworkRow(id: string): Promise<TnnNetworkRow | null> {
   return row ?? null;
 }
 
-/** A trainer starting: trainings a dead trainer left running go back to the queue, stopping ones stop. */
+/** A trainer starting: server trainings a dead trainer left running go back to the queue, stopping ones stop. */
 export async function recoverTrainings(): Promise<void> {
-  await db.update(tnnTrainings).set({ status: "queued", progress: null }).where(eq(tnnTrainings.status, "running"));
+  const server = eq(tnnTrainings.runner, "server");
+  await db
+    .update(tnnTrainings)
+    .set({ status: "queued", progress: null })
+    .where(and(eq(tnnTrainings.status, "running"), server));
   await db
     .update(tnnTrainings)
     .set({ status: "stopped", progress: null, finishedAt: new Date() })
-    .where(eq(tnnTrainings.status, "stopping"));
+    .where(and(eq(tnnTrainings.status, "stopping"), server));
 }
 
-/** The oldest queued training, now running (one trainer at a time may take it). */
+/** The oldest queued server training, now running (one trainer at a time may take it; browsers play their own). */
 export async function claimNextTraining(): Promise<TnnTrainingRow | null> {
   return db.transaction(async (tx) => {
     const [next] = await tx
       .select({ id: tnnTrainings.id })
       .from(tnnTrainings)
-      .where(eq(tnnTrainings.status, "queued"))
+      .where(and(eq(tnnTrainings.status, "queued"), eq(tnnTrainings.runner, "server")))
       .orderBy(asc(tnnTrainings.createdAt))
       .limit(1)
       .for("update", { skipLocked: true });
@@ -310,3 +335,145 @@ export async function requeueTraining(id: string): Promise<void> {
 export async function endTraining(id: string, status: Extract<TrainingStatus, "stopped" | "finished" | "failed">, error: string | null = null): Promise<void> {
   await db.update(tnnTrainings).set({ status, error, progress: null, finishedAt: new Date() }).where(eq(tnnTrainings.id, id));
 }
+
+// --- for a browser (the lab page playing a training on its person's computer) ----------------------------
+
+/** A state a browser sends: the network's size must be the training's, and the generation its next. */
+function checkState(row: TnnTrainingRow, state: EsState): void {
+  const n = weightCount(shapeOf(TrainingConfigSchema.parse(row.config).hidden));
+  const sizes = [state.w.length, state.m.length, state.v.length, ...(state.best ? [state.best.w.length] : [])];
+  if (sizes.some((size) => size !== n)) {
+    throw new ValidationError(`The state's network has the wrong size (${n} weights expected)`, [{ path: "state", message: "Wrong size" }]);
+  }
+}
+
+/**
+ * This tab plays the training: a browser training that is queued, or running with no tab holding it (closed,
+ * asleep). Answers the lease it holds it by and where to start from.
+ */
+export const claimBrowserTraining = withAuditLog(
+  "tnn.training.claim",
+  async (viewer: Viewer, id: string): Promise<{ training: PublicTraining; run: TrainingRun }> => {
+    const leaseId = randomUUID();
+    const row = await db.transaction(async (tx) => {
+      const [current] = await tx
+        .select()
+        .from(tnnTrainings)
+        .where(and(eq(tnnTrainings.id, id), trainingsOf(viewer)))
+        .limit(1)
+        .for("update");
+      if (!current) throw new NotFoundError("Training not found");
+      if (current.runner !== "browser") throw new ConflictError("This training runs on the server: resume it in the browser first");
+      if (current.status === "running" && leaseHeld(current)) throw new ConflictError("Another browser tab is training it");
+      if (current.status === "stopping" && !leaseHeld(current)) {
+        await tx
+          .update(tnnTrainings)
+          .set({ status: "stopped", progress: null, finishedAt: new Date(), leaseId: null, leaseUntil: null })
+          .where(eq(tnnTrainings.id, id));
+        throw new ConflictError("The training was stopped");
+      }
+      if (current.status !== "queued" && current.status !== "running") throw new ConflictError(`The training is ${current.status}: resume it first`);
+      const [claimed] = await tx
+        .update(tnnTrainings)
+        .set({ status: "running", leaseId, leaseUntil: leaseEnd(), progress: null, startedAt: sql`coalesce(${tnnTrainings.startedAt}, now())` })
+        .where(eq(tnnTrainings.id, id))
+        .returning();
+      return claimed!;
+    });
+    const state = stateOf(row);
+    return {
+      training: toPublicTraining(row, (await keptFrom([row.id])).get(row.id)),
+      run: {
+        leaseId,
+        leaseUntil: row.leaseUntil!.toISOString(),
+        config: TrainingConfigSchema.parse(row.config),
+        state: state ? EsStateSchema.parse(state) : null,
+        from: state ? null : await startingWeights(row),
+      },
+    };
+  },
+  { describe: ([viewer, id]) => ({ userId: viewer.sub, trainingId: id }) },
+);
+
+/** The row under this lease (the tab still holds it), for update. */
+async function leased(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], viewer: Viewer, id: string, leaseId: string) {
+  const [row] = await tx
+    .select()
+    .from(tnnTrainings)
+    .where(and(eq(tnnTrainings.id, id), trainingsOf(viewer)))
+    .limit(1)
+    .for("update");
+  if (!row) return null;
+  if (row.leaseId !== leaseId || (row.status !== "running" && row.status !== "stopping")) {
+    throw new ConflictError("This tab no longer holds the training (another one took it over, or it was stopped)");
+  }
+  return row;
+}
+
+/**
+ * A tab's report on the training it plays: still here (status), the first state, a whole generation, the
+ * generation under way, the end, or letting it go. Each renews the lease; answers the status (null: deleted).
+ * Not audited as a whole (a report every few seconds, as the server trainer's writes); the end and the let-go
+ * are (finishBrowserTraining).
+ */
+export async function reportBrowserTraining(
+  viewer: Viewer,
+  id: string,
+  input: TrainingReport,
+): Promise<{ status: TrainingStatus | null; leaseUntil: string | null }> {
+  const report = TrainingReportSchema.parse(input);
+  if (report.op === "end" || report.op === "release") return finishBrowserTraining(viewer, id, report);
+  return db.transaction(async (tx) => {
+    const row = await leased(tx, viewer, id, report.leaseId);
+    if (!row) return { status: null, leaseUntil: null };
+    const leaseUntil = leaseEnd();
+    const set: Partial<typeof tnnTrainings.$inferInsert> = { leaseUntil };
+    if (report.op === "start") {
+      // a first start only: a tab carrying a training on never overwrites what it carried on from
+      if (row.state === null) {
+        checkState(row, report.state);
+        set.state = report.state;
+      }
+    } else if (report.op === "generation") {
+      const gen = stateOf(row)?.gen ?? 0;
+      if (report.line.gen !== report.state.gen) throw new ValidationError("The chart's line and the state are of different generations");
+      // sent again (a retried request): already there
+      if (report.state.gen <= gen) return { status: row.status, leaseUntil: leaseUntil.toISOString() };
+      if (report.state.gen !== gen + 1) throw new ConflictError(`Generation ${report.state.gen} after ${gen}: the tab is out of step`);
+      checkState(row, report.state);
+      set.state = report.state;
+      set.history = sql`${tnnTrainings.history} || ${JSON.stringify([GenerationLineSchema.parse(report.line)])}::jsonb`;
+    } else if (report.op === "progress") {
+      set.progress = report.progress;
+    }
+    await tx.update(tnnTrainings).set(set).where(eq(tnnTrainings.id, id));
+    return { status: row.status, leaseUntil: leaseUntil.toISOString() };
+  });
+}
+
+type EndReport = Extract<ReturnType<typeof TrainingReportSchema.parse>, { op: "end" | "release" }>;
+
+/** The tab's training ended (stopped, finished, failed), or the tab lets it go (back in the queue, or stopped if asked to). */
+export const finishBrowserTraining = withAuditLog(
+  "tnn.training.release",
+  async (viewer: Viewer, id: string, report: EndReport): Promise<{ status: TrainingStatus | null; leaseUntil: string | null }> =>
+    db.transaction(async (tx) => {
+      const row = await leased(tx, viewer, id, report.leaseId);
+      if (!row) return { status: null, leaseUntil: null };
+      const status: TrainingStatus = report.op === "end" ? report.status : row.status === "stopping" ? "stopped" : "queued";
+      const ended = status !== "queued";
+      await tx
+        .update(tnnTrainings)
+        .set({
+          status,
+          progress: null,
+          leaseId: null,
+          leaseUntil: null,
+          ...(report.op === "end" ? { error: report.error } : {}),
+          ...(ended ? { finishedAt: new Date() } : {}),
+        })
+        .where(eq(tnnTrainings.id, id));
+      return { status, leaseUntil: null };
+    }),
+  { describe: ([viewer, id, report], result) => ({ userId: viewer.sub, trainingId: id, op: report.op, status: result?.status }) },
+);

@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { IsoDateTimeSchema, UuidSchema } from "@/schemas/common/primitives";
-import { TRAINING_STATUSES } from "@/schemas/common/armata";
+import { TRAINING_RUNNERS, TRAINING_STATUSES } from "@/schemas/common/armata";
 
-export { TRAINING_STATUSES } from "@/schemas/common/armata";
+export { TRAINING_RUNNERS, TRAINING_STATUSES } from "@/schemas/common/armata";
 
 /**
  * Tiny neural networks (knowledge/tnn.md): a training's settings and progress, and the networks kept from
@@ -12,6 +12,10 @@ export { TRAINING_STATUSES } from "@/schemas/common/armata";
 
 export const TrainingStatusSchema = z.enum(TRAINING_STATUSES);
 export type TrainingStatus = z.output<typeof TrainingStatusSchema>;
+
+/** server: `npm run trainer` plays it; browser: a lab page plays it on the person's own computer (knowledge/tnn.md) */
+export const TrainingRunnerSchema = z.enum(TRAINING_RUNNERS);
+export type TrainingRunner = z.output<typeof TrainingRunnerSchema>;
 
 export const TnnNameSchema = z
   .string({ error: "Name is required" })
@@ -96,6 +100,9 @@ export const PublicTrainingSchema = z.object({
   id: UuidSchema,
   name: z.string(),
   status: TrainingStatusSchema,
+  runner: TrainingRunnerSchema,
+  /** a browser training: until when the tab playing it holds it (past it, no tab is playing it) */
+  leaseUntil: IsoDateTimeSchema.nullable(),
   config: TrainingConfigSchema,
   fromNetworkId: UuidSchema.nullable(),
   generation: z.number().int(),
@@ -117,13 +124,15 @@ export const CreateTrainingInputSchema = z.object({
   config: TrainingConfigSchema,
   /** carry on from a kept network (its size wins over `config.hidden`) */
   fromNetworkId: UuidSchema.nullable().optional(),
+  runner: TrainingRunnerSchema.default("server"),
 });
 export type CreateTrainingInput = z.input<typeof CreateTrainingInputSchema>;
 
 /** stop: after the game under way; resume: a stopped (or finished, with more generations) training goes on. */
 export const TrainingActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("stop") }),
-  z.object({ action: z.literal("resume"), generations: whole("a number", 1, 1000).optional() }),
+  /** `runner`: carry it on elsewhere (a server training in a browser, or back) */
+  z.object({ action: z.literal("resume"), generations: whole("a number", 1, 1000).optional(), runner: TrainingRunnerSchema.optional() }),
   z.object({ action: z.literal("keep"), name: TnnNameSchema }),
 ]);
 export type TrainingAction = z.input<typeof TrainingActionSchema>;
@@ -143,3 +152,49 @@ export type PublicNetwork = z.output<typeof PublicNetworkSchema>;
 
 export const RenameNetworkInputSchema = z.object({ name: TnnNameSchema });
 export type RenameNetworkInput = z.input<typeof RenameNetworkInputSchema>;
+
+// --- a browser playing a training (the lab page: POST /api/trainings/:id/claim, /run) ----------------------
+
+const WeightsSchema = z.array(z.number()).max(4096);
+
+/** The evolution's whole state (lib/armata/tnn/es.ts EsState), as a browser saves it after each generation. */
+export const EsStateSchema = z.object({
+  w: WeightsSchema,
+  m: WeightsSchema,
+  v: WeightsSchema,
+  k: z.number().int().min(0),
+  gen: z.number().int().min(0),
+  rnd: z.number().int().min(0).max(0xffffffff),
+  best: z.object({ w: WeightsSchema, exam: ExamSchema, gen: z.number().int().min(0) }).nullable(),
+  since: z.number().int().min(0),
+});
+
+/** What a browser needs to play a training it claimed: the lease it holds it by, and where to start from. */
+export const TrainingRunSchema = z.object({
+  leaseId: UuidSchema,
+  leaseUntil: IsoDateTimeSchema,
+  config: TrainingConfigSchema,
+  /** carried on from (null: a first start) */
+  state: EsStateSchema.nullable(),
+  /** a kept network to start from (when there is no state yet) */
+  from: WeightsSchema.nullable(),
+});
+export type TrainingRun = z.output<typeof TrainingRunSchema>;
+
+/** The browser's reports, each under its lease (and renewing it). */
+export const TrainingReportSchema = z.discriminatedUnion("op", [
+  /** still here: renews the lease, answers the status (a person may have asked it to stop) */
+  z.object({ op: z.literal("status"), leaseId: UuidSchema }),
+  z.object({ op: z.literal("start"), leaseId: UuidSchema, state: EsStateSchema }),
+  z.object({ op: z.literal("generation"), leaseId: UuidSchema, state: EsStateSchema, line: GenerationLineSchema }),
+  z.object({ op: z.literal("progress"), leaseId: UuidSchema, progress: TrainingProgressSchema.nullable() }),
+  z.object({
+    op: z.literal("end"),
+    leaseId: UuidSchema,
+    status: z.enum(["stopped", "finished", "failed"]),
+    error: z.string().max(1000).nullable().default(null),
+  }),
+  /** the tab is going (or its trainer was interrupted): back in the queue, carried on from its last generation */
+  z.object({ op: z.literal("release"), leaseId: UuidSchema }),
+]);
+export type TrainingReport = z.input<typeof TrainingReportSchema>;

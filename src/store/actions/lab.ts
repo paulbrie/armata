@@ -19,7 +19,7 @@ import { networksApiClient, trainingsApiClient } from "@/services/client/tnn-api
 import { ApiError } from "@/services/client/base-api-client";
 import type { Navigate } from "@/store/actions/auth";
 import type { CreateTrainingRequest } from "@/schemas/api/tnn";
-import type { TrainingStatus } from "@/schemas/entities/tnn";
+import type { TrainingRunner, TrainingStatus } from "@/schemas/entities/tnn";
 
 /** How often the lab asks for the trainings' progress while one is queued or running. */
 export const LAB_POLL_MS = 3000;
@@ -98,17 +98,20 @@ export function selectTraining(id: string | null): void {
   handleTrainingSelected(id);
 }
 
-/** Queues a training (the trainer picks it up). Resolves to whether it worked (the form resets on success). */
-export async function startTraining(input: CreateTrainingRequest): Promise<boolean> {
-  if ($lab.getValue().creating) return false;
+/**
+ * Queues a training (the trainer picks it up, or a browser: `trainHere`). Resolves to its id, or null when it
+ * didn't work (the form resets on success).
+ */
+export async function startTraining(input: CreateTrainingRequest): Promise<string | null> {
+  if ($lab.getValue().creating) return null;
   handleTrainingFormStarted();
   try {
     const { training } = await trainingsApiClient.create(input);
     handleTrainingSaved(training, true);
-    return true;
+    return training.id;
   } catch (error) {
     handleTrainingFormFailed(error);
-    return false;
+    return null;
   }
 }
 
@@ -131,11 +134,16 @@ export function stopTraining(id: string): Promise<void> {
   }).then(() => undefined);
 }
 
-/** Carries a stopped or finished training on (`generations` more, or to its limit / 10 more). */
-export function resumeTraining(id: string, generations?: number): Promise<void> {
-  return withBusy(id, async () => {
-    handleTrainingSaved((await trainingsApiClient.act(id, { action: "resume", generations })).training);
-  }).then(() => undefined);
+/**
+ * Carries a stopped or finished training on (`generations` more, or to its limit / 10 more), where it ran or
+ * on `runner`. Resolves to whether it worked.
+ */
+export async function resumeTraining(id: string, generations?: number, runner?: TrainingRunner): Promise<boolean> {
+  const done = await withBusy(id, async () => {
+    handleTrainingSaved((await trainingsApiClient.act(id, { action: "resume", generations, runner })).training);
+    return true;
+  });
+  return done === true;
 }
 
 /** Keeps the training's best network under a name. Resolves to whether it worked. */

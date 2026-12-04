@@ -137,4 +137,87 @@ describe("tnnService", () => {
     await tnn.deleteTraining(ana, trainingId);
     await expect(tnn.getTraining(ana, trainingId)).rejects.toBeInstanceOf(NotFoundError);
   });
+
+  describe("played in a browser (the lab page, under a lease)", () => {
+    const n = weightCount(shapeOf(0));
+    const state = (gen: number) => ({ ...startState(new Array(n).fill(0.1), 3), gen });
+    let id: string;
+
+    it("is created for a browser; the server's trainer leaves it alone", async () => {
+      const training = await tnn.createTraining(ana, { name: "Here", config: { hidden: 0, generations: 3 }, runner: "browser" });
+      id = training.id;
+      expect(training).toMatchObject({ runner: "browser", status: "queued", leaseUntil: null });
+      const claimed: string[] = [];
+      for (let row = await tnn.claimNextTraining(); row; row = await tnn.claimNextTraining()) claimed.push(row.id);
+      expect(claimed).not.toContain(id);
+      await expect(tnn.claimBrowserTraining(bob, id)).rejects.toBeInstanceOf(NotFoundError);
+    });
+
+    it("is claimed by one tab at a time, which reports under its lease", async () => {
+      const { training, run } = await tnn.claimBrowserTraining(ana, id);
+      expect(training).toMatchObject({ status: "running", runner: "browser" });
+      expect(Date.parse(training.leaseUntil!)).toBeGreaterThan(Date.now() + tnn.LEASE_MS - 5000);
+      expect(run).toMatchObject({ config: { hidden: 0 }, state: null, from: null });
+      await expect(tnn.claimBrowserTraining(admin, id)).rejects.toThrow(/Another browser tab/);
+
+      const leaseId = run.leaseId;
+      await expect(tnn.reportBrowserTraining(ana, id, { op: "status", leaseId })).resolves.toMatchObject({ status: "running" });
+      await expect(tnn.reportBrowserTraining(ana, id, { op: "status", leaseId: crypto.randomUUID() })).rejects.toBeInstanceOf(ConflictError);
+      await expect(tnn.reportBrowserTraining(ana, id, { op: "start", leaseId, state: { ...state(0), w: [1] } })).rejects.toBeInstanceOf(ValidationError);
+      await tnn.reportBrowserTraining(ana, id, { op: "start", leaseId, state: state(0) });
+      await tnn.reportBrowserTraining(ana, id, { op: "progress", leaseId, progress: { gen: 1, played: 2, games: 9, last: null } });
+      await tnn.reportBrowserTraining(ana, id, { op: "generation", leaseId, state: { ...state(1), best: { w: state(1).w, exam, gen: 1 } }, line: line(1) });
+      // the same generation again (a retried request) changes nothing; a gap is refused
+      await tnn.reportBrowserTraining(ana, id, { op: "generation", leaseId, state: state(1), line: line(1) });
+      await expect(tnn.reportBrowserTraining(ana, id, { op: "generation", leaseId, state: state(3), line: line(3) })).rejects.toBeInstanceOf(ConflictError);
+      await expect(tnn.reportBrowserTraining(ana, id, { op: "generation", leaseId, state: state(2), line: line(3) })).rejects.toBeInstanceOf(ValidationError);
+
+      const after = await tnn.getTraining(ana, id);
+      expect(after).toMatchObject({ generation: 1, best: { gen: 1 }, progress: { played: 2 } });
+      expect(after.history.map((item) => item.gen)).toEqual([1]);
+
+      // a person stops it: the tab hears "stopping", ends it
+      await expect(tnn.trainingAction(ana, id, { action: "stop" })).resolves.toMatchObject({ training: { status: "stopping" } });
+      await expect(tnn.reportBrowserTraining(ana, id, { op: "status", leaseId })).resolves.toMatchObject({ status: "stopping" });
+      await expect(tnn.reportBrowserTraining(ana, id, { op: "end", leaseId, status: "stopped" })).resolves.toEqual({ status: "stopped", leaseUntil: null });
+      expect(await tnn.getTraining(ana, id)).toMatchObject({ status: "stopped", leaseUntil: null, progress: null });
+      await expect(tnn.reportBrowserTraining(ana, id, { op: "status", leaseId })).rejects.toBeInstanceOf(ConflictError);
+    });
+
+    it("carries on from its last generation in the next tab; a tab that went quiet is taken over", async () => {
+      await expect(tnn.claimBrowserTraining(ana, id)).rejects.toThrow(/resume it first/);
+      await tnn.trainingAction(ana, id, { action: "resume", generations: 2 });
+      const first = await tnn.claimBrowserTraining(ana, id);
+      expect(first.run.state).toMatchObject({ gen: 1 });
+
+      // the tab let it go (left the page): back in the queue
+      await expect(tnn.reportBrowserTraining(ana, id, { op: "release", leaseId: first.run.leaseId })).resolves.toMatchObject({ status: "queued" });
+
+      const second = await tnn.claimBrowserTraining(ana, id);
+      const { tnnTrainings } = await import("@/lib/db/schema");
+      const { eq } = await import("drizzle-orm");
+      await db.update(tnnTrainings).set({ leaseUntil: new Date(Date.now() - 1000) }).where(eq(tnnTrainings.id, id));
+      expect(await tnn.getTraining(ana, id)).toMatchObject({ status: "running" });
+      const third = await tnn.claimBrowserTraining(ana, id);
+      await expect(tnn.reportBrowserTraining(ana, id, { op: "status", leaseId: second.run.leaseId })).rejects.toThrow(/no longer holds/);
+
+      // stopped while no tab plays it: at once
+      await db.update(tnnTrainings).set({ leaseUntil: new Date(Date.now() - 1000) }).where(eq(tnnTrainings.id, id));
+      await expect(tnn.trainingAction(ana, id, { action: "stop" })).resolves.toMatchObject({ training: { status: "stopped" } });
+      await expect(tnn.reportBrowserTraining(ana, id, { op: "status", leaseId: third.run.leaseId })).rejects.toBeInstanceOf(ConflictError);
+    });
+
+    it("moves between the server and a browser when resumed", async () => {
+      await tnn.trainingAction(ana, id, { action: "resume", runner: "server" });
+      await expect(tnn.claimBrowserTraining(ana, id)).rejects.toThrow(/runs on the server/);
+      expect((await tnn.claimNextTraining())!.id).toBe(id);
+      await tnn.endTraining(id, "stopped");
+      await tnn.trainingAction(ana, id, { action: "resume", runner: "browser" });
+      expect(await tnn.getTraining(ana, id)).toMatchObject({ runner: "browser", status: "queued" });
+      // a dead server trainer's recovery doesn't touch browser trainings
+      await tnn.claimBrowserTraining(ana, id);
+      await tnn.recoverTrainings();
+      expect(await tnn.trainingStatus(id)).toBe("running");
+    });
+  });
 });

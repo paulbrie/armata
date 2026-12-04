@@ -5,6 +5,9 @@ import {
   PublicTrainingSchema,
   RenameNetworkInputSchema,
   TrainingActionSchema,
+  TrainingReportSchema,
+  TrainingRunSchema,
+  TrainingStatusSchema,
 } from "@/schemas/entities/tnn";
 
 /** GET /api/trainings */
@@ -36,3 +39,30 @@ export type RenameNetworkRequest = z.input<typeof RenameNetworkRequestSchema>;
 
 export const NetworkResponseSchema = z.object({ network: PublicNetworkSchema });
 export type NetworkResponse = z.output<typeof NetworkResponseSchema>;
+
+/** POST /api/trainings/:id/claim: this browser tab plays the training (a browser one, queued or let go) */
+export const ClaimTrainingResponseSchema = z.object({ training: PublicTrainingSchema, run: TrainingRunSchema });
+export type ClaimTrainingResponse = z.output<typeof ClaimTrainingResponseSchema>;
+
+/** POST /api/trainings/:id/run: the tab's reports under its lease; answers the status (null: deleted) */
+export const TrainingReportRequestSchema = TrainingReportSchema;
+export type TrainingReportRequest = z.input<typeof TrainingReportRequestSchema>;
+
+export const TrainingReportResponseSchema = z.object({ status: TrainingStatusSchema.nullable(), leaseUntil: z.iso.datetime({ offset: true }).nullable() });
+export type TrainingReportResponse = z.output<typeof TrainingReportResponseSchema>;
+
+/** GET /api/lab/maps/:seed: a map's tick-0 state, made by the server's `armata` command line, for the browser's engine */
+export const LabMapResponseSchema = z.object({
+  map: z.object({
+    key: z.string(),
+    side: z.string(),
+    player: z.string(),
+    /** the scenario (JSON text, a few MB), the replay so far (JSON text) and its tick: Battle.resume's arguments */
+    scenario: z.string(),
+    replay: z.string(),
+    tick: z.number().int(),
+    /** the player's briefing (BriefingSchema) */
+    briefing: z.unknown(),
+  }),
+});
+export type LabMapResponse = z.output<typeof LabMapResponseSchema>;

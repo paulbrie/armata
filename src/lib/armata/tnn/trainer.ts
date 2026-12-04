@@ -32,7 +32,8 @@ export interface RunTrainingOptions {
   store: TrainingStore;
   /** the games, given the signal that stops them and a per-game callback for progress */
   evaluator: (signal: AbortSignal, onGame: (game: { seed: string; us: number; them: number; result: string | null; seconds: number }) => void) => Evaluate;
-  log: Logger;
+  /** pino's, or (in a browser) anything with its info and error */
+  log: Pick<Logger, "info" | "error">;
   /** the trainer is shutting down: stop where it is and leave the training to be carried on */
   signal: AbortSignal;
   /** how often to look whether a person asked it to stop */

@@ -58,3 +58,5 @@ next-env.d.ts
 /extension/dist/
 /extension/dist-test/
 /public/extension/
+# the lab's game worker (npm run lab:build)
+/public/lab/

@@ -2,6 +2,7 @@ import { batch } from "subjecto";
 import { $lab } from "@/store/subjects";
 import { agentsErrorMessage } from "@/store/handlers/agents";
 import type { PublicNetwork, PublicTraining } from "@/schemas/entities/tnn";
+import type { LabRunState } from "@/store/types";
 
 // Handlers apply an outcome to $lab: no I/O, no decisions beyond the mapping itself.
 
@@ -119,4 +120,59 @@ export function handleLabBusy(id: string, busy: boolean): void {
 
 export function handleLabActionFailed(error: unknown): void {
   $lab.getValue().error = labErrorMessage(error);
+}
+
+/** A message of our own (not an error from the API) above the lab. */
+export function handleLabNotice(message: string): void {
+  $lab.getValue().error = message;
+}
+
+// --- this tab playing a training (actions/lab-run.ts) -----------------------------------------------------
+
+export function handleLabCores(cores: number): void {
+  $lab.getValue().cores = cores;
+}
+
+export function handleRunStarting(trainingId: string, workers: number): void {
+  const run: LabRunState = { trainingId, phase: "starting", workers, engine: null, games: 0, lastGameS: null, message: null, failed: false };
+  $lab.getValue().run = run;
+}
+
+export function handleRunPlaying(engine: string): void {
+  batch(() => {
+    const run = $lab.getValue().run;
+    if (!run) return;
+    run.phase = "playing";
+    run.engine = engine;
+  });
+}
+
+export function handleRunGame(seconds: number): void {
+  batch(() => {
+    const run = $lab.getValue().run;
+    if (!run) return;
+    run.games += 1;
+    run.lastGameS = seconds;
+  });
+}
+
+export function handleRunStopping(): void {
+  const run = $lab.getValue().run;
+  if (run && run.phase !== "ended") run.phase = "stopping";
+}
+
+export function handleRunEnded(message: string | null, failed = false): void {
+  batch(() => {
+    const run = $lab.getValue().run;
+    if (!run) return;
+    run.phase = "ended";
+    run.message = message;
+    run.failed = failed;
+  });
+}
+
+/** The ended run's note dismissed. */
+export function handleRunCleared(): void {
+  const lab = $lab.getValue();
+  if (lab.run?.phase === "ended") lab.run = null;
 }

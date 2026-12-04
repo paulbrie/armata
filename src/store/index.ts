@@ -6,3 +6,4 @@ export * from "@/store/actions/console";
 export * from "@/store/actions/tokens";
 export * from "@/store/actions/lab";
 export type * from "@/store/types";
+export * from "@/store/actions/lab-run";

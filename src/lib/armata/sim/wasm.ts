@@ -1,0 +1,160 @@
+import { BriefingSchema } from "@/schemas/armata/briefing";
+import { CommandAckSchema, type CommandAck } from "@/schemas/armata/orders";
+import type { SimSettings, SimTickResult } from "@/schemas/armata/sim";
+import { buildBattleContext } from "@/lib/armata/situation";
+import { mapKey } from "@/lib/armata/sim/maps";
+import type { MapInfo, SimBackend, SimGame } from "@/lib/armata/sim/types";
+import type { ViewDecoder } from "@/lib/armata/view-decoder";
+
+/**
+ * Episodes in memory, on Armata's game module (the WebAssembly the site ships; knowledge/armata-browser-sim.md):
+ * a battle resumed from a map's tick-0 state and stepped tick by tick (the built-in AI plays the other side
+ * inside `step()`, as in the command line: the digests are the same), our side's view decoded by Armata's decoder (`frame_reader` + `toPlain`). No replay from the
+ * start on each call, as the command line does: a tick costs the same at minute 1 and at minute 9.
+ *
+ * Pure: the engine, the decoder and the maps are injected (a browser worker loads them; tests fake them).
+ */
+
+// The engine's shapes this file uses (wasm-bindgen classes; strings are JSON).
+export interface EngineBattle {
+  tick(): number;
+  finished(): boolean;
+  digest(): string;
+  /** one tick, the built-in AI's seats included (as the command line runs them: same digests) */
+  step(): void;
+  /** the ack JSON (`error`, `applied_tick`, `refused`) */
+  accept_order(side: string, player: string, order: string, queued: boolean): string;
+  /** the side's publication: its length in words; the words are at `publication_ptr(side)` in the engine's memory */
+  publish(side: string): number;
+  publication_ptr(side: string): number;
+  observation_layout(): string;
+  free(): void;
+}
+
+export interface GameEngine {
+  Battle: { resume(scenario: string, replay: string, tick: number): EngineBattle };
+  memory: WebAssembly.Memory;
+}
+
+/** A map as the server serves it (GET /api/lab/maps/:seed): the command line's tick-0 state and the briefing. */
+export interface WasmMapSource {
+  key: string;
+  side: string;
+  player: string;
+  scenario: string;
+  replay: string;
+  tick: number;
+  briefing: unknown;
+}
+
+interface WasmMap extends MapInfo {
+  source: WasmMapSource;
+}
+
+export class EngineError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "EngineError";
+  }
+}
+
+export class WasmGame implements SimGame {
+  private freed = false;
+
+  constructor(
+    private readonly engine: GameEngine,
+    private readonly battle: EngineBattle,
+    private readonly decoder: ViewDecoder,
+    private readonly side: string,
+  ) {
+    decoder.open(battle.observation_layout());
+  }
+
+  private words(side: string): Uint32Array {
+    const length = this.battle.publish(side);
+    // copied out: the engine's memory may grow (and move) on the next call
+    return new Uint32Array(this.engine.memory.buffer, this.battle.publication_ptr(side), length).slice();
+  }
+
+  private result(acks: { player: string; ack: CommandAck }[]): SimTickResult {
+    this.decoder.decode(this.words(this.side));
+    return {
+      tick: this.battle.tick(),
+      digest: this.battle.digest(),
+      finished: this.battle.finished(),
+      acks,
+      observation: this.decoder.plainView() ?? undefined,
+    };
+  }
+
+  async look(): Promise<SimTickResult> {
+    this.check();
+    return this.result([]);
+  }
+
+  async step(orders: Parameters<SimGame["step"]>[0], ticks: number, signal?: AbortSignal): Promise<SimTickResult> {
+    this.check();
+    const acks = orders.map(({ player, order }) => ({
+      player,
+      ack: CommandAckSchema.parse(JSON.parse(this.battle.accept_order(this.side, player, JSON.stringify(order), false))),
+    }));
+    for (let n = 0; n < ticks && !this.battle.finished(); n++) {
+      // a long run of ticks is still one call: look at the signal now and then
+      if (n % 300 === 299) signal?.throwIfAborted();
+      this.battle.step();
+    }
+    return this.result(acks);
+  }
+
+  /** The engine's memory back (a game is a few hundred MB while it fights). */
+  free(): void {
+    if (this.freed) return;
+    this.freed = true;
+    this.battle.free();
+  }
+
+  private check(): void {
+    if (this.freed) throw new EngineError("the game was freed");
+  }
+}
+
+export class WasmBackend implements SimBackend {
+  private readonly maps = new Map<string, Promise<WasmMap>>();
+
+  constructor(
+    private readonly engine: GameEngine,
+    private readonly decoders: () => ViewDecoder,
+    /** the map's tick-0 state and briefing (the worker has it from the page, which has it from the server) */
+    private readonly loadMap: (settings: SimSettings, side: string, signal?: AbortSignal) => Promise<WasmMapSource>,
+  ) {}
+
+  prepare(settings: SimSettings, { side = "blue", signal }: { side?: string; signal?: AbortSignal } = {}): Promise<MapInfo> {
+    const key = `${mapKey(settings)}-${side}`;
+    let map = this.maps.get(key);
+    if (!map) {
+      map = this.loadMap(settings, side, signal).then((source) => ({
+        key: source.key,
+        side: source.side,
+        player: source.player,
+        context: buildBattleContext(BriefingSchema.parse(source.briefing)),
+        source,
+      }));
+      map.catch(() => this.maps.delete(key));
+      this.maps.set(key, map);
+    }
+    return map;
+  }
+
+  async open(map: MapInfo): Promise<WasmGame> {
+    const source = (map as WasmMap).source;
+    if (!source) throw new Error(`the map ${map.key} was not prepared by this backend`);
+    let battle: EngineBattle;
+    try {
+      battle = this.engine.Battle.resume(source.scenario, source.replay, source.tick);
+    } catch (error) {
+      // most often: the site was updated and the map was made by the previous build's command line
+      throw new EngineError(`Armata's engine refused the map ${map.key}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    return new WasmGame(this.engine, battle, this.decoders(), map.side);
+  }
+}

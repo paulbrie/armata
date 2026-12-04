@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "next dev -p 3022",
-    "build": "npm run migrate && npm run extension:build && next build",
+    "build": "npm run migrate && npm run extension:build && npm run lab:build && next build",
     "postbuild": "node scripts/copy-standalone-assets.mjs",
     "start": "npm run migrate && PORT=${PORT:-3022} node --env-file-if-exists=.env .next/standalone/server.js",
     "migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
@@ -25,6 +25,7 @@
     "trainer": "tsx --conditions=react-server --env-file-if-exists=.env scripts/tnn-trainer.ts",
     "armata:fetch": "node --env-file-if-exists=.env scripts/armata-fetch.mjs",
     "extension:build": "node --env-file-if-exists=.env scripts/build-extension.mjs",
+    "lab:build": "node scripts/build-lab-worker.mjs",
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",

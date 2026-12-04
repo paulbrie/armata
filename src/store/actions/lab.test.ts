@@ -25,6 +25,8 @@ const training = (overrides: Partial<PublicTraining> = {}): PublicTraining => ({
   id: T1,
   name: "Scout",
   status: "running",
+  runner: "server",
+  leaseUntil: null,
   config: TrainingConfigSchema.parse({}),
   fromNetworkId: null,
   generation: 0,
@@ -87,13 +89,13 @@ describe("lab actions", () => {
   it("starts a training (selected), or keeps the form's error", async () => {
     $lab.getValue().trainings = [training({ id: T2 })];
     vi.spyOn(trainingsApiClient, "create").mockResolvedValueOnce({ training: training({ status: "queued" }) });
-    await expect(startTraining({ name: "Scout", config: {} })).resolves.toBe(true);
+    await expect(startTraining({ name: "Scout", config: {} })).resolves.toBe(T1);
     expect($lab.getValue()).toMatchObject({ creating: false, selectedId: T1, trainings: [{ id: T1 }, { id: T2 }] });
 
     vi.spyOn(trainingsApiClient, "create").mockRejectedValueOnce(
       new ApiError("Invalid input", 400, "validation_error", [{ path: "config.pop", message: "An even number" }]),
     );
-    await expect(startTraining({ name: "Odd", config: { pop: 3 } })).resolves.toBe(false);
+    await expect(startTraining({ name: "Odd", config: { pop: 3 } })).resolves.toBeNull();
     expect($lab.getValue().formError).toBe("An even number");
   });
 

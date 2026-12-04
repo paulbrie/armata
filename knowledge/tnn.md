@@ -10,8 +10,10 @@ generation, and the best network kept.
    ▲ polls 3 s                                   │ claimed by
    └── GET /api/trainings ◄── history, progress ─┤
                                                  ▼
-npm run trainer ── per generation: pop variations × maps games + the exam, `parallel` at a time
+npm run trainer ── per generation: pop variations × maps games + the exam, `parallel` at a time   (runner "server")
    └ each game: CliBackend (copy the map's tick-0 state) → playEpisode (TnnCommander every decideEveryS) → fitness
+/lab "Train in this browser" ── the same loop on the person's computer, games in Web Workers   (runner "browser")
+   └ each game: WasmBackend (Armata's engine from www.armata.game, map from GET /api/lab/maps/:seed) → playEpisode
 keep → tnn_networks ── /agents: commander "tnn" + network ── npm run agent (TnnCommander online)
 ```
 
@@ -56,8 +58,37 @@ Weights are stored in the order of `INPUTS`/`OUTPUTS`, with `INPUT_VERSION`: cha
 - `agents.network_id`: the network a `tnn` agent plays (set null when the network is deleted: the worker then
   reports the agent in error).
 
+## In the browser (#402)
+
+A training's `runner` says who plays its games: `server` (`npm run trainer`) or `browser` (a /lab tab, on the
+person's own computer: the user's direction, so a laptop's cores do the work). Same evolution, same episodes,
+same networks; only the `SimBackend` differs.
+
+- **The engine**: Armata's game module, the WebAssembly the site ships (`knowledge/armata-browser-sim.md`),
+  loaded at run time from www.armata.game (CORS `*`; `lib/armata/lab/engine.ts` finds the hashed files in the
+  site's index and checks the methods it calls). `lib/armata/sim/wasm.ts` (`WasmBackend`, pure): resume the map's
+  tick-0 state, `accept_order` our orders, `step()` (it runs the built-in AI's seats itself), `publish("blue")`
+  → Armata's decoder → the plain view. **Same digests as the command line, decision for decision, over a whole
+  game** (measured 2026-12-04: won at 148.8 s, 35–0, both ways; 6 s in headless Chrome vs 43 s for the CLI).
+- **The worker**: `lib/armata/lab/sim-worker.ts`, bundled by `npm run lab:build` (esbuild) into
+  `public/lab/sim-worker.js` with Armata's decoder from vendor/ (`armata-vendor` alias; `frame_reader_bg.wasm`
+  copied beside it). Without `npm run armata:fetch` the bundle is a stub that says so (CI still builds). A
+  worker plays one game at a time; `lib/armata/lab/pool.ts` gives each parallel lane its own worker, sends each
+  map once per worker, and cuts a game by terminating its worker.
+- **The maps** are still made by the documented command line, on the server (`labMapsService`, the trainer's
+  `TNN_DIR/maps` cache): `GET /api/lab/maps/:seed` answers the scenario, the replay and the briefing (~7 MB).
+  The engine refuses a map another build made: when the site updates, fetch the CLI again
+  (`npm run armata:fetch -- --sim`) and delete `TNN_DIR/maps`.
+- **The lease**: `POST /api/trainings/:id/claim` (queued, or running with no tab holding it) gives the tab a
+  `lease_id`; every report (`POST /api/trainings/:id/run`: status every 2 s, start, generation, progress at most
+  every 3 s, end, release) renews `lease_until` (+2 min). A closed tab lets it lapse: the training shows
+  "Waiting for a browser" and any tab of its owner carries it on from its last whole generation. Stop works as
+  for the server (the tab hears "stopping"); a training no tab plays stops at once. `npm run trainer` only
+  claims (and recovers) `runner = 'server'` rows; resume can move a training either way.
+- **The page**: `store/actions/lab-run.ts` (`trainHere`, `leaveTraining`): module state, so the training goes on
+  while the person moves between the app's pages; a `beforeunload` prompt guards the tab. Workers: the
+  training's `parallel`, at most the cores less one.
+
 ## Next
 
-- An in-memory backend: the site's game module (`knowledge/armata-browser-sim.md`) steps a battle without the
-  replay, ~5–10× cheaper per game, and could run in browser workers. `SimBackend`/`SimGame` is the seam.
 - Supervised warm start from the `decisions` table (Claude's games: situation → orders).

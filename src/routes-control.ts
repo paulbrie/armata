@@ -53,6 +53,9 @@ const tokenIdShape = agentIdShape;
 /** Training and network routes: the same uuid shape; tnnService checks ownership (owner or admin). */
 const tnnIdShape = agentIdShape;
 
+/** A map's seed: a whole number (MapSeedSchema). */
+const mapSeedShape: ResourceValidator = ({ params }) => /^\d{1,19}$/.test(params.seed ?? "");
+
 /** /api/ext/*: authenticated in the handler by the extension token; the feed polls every 2 s */
 const EXTENSION = { public: true, csrfExempt: true, rateLimit: { limit: 240, windowMs: 60 * 1000 } } as const;
 
@@ -69,6 +72,18 @@ export const routesTable: readonly RouteRule[] = [
     methods: ["GET"],
     roles: SIGNED_IN,
     description: "The packed browser extension (public/, built by npm run extension:build)",
+  },
+  {
+    route: "/lab/sim-worker.js",
+    methods: ["GET"],
+    roles: SIGNED_IN,
+    description: "The lab's game worker: Armata's engine (loaded from the site) and decoder (public/, built by npm run lab:build)",
+  },
+  {
+    route: "/lab/frame_reader_bg.wasm",
+    methods: ["GET"],
+    roles: SIGNED_IN,
+    description: "Armata's decoder module, for the lab's game worker (public/, built by npm run lab:build)",
   },
 
   // API
@@ -131,6 +146,29 @@ export const routesTable: readonly RouteRule[] = [
     roles: SIGNED_IN,
     resourceValidator: tnnIdShape,
     description: "Stop or resume a training, or keep its best network (owner or admin: tnnService checks)",
+  },
+  {
+    route: "/api/trainings/:id/claim",
+    methods: ["POST"],
+    roles: SIGNED_IN,
+    resourceValidator: tnnIdShape,
+    description: "This browser tab plays a browser training (a lease; owner or admin: tnnService checks)",
+  },
+  {
+    route: "/api/trainings/:id/run",
+    methods: ["POST"],
+    roles: SIGNED_IN,
+    resourceValidator: tnnIdShape,
+    rateLimit: { limit: 240, windowMs: 60 * 1000 },
+    description: "The playing tab's reports: status, generations, progress, end (under its lease; tnnService checks)",
+  },
+  {
+    route: "/api/lab/maps/:seed",
+    methods: ["GET"],
+    roles: SIGNED_IN,
+    resourceValidator: mapSeedShape,
+    rateLimit: { limit: 60, windowMs: 60 * 1000 },
+    description: "A map's tick-0 state for the browser's engine (made once by the server's armata command line)",
   },
   { route: "/api/networks", methods: ["GET"], roles: SIGNED_IN, description: "The user's kept tiny nets (with their weights)" },
   {

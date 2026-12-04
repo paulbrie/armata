@@ -66,6 +66,8 @@ export const initialLabState = (): LabState => ({
   creating: false,
   formError: null,
   busyIds: [],
+  run: null,
+  cores: 0,
 });
 
 export const $lab = new DeepSubject<LabState>(initialLabState(), { name: "lab" });

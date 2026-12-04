@@ -88,7 +88,24 @@ export interface ConsoleState {
   filter: string;
 }
 
-/** /lab: the user's tiny-net trainings (the trainer plays them) and the networks kept from them. */
+/** A training this tab plays on its computer (store/actions/lab-run.ts: Armata's engine in Web Workers). */
+export interface LabRunState {
+  trainingId: string;
+  /** starting: claiming it, loading the engine; playing; stopping: asked to stop or leaving; ended: see `message` */
+  phase: "starting" | "playing" | "stopping" | "ended";
+  /** the games played at once (one Web Worker each) */
+  workers: number;
+  /** the engine's file on armata.game (its build) */
+  engine: string | null;
+  /** games this tab has played, and how long the last one took (wall-clock seconds) */
+  games: number;
+  lastGameS: number | null;
+  /** how it ended (or why it couldn't start) */
+  message: string | null;
+  failed: boolean;
+}
+
+/** /lab: the user's tiny-net trainings (the trainer or a browser plays them) and the networks kept from them. */
 export interface LabState {
   /** newest first */
   trainings: PublicTraining[];
@@ -102,4 +119,8 @@ export interface LabState {
   formError: string | null;
   /** trainings and networks with a change in flight */
   busyIds: string[];
+  /** the training this tab plays, if any */
+  run: LabRunState | null;
+  /** this computer's cores (navigator.hardwareConcurrency; 0 until known) */
+  cores: number;
 }

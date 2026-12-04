@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { useDeepSubject } from "subjecto/react";
 import { formatDistanceToNow, parseISO } from "date-fns";
 import { cn } from "@/lib/utils";
@@ -28,6 +28,8 @@ import {
   stopLab,
   stopTraining,
 } from "@/store/actions/lab";
+import { clearRunNote, leaveTraining, readLabCores, trainHere, workersFor } from "@/store/actions/lab-run";
+import type { LabRunState } from "@/store/types";
 
 const selectClass = "h-8 w-full rounded-lg border bg-background px-2 text-sm";
 
@@ -40,7 +42,18 @@ const STATUS_TEXT: Record<TrainingStatus, string> = {
   failed: "Failed",
 };
 
-export function TrainingStatusBadge({ status }: { status: TrainingStatus }) {
+/** A browser training no tab is playing (closed, or never started): it waits for one. */
+const unplayed = (training: PublicTraining) =>
+  training.runner === "browser" &&
+  (training.status === "queued" || (training.status === "running" && (!training.leaseUntil || Date.parse(training.leaseUntil) <= Date.now())));
+
+/** The badge's words: as the status, but a browser training says it waits for a browser rather than the trainer. */
+export function statusText(training: PublicTraining): string {
+  if (unplayed(training)) return "Waiting for a browser";
+  return STATUS_TEXT[training.status];
+}
+
+export function TrainingStatusBadge({ status, label }: { status: TrainingStatus; label?: string }) {
   const tone =
     status === "running"
       ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
@@ -51,8 +64,8 @@ export function TrainingStatusBadge({ status }: { status: TrainingStatus }) {
           : "bg-muted text-muted-foreground";
   return (
     <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium", tone)}>
-      <span aria-hidden className={cn("size-1.5 rounded-full bg-current", status === "running" && "animate-pulse")} />
-      {STATUS_TEXT[status]}
+      <span aria-hidden className={cn("size-1.5 rounded-full bg-current", status === "running" && !label && "animate-pulse")} />
+      {label ?? STATUS_TEXT[status]}
     </span>
   );
 }
@@ -61,8 +74,9 @@ const examText = (exam: Exam) =>
   `${exam.wins}/${exam.games} won, ${exam.losses} lost, lead ${exam.lead >= 0 ? "+" : ""}${Math.round(exam.lead)}, fitness ${exam.fitness.toFixed(2)}`;
 
 /**
- * /lab: train tiny nets on Armata's simulation (the trainer process plays the games), watch each training's
- * chart grow, keep its best network, and hand it to an agent on the Agents page.
+ * /lab: train tiny nets on Armata's simulation (this browser plays the games in Web Workers, or the server's
+ * trainer process does), watch each training's chart grow, keep its best network, and hand it to an agent on
+ * the Agents page.
  */
 export function LabView() {
   const router = useRouter();
@@ -73,6 +87,7 @@ export function LabView() {
   const selected = trainings.find((training) => training.id === selectedId) ?? null;
 
   useEffect(() => {
+    readLabCores();
     void startLab({ navigate: (href) => router.replace(href) });
     return () => stopLab();
   }, [router]);
@@ -106,7 +121,8 @@ export function LabView() {
             <CardHeader>
               <CardTitle>Trainings</CardTitle>
               <CardDescription>
-                The trainer (<code>npm run trainer</code>) plays one at a time, oldest first.
+                Each one plays in a browser (yours: one Web Worker per core) or on the server (<code>npm run trainer</code>, one at a
+                time).
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -127,11 +143,11 @@ export function LabView() {
                       <span className="flex items-center gap-2">
                         <span className="truncate font-medium">{training.name}</span>
                         <span className="ml-auto">
-                          <TrainingStatusBadge status={training.status} />
+                          <TrainingStatusBadge status={training.status} label={unplayed(training) ? statusText(training) : undefined} />
                         </span>
                       </span>
                       <span className="text-xs text-muted-foreground">
-                        gen {training.generation}/{training.config.generations}
+                        {training.runner === "browser" ? "browser" : "server"} · gen {training.generation}/{training.config.generations}
                         {training.best && ` · best ${training.best.exam.wins}/${training.best.exam.games} won (gen ${training.best.gen})`}
                       </span>
                     </button>
@@ -191,17 +207,27 @@ function TrainingDetail({ training }: { training: PublicTraining }) {
   const kept = networks.filter((network) => training.networkIds.includes(network.id));
   const from = networks.find((network) => network.id === training.fromNetworkId);
   const { config, progress } = training;
+  const [run] = useDeepSubject($lab, "run");
+  const [cores] = useDeepSubject($lab, "cores");
   const canStop = training.status === "queued" || training.status === "running";
   const canResume = training.status === "stopped" || training.status === "finished" || training.status === "failed";
+  const here = run?.trainingId === training.id && run.phase !== "ended" ? run : null;
+  const playingElsewhere = Boolean(run && run.phase !== "ended" && !here);
+  const waiting = unplayed(training);
+  const workers = workersFor(config, cores || 2);
+  const resumeHere = async () => {
+    if (await resumeTraining(training.id, 10, "browser")) void trainHere(training.id);
+  };
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
           <span className="truncate">{training.name}</span>
-          <TrainingStatusBadge status={training.status} />
+          <TrainingStatusBadge status={training.status} label={waiting ? statusText(training) : undefined} />
         </CardTitle>
         <CardDescription>
+          {training.runner === "browser" ? "Played in a browser" : "Played on the server"} ·{" "}
           {config.hidden ? `${config.hidden} hidden units` : "no hidden layer"} · {config.pop} variations × {config.maps} map
           {config.maps > 1 ? "s" : ""} a generation · exam on {config.examMaps.length} · games of {config.maxS}s, deciding every{" "}
           {config.decideEveryS}s · {config.parallel} at once
@@ -240,10 +266,26 @@ function TrainingDetail({ training }: { training: PublicTraining }) {
             </div>
           </div>
         )}
-        {training.status === "queued" && (
+        {training.status === "queued" && training.runner === "server" && (
           <p className="text-muted-foreground">
             Waiting for the trainer. Is <code>npm run trainer</code> running?
           </p>
+        )}
+        {run?.trainingId === training.id && <RunPanel run={run} />}
+        {training.runner === "browser" && !here && training.status === "running" && !waiting && (
+          <p className="text-muted-foreground">Another browser tab is training it.</p>
+        )}
+        {training.runner === "browser" && !here && waiting && (
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed p-3">
+            <p className="min-w-0 flex-1 text-muted-foreground">
+              {training.status === "running"
+                ? "The tab that trained it is gone: carry it on here, from its last generation."
+                : "It waits for a browser: this one can play its games, " + workers + " at once."}
+            </p>
+            <Button size="sm" disabled={busy || playingElsewhere} onClick={() => void trainHere(training.id)}>
+              Train in this browser
+            </Button>
+          </div>
         )}
         <p>
           {training.best ? (
@@ -263,9 +305,14 @@ function TrainingDetail({ training }: { training: PublicTraining }) {
               Stop
             </Button>
           )}
-          {canResume && (
+          {canResume && training.runner === "server" && (
             <Button variant="outline" size="sm" disabled={busy} onClick={() => void resumeTraining(training.id, 10)}>
               Train 10 more generations
+            </Button>
+          )}
+          {canResume && (
+            <Button variant="outline" size="sm" disabled={busy || playingElsewhere} onClick={() => void resumeHere()}>
+              {training.runner === "server" ? "10 more, in this browser" : "Train 10 more generations"}
             </Button>
           )}
           {training.generation > 0 && (
@@ -314,23 +361,81 @@ function TrainingDetail({ training }: { training: PublicTraining }) {
   );
 }
 
+/** This tab playing the training: its workers, the engine's build, games played; leave it to another time. */
+function RunPanel({ run }: { run: LabRunState }) {
+  const phase =
+    run.phase === "starting"
+      ? "Loading Armata's engine…"
+      : run.phase === "playing"
+        ? `Training in this browser: ${run.workers} game${run.workers > 1 ? "s" : ""} at once`
+        : run.phase === "stopping"
+          ? "Stopping after the games under way…"
+          : run.message;
+  return (
+    <div
+      role="status"
+      className={cn(
+        "flex flex-wrap items-center gap-3 rounded-lg border p-3",
+        run.failed ? "border-destructive/50 text-destructive" : run.phase === "ended" ? "" : "border-emerald-500/40",
+      )}
+    >
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="font-medium">{phase}</span>
+        {run.phase !== "ended" && (
+          <span className="text-xs text-muted-foreground">
+            {run.games} game{run.games === 1 ? "" : "s"} played here
+            {run.lastGameS !== null && ` · the last took ${run.lastGameS}s`}
+            {run.engine && ` · engine ${run.engine}`}
+            {" · keep this tab open (other pages of the app are fine)"}
+          </span>
+        )}
+      </div>
+      {run.phase === "starting" || run.phase === "playing" ? (
+        <Button variant="outline" size="sm" onClick={() => leaveTraining()}>
+          Leave
+        </Button>
+      ) : run.phase === "ended" ? (
+        <Button variant="ghost" size="sm" onClick={() => clearRunNote()}>
+          Dismiss
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 function NewTrainingForm() {
   const [creating] = useDeepSubject($lab, "creating");
   const [formError] = useDeepSubject($lab, "formError");
   const [networks] = useDeepSubject($lab, "networks");
+  const [cores] = useDeepSubject($lab, "cores");
+  const [run] = useDeepSubject($lab, "run");
   const defaults = TrainingConfigSchema.parse({});
   const {
     register,
     handleSubmit,
     reset,
+    setValue,
+    getFieldState,
+    control,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(CreateTrainingRequestSchema),
-    defaultValues: { name: "", config: defaults, fromNetworkId: null as string | null },
+    defaultValues: { name: "", config: defaults, fromNetworkId: null as string | null, runner: "browser" as "browser" | "server" },
   });
+  const runner = useWatch({ control, name: "runner" });
+  const busyHere = Boolean(run && run.phase !== "ended");
+
+  // in a browser, a game a core: as many at once as this computer has cores to spare (unless set by hand)
+  useEffect(() => {
+    if (!cores || getFieldState("config.parallel").isDirty) return;
+    setValue("config.parallel", runner === "browser" ? workersFor({ parallel: 16 }, cores) : defaults.parallel);
+  }, [cores, runner, setValue, getFieldState, defaults.parallel]);
 
   const onSubmit = handleSubmit(async (values) => {
-    if (await startTraining(values)) reset();
+    const id = await startTraining(values);
+    if (!id) return;
+    reset({ ...values, name: "" });
+    if (values.runner === "browser" && !busyHere) void trainHere(id);
   });
 
   const seeds = (value: unknown) =>
@@ -367,7 +472,11 @@ function NewTrainingForm() {
     <Card>
       <CardHeader>
         <CardTitle>New training</CardTitle>
-        <CardDescription>A game takes about a minute or two of the trainer&apos;s time; a generation, a few minutes.</CardDescription>
+        <CardDescription>
+          {runner === "browser"
+            ? `In this browser a game takes ~5–25 s of a core${cores ? `; this computer has ${cores}` : ""}. Keep the tab open while it trains.`
+            : "On the server a game takes about a minute or two of the trainer's time; a generation, a few minutes."}
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={onSubmit} noValidate className="flex flex-col gap-3">
@@ -386,6 +495,13 @@ function NewTrainingForm() {
                 {errors.name.message}
               </p>
             )}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="training-runner">Where it plays</Label>
+            <select id="training-runner" className={selectClass} {...register("runner")}>
+              <option value="browser">This browser (Armata&apos;s engine in Web Workers)</option>
+              <option value="server">The server (npm run trainer)</option>
+            </select>
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="training-from">Start from</Label>

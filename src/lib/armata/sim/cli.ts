@@ -12,6 +12,7 @@ import {
   type SimTickResult,
 } from "@/schemas/armata/sim";
 import { buildBattleContext } from "@/lib/armata/situation";
+import { mapKey } from "@/lib/armata/sim/maps";
 import type { MapInfo, SimBackend, SimGame } from "@/lib/armata/sim/types";
 
 /**
@@ -116,12 +117,13 @@ export class ArmataSim {
 
 // --- the backend the episodes play on ------------------------------------------------------------------
 
-export const mapKey = (settings: SimSettings) =>
-  `seed-${settings.map?.seed ?? "default"}-${settings.map?.size ?? "small"}-${settings.map?.type ?? "mixed"}`;
+export { mapKey };
 
-interface CliMap extends MapInfo {
+export interface CliMap extends MapInfo {
   /** the tick-0 state file every game on this map starts from */
   state: string;
+  /** our player's briefing, as the command line printed it (the browser's lab builds its context from it) */
+  briefing: unknown;
 }
 
 /**
@@ -136,7 +138,7 @@ export class CliBackend implements SimBackend {
     private readonly dirs: { mapsDir: string; workDir: string },
   ) {}
 
-  prepare(settings: SimSettings, { side = "blue", signal }: { side?: string; signal?: AbortSignal } = {}): Promise<MapInfo> {
+  prepare(settings: SimSettings, { side = "blue", signal }: { side?: string; signal?: AbortSignal } = {}): Promise<CliMap> {
     const key = `${mapKey(settings)}-${side}`;
     let map = this.maps.get(key);
     if (!map) {
@@ -158,8 +160,8 @@ export class CliBackend implements SimBackend {
       await rename(`${state}.part`, state);
     }
     const player = `${side}-1`;
-    const briefing = BriefingSchema.parse(await this.sim.briefing(state, player, signal));
-    return { key, state, context: buildBattleContext(briefing), player, side };
+    const briefing = await this.sim.briefing(state, player, signal);
+    return { key, state, context: buildBattleContext(BriefingSchema.parse(briefing)), player, side, briefing };
   }
 
   async open(map: MapInfo, slot: number): Promise<SimGame> {
