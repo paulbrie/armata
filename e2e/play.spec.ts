@@ -51,10 +51,16 @@ test("play shows Armata in a frame beside the decisions", async ({ page, isMobil
   }
 });
 
-test("agents validates a credential before connecting", async ({ page }) => {
+test("agents hydrates cleanly and validates a credential before connecting", async ({ page }) => {
+  const hydration: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error" && /hydrat|didn't match/i.test(message.text())) hydration.push(message.text());
+  });
   await signIn(page, "/agents");
+  await page.reload(); // a server-rendered load, hydrated by the client (#404)
   await expect(page.getByRole("heading", { name: "Agents", level: 1 })).toBeVisible();
   await page.getByLabel("Credential").fill("not-a-credential");
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page.getByText("A credential is 32 hexadecimal digits")).toBeVisible();
+  expect(hydration).toEqual([]);
 });
