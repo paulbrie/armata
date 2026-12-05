@@ -3,6 +3,7 @@ import { $watch, initialWatchState } from "@/store/subjects";
 import { closeWatch, stopWatching, watchGame, type WatchRequest } from "@/store/actions/lab-watch";
 import { setLabRunDeps } from "@/store/actions/lab-run";
 import { labMapsApiClient } from "@/services/client/tnn-api-client";
+import { mapKey } from "@/lib/armata/sim/maps";
 import { ApiError } from "@/services/client/base-api-client";
 import type { WorkerLike } from "@/lib/armata/lab/pool";
 import type { FromWorker, ToWorker } from "@/lib/armata/lab/protocol";
@@ -47,7 +48,7 @@ describe("lab-watch actions (the battle movie)", () => {
   beforeEach(() => {
     $watch.next(initialWatchState());
     vi.restoreAllMocks();
-    vi.spyOn(labMapsApiClient, "map").mockResolvedValue({ map });
+    vi.spyOn(labMapsApiClient, "map").mockImplementation(async (seed, difficulty) => ({ map: { ...map, key: mapKey({ map: { seed }, difficulty }) } }));
   });
 
   it("asks the server for the map with red's level and tells the worker", async () => {

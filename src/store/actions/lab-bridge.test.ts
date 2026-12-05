@@ -3,6 +3,7 @@ import { $lab, $labBridge, initialLabBridgeState, initialLabState } from "@/stor
 import { BRIDGE_KEY, connectBridge, disconnectBridge, resumeBridge, sayToAgent, setLabBridgeDeps, waitsForBrowser } from "@/store/actions/lab-bridge";
 import { setLabRunDeps } from "@/store/actions/lab-run";
 import { labBridgeApiClient } from "@/services/client/lab-bridge-api-client";
+import { mapKey } from "@/lib/armata/sim/maps";
 import { labMapsApiClient, networksApiClient, trainingsApiClient } from "@/services/client/tnn-api-client";
 import { ApiError } from "@/services/client/base-api-client";
 import { TrainingConfigSchema, type PublicNetwork, type PublicTraining } from "@/schemas/entities/tnn";
@@ -133,8 +134,8 @@ describe("lab-bridge actions (this tab, worked in by an agent)", () => {
     store = fakeStorage();
     setLabBridgeDeps({ storage: () => store.storage, sleep: async () => {}, browser: () => ({ userAgent: "Mac M5", visible: true, page: "/lab" }) });
     setLabRunDeps({ spawn: fakeWorkers(), cores: () => 10, storage: () => null, findEngine: async () => ({ glue: "g", wasm: "w/e.wasm" }) });
-    vi.spyOn(labMapsApiClient, "map").mockImplementation(async (seed) => ({
-      map: { key: `seed-${seed}-small-mixed`, side: "blue", player: "blue-1", scenario: "{}", replay: "{}", tick: 0, briefing: {} },
+    vi.spyOn(labMapsApiClient, "map").mockImplementation(async (seed, difficulty) => ({
+      map: { key: mapKey({ map: { seed }, difficulty }), side: "blue", player: "blue-1", scenario: "{}", replay: "{}", tick: 0, briefing: {} },
     }));
     vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [] });
   });

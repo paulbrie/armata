@@ -5,12 +5,14 @@ import {
   clearRunNote,
   defaultCoresToUse,
   leaveTraining,
+  mapOf,
   maxCoresToUse,
   readLabCores,
   setCoresToUse,
   setLabRunDeps,
   trainHere,
 } from "@/store/actions/lab-run";
+import { mapKey } from "@/lib/armata/sim/maps";
 import { labMapsApiClient, trainingsApiClient } from "@/services/client/tnn-api-client";
 import { ApiError } from "@/services/client/base-api-client";
 import { TrainingConfigSchema, type PublicTraining, type TrainingReport } from "@/schemas/entities/tnn";
@@ -77,7 +79,7 @@ function fakeWorkers({ silent = false } = {}) {
   return { workers, spawn };
 }
 
-const map = (seed: string) => ({ map: { key: `seed-${seed}-small-mixed`, side: "blue", player: "blue-1", scenario: "{}", replay: "{}", tick: 0, briefing: {} } });
+const map = (seed: string, difficulty?: string) => ({ map: { key: mapKey({ map: { seed }, difficulty }), side: "blue", player: "blue-1", scenario: "{}", replay: "{}", tick: 0, briefing: {} } });
 
 describe("lab-run actions (training in this browser)", () => {
   let reports: TrainingReport[];
@@ -131,7 +133,7 @@ describe("lab-run actions (training in this browser)", () => {
       storage: () => null,
       findEngine: async () => ({ glue: "https://g.test/assets/module-a.js", wasm: "https://g.test/assets/game_wasm_bg-Z.wasm" }),
     });
-    const maps = vi.spyOn(labMapsApiClient, "map").mockImplementation(async (seed) => map(seed));
+    const maps = vi.spyOn(labMapsApiClient, "map").mockImplementation(async (seed, difficulty) => map(seed, difficulty));
 
     await trainHere(T1);
 
@@ -161,7 +163,7 @@ describe("lab-run actions (training in this browser)", () => {
   it("lets the training go when the person leaves: the games are cut, it goes back to waiting", async () => {
     const { workers, spawn } = fakeWorkers({ silent: true });
     setLabRunDeps({ spawn, cores: () => 8, storage: () => null, findEngine: async () => ({ glue: "g", wasm: "w/e.wasm" }) });
-    vi.spyOn(labMapsApiClient, "map").mockImplementation(async (seed) => map(seed));
+    vi.spyOn(labMapsApiClient, "map").mockImplementation(async (seed, difficulty) => map(seed, difficulty));
 
     const running = trainHere(T1);
     await vi.waitFor(() => expect(workers.some((worker) => worker.received.some((message) => message.type === "game"))).toBe(true));
@@ -178,7 +180,7 @@ describe("lab-run actions (training in this browser)", () => {
   it("follows a new choice of cores while it trains: a second game starts at once", async () => {
     const { workers, spawn } = fakeWorkers({ silent: true });
     setLabRunDeps({ spawn, cores: () => 4, storage: () => fakeStorage({ [CORES_KEY]: "1" }).storage, findEngine: async () => ({ glue: "g", wasm: "w/e.wasm" }) });
-    vi.spyOn(labMapsApiClient, "map").mockImplementation(async (seed) => map(seed));
+    vi.spyOn(labMapsApiClient, "map").mockImplementation(async (seed, difficulty) => map(seed, difficulty));
     const playing = () => workers.filter((worker) => worker.received.some((message) => message.type === "game"));
 
     const running = trainHere(T1);
@@ -204,5 +206,14 @@ describe("lab-run actions (training in this browser)", () => {
     expect($lab.getValue().run).toMatchObject({ failed: true, message: "Armata's game module changed: it lacks Battle.step" });
     // it held the lease by then: given back
     expect(reports.at(-1)).toMatchObject({ op: "release" });
+  });
+
+  it("refuses a map other than the one asked for (a server on older code answered easy for medium), and asks again later", async () => {
+    const maps = vi.spyOn(labMapsApiClient, "map").mockImplementation(async (seed) => map(seed));
+    await expect(mapOf("55", "medium")).rejects.toThrow(
+      "The server sent the map seed-55-small-mixed when asked for seed-55-small-mixed-medium: it may be running older code.",
+    );
+    maps.mockImplementation(async (seed, difficulty) => map(seed, difficulty));
+    await expect(mapOf("55", "medium")).resolves.toMatchObject({ key: "seed-55-small-mixed-medium" });
   });
 });

@@ -21,6 +21,7 @@ import { findEngine, type EngineFiles } from "@/lib/armata/lab/engine";
 import { LabPool, MAX_LANES, type WorkerLike } from "@/lib/armata/lab/pool";
 import { browserEvaluator } from "@/lib/armata/lab/evaluate";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
+import { mapKey } from "@/lib/armata/sim/maps";
 import { runTraining, type TrainingStore } from "@/lib/armata/tnn/trainer";
 import { examine, type EsState, type Exam } from "@/lib/armata/tnn/es";
 import type { TrainingProgress, TrainingReport, TrainingStatus } from "@/schemas/entities/tnn";
@@ -137,7 +138,17 @@ export function mapOf(seed: string, difficulty?: string): Promise<WasmMapSource>
   const key = difficulty && difficulty !== "easy" ? `${seed}-${difficulty}` : seed;
   let map = maps.get(key);
   if (!map) {
-    map = labMapsApiClient.map(seed, difficulty).then((response) => response.map);
+    // the map asked for, or a refusal: a server running older code once answered the easy map for a medium one
+    // (its key without "-medium"), which a worker can only refuse mid-training
+    const wanted = mapKey({ map: { seed }, difficulty });
+    map = labMapsApiClient.map(seed, difficulty).then(({ map: answered }) => {
+      if (answered.key !== wanted) {
+        throw new Error(
+          `The server sent the map ${answered.key} when asked for ${wanted}: it may be running older code. Restart it, then reload this page.`,
+        );
+      }
+      return answered;
+    });
     map.catch(() => maps.delete(key));
     maps.set(key, map);
   }
