@@ -122,7 +122,7 @@ export function BridgeCard() {
   );
 }
 
-function MessageForm() {
+export function MessageForm({ id = "bridge-message" }: { id?: string }) {
   const {
     register,
     handleSubmit,
@@ -134,16 +134,16 @@ function MessageForm() {
   });
   return (
     <form onSubmit={onSubmit} noValidate className="flex flex-col gap-1">
-      <Label htmlFor="bridge-message" className="text-xs">
+      <Label htmlFor={id} className="text-xs">
         Tell the agent
       </Label>
       <div className="flex gap-2">
         <Input
-          id="bridge-message"
+          id={id}
           autoComplete="off"
           placeholder="Try 8 hidden units against hard"
           aria-invalid={errors.text ? true : undefined}
-          aria-describedby={errors.text ? "bridge-message-error" : undefined}
+          aria-describedby={errors.text ? `${id}-error` : undefined}
           className="h-8"
           {...register("text")}
         />
@@ -152,7 +152,7 @@ function MessageForm() {
         </Button>
       </div>
       {errors.text && (
-        <p id="bridge-message-error" className="text-xs text-destructive">
+        <p id={`${id}-error`} className="text-xs text-destructive">
           {errors.text.message}
         </p>
       )}

@@ -1,6 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { $lab, $labBridge, initialLabBridgeState, initialLabState } from "@/store/subjects";
-import { BRIDGE_KEY, connectBridge, disconnectBridge, resumeBridge, sayToAgent, setLabBridgeDeps, waitsForBrowser } from "@/store/actions/lab-bridge";
+import {
+  BRIDGE_KEY,
+  connectBridge,
+  disconnectBridge,
+  foldBridgeWindow,
+  moveBridgeWindow,
+  readBridgeWindow,
+  resumeBridge,
+  sayToAgent,
+  setLabBridgeDeps,
+  waitsForBrowser,
+  WINDOW_KEY,
+} from "@/store/actions/lab-bridge";
 import { setLabRunDeps } from "@/store/actions/lab-run";
 import { labBridgeApiClient } from "@/services/client/lab-bridge-api-client";
 import { mapKey } from "@/lib/armata/sim/maps";
@@ -239,6 +251,25 @@ describe("lab-bridge actions (this tab, worked in by an agent)", () => {
     expect(close).toHaveBeenCalledWith(B);
     expect($labBridge.getValue()).toMatchObject({ phase: "off", id: null });
     expect(store.items.has(BRIDGE_KEY)).toBe(false);
+  });
+
+  it("keeps the floating window where the person put it, folded or not, for the next visit", () => {
+    const prefs = fakeStorage();
+    setLabBridgeDeps({ storage: () => store.storage, prefs: () => prefs.storage, sleep: async () => {} });
+    readBridgeWindow();
+    expect($labBridge.getValue().window).toEqual({ x: null, y: null, collapsed: false });
+    moveBridgeWindow(120.4, 80.6);
+    foldBridgeWindow(true);
+    expect(JSON.parse(prefs.items.get(WINDOW_KEY)!)).toEqual({ x: 120, y: 81, collapsed: true });
+
+    $labBridge.next(initialLabBridgeState());
+    readBridgeWindow();
+    expect($labBridge.getValue().window).toEqual({ x: 120, y: 81, collapsed: true });
+    // a broken preference: its corner
+    prefs.items.set(WINDOW_KEY, "{oops");
+    $labBridge.next(initialLabBridgeState());
+    readBridgeWindow();
+    expect($labBridge.getValue().window).toEqual({ x: null, y: null, collapsed: false });
   });
 
   it("knows a training waiting for a browser", () => {

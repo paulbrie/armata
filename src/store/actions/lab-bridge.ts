@@ -8,6 +8,7 @@ import {
   handleBridgeOnline,
   handleBridgeOpened,
   handleBridgeStatus,
+  handleBridgeWindow,
 } from "@/store/handlers/lab-bridge";
 import { labErrorMessage } from "@/store/handlers/lab";
 import { examHere, labBusy, leaveTraining, setCoresToUse, trainHere } from "@/store/actions/lab-run";
@@ -30,11 +31,15 @@ import type { DeliveredCommand, ExamCommand, PageCommand } from "@/schemas/entit
 export const BRIDGE_KEY = "armata_lab_bridge";
 /** A look waits this long for a command (the server's most). */
 export const LOOK_S = 25;
+/** Where this browser remembers the floating window's place and fold (localStorage: every tab, every visit). */
+export const WINDOW_KEY = "armata_bridge_window";
 
 type BridgeStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 export interface LabBridgeDeps {
   storage: () => BridgeStorage | null;
+  /** the person's preferences (the window's place) */
+  prefs: () => BridgeStorage | null;
   sleep: (ms: number) => Promise<void>;
   /** what the agent may read of this browser (its maker and model: "an M5") */
   browser: () => { userAgent: string; visible: boolean; page: string };
@@ -44,6 +49,13 @@ const browserDeps: LabBridgeDeps = {
   storage: () => {
     try {
       return typeof sessionStorage === "undefined" ? null : sessionStorage;
+    } catch {
+      return null;
+    }
+  },
+  prefs: () => {
+    try {
+      return typeof localStorage === "undefined" ? null : localStorage;
     } catch {
       return null;
     }
@@ -84,6 +96,40 @@ const remember = (id: string | null) => {
 };
 
 const reason = (error: unknown) => (error instanceof ApiError || !(error instanceof Error) ? labErrorMessage(error) : error.message);
+
+// --- the floating window (#416) --------------------------------------------------------------------------
+
+/** Reads where the person left the floating window (and whether folded). */
+export function readBridgeWindow(): void {
+  try {
+    const saved = JSON.parse(deps.prefs()?.getItem(WINDOW_KEY) ?? "null") as unknown;
+    if (!saved || typeof saved !== "object") return;
+    const { x, y, collapsed } = saved as Record<string, unknown>;
+    const at = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? Math.round(value) : null);
+    handleBridgeWindow({ x: at(x), y: at(y), collapsed: collapsed === true });
+  } catch {
+    // a broken preference: the window starts in its corner
+  }
+}
+
+function saveBridgeWindow(): void {
+  try {
+    deps.prefs()?.setItem(WINDOW_KEY, JSON.stringify($labBridge.getValue().window));
+  } catch {
+    // storage full or blocked: the place lasts as long as the page
+  }
+}
+
+/** The window put somewhere (its top-left corner, in the page's pixels; null: back to its corner). */
+export function moveBridgeWindow(x: number | null, y: number | null): void {
+  handleBridgeWindow({ x: x === null ? null : Math.round(x), y: y === null ? null : Math.round(y) });
+  saveBridgeWindow();
+}
+
+export function foldBridgeWindow(collapsed: boolean): void {
+  handleBridgeWindow({ collapsed });
+  saveBridgeWindow();
+}
 
 /** Connect: a new pairing, its code shown for the person to give the agent. */
 export async function connectBridge(): Promise<void> {

@@ -190,4 +190,12 @@ export interface LabBridgeState {
   error: string | null;
   /** the test under way in this tab: the network, games played of all */
   exam: { network: string; played: number; games: number } | null;
+  /** the floating bridge window (#416): where the person put it (null: its corner), folded to its title or not */
+  window: BridgeWindowState;
+}
+
+export interface BridgeWindowState {
+  x: number | null;
+  y: number | null;
+  collapsed: boolean;
 }

@@ -102,6 +102,7 @@ export const initialLabBridgeState = (): LabBridgeState => ({
   log: [],
   error: null,
   exam: null,
+  window: { x: null, y: null, collapsed: false },
 });
 
 export const $labBridge = new DeepSubject<LabBridgeState>(initialLabBridgeState(), { name: "labBridge" });

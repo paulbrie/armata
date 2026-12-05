@@ -1,6 +1,6 @@
 import { batch } from "subjecto";
 import { $labBridge, initialLabBridgeState } from "@/store/subjects";
-import type { LabBridgeLogLine } from "@/store/types";
+import type { BridgeWindowState, LabBridgeLogLine } from "@/store/types";
 import type { PublicLabBridge } from "@/schemas/entities/lab-bridge";
 
 /** The log keeps this many lines. */
@@ -68,7 +68,13 @@ export function handleBridgeExamGame(): void {
 export function handleBridgeOff(error: string | null = null): void {
   batch(() => {
     const state = $labBridge.getValue();
-    const { log } = state;
-    Object.assign(state, initialLabBridgeState(), { log, error });
+    const { log, window } = state;
+    Object.assign(state, initialLabBridgeState(), { log, error, window });
   });
+}
+
+/** The floating window moved, or folded / unfolded. */
+export function handleBridgeWindow(patch: Partial<BridgeWindowState>): void {
+  const state = $labBridge.getValue();
+  state.window = { ...state.window, ...patch };
 }
