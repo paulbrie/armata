@@ -14,7 +14,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TrainingChart } from "@/components/lab/training-chart";
 import { NetworkDrawing } from "@/components/lab/network-drawing";
-import { WatchCard } from "@/components/lab/watch-card";
 import { BridgeCard } from "@/components/lab/bridge-card";
 import { DIFFICULTY_TEXT } from "@/components/lab/difficulty";
 import { CoreList } from "@/components/lab/core-list";
@@ -122,6 +121,13 @@ export function LabView() {
             to play online.
           </p>
         </div>
+        {/* its own page (#416): a battle drawn as it plays doesn't move this one about */}
+        <Link
+          href="/lab/watch"
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          Watch a game
+        </Link>
       </div>
 
       {error && (
@@ -188,7 +194,6 @@ export function LabView() {
         </div>
       </div>
 
-      <WatchCard />
     </section>
   );
 }

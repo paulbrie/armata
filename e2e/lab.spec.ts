@@ -98,3 +98,18 @@ test("a stopped training goes on for as many more generations as asked", async (
     await page.request.delete(`api/trainings/${training.id}`, { headers });
   }
 });
+
+test("watching a game has a page of its own, so the lab's page doesn't move while it plays", async ({ page }) => {
+  await signIn(page, "/lab");
+  await page.getByRole("link", { name: "Watch a game" }).click();
+  await expect(page).toHaveURL(/\/lab\/watch$/);
+  await expect(page.getByRole("heading", { name: "Watch a game", level: 1 })).toBeVisible();
+  await expect(page.getByLabel("Map (seed)")).toBeVisible();
+  await page.getByRole("link", { name: "← Lab" }).click();
+  await expect(page).toHaveURL(/\/lab$/);
+});
+
+test("the watch page is protected", async ({ page }) => {
+  await page.goto("lab/watch");
+  await expect(page).toHaveURL(/\/login\?next=%2Flab%2Fwatch$/);
+});

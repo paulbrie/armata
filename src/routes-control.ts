@@ -67,6 +67,7 @@ export const routesTable: readonly RouteRule[] = [
   { route: "/play", methods: ["GET"], roles: SIGNED_IN, description: "Armata in an iframe, beside the agent's decision feed" },
   { route: "/agents", methods: ["GET"], roles: SIGNED_IN, description: "Connect and manage Armata AIs" },
   { route: "/lab", methods: ["GET"], roles: SIGNED_IN, description: "Train tiny neural networks on Armata's simulation; keep them" },
+  { route: "/lab/watch", methods: ["GET"], roles: SIGNED_IN, description: "Watch a kept network play a battle, drawn from above" },
   {
     route: "/extension/armata-commander.zip",
     methods: ["GET"],

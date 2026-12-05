@@ -29,8 +29,8 @@ let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let polling = false;
 let inFlight = false;
 
-/** Loads the trainings and the networks into $lab. */
-export async function loadLab(options: { navigate?: Navigate } = {}): Promise<void> {
+/** Loads the trainings and the networks into $lab. `next`: the page to come back to after signing in again. */
+export async function loadLab(options: { navigate?: Navigate; next?: string } = {}): Promise<void> {
   if (inFlight) return;
   inFlight = true;
   handleLabLoading();
@@ -40,7 +40,7 @@ export async function loadLab(options: { navigate?: Navigate } = {}): Promise<vo
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       stopLab();
-      options.navigate?.(`/login?next=${encodeURIComponent("/lab")}`);
+      options.navigate?.(`/login?next=${encodeURIComponent(options.next ?? "/lab")}`);
       return;
     }
     handleLabFailed(error);
@@ -81,7 +81,7 @@ function schedule(): void {
 }
 
 /** Opens /lab: loads it, then follows the trainings under way until `stopLab()`. Browser only. */
-export async function startLab(options: { navigate?: Navigate } = {}): Promise<void> {
+export async function startLab(options: { navigate?: Navigate; next?: string } = {}): Promise<void> {
   stopLab();
   polling = true;
   await loadLab(options);
