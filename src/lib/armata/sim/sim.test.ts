@@ -47,6 +47,9 @@ describe("ArmataSim (the command line)", () => {
   it("names a map by its seed, size and type", () => {
     expect(mapKey({ map: { seed: "12" } })).toBe("seed-12-small-mixed");
     expect(mapKey({})).toBe("seed-default-small-mixed");
+    // the built-in AI's level is part of the battle: easy is what a battle made without one gets
+    expect(mapKey({ map: { seed: "12" }, difficulty: "easy" })).toBe("seed-12-small-mixed");
+    expect(mapKey({ map: { seed: "12" }, difficulty: "hard" })).toBe("seed-12-small-mixed-hard");
   });
 
   it("says why a command failed", () => {

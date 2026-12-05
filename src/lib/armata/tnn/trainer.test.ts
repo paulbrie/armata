@@ -139,11 +139,15 @@ describe("the games", () => {
     expect(most).toBe(2);
   });
 
-  it("are played by a tiny net per variation, each on its own slot", async () => {
+  it("are played by a tiny net per variation, each on its own slot, against red at the training's level", async () => {
     const context = { ...sampleContext(), tickHz: 30 };
     const slots: number[] = [];
+    const prepared: unknown[] = [];
     const backend: SimBackend = {
-      prepare: async () => ({ key: "m", context, player: "blue-1", side: "blue" }),
+      prepare: async (settings) => {
+        prepared.push(settings);
+        return { key: "m", context, player: "blue-1", side: "blue" };
+      },
       open: async (_map, slot) => {
         slots.push(slot);
         const observation = structuredClone(rawSampleViews[1]) as { skirmish: { result?: string } };
@@ -152,7 +156,7 @@ describe("the games", () => {
         return { look: async () => view, step: async () => view };
       },
     };
-    const evaluate = simEvaluator({ backend, hidden: 2, parallel: 2, decideEveryS: 10, maxS: 60 });
+    const evaluate = simEvaluator({ backend, hidden: 2, parallel: 2, decideEveryS: 10, maxS: 60, difficulty: "medium" });
     const scores = await evaluate([
       { weights: new Array(N).fill(0), seed: "1" },
       { weights: new Array(N).fill(0), seed: "2" },
@@ -160,5 +164,6 @@ describe("the games", () => {
     ]);
     expect(scores.every((score) => score.lost)).toBe(true);
     expect(new Set(slots)).toEqual(new Set([0, 1]));
+    expect(prepared).toContainEqual({ map: { seed: "2" }, difficulty: "medium" });
   });
 });

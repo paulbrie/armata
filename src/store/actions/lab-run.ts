@@ -130,13 +130,14 @@ export function spawnLabWorker(): WorkerLike {
   return deps.spawn();
 }
 
-/** A map's tick-0 state and briefing from the server, once per page and seed. */
-export function mapOf(seed: string): Promise<WasmMapSource> {
-  let map = maps.get(seed);
+/** A map's tick-0 state and briefing from the server, once per page, seed and built-in AI's level. */
+export function mapOf(seed: string, difficulty?: string): Promise<WasmMapSource> {
+  const key = difficulty && difficulty !== "easy" ? `${seed}-${difficulty}` : seed;
+  let map = maps.get(key);
   if (!map) {
-    map = labMapsApiClient.map(seed).then((response) => response.map);
-    map.catch(() => maps.delete(seed));
-    maps.set(seed, map);
+    map = labMapsApiClient.map(seed, difficulty).then((response) => response.map);
+    map.catch(() => maps.delete(key));
+    maps.set(key, map);
   }
   return map;
 }
@@ -240,6 +241,7 @@ export async function trainHere(id: string): Promise<void> {
           hidden: run.config.hidden,
           decideEveryS: run.config.decideEveryS,
           maxS: run.config.maxS,
+          difficulty: run.config.difficulty,
           signal,
           onGame: (game, result) => {
             handleRunGame(Math.round(result.ms / 100) / 10);

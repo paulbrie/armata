@@ -12,6 +12,8 @@ export interface GameJob {
   hidden: number;
   decideEveryS: number;
   maxS: number;
+  /** the built-in AI's level (absent: easy) */
+  difficulty?: string;
 }
 
 export type ToWorker =

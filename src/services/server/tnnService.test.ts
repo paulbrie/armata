@@ -104,6 +104,8 @@ describe("tnnService", () => {
   });
 
   it("resumes with more generations, and a new training can start from a kept network", async () => {
+    // it has played 2: 999 more would go past the 1000 a training may have
+    await expect(tnn.trainingAction(ana, trainingId, { action: "resume", generations: 999 })).rejects.toThrow("At most 998 more");
     const { training } = await tnn.trainingAction(ana, trainingId, { action: "resume", generations: 5 });
     expect(training).toMatchObject({ status: "queued", config: { generations: 7 } });
 

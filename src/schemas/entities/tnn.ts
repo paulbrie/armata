@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { IsoDateTimeSchema, UuidSchema } from "@/schemas/common/primitives";
-import { TRAINING_RUNNERS, TRAINING_STATUSES } from "@/schemas/common/armata";
+import { AI_DIFFICULTIES, TRAINING_RUNNERS, TRAINING_STATUSES } from "@/schemas/common/armata";
 
-export { TRAINING_RUNNERS, TRAINING_STATUSES } from "@/schemas/common/armata";
+export { AI_DIFFICULTIES, TRAINING_RUNNERS, TRAINING_STATUSES } from "@/schemas/common/armata";
 
 /**
  * Tiny neural networks (knowledge/tnn.md): a training's settings and progress, and the networks kept from
@@ -16,6 +16,12 @@ export type TrainingStatus = z.output<typeof TrainingStatusSchema>;
 /** server: `npm run trainer` plays it; browser: a lab page plays it on the person's own computer (knowledge/tnn.md) */
 export const TrainingRunnerSchema = z.enum(TRAINING_RUNNERS);
 export type TrainingRunner = z.output<typeof TrainingRunnerSchema>;
+
+/** The built-in AI's level, red's in a training's games (#413). */
+export const AiDifficultySchema = z.enum(AI_DIFFICULTIES, { error: "Pick easy, medium or hard" });
+export type AiDifficulty = z.output<typeof AiDifficultySchema>;
+/** What the Lab's form offers: the game's own default (the trainings before #413 played easy, as they still do). */
+export const NEW_TRAINING_DIFFICULTY: AiDifficulty = "medium";
 
 export const TnnNameSchema = z
   .string({ error: "Name is required" })
@@ -46,6 +52,8 @@ export const WHOLE_GAME_S = 1860;
 export const MAX_GAME_S = 3600;
 /** The server's default cut: the command line replays the battle on every decision (knowledge/tnn.md). */
 export const SERVER_GAME_S = 300;
+/** A training's most generations, all told (a resume adds to what it has played). */
+export const MAX_GENERATIONS = 1000;
 
 /** How a training trains: the network's size, the evolution's settings, the games it plays. */
 export const TrainingConfigSchema = z.object({
@@ -59,11 +67,13 @@ export const TrainingConfigSchema = z.object({
   lr: decimal("a step", 0.001, 1).default(0.1),
   /** maps each variation plays a generation */
   maps: whole("a number", 1, 4).default(1),
-  generations: whole("a number", 1, 1000).default(30),
+  generations: whole("a number", 1, MAX_GENERATIONS).default(30),
   /** a game: decide every n seconds of battle, cut after maxS seconds (preparation included) */
   decideEveryS: whole("seconds", 5, 120).default(20),
   /** default: a whole battle; one decided sooner ends sooner (the Lab's form uses SERVER_GAME_S on the server) */
   maxS: whole("seconds", 90, MAX_GAME_S).default(WHOLE_GAME_S),
+  /** the built-in AI's level; absent (a training before #413): easy, what its maps were made with */
+  difficulty: AiDifficultySchema.default("easy"),
   /** games played at once (each a little over a core) */
   parallel: whole("a number", 1, 16).default(6),
   /** the maps a generation draws from, and the exam's (fixed) maps */
@@ -142,10 +152,15 @@ export type CreateTrainingInput = z.input<typeof CreateTrainingInputSchema>;
 export const TrainingActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("stop") }),
   /** `runner`: carry it on elsewhere (a server training in a browser, or back) */
-  z.object({ action: z.literal("resume"), generations: whole("a number", 1, 1000).optional(), runner: TrainingRunnerSchema.optional() }),
+  z.object({ action: z.literal("resume"), generations: whole("a number", 1, MAX_GENERATIONS).optional(), runner: TrainingRunnerSchema.optional() }),
   z.object({ action: z.literal("keep"), name: TnnNameSchema }),
 ]);
 export type TrainingAction = z.input<typeof TrainingActionSchema>;
+
+/** The Lab's "train n more generations" field, under the training's room left (`MAX_GENERATIONS` all told). */
+export const moreGenerationsFormSchema = (played: number) =>
+  z.object({ generations: whole("a number", 1, Math.max(1, MAX_GENERATIONS - played)) });
+export type MoreGenerationsForm = z.input<ReturnType<typeof moreGenerationsFormSchema>>;
 
 export const PublicNetworkSchema = z.object({
   id: UuidSchema,
@@ -213,5 +228,6 @@ export type TrainingReport = z.input<typeof TrainingReportSchema>;
 export const WatchGameFormSchema = z.object({
   networkId: z.string().min(1, { error: "Pick a network" }),
   seed: MapSeedSchema,
+  difficulty: AiDifficultySchema,
 });
 export type WatchGameForm = z.input<typeof WatchGameFormSchema>;

@@ -28,6 +28,8 @@ export interface WatchRequest {
   hidden: number;
   decideEveryS: number;
   maxS: number;
+  /** the built-in AI's level (absent: easy) */
+  difficulty?: string;
   /** seconds of battle between two frames (default 1) */
   frameEveryS?: number;
 }
@@ -48,7 +50,7 @@ export async function watchGame(request: WatchRequest): Promise<void> {
   handleWatchStarting(request.title, frameEveryS);
   const current = () => id === watchId;
   try {
-    const [files, map] = await Promise.all([labEngineFiles(), mapOf(request.seed)]);
+    const [files, map] = await Promise.all([labEngineFiles(), mapOf(request.seed, request.difficulty)]);
     if (!current()) return;
     const spawned = spawnLabWorker();
     worker = spawned;
@@ -66,9 +68,16 @@ export async function watchGame(request: WatchRequest): Promise<void> {
           spawned.postMessage({
             type: "watch",
             id,
-            job: { seed: request.seed, weights: [...request.weights], hidden: request.hidden, decideEveryS: request.decideEveryS, maxS: request.maxS },
+            job: {
+              seed: request.seed,
+              weights: [...request.weights],
+              hidden: request.hidden,
+              decideEveryS: request.decideEveryS,
+              maxS: request.maxS,
+              difficulty: request.difficulty,
+            },
             map,
-            mapKey: `${mapKey({ map: { seed: request.seed } })}-${map.side}`,
+            mapKey: `${mapKey({ map: { seed: request.seed }, difficulty: request.difficulty })}-${map.side}`,
             frameEveryS,
           });
         } else if (message.type === "scene") handleWatchScene(message.scene);

@@ -70,8 +70,10 @@ export class LabMapsApiClient extends BaseApiClient {
     super("/api/lab/maps", fetcher, basePath);
   }
 
-  map(seed: string): Promise<LabMapResponse> {
-    return this.get(`/${encodeURIComponent(seed)}`, LabMapResponseSchema);
+  /** `difficulty`: the built-in AI's level (absent: easy) */
+  map(seed: string, difficulty?: string): Promise<LabMapResponse> {
+    const query = difficulty && difficulty !== "easy" ? `?difficulty=${encodeURIComponent(difficulty)}` : "";
+    return this.get(`/${encodeURIComponent(seed)}${query}`, LabMapResponseSchema);
   }
 }
 

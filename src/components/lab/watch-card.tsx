@@ -9,19 +9,32 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { BattleReplay } from "@/components/lab/battle-replay";
-import { WHOLE_GAME_S, WatchGameFormSchema, type PublicNetwork, type PublicTraining } from "@/schemas/entities/tnn";
+import { DIFFICULTY_TEXT } from "@/components/lab/difficulty";
+import {
+  AI_DIFFICULTIES,
+  NEW_TRAINING_DIFFICULTY,
+  WHOLE_GAME_S,
+  WatchGameFormSchema,
+  type AiDifficulty,
+  type PublicNetwork,
+  type PublicTraining,
+} from "@/schemas/entities/tnn";
 import { $lab, $watch } from "@/store/subjects";
 import { closeWatch, stopWatching, watchGame } from "@/store/actions/lab-watch";
 
 const selectClass = "h-8 w-full rounded-lg border bg-background px-2 text-sm";
 
-/** How a network's games were played: its training's settings, else the defaults (a whole battle, a decision every 20 s). */
+/**
+ * How a network's games were played: its training's settings, else the defaults (a whole battle, a decision every
+ * 20 s, the game's default AI).
+ */
 export function gameSettingsOf(network: PublicNetwork, trainings: PublicTraining[]) {
   const config = trainings.find((training) => training.id === network.trainingId)?.config;
   return {
     decideEveryS: config?.decideEveryS ?? 20,
     maxS: config?.maxS ?? WHOLE_GAME_S,
     examSeed: config?.examMaps[0] ?? "101",
+    difficulty: config?.difficulty ?? NEW_TRAINING_DIFFICULTY,
   };
 }
 
@@ -42,26 +55,37 @@ export function WatchCard() {
     formState: { errors },
   } = useForm({
     resolver: zodResolver(WatchGameFormSchema),
-    defaultValues: { networkId: "", seed: "101" },
+    defaultValues: { networkId: "", seed: "101", difficulty: NEW_TRAINING_DIFFICULTY as AiDifficulty },
   });
   const networkId = useWatch({ control, name: "networkId" });
   const network = networks.find((item) => item.id === networkId) ?? null;
   const settings = network ? gameSettingsOf(network, trainings) : null;
 
-  // the newest network by default; its training's first exam map unless a map was typed
+  // the newest network by default; its training's first exam map and AI unless picked by hand
   useEffect(() => {
     if (!networkId && networks[0]) setValue("networkId", networks[0].id);
   }, [networkId, networks, setValue]);
   useEffect(() => {
     if (settings && !getFieldState("seed").isDirty) setValue("seed", settings.examSeed);
   }, [settings?.examSeed, setValue, getFieldState]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (settings && !getFieldState("difficulty").isDirty) setValue("difficulty", settings.difficulty);
+  }, [settings?.difficulty, setValue, getFieldState]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onSubmit = handleSubmit((values) => {
     const picked = networks.find((item) => item.id === values.networkId);
     if (!picked) return;
     const { decideEveryS, maxS } = gameSettingsOf(picked, trainings);
     // a plain copy: the store's arrays are proxies, which a worker can't be sent
-    void watchGame({ title: `${picked.name} · map ${values.seed}`, seed: values.seed, weights: Array.from(picked.weights), hidden: picked.hidden, decideEveryS, maxS });
+    void watchGame({
+      title: `${picked.name} · map ${values.seed} · ${values.difficulty} AI`,
+      seed: values.seed,
+      weights: Array.from(picked.weights),
+      hidden: picked.hidden,
+      decideEveryS,
+      maxS,
+      difficulty: values.difficulty,
+    });
   });
 
   const busy = watch.phase === "starting" || watch.phase === "playing";
@@ -85,6 +109,16 @@ export function WatchCard() {
                 {networks.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-col gap-1.5 sm:w-36">
+              <Label htmlFor="watch-difficulty">Red&apos;s difficulty</Label>
+              <select id="watch-difficulty" className={selectClass} {...register("difficulty")}>
+                {AI_DIFFICULTIES.map((level) => (
+                  <option key={level} value={level} title={DIFFICULTY_TEXT[level]}>
+                    {level[0]!.toUpperCase() + level.slice(1)}
                   </option>
                 ))}
               </select>
@@ -123,7 +157,8 @@ export function WatchCard() {
         )}
         {settings && watch.phase === "idle" && (
           <p className="text-xs text-muted-foreground">
-            Deciding every {settings.decideEveryS} s, games of up to {Math.round(settings.maxS / 60)} min (its training&apos;s settings).
+            Deciding every {settings.decideEveryS} s, games of up to {Math.round(settings.maxS / 60)} min (its training&apos;s settings;
+            it trained against the {settings.difficulty} AI).
           </p>
         )}
         {watch.phase !== "idle" && (

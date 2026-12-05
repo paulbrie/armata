@@ -31,6 +31,8 @@ test("lab lists trainings and networks, and checks a new training's settings", a
   await expect(page.getByText("Trainings", { exact: true })).toBeVisible();
   await expect(page.getByText("Kept networks")).toBeVisible();
   await expect(page.getByText("Watch a game", { exact: true })).toBeVisible();
+  // red at the game's default level unless picked (#413)
+  await expect(page.locator("#training-difficulty")).toHaveValue("medium");
 
   await page.getByLabel("Name", { exact: true }).fill("");
   await page.getByLabel("Variations", { exact: true }).fill("3");
@@ -69,4 +71,30 @@ test("the cores a browser trains on: picked on the form, remembered, not asked f
   await expect(cores).toHaveCount(0);
   await page.getByText("More settings").click();
   await expect(page.getByLabel("Games at once")).toBeVisible();
+});
+
+test("a stopped training goes on for as many more generations as asked", async ({ page }) => {
+  await signIn(page, "/lab");
+  const csrf = (await page.context().cookies()).find((cookie) => cookie.name === "armata_csrf")!.value;
+  const headers = { "x-csrf-token": csrf, "x-real-ip": runIp };
+  const name = `e2e more ${Date.now()}`;
+  // a browser training no tab plays: stopped at once, nothing queued for the trainer
+  const created = await page.request.post("api/trainings", { headers, data: { name, config: {}, runner: "browser" } });
+  expect(created.ok()).toBe(true);
+  const { training } = (await created.json()) as { training: { id: string } };
+  try {
+    expect((await page.request.post(`api/trainings/${training.id}/actions`, { headers, data: { action: "stop" } })).ok()).toBe(true);
+    await page.reload();
+    await page.getByRole("button", { name }).click();
+    const more = page.getByLabel("More generations", { exact: true });
+    await expect(more).toHaveValue("10");
+    const form = page.locator("form", { has: more });
+    for (const [typed, error] of [["0", "At least 1"], ["1001", "At most 1000"], ["2.5", "A whole number"]]) {
+      await more.fill(typed);
+      await form.getByRole("button", { name: "Train in this browser" }).click();
+      await expect(form.getByText(error)).toBeVisible();
+    }
+  } finally {
+    await page.request.delete(`api/trainings/${training.id}`, { headers });
+  }
 });

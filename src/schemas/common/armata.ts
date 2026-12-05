@@ -18,3 +18,10 @@ export const MESSAGE_AUTHORS = ["user", "agent"] as const;
 export const TRAINING_STATUSES = ["queued", "running", "stopping", "stopped", "finished", "failed"] as const;
 /** where a training's games are played (tnn_trainings.runner): the server's trainer, or a person's browser (the lab page) */
 export const TRAINING_RUNNERS = ["server", "browser"] as const;
+
+/**
+ * How well the built-in AI plays (a room's `difficulty`): easy is a new room's (and a battle made without one),
+ * waiting 20 s to fire, no smoke, no dodging, no falling back, no extra income; medium is the game's default
+ * (quick matches) at +30% income, hard +60%.
+ */
+export const AI_DIFFICULTIES = ["easy", "medium", "hard"] as const;

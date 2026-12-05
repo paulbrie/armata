@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -15,11 +15,16 @@ import { Label } from "@/components/ui/label";
 import { TrainingChart } from "@/components/lab/training-chart";
 import { NetworkDrawing } from "@/components/lab/network-drawing";
 import { WatchCard } from "@/components/lab/watch-card";
+import { DIFFICULTY_TEXT } from "@/components/lab/difficulty";
 import { CreateTrainingRequestSchema } from "@/schemas/api/tnn";
 import {
+  AI_DIFFICULTIES,
+  MAX_GENERATIONS,
+  NEW_TRAINING_DIFFICULTY,
   SERVER_GAME_S,
   TrainingConfigSchema,
   WHOLE_GAME_S,
+  moreGenerationsFormSchema,
   type Exam,
   type PublicNetwork,
   type PublicTraining,
@@ -225,9 +230,6 @@ function TrainingDetail({ training }: { training: PublicTraining }) {
   const here = run?.trainingId === training.id && run.phase !== "ended" ? run : null;
   const playingElsewhere = Boolean(run && run.phase !== "ended" && !here);
   const waiting = unplayed(training);
-  const resumeHere = async () => {
-    if (await resumeTraining(training.id, 10, "browser")) void trainHere(training.id);
-  };
 
   return (
     <Card>
@@ -239,7 +241,8 @@ function TrainingDetail({ training }: { training: PublicTraining }) {
         <CardDescription>
           {training.runner === "browser" ? "Played in a browser" : "Played on the server"} ·{" "}
           {config.hidden ? `${config.hidden} hidden units` : "no hidden layer"} · {config.pop} variations × {config.maps} map
-          {config.maps > 1 ? "s" : ""} a generation · exam on {config.examMaps.length} · games of up to {config.maxS}s, deciding every{" "}
+          {config.maps > 1 ? "s" : ""} a generation · exam on {config.examMaps.length} · against the {config.difficulty} AI · games of up to{" "}
+          {config.maxS}s, deciding every{" "}
           {config.decideEveryS}s{training.runner === "server" && ` · ${config.parallel} at once`}
           {from && ` · from “${from.name}”`}
           {training.createdAt && ` · started ${formatDistanceToNow(parseISO(training.createdAt), { addSuffix: true })}`}
@@ -316,15 +319,8 @@ function TrainingDetail({ training }: { training: PublicTraining }) {
               Stop
             </Button>
           )}
-          {canResume && training.runner === "server" && (
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => void resumeTraining(training.id, 10)}>
-              Train 10 more generations
-            </Button>
-          )}
-          {canResume && (
-            <Button variant="outline" size="sm" disabled={busy || playingElsewhere} onClick={() => void resumeHere()}>
-              {training.runner === "server" ? "10 more, in this browser" : "Train 10 more generations"}
-            </Button>
+          {canResume && training.generation < MAX_GENERATIONS && (
+            <MoreGenerations training={training} busy={busy} playingElsewhere={playingElsewhere} />
           )}
           {training.generation > 0 && (
             <form
@@ -419,6 +415,62 @@ function RunPanel({ run }: { run: LabRunState }) {
  * The cores this tab trains on (#412): a game each, so the fewer, the more the computer keeps for this page and the
  * rest. Remembered by this browser; a training under way follows at once (games under way finish first).
  */
+/** Carries a stopped or finished training on, as many generations more as asked (10 by default). */
+function MoreGenerations({ training, busy, playingElsewhere }: { training: PublicTraining; busy: boolean; playingElsewhere: boolean }) {
+  const schema = useMemo(() => moreGenerationsFormSchema(training.generation), [training.generation]);
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm({
+    resolver: zodResolver(schema),
+    defaultValues: { generations: Math.min(10, MAX_GENERATIONS - training.generation) },
+  });
+  const id = `more-${training.id}`;
+  const onServer = handleSubmit(async ({ generations }) => {
+    await resumeTraining(training.id, generations);
+  });
+  const inBrowser = handleSubmit(async ({ generations }) => {
+    if (await resumeTraining(training.id, generations, "browser")) void trainHere(training.id);
+  });
+  return (
+    <form className="flex flex-wrap items-end gap-2" noValidate onSubmit={training.runner === "server" ? onServer : inBrowser}>
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={id} className="text-xs">
+          More generations
+        </Label>
+        <Input
+          id={id}
+          inputMode="numeric"
+          className="h-7 w-20"
+          aria-invalid={errors.generations ? true : undefined}
+          aria-describedby={errors.generations ? `${id}-error` : undefined}
+          {...register("generations")}
+        />
+      </div>
+      {training.runner === "server" && (
+        <Button type="submit" variant="outline" size="sm" disabled={busy}>
+          Train on the server
+        </Button>
+      )}
+      <Button
+        type={training.runner === "server" ? "button" : "submit"}
+        variant="outline"
+        size="sm"
+        disabled={busy || playingElsewhere}
+        onClick={training.runner === "server" ? () => void inBrowser() : undefined}
+      >
+        Train in this browser
+      </Button>
+      {errors.generations && (
+        <p id={`${id}-error`} className="basis-full text-xs text-destructive">
+          {errors.generations.message}
+        </p>
+      )}
+    </form>
+  );
+}
+
 function CoresPicker({ id }: { id: string }) {
   const [cores] = useDeepSubject($lab, "cores");
   const [coresToUse] = useDeepSubject($lab, "coresToUse");
@@ -456,7 +508,8 @@ function NewTrainingForm() {
   const [networks] = useDeepSubject($lab, "networks");
   const [cores] = useDeepSubject($lab, "cores");
   const [run] = useDeepSubject($lab, "run");
-  const defaults = TrainingConfigSchema.parse({});
+  // red at the game's default level: the trainings before #413 played the easy AI (a new room's)
+  const defaults = TrainingConfigSchema.parse({ difficulty: NEW_TRAINING_DIFFICULTY });
   const {
     register,
     handleSubmit,
@@ -562,6 +615,20 @@ function NewTrainingForm() {
                 </option>
               ))}
             </select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="training-difficulty">Red&apos;s difficulty</Label>
+            <select id="training-difficulty" className={selectClass} aria-describedby="training-difficulty-hint" {...register("config.difficulty")}>
+              {AI_DIFFICULTIES.map((level) => (
+                <option key={level} value={level}>
+                  {DIFFICULTY_TEXT[level]}
+                </option>
+              ))}
+            </select>
+            <p id="training-difficulty-hint" className="text-xs text-muted-foreground">
+              The built-in AI it plays against. Easy holds its fire 20 s and never uses smoke, dodges or falls back; medium is the
+              game&apos;s default.
+            </p>
           </div>
           <div className="grid grid-cols-2 gap-3">
             {number("generations", "Generations")}

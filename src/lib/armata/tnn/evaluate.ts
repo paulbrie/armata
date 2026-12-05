@@ -38,6 +38,8 @@ export interface EvaluatorOptions {
   parallel: number;
   decideEveryS: number;
   maxS: number;
+  /** the built-in AI's level (a room's `difficulty`; absent: a battle's own, easy) */
+  difficulty?: string;
   signal?: AbortSignal;
   /** after each game (for progress) */
   onGame?: (game: Game, result: EpisodeResult, score: GameScore) => void;
@@ -47,7 +49,7 @@ export function simEvaluator(options: EvaluatorOptions): Evaluate {
   return (games) =>
     inParallel(games, options.parallel, async (game, slot) => {
       options.signal?.throwIfAborted();
-      const map = await options.backend.prepare({ map: { seed: game.seed } }, { signal: options.signal });
+      const map = await options.backend.prepare({ map: { seed: game.seed }, difficulty: options.difficulty }, { signal: options.signal });
       const result = await playEpisode({
         game: await options.backend.open(map, slot),
         map,

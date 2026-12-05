@@ -11,6 +11,7 @@ import {
   EsStateSchema,
   ExamSchema,
   GenerationLineSchema,
+  MAX_GENERATIONS,
   PublicNetworkSchema,
   PublicTrainingSchema,
   RenameNetworkInputSchema,
@@ -183,7 +184,12 @@ export const trainingAction = withAuditLog(
       const config = TrainingConfigSchema.parse(row.config);
       const gen = stateOf(row)?.gen ?? 0;
       // more generations: n more than it has played, or (without n) carry on to its limit, or 10 more past it
-      config.generations = action.generations ? gen + action.generations : Math.max(config.generations, gen + 10);
+      if (gen >= MAX_GENERATIONS) throw new ConflictError(`The training has played its ${MAX_GENERATIONS} generations`);
+      if (action.generations && gen + action.generations > MAX_GENERATIONS) {
+        const message = `At most ${MAX_GENERATIONS - gen} more (${MAX_GENERATIONS} generations all told)`;
+        throw new ValidationError(message, [{ path: "generations", message }]);
+      }
+      config.generations = action.generations ? gen + action.generations : Math.min(MAX_GENERATIONS, Math.max(config.generations, gen + 10));
       await db
         .update(tnnTrainings)
         .set({ status: "queued", config, error: null, finishedAt: null, runner: action.runner ?? row.runner })

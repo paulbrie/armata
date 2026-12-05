@@ -74,6 +74,7 @@ async function main(): Promise<void> {
           parallel: config.parallel,
           decideEveryS: config.decideEveryS,
           maxS: config.maxS,
+          difficulty: config.difficulty,
           signal,
           onGame: (game, result) =>
             onGame({

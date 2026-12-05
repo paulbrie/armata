@@ -34,6 +34,16 @@ keep → tnn_networks ── /agents: commander "tnn" + network ── npm run a
   1000, `majority_s` 1800. A side that does nothing loses at 296 s (seed 1, measured 2026-12-04); two sides that
   fight go on much longer, up to ~31 min. `maxS` defaults to a whole battle (`WHOLE_GAME_S` = 1860, at most 3600):
   a game decided sooner ends sooner, and a cut game scores its lead, not a win or a loss.
+- **Winning at once** (#413): the skirmish rules' `all_objectives_victory` (absent = on, and a room can't change it:
+  its `rules` are only presets, skirmish or frontline) ends the battle when one side holds every objective and no
+  enemy stands in any. A network that rushes all three before red arrives wins in ~3 minutes: a real win online too.
+- **Red's level** (`config.difficulty`, #413): a room's settings patch takes `difficulty` easy / medium / hard. A
+  battle made without one (every map before #413) is **easy**: `ai_tuning` holds its fire 20 s, no smoke, no
+  dodging, no falling back, no shoot-and-scoot, and no `ai_income_bonus_percent`; medium (the game's default,
+  quick matches) plays the playbook as authored at +30% income, hard at +60%. New rooms start easy. It is made into
+  the battle, so it is part of the map's cache key (`seed-7-small-mixed-medium`; easy keeps the old names) and of
+  `GET /api/lab/maps/:seed?difficulty=`. Trainings without one (before #413) parse as easy and stay so; the Lab's
+  form offers medium.
 - Maps are made once per seed and cached in `TNN_DIR/maps` (default `.tnn/`, gitignored); every game copies
   the tick-0 file into the training's folder (one file per parallel slot).
 

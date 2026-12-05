@@ -41,7 +41,7 @@ async function play(id: number, message: Extract<ToWorker, { type: "game" }>): P
     return map;
   });
   const { job } = message;
-  const map = await backend.prepare({ map: { seed: job.seed } });
+  const map = await backend.prepare({ map: { seed: job.seed }, difficulty: job.difficulty });
   const game = await backend.open(map);
   try {
     const result = await playEpisode({
@@ -67,7 +67,7 @@ async function watch(id: number, message: Extract<ToWorker, { type: "watch" }>):
   maps.set(message.mapKey, message.map);
   const backend = new WasmBackend(engine, decoders, async () => message.map);
   const { job } = message;
-  const map = await backend.prepare({ map: { seed: job.seed } });
+  const map = await backend.prepare({ map: { seed: job.seed }, difficulty: job.difficulty });
   post({ type: "scene", id, scene: sceneOf(message.map.scenario, map.context) });
   const game = (await backend.open(map)) as WasmGame;
   let batch: BattleFrame[] = [];

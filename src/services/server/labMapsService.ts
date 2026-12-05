@@ -47,9 +47,10 @@ function cliBackend(): CliBackend {
   return backend;
 }
 
-export async function getLabMap(seed: string, side = "blue"): Promise<WasmMapSource> {
+/** `difficulty`: the built-in AI's level, part of the battle (absent: easy, a battle's own). */
+export async function getLabMap(seed: string, { side = "blue", difficulty }: { side?: string; difficulty?: string } = {}): Promise<WasmMapSource> {
   try {
-    const map = await cliBackend().prepare({ map: { seed } }, { side });
+    const map = await cliBackend().prepare({ map: { seed }, difficulty }, { side });
     const state = StateFileSchema.parse(JSON.parse(await readFile(map.state, "utf8")));
     return {
       key: map.key,

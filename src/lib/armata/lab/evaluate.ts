@@ -58,11 +58,13 @@ export function inLanes<T, R>(jobs: T[], lanes: ResizableLanes, run: (job: T, sl
  */
 export interface BrowserEvaluatorOptions {
   pool: LabPool;
-  /** a map's tick-0 state by seed (fetched once, then kept) */
-  map: (seed: string) => Promise<WasmMapSource>;
+  /** a map's tick-0 state by seed and the built-in AI's level (fetched once, then kept) */
+  map: (seed: string, difficulty?: string) => Promise<WasmMapSource>;
   hidden: number;
   decideEveryS: number;
   maxS: number;
+  /** the built-in AI's level (absent: easy) */
+  difficulty?: string;
   signal?: AbortSignal;
   onGame?: (game: Game, result: EpisodeResult, score: GameScore) => void;
 }
@@ -71,10 +73,17 @@ export function browserEvaluator(options: BrowserEvaluatorOptions): Evaluate {
   return (games) =>
     inLanes(games, options.pool, async (game, slot) => {
       options.signal?.throwIfAborted();
-      const map = await options.map(game.seed);
+      const map = await options.map(game.seed, options.difficulty);
       const result = await options.pool.play(
         slot,
-        { seed: game.seed, weights: game.weights, hidden: options.hidden, decideEveryS: options.decideEveryS, maxS: options.maxS },
+        {
+          seed: game.seed,
+          weights: game.weights,
+          hidden: options.hidden,
+          decideEveryS: options.decideEveryS,
+          maxS: options.maxS,
+          difficulty: options.difficulty,
+        },
         `${map.key}-${map.side}`,
         map,
         options.signal,
