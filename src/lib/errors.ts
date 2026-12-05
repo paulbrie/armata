@@ -46,6 +46,13 @@ export class ConflictError extends AppError {
   }
 }
 
+/** Something we asked didn't answer in time (a browser tab on the lab's bridge): 504. */
+export class TimeoutError extends AppError {
+  constructor(message = "No answer in time") {
+    super(message, 504, "timeout");
+  }
+}
+
 /** Something the server needs is missing or failing (a tool it runs): 503, try again later. */
 export class UnavailableError extends AppError {
   constructor(message = "Unavailable") {

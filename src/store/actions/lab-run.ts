@@ -22,7 +22,7 @@ import { LabPool, MAX_LANES, type WorkerLike } from "@/lib/armata/lab/pool";
 import { browserEvaluator } from "@/lib/armata/lab/evaluate";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import { runTraining, type TrainingStore } from "@/lib/armata/tnn/trainer";
-import type { EsState } from "@/lib/armata/tnn/es";
+import { examine, type EsState, type Exam } from "@/lib/armata/tnn/es";
 import type { TrainingProgress, TrainingReport, TrainingStatus } from "@/schemas/entities/tnn";
 
 /**
@@ -110,6 +110,7 @@ export function setCoresToUse(value: number): void {
   }
   handleCoresToUse(chosen);
   active?.pool?.resize(chosen);
+  examining?.pool?.resize(chosen);
 }
 
 /** The cores this tab trains on now (read from the browser if the page hasn't yet). */
@@ -157,6 +158,10 @@ const consoleLog = {
 export async function trainHere(id: string): Promise<void> {
   if (active) {
     handleLabNotice("This tab is already training: one training at a time");
+    return;
+  }
+  if (examining) {
+    handleLabNotice("This tab is testing a network: the training can start once the test is over");
     return;
   }
   const controller = new AbortController();
@@ -270,6 +275,86 @@ export async function trainHere(id: string): Promise<void> {
     if (typeof window !== "undefined") window.removeEventListener("beforeunload", warnOnLeave);
     await refreshTrainings();
   }
+}
+
+// --- a test of a network (the bridge's `exam`, #415) ---------------------------------------------------
+
+let examining: { controller: AbortController; pool: LabPool | null } | null = null;
+
+export interface ExamRequest {
+  weights: number[];
+  hidden: number;
+  /** the maps it plays, once each */
+  maps: string[];
+  difficulty?: string;
+  decideEveryS: number;
+  maxS: number;
+  /** after each game */
+  onGame?: (game: ExamGame) => void;
+}
+
+export interface ExamGame {
+  seed: string;
+  result: string | null;
+  us: number;
+  them: number;
+  finished: boolean;
+  battleS: number;
+  /** wall-clock seconds it took */
+  seconds: number;
+}
+
+/**
+ * Plays a network once on each map, in this tab's workers (its "Cores to use"), scored as a training's exam. One at a
+ * time, and never beside a training (they would share the cores): refused while either runs.
+ */
+export async function examHere(request: ExamRequest): Promise<{ exam: Exam; games: ExamGame[] }> {
+  if (active) throw new Error("This tab is playing a training: leave it (or wait for it to end) before a test");
+  if (examining) throw new Error("A test is under way in this tab already");
+  const here = { controller: new AbortController(), pool: null as LabPool | null };
+  examining = here;
+  const games: ExamGame[] = [];
+  try {
+    const files = await labEngineFiles();
+    here.pool = new LabPool({ size: coresToUse(), spawn: deps.spawn, engine: files });
+    const evaluate = browserEvaluator({
+      pool: here.pool,
+      map: mapOf,
+      hidden: request.hidden,
+      decideEveryS: request.decideEveryS,
+      maxS: request.maxS,
+      difficulty: request.difficulty,
+      signal: here.controller.signal,
+      onGame: (game, result) => {
+        const played: ExamGame = {
+          seed: game.seed,
+          result: result.result ?? null,
+          us: result.scores.us,
+          them: result.scores.them,
+          finished: result.finished,
+          battleS: Math.round(result.timeS),
+          seconds: Math.round(result.ms / 1000),
+        };
+        games.push(played);
+        request.onGame?.(played);
+      },
+    });
+    const exam = await examine(request.weights, request.maps, evaluate);
+    return { exam, games };
+  } finally {
+    here.pool?.close();
+    if (examining === here) examining = null;
+  }
+}
+
+/** Cuts the test under way (it fails with the abort). */
+export function stopExam(): void {
+  examining?.controller.abort();
+}
+
+/** Is this tab playing a training or a test? */
+export function labBusy(): { training: string | null; exam: boolean } {
+  return { training: active?.id ?? null, exam: examining !== null };
 }
 
 /** Stops playing here (the games under way are cut); the training waits for a browser to carry it on. */

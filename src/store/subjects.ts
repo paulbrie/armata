@@ -1,5 +1,5 @@
 import { DeepSubject, Subject } from "subjecto";
-import type { AgentsState, AuthState, ConsoleState, LabState, PlayState, TokensState, WatchState } from "@/store/types";
+import type { AgentsState, AuthState, ConsoleState, LabBridgeState, LabState, PlayState, TokensState, WatchState } from "@/store/types";
 
 // One $subject per domain. Components read them with useDeepSubject / useSubject and never write:
 // actions (src/store/actions) decide, handlers (src/store/handlers) apply results to state.
@@ -86,3 +86,17 @@ export const initialWatchState = (): WatchState => ({
 
 /** A plain Subject (replaced, not proxied): a whole battle is ~2,000 frames of every unit. */
 export const $watch = new Subject<WatchState>(initialWatchState(), { name: "watch" });
+
+export const initialLabBridgeState = (): LabBridgeState => ({
+  phase: "off",
+  id: null,
+  code: null,
+  codeExpiresAt: null,
+  agent: null,
+  online: true,
+  log: [],
+  error: null,
+  exam: null,
+});
+
+export const $labBridge = new DeepSubject<LabBridgeState>(initialLabBridgeState(), { name: "labBridge" });

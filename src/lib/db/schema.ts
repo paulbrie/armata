@@ -289,3 +289,36 @@ export const tnnTrainings = pgTable(
 
 export type TnnTrainingRow = typeof tnnTrainings.$inferSelect;
 export type NewTnnTrainingRow = typeof tnnTrainings.$inferInsert;
+
+// --- the lab's bridge (#415) -------------------------------------------------------------------------
+// A /lab tab paired with an agent (as carsim's agent bridge): the tab shows a one-use code, an agent claims it
+// and from then on works in that tab, the person's computer playing the trainings and tests it asks for. The
+// code and the agent's token are stored as SHA-256 hashes. The commands themselves are live state, in memory
+// (`lib/lab-bridge/hub.ts`); a pairing outlives a reload and a restart.
+export const labBridges = pgTable(
+  "lab_bridges",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // until claimed: the code's hash and its end
+    codeHash: text("code_hash"),
+    codeExpiresAt: timestamp("code_expires_at", { withTimezone: true }),
+    // once claimed: who (as the agent named itself) and its token's hash
+    agentName: text("agent_name"),
+    agentTokenHash: text("agent_token_hash"),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    lastAgentAt: timestamp("last_agent_at", { withTimezone: true }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("lab_bridges_code_unique").on(table.codeHash),
+    uniqueIndex("lab_bridges_token_unique").on(table.agentTokenHash),
+    index("lab_bridges_user_idx").on(table.userId, table.createdAt),
+    check("lab_bridges_agent_name_length", sql`${table.agentName} is null or char_length(${table.agentName}) between 1 and 60`),
+  ],
+);
+
+export type LabBridgeRow = typeof labBridges.$inferSelect;

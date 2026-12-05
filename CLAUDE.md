@@ -21,6 +21,7 @@ version: `node_modules/next/dist/docs/` (see AGENTS.md; APIs differ from older N
 | `npm run agent [-- --agent <id>]` | the agent worker: plays enabled Armata AIs with their commander, records decisions |
 | `npm run agent:host -- --agent <id>` · `npm run agent:try` | host a room vs the built-in AI · one decision on a fixture (`-- --say "…"`: with an instruction) |
 | `npm run lab:build` | the lab's game worker → `public/lab/` (Armata's decoder from vendor/ bundled in; a stub without it; part of `build`) |
+| `npm run bridge -- claim <code>` · `… state` / `train '<json>'` / `exam <net> <maps>` / `events --follow` | work in a person's /lab tab over the bridge (their computer plays) |
 | `npm run extension:build [-- --test]` | the Commander browser extension → `extension/dist/` + `public/extension/armata-commander.zip` (APP_URL baked in) |
 
 Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lint).
@@ -126,3 +127,6 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
   games in Web Workers on Armata's engine, loaded live from www.armata.game (`sim/wasm.ts`, `lab/*`); the
   server only makes maps (`GET /api/lab/maps/:seed`, the CLI) and stores what the tab reports. The engine's
   `Battle.step()` plays the built-in AI itself (never add `HostedSeats` on top: the AI would act twice).
+- The lab's bridge (#415, `knowledge/tnn.md`): a /lab tab pairs with an agent by a one-use code; the agent's token
+  (`/api/lab/agent/*` only) acts as the tab's person, as a plain user, on the lab alone; its commands for the tab go
+  through the in-memory `bridgeHub` (one process). On the box: `npm run bridge -- claim <code>`.

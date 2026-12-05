@@ -137,6 +137,44 @@ draws both sides from above while it plays (`components/lab/battle-replay.tsx`).
   `npm run trainer` and `npm run agent`, and reload the lab's tab. Check the site's build:
   `curl -sI https://www.armata.game/developer/docs/files/armata-linux-x64` (last-modified).
 
+## The bridge (#415)
+
+An agent (Claude on the box) works in a person's /lab tab, so *their* computer (an M5...) plays the trainings and
+tests it asks for: modelled on carsim's agent bridge, cut to the lab.
+
+- **Pairing**: the Bridge card's Connect (`POST /api/lab/bridges`) makes a `lab_bridges` row and shows a code
+  (`K7QF-2M9X`: 8 of 32 characters, 40 bits; one use, 10 minutes; any case, dash optional). The agent claims it
+  (`POST /api/lab/agent/claim {code, agent}`, 10 tries per 10 min per address) and gets a token (`alb_…`, shown once).
+  Code and token are stored as SHA-256 hashes. A person has 4 pairings open at most (one more closes the one used the
+  longest ago). The tab keeps its pairing in `sessionStorage` (`armata_lab_bridge`): a reload carries it on (the code,
+  shown once, is gone: "New code"), another tab doesn't share it. Disconnect (`DELETE /api/lab/bridges/:id`) ends the
+  token at once; so does signing out of the tab's loop (401).
+- **The agent acts as the person, as a plain user** (`requireBridgeAgent`: `role: "user"` even when an admin paired),
+  and only on the lab: no route of the app's takes its token but `/api/lab/agent/*` (public + csrfExempt rows,
+  checked in the handler).
+- **Commands** (`POST /api/lab/agent/command {type, ...}`, `BridgeCommandSchema`): the server's own
+  (`trainings`, `training {id}`, `networks`, `train {name, config, fromNetworkId?}` (a *browser* training), `stop`,
+  `resume {id, generations?}` (in the browser), `keep {id, name}`; no delete) run in `labBridgeService` and reach the
+  tab as a line for its log (`notice`); the tab's (`state`, `cores {count}`, `exam {networkId, maps, difficulty?,
+  decideEveryS?, maxS?}`, `leave`, `say {text}`) go to it through `lib/lab-bridge/hub.ts` and wait 30 s for its
+  answer (409: the tab isn't listening; 504: no answer). An `exam` answers at once; its result comes as an event.
+- **Live state in memory** (`bridgeHub`, on `globalThis`, one process): the tab long-polls
+  `GET /api/lab/bridges/:id/next?wait=25` (listening = a look open or one in the last 35 s), answers on
+  `/answers`, and posts events on `/events` (`exam`: the result and each game; `training`: started, ended with its
+  message; `message`: what the person typed in the card). The agent long-polls `GET /api/lab/agent/events?after=&wait=`
+  (the last 200 kept). A restart loses what was in flight (the pairing stays; the agent asks again).
+- **The tab** (`store/actions/lab-bridge.ts`, `components/lab/bridge-card.tsx`): module state like lab-run, so it
+  goes on across the app's pages (resumed from sessionStorage on /lab). While paired and idle it plays the browser
+  trainings waiting for a browser (queued, or a lease run out), oldest first, one after another (`autoplay`); one that
+  failed here waits 5 minutes before it is tried again. A test (`examHere` in lab-run.ts: a network once per map in a
+  pool of the tab's "Cores to use", scored by `examine` as the trainer's exam) never runs beside a training: each
+  refuses while the other runs.
+- **On the box**: `npm run bridge -- claim <code>`, then `status`, `state`, `trainings`, `train '<json>'`,
+  `exam <networkId> 101,102 --difficulty hard`, `events --follow`... (`scripts/lab-bridge.mjs`; `ARMATA_URL`, default
+  the dev server; the token in `~/.armata-bridge.json` per app URL, with the last event read).
+- Checked for real (2026-12-05, headless Chromium on the box against a standalone build): a training queued with
+  `train` played in the tab (a generation in 12 s), `keep`, then `exam` on map 101 came back as an event.
+
 ## Next
 
 - Supervised warm start from the `decisions` table (Claude's games: situation → orders).

@@ -1,0 +1,126 @@
+import { z } from "zod";
+import { IsoDateTimeSchema, UuidSchema } from "@/schemas/common/primitives";
+import { AiDifficultySchema, CreateTrainingInputSchema, MapSeedSchema, MAX_GAME_S, MAX_GENERATIONS, TnnNameSchema } from "@/schemas/entities/tnn";
+
+/**
+ * The lab's bridge (#415, knowledge/tnn.md "The bridge"): a /lab tab paired with an agent, which then works in it
+ * (the person's computer plays the trainings and tests it asks for). The tab shows a one-use code; the agent claims
+ * it and gets a token; its commands either run on the server as the tab's person (the trainings, the networks) or
+ * go to the tab (its state, its cores, a test of a network), and every one of them shows in the tab's log.
+ */
+
+/** A code's characters: no 0/O, 1/I (32 of them: 8 characters are 40 bits). */
+export const BRIDGE_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+/** How long a code can be claimed. */
+export const BRIDGE_CODE_MS = 10 * 60 * 1000;
+/** Pairings a person has open at most (one more closes the one used the longest ago). */
+export const MAX_BRIDGES = 4;
+/** What an agent token starts with (to tell it from an extension token). */
+export const BRIDGE_TOKEN_PREFIX = "alb_";
+
+/** A code as typed: any case, the dash or spaces optional ("k7qf 2m9x" is K7QF-2M9X). */
+export const BridgeCodeSchema = z
+  .string({ error: "A code is required" })
+  .transform((value) => value.toUpperCase().replace(/[\s-]/g, ""))
+  .pipe(z.string().regex(/^[A-HJ-NP-Z2-9]{8}$/, { error: "A code is 8 letters and digits, such as K7QF-2M9X" }));
+
+export const BridgeAgentNameSchema = z
+  .string()
+  .transform((value) => value.replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, 60))
+  .pipe(z.string().min(1, { error: "A name is required" }));
+
+export const BridgeTokenSchema = z.string().regex(/^alb_[A-Za-z0-9_-]{43}$/);
+
+export const PublicLabBridgeSchema = z.object({
+  id: UuidSchema,
+  /** the agent that claimed it (as it named itself), null until then */
+  agent: z.string().nullable(),
+  claimedAt: IsoDateTimeSchema.nullable(),
+  /** until claimed: when its code stops working */
+  codeExpiresAt: IsoDateTimeSchema.nullable(),
+  closed: z.boolean(),
+  createdAt: IsoDateTimeSchema,
+});
+export type PublicLabBridge = z.output<typeof PublicLabBridgeSchema>;
+
+const seconds = (label: string, min: number, max: number) =>
+  z.coerce.number({ error: `${label}: a number` }).int({ error: `${label}: whole seconds` }).min(min).max(max);
+
+/** A test of a network: it plays each map once against the built-in AI, scored as the trainer's exam. */
+export const ExamCommandSchema = z.object({
+  type: z.literal("exam"),
+  networkId: UuidSchema,
+  maps: z.array(MapSeedSchema).min(1, { error: "At least one map" }).max(16),
+  difficulty: AiDifficultySchema.optional(),
+  decideEveryS: seconds("decideEveryS", 5, 120).optional(),
+  maxS: seconds("maxS", 90, MAX_GAME_S).optional(),
+});
+export type ExamCommand = z.output<typeof ExamCommandSchema>;
+
+/** Commands the server answers itself, as the tab's person (they show in the tab's log). */
+export const ServerCommandSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("trainings") }),
+  z.object({ type: z.literal("training"), id: UuidSchema }),
+  z.object({ type: z.literal("networks") }),
+  /** a training this browser plays (the tab takes the queued ones, one after another) */
+  CreateTrainingInputSchema.omit({ runner: true }).extend({ type: z.literal("train") }),
+  z.object({ type: z.literal("stop"), id: UuidSchema }),
+  z.object({ type: z.literal("resume"), id: UuidSchema, generations: z.number().int().min(1).max(MAX_GENERATIONS).optional() }),
+  z.object({ type: z.literal("keep"), id: UuidSchema, name: TnnNameSchema }),
+]);
+export type ServerCommand = z.output<typeof ServerCommandSchema>;
+
+/** Commands the tab answers (within 30 s; a test answers at once and its result comes as an event). */
+export const PageCommandSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("state") }),
+  z.object({ type: z.literal("cores"), count: z.number().int().min(1).max(64) }),
+  ExamCommandSchema,
+  /** stop playing the training here (it waits for a browser; this tab would take it again: stop it instead) */
+  z.object({ type: z.literal("leave") }),
+  /** a line for the person, in the tab's log */
+  z.object({ type: z.literal("say"), text: z.string().trim().min(1).max(500) }),
+]);
+export type PageCommand = z.output<typeof PageCommandSchema>;
+
+export const SERVER_COMMANDS = ["trainings", "training", "networks", "train", "stop", "resume", "keep"] as const;
+export const PAGE_COMMANDS = ["state", "cores", "exam", "leave", "say"] as const;
+
+export const BridgeCommandSchema = z.union([ServerCommandSchema, PageCommandSchema], {
+  error: `A command's type is one of: ${[...SERVER_COMMANDS, ...PAGE_COMMANDS].join(", ")}`,
+});
+export type BridgeCommand = z.output<typeof BridgeCommandSchema>;
+export type BridgeCommandInput = z.input<typeof BridgeCommandSchema>;
+
+export const isPageCommand = (command: BridgeCommand): command is PageCommand =>
+  (PAGE_COMMANDS as readonly string[]).includes(command.type);
+
+/** A command as the tab receives it: to answer, or (`notice`) a server command's line for its log. */
+export const DeliveredCommandSchema = z.object({
+  id: z.number().int(),
+  command: BridgeCommandSchema,
+  notice: z.string().nullable(),
+  at: IsoDateTimeSchema,
+});
+export type DeliveredCommand = z.output<typeof DeliveredCommandSchema>;
+
+export const CommandAnswerSchema = z.discriminatedUnion("ok", [
+  z.object({ id: z.number().int(), ok: z.literal(true), data: z.unknown() }),
+  z.object({ id: z.number().int(), ok: z.literal(false), error: z.string().max(1000) }),
+]);
+export type CommandAnswer = z.output<typeof CommandAnswerSchema>;
+
+/** What the tab tells the agent unasked: a test's result, a training started or ended, a line the person wrote. */
+export const BRIDGE_EVENT_KINDS = ["exam", "training", "message"] as const;
+export const PageEventSchema = z.object({
+  kind: z.enum(BRIDGE_EVENT_KINDS),
+  text: z.string().trim().min(1).max(1000),
+  data: z.unknown().optional(),
+});
+export type PageEvent = z.output<typeof PageEventSchema>;
+
+export const BridgeEventSchema = PageEventSchema.extend({ seq: z.number().int(), at: IsoDateTimeSchema });
+export type BridgeEvent = z.output<typeof BridgeEventSchema>;
+
+/** The bridge card's line to the agent. */
+export const BridgeMessageFormSchema = z.object({ text: z.string().trim().min(1, { error: "Write something first" }).max(1000) });
+export type BridgeMessageForm = z.input<typeof BridgeMessageFormSchema>;

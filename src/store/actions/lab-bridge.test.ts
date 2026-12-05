@@ -1,0 +1,249 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { $lab, $labBridge, initialLabBridgeState, initialLabState } from "@/store/subjects";
+import { BRIDGE_KEY, connectBridge, disconnectBridge, resumeBridge, sayToAgent, setLabBridgeDeps, waitsForBrowser } from "@/store/actions/lab-bridge";
+import { setLabRunDeps } from "@/store/actions/lab-run";
+import { labBridgeApiClient } from "@/services/client/lab-bridge-api-client";
+import { labMapsApiClient, networksApiClient, trainingsApiClient } from "@/services/client/tnn-api-client";
+import { ApiError } from "@/services/client/base-api-client";
+import { TrainingConfigSchema, type PublicNetwork, type PublicTraining } from "@/schemas/entities/tnn";
+import type { CommandAnswer, DeliveredCommand, PageEvent, PublicLabBridge } from "@/schemas/entities/lab-bridge";
+import type { NextCommandsResponse } from "@/schemas/api/lab-bridge";
+import type { WorkerLike } from "@/lib/armata/lab/pool";
+import type { FromWorker, ToWorker } from "@/lib/armata/lab/protocol";
+import type { EpisodeResult } from "@/lib/armata/sim/episode";
+import { INPUT_VERSION } from "@/lib/armata/tnn/features";
+
+const B = "55555555-5555-4555-8555-555555555555";
+const N = "66666666-6666-4666-8666-666666666666";
+const T = "77777777-7777-4777-8777-777777777777";
+
+const bridge = (agent: string | null): PublicLabBridge => ({
+  id: B,
+  agent,
+  claimedAt: agent ? "2026-12-05T10:00:00.000Z" : null,
+  codeExpiresAt: agent ? null : "2026-12-05T10:10:00.000Z",
+  closed: false,
+  createdAt: "2026-12-05T10:00:00.000Z",
+});
+
+const won = { ticks: 4000, timeS: 133, finished: true, result: "won", scores: { us: 40, them: 0 }, held: { us: 3, them: 0 }, own: 9, enemies: 0, decisions: 7, refused: 0, ms: 5400 } as EpisodeResult;
+
+function fakeWorkers() {
+  const spawn = (): WorkerLike => {
+    const worker: WorkerLike = {
+      onmessage: null,
+      onerror: null,
+      postMessage(message: ToWorker) {
+        const answer: FromWorker | null =
+          message.type === "init" ? { type: "ready", ms: 3 } : message.type === "game" ? { type: "result", id: message.id, result: won } : null;
+        if (answer) queueMicrotask(() => worker.onmessage?.({ data: answer } as MessageEvent<FromWorker>));
+      },
+      terminate() {},
+    };
+    return worker;
+  };
+  return spawn;
+}
+
+function fakeStorage(initial: Record<string, string> = {}) {
+  const items = new Map(Object.entries(initial));
+  return {
+    items,
+    storage: { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => void items.set(key, value), removeItem: (key: string) => void items.delete(key) },
+  };
+}
+
+/** The server's side of the looks: each `deliver` answers the tab's next look. */
+function fakeServer() {
+  const looks: ((response: NextCommandsResponse | Error) => void)[] = [];
+  const backlog: (NextCommandsResponse | Error)[] = [];
+  const answers: CommandAnswer[] = [];
+  const events: PageEvent[] = [];
+  vi.spyOn(labBridgeApiClient, "next").mockImplementation(
+    () =>
+      new Promise((resolve, reject) => {
+        const settle = (response: NextCommandsResponse | Error) => (response instanceof Error ? reject(response) : resolve(response));
+        const ready = backlog.shift();
+        if (ready) settle(ready);
+        else looks.push(settle);
+      }),
+  );
+  vi.spyOn(labBridgeApiClient, "answer").mockImplementation(async (_id, answer) => {
+    answers.push(answer as CommandAnswer);
+    return { ok: true };
+  });
+  vi.spyOn(labBridgeApiClient, "event").mockImplementation(async (_id, event) => {
+    events.push(event as PageEvent);
+    return { ok: true };
+  });
+  let nextId = 1;
+  const deliver = (agent: string | null, commands: Omit<DeliveredCommand, "id" | "at">[] = []) => {
+    const response = { bridge: bridge(agent), commands: commands.map((command) => ({ ...command, id: nextId++, at: "2026-12-05T10:00:00.000Z" })) };
+    const look = looks.shift();
+    if (look) look(response);
+    else backlog.push(response);
+  };
+  const fail = (error: Error) => {
+    const look = looks.shift();
+    if (look) look(error);
+    else backlog.push(error);
+  };
+  return { answers, events, deliver, fail };
+}
+
+const network: PublicNetwork = {
+  id: N,
+  name: "Scout gen 3",
+  hidden: 0,
+  inputVersion: INPUT_VERSION,
+  weights: [0.1],
+  trainingId: null,
+  generation: 3,
+  exam: null,
+  createdAt: "2026-12-05T09:00:00.000Z",
+};
+
+const queued: PublicTraining = {
+  id: T,
+  name: "Wide",
+  status: "queued",
+  runner: "browser",
+  leaseUntil: null,
+  config: TrainingConfigSchema.parse({ hidden: 0, pop: 2, maps: 1, generations: 1, mapPool: ["1"], examMaps: ["9"] }),
+  fromNetworkId: null,
+  generation: 0,
+  best: null,
+  history: [],
+  progress: null,
+  error: null,
+  networkIds: [],
+  createdAt: "2026-12-05T09:30:00.000Z",
+  startedAt: null,
+  finishedAt: null,
+  updatedAt: "2026-12-05T09:30:00.000Z",
+};
+
+describe("lab-bridge actions (this tab, worked in by an agent)", () => {
+  let store: ReturnType<typeof fakeStorage>;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    $lab.next(initialLabState());
+    $labBridge.next(initialLabBridgeState());
+    store = fakeStorage();
+    setLabBridgeDeps({ storage: () => store.storage, sleep: async () => {}, browser: () => ({ userAgent: "Mac M5", visible: true, page: "/lab" }) });
+    setLabRunDeps({ spawn: fakeWorkers(), cores: () => 10, storage: () => null, findEngine: async () => ({ glue: "g", wasm: "w/e.wasm" }) });
+    vi.spyOn(labMapsApiClient, "map").mockImplementation(async (seed) => ({
+      map: { key: `seed-${seed}-small-mixed`, side: "blue", player: "blue-1", scenario: "{}", replay: "{}", tick: 0, briefing: {} },
+    }));
+    vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [] });
+  });
+  afterEach(() => {
+    setLabBridgeDeps(null);
+    setLabRunDeps(null);
+  });
+
+  it("shows a code, is paired once claimed, logs the server's commands and answers its own", async () => {
+    const server = fakeServer();
+    vi.spyOn(labBridgeApiClient, "create").mockResolvedValue({ bridge: bridge(null), code: "K7QF-2M9X" });
+    await connectBridge();
+    expect($labBridge.getValue()).toMatchObject({ phase: "waiting", code: "K7QF-2M9X", id: B });
+    expect(store.items.get(BRIDGE_KEY)).toBe(B);
+
+    server.deliver("Claude", [
+      { command: { type: "trainings" }, notice: "Looked at the trainings" },
+      { command: { type: "state" }, notice: null },
+      { command: { type: "cores", count: 3 }, notice: null },
+      { command: { type: "leave" }, notice: null },
+    ]);
+    await vi.waitFor(() => expect(server.answers).toHaveLength(3));
+    expect($labBridge.getValue()).toMatchObject({ phase: "paired", agent: "Claude", code: null });
+    expect(server.answers[0]).toMatchObject({ ok: true, data: { browser: { userAgent: "Mac M5" }, training: null } });
+    expect(server.answers[1]).toMatchObject({ ok: true, data: { coresToUse: 3 } });
+    expect(server.answers[2]).toMatchObject({ ok: false, error: "This tab isn't playing a training" });
+    expect($labBridge.getValue().log.map((line) => [line.who, line.text])).toEqual([
+      ["tab", "Code K7QF-2M9X: give it to the agent (it works once, for 10 minutes)"],
+      ["agent", "Looked at the trainings"],
+      ["agent", "Read this tab's state"],
+      ["agent", "Set Cores to use to 3"],
+      ["agent", "Leave the training this tab plays"],
+      ["tab", "Couldn't: This tab isn't playing a training"],
+    ]);
+
+    expect(await sayToAgent("  Try hard maps  ")).toBe(true);
+    expect(server.events.at(-1)).toEqual({ kind: "message", text: "Try hard maps" });
+  });
+
+  it("tests a network: answers at once, then sends the result as an event", async () => {
+    const server = fakeServer();
+    vi.spyOn(labBridgeApiClient, "create").mockResolvedValue({ bridge: bridge(null), code: "K7QF-2M9X" });
+    vi.spyOn(networksApiClient, "list").mockResolvedValue({ networks: [network] });
+    await connectBridge();
+    server.deliver("Claude", [{ command: { type: "exam", networkId: N, maps: ["101", "102"], difficulty: "hard" }, notice: null }]);
+
+    await vi.waitFor(() => expect(server.events.some((event) => event.kind === "exam")).toBe(true));
+    expect(server.answers[0]).toMatchObject({ ok: true, data: { network: "Scout gen 3", games: 2, difficulty: "hard", maxS: 1860 } });
+    expect(server.events.find((event) => event.kind === "exam")).toMatchObject({
+      text: "“Scout gen 3”: 2 won, 0 lost of 2, lead 40, fitness 4.9",
+      data: { networkId: N, exam: { games: 2, wins: 2 }, games: [{ seed: "101", result: "won" }, { seed: "102", result: "won" }] },
+    });
+    expect($labBridge.getValue().exam).toBeNull();
+
+    // an unknown network: refused, said why
+    server.deliver("Claude", [{ command: { type: "exam", networkId: T, maps: ["101"] }, notice: null }]);
+    await vi.waitFor(() => expect(server.answers).toHaveLength(2));
+    expect(server.answers[1]).toMatchObject({ ok: false, error: "No kept network has that id" });
+  });
+
+  it("plays the trainings waiting for a browser while paired, and tells the agent", async () => {
+    const server = fakeServer();
+    vi.spyOn(labBridgeApiClient, "create").mockResolvedValue({ bridge: bridge(null), code: "K7QF-2M9X" });
+    vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [queued] });
+    const claim = vi.spyOn(trainingsApiClient, "claim").mockRejectedValue(new ApiError("Another browser tab is training it", 409, "conflict"));
+    await connectBridge();
+    // not before it is paired
+    expect(claim).not.toHaveBeenCalled();
+    server.deliver("Claude");
+    await vi.waitFor(() => expect(server.events.filter((event) => event.kind === "training")).toHaveLength(2));
+    expect(claim).toHaveBeenCalledWith(T);
+    expect(server.events.filter((event) => event.kind === "training").map((event) => event.text)).toEqual([
+      "Started “Wide”",
+      "“Wide”: Another browser tab is training it",
+    ]);
+    // a training that failed here isn't taken again at once
+    server.deliver("Claude");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(claim).toHaveBeenCalledTimes(1);
+  });
+
+  it("carries a pairing on after a reload, and ends when the server says it was ended", async () => {
+    const server = fakeServer();
+    store = fakeStorage({ [BRIDGE_KEY]: B });
+    vi.spyOn(labBridgeApiClient, "status").mockResolvedValue({ bridge: bridge("Claude") });
+    await resumeBridge();
+    expect($labBridge.getValue()).toMatchObject({ phase: "paired", agent: "Claude", code: null });
+
+    server.fail(new ApiError("The pairing was ended: connect again", 404, "not_found"));
+    await vi.waitFor(() => expect($labBridge.getValue().phase).toBe("off"));
+    expect($labBridge.getValue().error).toBe("The pairing was ended");
+    expect(store.items.has(BRIDGE_KEY)).toBe(false);
+  });
+
+  it("disconnects: the server closes the pairing, the tab forgets it", async () => {
+    fakeServer();
+    vi.spyOn(labBridgeApiClient, "create").mockResolvedValue({ bridge: bridge(null), code: "K7QF-2M9X" });
+    const close = vi.spyOn(labBridgeApiClient, "close").mockResolvedValue({ ok: true });
+    await connectBridge();
+    await disconnectBridge();
+    expect(close).toHaveBeenCalledWith(B);
+    expect($labBridge.getValue()).toMatchObject({ phase: "off", id: null });
+    expect(store.items.has(BRIDGE_KEY)).toBe(false);
+  });
+
+  it("knows a training waiting for a browser", () => {
+    expect(waitsForBrowser(queued)).toBe(true);
+    expect(waitsForBrowser({ ...queued, runner: "server" })).toBe(false);
+    expect(waitsForBrowser({ ...queued, status: "running", leaseUntil: "2026-12-05T10:00:00.000Z" }, Date.parse("2026-12-05T09:59:00.000Z"))).toBe(false);
+    expect(waitsForBrowser({ ...queued, status: "running", leaseUntil: "2026-12-05T10:00:00.000Z" }, Date.parse("2026-12-05T10:01:00.000Z"))).toBe(true);
+  });
+});

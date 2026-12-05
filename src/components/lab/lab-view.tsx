@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { TrainingChart } from "@/components/lab/training-chart";
 import { NetworkDrawing } from "@/components/lab/network-drawing";
 import { WatchCard } from "@/components/lab/watch-card";
+import { BridgeCard } from "@/components/lab/bridge-card";
 import { DIFFICULTY_TEXT } from "@/components/lab/difficulty";
 import { CoreList } from "@/components/lab/core-list";
 import { CreateTrainingRequestSchema } from "@/schemas/api/tnn";
@@ -173,6 +174,9 @@ export function LabView() {
           </Card>
           <div className="order-4">
             <NewTrainingForm />
+          </div>
+          <div className="order-5">
+            <BridgeCard />
           </div>
         </div>
 

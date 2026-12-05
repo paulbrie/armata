@@ -1,0 +1,348 @@
+import { $lab, $labBridge } from "@/store/subjects";
+import {
+  handleBridgeConnecting,
+  handleBridgeExam,
+  handleBridgeExamGame,
+  handleBridgeLog,
+  handleBridgeOff,
+  handleBridgeOnline,
+  handleBridgeOpened,
+  handleBridgeStatus,
+} from "@/store/handlers/lab-bridge";
+import { labErrorMessage } from "@/store/handlers/lab";
+import { examHere, labBusy, leaveTraining, setCoresToUse, trainHere } from "@/store/actions/lab-run";
+import { labBridgeApiClient } from "@/services/client/lab-bridge-api-client";
+import { networksApiClient, trainingsApiClient } from "@/services/client/tnn-api-client";
+import { ApiError } from "@/services/client/base-api-client";
+import { INPUT_VERSION } from "@/lib/armata/tnn/features";
+import { NEW_TRAINING_DIFFICULTY, WHOLE_GAME_S, type PublicTraining } from "@/schemas/entities/tnn";
+import type { DeliveredCommand, ExamCommand, PageCommand } from "@/schemas/entities/lab-bridge";
+
+/**
+ * This /lab tab's side of the bridge (#415, knowledge/tnn.md "The bridge"): it makes a pairing and shows its code,
+ * then looks for its agent's commands (a long poll, one after another), does them and answers; the server's own
+ * commands (the agent queued a training, kept a network...) arrive as lines for the log. While paired and idle it
+ * plays the trainings waiting for a browser, oldest first, one after another: that is how the agent's queued
+ * trainings run on this computer. Module state, as lab-run: it goes on while the person moves between the app's pages.
+ */
+
+/** Where this tab remembers its pairing (sessionStorage: a reload keeps it, another tab doesn't share it). */
+export const BRIDGE_KEY = "armata_lab_bridge";
+/** A look waits this long for a command (the server's most). */
+export const LOOK_S = 25;
+
+type BridgeStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+export interface LabBridgeDeps {
+  storage: () => BridgeStorage | null;
+  sleep: (ms: number) => Promise<void>;
+  /** what the agent may read of this browser (its maker and model: "an M5") */
+  browser: () => { userAgent: string; visible: boolean; page: string };
+}
+
+const browserDeps: LabBridgeDeps = {
+  storage: () => {
+    try {
+      return typeof sessionStorage === "undefined" ? null : sessionStorage;
+    } catch {
+      return null;
+    }
+  },
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  browser: () => ({
+    userAgent: typeof navigator === "undefined" ? "" : navigator.userAgent,
+    visible: typeof document === "undefined" ? true : document.visibilityState === "visible",
+    page: typeof location === "undefined" ? "" : location.pathname,
+  }),
+};
+
+let deps: LabBridgeDeps = browserDeps;
+/** The loop under way (one per tab); `stopped` ends it after its look. */
+let loop: { id: string; stopped: boolean } | null = null;
+let autoplaying = false;
+/** Trainings that failed here, not taken again before then (a broken one would otherwise be retried at once). */
+const skipUntil = new Map<string, number>();
+/** How long a training that failed here waits before this tab tries it again. */
+export const RETRY_FAILED_MS = 5 * 60 * 1000;
+
+/** Tests: fake storage and sleep. */
+export function setLabBridgeDeps(next: Partial<LabBridgeDeps> | null): void {
+  deps = next ? { ...browserDeps, ...next } : browserDeps;
+  if (loop) loop.stopped = true;
+  loop = null;
+  autoplaying = false;
+  skipUntil.clear();
+}
+
+const remember = (id: string | null) => {
+  try {
+    if (id) deps.storage()?.setItem(BRIDGE_KEY, id);
+    else deps.storage()?.removeItem(BRIDGE_KEY);
+  } catch {
+    // storage blocked: the pairing lasts as long as the page
+  }
+};
+
+const reason = (error: unknown) => (error instanceof ApiError || !(error instanceof Error) ? labErrorMessage(error) : error.message);
+
+/** Connect: a new pairing, its code shown for the person to give the agent. */
+export async function connectBridge(): Promise<void> {
+  if (loop) return;
+  handleBridgeConnecting();
+  try {
+    const { bridge, code } = await labBridgeApiClient.create();
+    remember(bridge.id);
+    handleBridgeOpened(bridge, code);
+    handleBridgeLog({ who: "tab", text: `Code ${code}: give it to the agent (it works once, for 10 minutes)` });
+    startLoop(bridge.id);
+  } catch (error) {
+    handleBridgeOff(reason(error));
+  }
+}
+
+/** On /lab: carries on the pairing this tab had before a reload (or goes on looking, if it never stopped). */
+export async function resumeBridge(): Promise<void> {
+  if (loop) return;
+  let id: string | null = null;
+  try {
+    id = deps.storage()?.getItem(BRIDGE_KEY) ?? null;
+  } catch {
+    id = null;
+  }
+  if (!id) return;
+  try {
+    const { bridge } = await labBridgeApiClient.status(id);
+    handleBridgeOpened(bridge, null);
+    startLoop(bridge.id);
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 404 || error.status === 401)) remember(null);
+    else handleBridgeOff(reason(error));
+  }
+}
+
+/** Disconnect: the agent's token stops working at once; what the tab plays goes on (the person can leave it). */
+export async function disconnectBridge(): Promise<void> {
+  const id = $labBridge.getValue().id ?? loop?.id ?? null;
+  if (loop) loop.stopped = true;
+  loop = null;
+  remember(null);
+  handleBridgeOff();
+  if (id) await labBridgeApiClient.close(id).catch(() => {});
+  handleBridgeLog({ who: "tab", text: "Disconnected" });
+}
+
+/** A line from the person to the agent (it reads them as events). */
+export async function sayToAgent(text: string): Promise<boolean> {
+  const id = $labBridge.getValue().id;
+  const line = text.trim();
+  if (!id || !line) return false;
+  try {
+    await labBridgeApiClient.event(id, { kind: "message", text: line.slice(0, 1000) });
+    handleBridgeLog({ who: "you", text: line });
+    return true;
+  } catch (error) {
+    handleBridgeLog({ who: "tab", text: `Not sent: ${reason(error)}`, failed: true });
+    return false;
+  }
+}
+
+function startLoop(id: string): void {
+  const mine = { id, stopped: false };
+  loop = mine;
+  void runLoop(mine);
+}
+
+async function runLoop(mine: { id: string; stopped: boolean }): Promise<void> {
+  let failures = 0;
+  void autoplay(mine);
+  while (!mine.stopped) {
+    try {
+      const { bridge, commands } = await labBridgeApiClient.next(mine.id, LOOK_S);
+      if (mine.stopped) return;
+      failures = 0;
+      handleBridgeStatus(bridge);
+      for (const delivered of commands) await perform(mine.id, delivered);
+      void autoplay(mine);
+    } catch (error) {
+      if (mine.stopped) return;
+      if (error instanceof ApiError && (error.status === 404 || error.status === 401)) {
+        // ended (disconnected in another tab, or the person signed out): nothing more to look for
+        mine.stopped = true;
+        if (loop === mine) loop = null;
+        remember(null);
+        handleBridgeOff(error.status === 404 ? "The pairing was ended" : "Signed out: the bridge is off");
+        return;
+      }
+      failures += 1;
+      handleBridgeOnline(false);
+      await deps.sleep(Math.min(30_000, 1000 * 2 ** Math.min(failures, 5)));
+    }
+  }
+}
+
+// --- the agent's commands -------------------------------------------------------------------------------
+
+function describe(command: PageCommand): string {
+  switch (command.type) {
+    case "state":
+      return "Read this tab's state";
+    case "cores":
+      return `Set Cores to use to ${command.count}`;
+    case "exam":
+      return `Test a network on map${command.maps.length > 1 ? "s" : ""} ${command.maps.join(", ")}${command.difficulty ? ` (${command.difficulty})` : ""}`;
+    case "leave":
+      return "Leave the training this tab plays";
+    case "say":
+      return command.text;
+  }
+}
+
+async function perform(id: string, delivered: DeliveredCommand): Promise<void> {
+  if (delivered.notice !== null) {
+    handleBridgeLog({ who: "agent", text: delivered.notice });
+    return;
+  }
+  const command = delivered.command as PageCommand;
+  handleBridgeLog({ who: "agent", text: describe(command) });
+  try {
+    const data = await execute(id, delivered.id, command);
+    await labBridgeApiClient.answer(id, { id: delivered.id, ok: true, data });
+  } catch (error) {
+    const message = reason(error);
+    handleBridgeLog({ who: "tab", text: `Couldn't: ${message}`, failed: true });
+    await labBridgeApiClient.answer(id, { id: delivered.id, ok: false, error: message.slice(0, 1000) }).catch(() => {});
+  }
+}
+
+/** What the agent reads of this tab. */
+export function bridgeState() {
+  const lab = $lab.getValue();
+  const busy = labBusy();
+  const run = lab.run && lab.run.phase !== "ended" ? lab.run : null;
+  const training = run ? lab.trainings.find((item) => item.id === run.trainingId) : null;
+  return {
+    browser: deps.browser(),
+    cores: lab.cores,
+    coresToUse: lab.coresToUse,
+    training: run
+      ? {
+          id: run.trainingId,
+          name: training?.name ?? null,
+          phase: run.phase,
+          workers: run.workers,
+          gamesPlayedHere: run.games,
+          lastGameS: run.lastGameS,
+          generation: training?.generation ?? null,
+          progress: training?.progress ?? null,
+        }
+      : null,
+    lastRun: lab.run?.phase === "ended" ? { id: lab.run.trainingId, message: lab.run.message, failed: lab.run.failed } : null,
+    exam: busy.exam ? $labBridge.getValue().exam : null,
+  };
+}
+
+async function execute(id: string, commandId: number, command: PageCommand): Promise<unknown> {
+  switch (command.type) {
+    case "state":
+      return bridgeState();
+    case "cores":
+      setCoresToUse(command.count);
+      return { cores: $lab.getValue().cores, coresToUse: $lab.getValue().coresToUse };
+    case "leave": {
+      const training = labBusy().training;
+      if (!training) throw new Error("This tab isn't playing a training");
+      leaveTraining();
+      return { left: training };
+    }
+    case "say":
+      return { shown: true };
+    case "exam":
+      return startExam(id, commandId, command);
+  }
+}
+
+/** Starts the test and answers at once; its result goes to the agent as an `exam` event. */
+async function startExam(id: string, examId: number, command: ExamCommand) {
+  const busy = labBusy();
+  if (busy.training) throw new Error("This tab is playing a training: leave it first (or wait for it to end)");
+  if (busy.exam) throw new Error("A test is under way in this tab already");
+  const { networks } = await networksApiClient.list();
+  const network = networks.find((item) => item.id === command.networkId);
+  if (!network) throw new Error("No kept network has that id");
+  if (network.inputVersion !== INPUT_VERSION) throw new Error("That network was trained on other inputs: it can't play any more");
+  const settings = {
+    difficulty: command.difficulty ?? NEW_TRAINING_DIFFICULTY,
+    decideEveryS: command.decideEveryS ?? 20,
+    maxS: command.maxS ?? WHOLE_GAME_S,
+  };
+  handleBridgeExam({ network: network.name, played: 0, games: command.maps.length });
+  handleBridgeLog({ who: "tab", text: `Testing “${network.name}” on ${command.maps.length} map${command.maps.length > 1 ? "s" : ""} against ${settings.difficulty}` });
+  const running = examHere({
+    weights: network.weights,
+    hidden: network.hidden,
+    maps: command.maps,
+    ...settings,
+    onGame: () => handleBridgeExamGame(),
+  });
+  void running.then(
+    async ({ exam, games }) => {
+      const text = `“${network.name}”: ${exam.wins} won, ${exam.losses} lost of ${exam.games}, lead ${exam.lead}, fitness ${exam.fitness}`;
+      handleBridgeExam(null);
+      handleBridgeLog({ who: "tab", text: `Test over: ${text}` });
+      await labBridgeApiClient
+        .event(id, { kind: "exam", text, data: { examId, networkId: network.id, network: network.name, maps: command.maps, ...settings, exam, games } })
+        .catch(() => {});
+      void (loop && autoplay(loop));
+    },
+    async (error: unknown) => {
+      const message = reason(error);
+      handleBridgeExam(null);
+      handleBridgeLog({ who: "tab", text: `Test failed: ${message}`, failed: true });
+      await labBridgeApiClient.event(id, { kind: "exam", text: `Test failed: ${message}`, data: { examId, error: message } }).catch(() => {});
+    },
+  );
+  return { examId, network: network.name, games: command.maps.length, ...settings };
+}
+
+// --- playing the queued trainings ----------------------------------------------------------------------
+
+/** A browser training no tab plays: queued, or its tab gone (its lease ran out). */
+export const waitsForBrowser = (training: PublicTraining, now = Date.now()) =>
+  training.runner === "browser" &&
+  (training.status === "queued" || (training.status === "running" && (!training.leaseUntil || Date.parse(training.leaseUntil) <= now)));
+
+/** While paired and idle: plays the oldest training waiting for a browser, then looks for the next. */
+async function autoplay(mine: { id: string; stopped: boolean }): Promise<void> {
+  if (autoplaying || mine.stopped || $labBridge.getValue().phase !== "paired") return;
+  const busy = labBusy();
+  if (busy.training || busy.exam) return;
+  autoplaying = true;
+  let next: PublicTraining | undefined;
+  try {
+    const { trainings } = await trainingsApiClient.list();
+    const now = Date.now();
+    next = trainings
+      .filter((training) => waitsForBrowser(training, now) && (skipUntil.get(training.id) ?? 0) <= now)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+  } catch {
+    next = undefined; // the next look tries again
+  } finally {
+    autoplaying = false;
+  }
+  if (!next || mine.stopped || labBusy().training || labBusy().exam) return;
+  const training = next;
+  handleBridgeLog({ who: "tab", text: `Playing “${training.name}” here` });
+  await labBridgeApiClient.event(mine.id, { kind: "training", text: `Started “${training.name}”`, data: { id: training.id, state: "started" } }).catch(() => {});
+  await trainHere(training.id);
+  const run = $lab.getValue().run;
+  const ended = run?.trainingId === training.id && run.phase === "ended" ? run : null;
+  const text = `“${training.name}”: ${ended?.message ?? "ended"}`;
+  handleBridgeLog({ who: "tab", text, failed: Boolean(ended?.failed) });
+  if (ended?.failed) skipUntil.set(training.id, Date.now() + RETRY_FAILED_MS);
+  if (!mine.stopped) {
+    await labBridgeApiClient
+      .event(mine.id, { kind: "training", text, data: { id: training.id, state: "ended", message: ended?.message ?? null, failed: Boolean(ended?.failed) } })
+      .catch(() => {});
+    void autoplay(mine);
+  }
+}

@@ -154,3 +154,30 @@ export interface WatchState {
   frameEveryS: number;
   result: EpisodeResult | null;
 }
+
+/** A line of the bridge's log on /lab: what the agent did in this tab (or asked of it), what the tab did, what the person wrote. */
+export interface LabBridgeLogLine {
+  id: number;
+  at: string;
+  who: "agent" | "tab" | "you";
+  text: string;
+  failed: boolean;
+}
+
+/** /lab's bridge (#415): this tab paired with an agent, which runs trainings and tests on this computer. */
+export interface LabBridgeState {
+  /** off; making a pairing; its code shown, waiting for an agent; paired (an agent claimed it) */
+  phase: "off" | "connecting" | "waiting" | "paired";
+  id: string | null;
+  /** the code to give the agent (shown once: after a reload, a new one is needed) */
+  code: string | null;
+  codeExpiresAt: string | null;
+  agent: string | null;
+  /** the tab reaches the server (false: it is retrying) */
+  online: boolean;
+  /** newest last, the last 100 */
+  log: LabBridgeLogLine[];
+  error: string | null;
+  /** the test under way in this tab: the network, games played of all */
+  exam: { network: string; played: number; games: number } | null;
+}
