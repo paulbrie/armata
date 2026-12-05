@@ -28,9 +28,10 @@ export class LabBridgeApiClient extends BaseApiClient {
     return this.get(`/${encodeURIComponent(id)}`, BridgeResponseSchema);
   }
 
-  /** Waits up to `wait` seconds for a command (the pairing's state comes with them). */
-  next(id: string, wait: number): Promise<NextCommandsResponse> {
-    return this.get(`/${encodeURIComponent(id)}/next?wait=${wait}`, NextCommandsResponseSchema);
+  /** Waits up to `wait` seconds for a command (the pairing's state comes with them); `tab`: this page load. */
+  next(id: string, wait: number, tab?: string): Promise<NextCommandsResponse> {
+    const query = `wait=${wait}${tab ? `&tab=${encodeURIComponent(tab)}` : ""}`;
+    return this.get(`/${encodeURIComponent(id)}/next?${query}`, NextCommandsResponseSchema);
   }
 
   answer(id: string, answer: CommandAnswerRequest): Promise<BridgeOkResponse> {

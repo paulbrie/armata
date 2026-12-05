@@ -242,6 +242,42 @@ describe("lab-bridge actions (this tab, worked in by an agent)", () => {
     expect(store.items.has(BRIDGE_KEY)).toBe(false);
   });
 
+  it("resumes once when the card and the floating window both ask at once: one loop, one look at a time", async () => {
+    fakeServer();
+    store = fakeStorage({ [BRIDGE_KEY]: B });
+    vi.spyOn(labBridgeApiClient, "status").mockResolvedValue({ bridge: bridge("Claude") });
+    await Promise.all([resumeBridge(), resumeBridge()]);
+    await vi.waitFor(() => expect(labBridgeApiClient.next).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(labBridgeApiClient.status).toHaveBeenCalledTimes(1);
+    expect(labBridgeApiClient.next).toHaveBeenCalledTimes(1);
+  });
+
+  it("looks less often when its looks keep ending at once with nothing (another tab on the pairing)", async () => {
+    const server = fakeServer();
+    const sleeps: number[] = [];
+    setLabBridgeDeps({ storage: () => store.storage, sleep: async (ms) => void sleeps.push(ms), browser: () => ({ userAgent: "", visible: true, page: "/lab" }) });
+    store = fakeStorage({ [BRIDGE_KEY]: B });
+    vi.spyOn(labBridgeApiClient, "status").mockResolvedValue({ bridge: bridge("Claude") });
+    await resumeBridge();
+    for (let i = 0; i < 4; i++) server.deliver("Claude");
+    await vi.waitFor(() => expect(sleeps.length).toBeGreaterThanOrEqual(2));
+    expect(sleeps.every((ms) => ms === 2000)).toBe(true);
+    expect($labBridge.getValue().log.map((line) => line.text)).toContain("Another tab seems to be on this pairing too: looking less often");
+  });
+
+  it("stops when another tab took the pairing over (and forgets it, so a reload doesn't fight back)", async () => {
+    const server = fakeServer();
+    store = fakeStorage({ [BRIDGE_KEY]: B });
+    vi.spyOn(labBridgeApiClient, "status").mockResolvedValue({ bridge: bridge("Claude") });
+    await resumeBridge();
+    expect(labBridgeApiClient.next).toHaveBeenCalledWith(B, 25, expect.any(String));
+    server.fail(new ApiError("Another tab took this pairing over: the bridge works there now", 409, "conflict"));
+    await vi.waitFor(() => expect($labBridge.getValue().phase).toBe("off"));
+    expect($labBridge.getValue().error).toMatch(/Another tab took the bridge over/);
+    expect(store.items.has(BRIDGE_KEY)).toBe(false);
+  });
+
   it("disconnects: the server closes the pairing, the tab forgets it", async () => {
     fakeServer();
     vi.spyOn(labBridgeApiClient, "create").mockResolvedValue({ bridge: bridge(null), code: "K7QF-2M9X" });

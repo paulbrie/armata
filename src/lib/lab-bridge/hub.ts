@@ -34,7 +34,15 @@ interface Line {
   events: BridgeEvent[];
   seq: number;
   wakeAgents: Set<() => void>;
+  /** the tab (page load) the pairing is with: the last one to look (#416) */
+  tab: string | null;
+  /** tabs another one took over from: their looks are refused, so they stop rather than fight */
+  retired: Set<string>;
 }
+
+/** A look from a tab another one took the pairing over from (or from a tab running older code). */
+export const TAKEN_OVER = "Another tab took this pairing over: the bridge works there now";
+const OLDER_CODE = "(older code)";
 
 /** Waits up to `ms` for `arm` to be called back (or the signal to abort). */
 function waitFor(ms: number, signal: AbortSignal | undefined, arm: (wake: () => void) => () => void): Promise<void> {
@@ -62,9 +70,23 @@ export class BridgeHub {
   private line(bridgeId: string): Line {
     let line = this.lines.get(bridgeId);
     if (!line) {
-      line = { queue: [], pending: new Map(), wakePage: null, looking: 0, lastPageAt: null, events: [], seq: 0, wakeAgents: new Set() };
+      line = {
+        queue: [],
+        pending: new Map(),
+        wakePage: null,
+        looking: 0,
+        lastPageAt: null,
+        events: [],
+        seq: 0,
+        wakeAgents: new Set(),
+        tab: null,
+        retired: new Set(),
+      };
       this.lines.set(bridgeId, line);
     }
+    // a hub kept on globalThis across a dev server's reload may hold lines from before a field was added
+    line.tab ??= null;
+    line.retired ??= new Set();
     return line;
   }
 
@@ -107,16 +129,28 @@ export class BridgeHub {
     if (line.queue.length < MAX_QUEUE) this.deliver(line, command, notice);
   }
 
-  /** The tab's look: the commands queued, waiting up to `waitMs` for one (or `wake`). */
-  async take(bridgeId: string, waitMs: number, signal?: AbortSignal): Promise<DeliveredCommand[]> {
+  /**
+   * The tab's look: the commands queued, waiting up to `waitMs` for one (or `wake`). `tab`: the page load looking.
+   * One tab has the pairing: a new tab takes it over (the old one's open look ends, its next is refused), so two
+   * tabs on one pairing (a link opened in a new tab copies sessionStorage) don't end each other's looks forever.
+   */
+  async take(bridgeId: string, waitMs: number, signal?: AbortSignal, tab: string | null = null): Promise<DeliveredCommand[]> {
     const line = this.line(bridgeId);
+    const looker = tab ?? OLDER_CODE;
+    // refused: a tab taken over from, or a tab of older code (no id) once a tab with one has the pairing
+    if (line.retired.has(looker) || (tab === null && line.tab !== null && line.tab !== OLDER_CODE)) throw new ConflictError(TAKEN_OVER);
+    if (line.tab !== looker) {
+      if (line.tab) line.retired.add(line.tab);
+      line.tab = looker;
+      line.wakePage?.();
+    }
     line.lastPageAt = this.now();
     if (line.queue.length === 0 && waitMs > 0) {
       line.looking += 1;
       try {
         await waitFor(Math.min(waitMs, MAX_WAIT_MS), signal, (wake) => {
           const previous = line.wakePage;
-          // a second look (another of the person's tabs on the same pairing) ends the first
+          // a second look from the same tab (a reload's) ends the first
           previous?.();
           line.wakePage = wake;
           return () => {
@@ -186,5 +220,9 @@ export class BridgeHub {
 }
 
 const holder = globalThis as typeof globalThis & { __armataBridgeHub?: BridgeHub };
+// a dev server's reload re-runs this module: the hub kept on globalThis (its pairings) takes this code's methods
+if (holder.__armataBridgeHub && Object.getPrototypeOf(holder.__armataBridgeHub) !== BridgeHub.prototype) {
+  Object.setPrototypeOf(holder.__armataBridgeHub, BridgeHub.prototype);
+}
 /** The process's one hub (kept on globalThis: the dev server reloads modules). */
 export const bridgeHub: BridgeHub = (holder.__armataBridgeHub ??= new BridgeHub());

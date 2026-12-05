@@ -47,8 +47,9 @@ test("an agent pairs with the lab tab, works in it, and is cut off by Disconnect
   await expect(log).toContainText("Hello from the e2e agent");
   await expect(log).toContainText("Looked at the trainings");
 
+  // Enter sends (on a phone the floating bridge window may sit over the card's Send button)
   await card.getByLabel("Tell the agent").fill("Hello back");
-  await card.getByRole("button", { name: "Send" }).click();
+  await card.getByLabel("Tell the agent").press("Enter");
   await expect(log).toContainText("Hello back");
   const events = await (await page.request.get("api/lab/agent/events?after=0", { headers: auth })).json();
   expect(events.events.map((event: { text: string }) => event.text)).toContain("Hello back");

@@ -71,3 +71,20 @@ describe("BridgeHub (the bridge's live commands and events)", () => {
     expect(hub.listening(B)).toBe(false);
   });
 });
+
+describe("BridgeHub: one tab has a pairing", () => {
+  it("lets a new tab take the pairing over; the old tab's looks are refused, so the two don't end each other's looks", async () => {
+    const hub = new BridgeHub();
+    const first = hub.take(B, 20_000, undefined, "tab-aaaaaaaa");
+    const second = hub.take(B, 20_000, undefined, "tab-bbbbbbbb");
+    // the first tab's open look ends at once (empty); its next is refused
+    expect(await first).toEqual([]);
+    await expect(hub.take(B, 0, undefined, "tab-aaaaaaaa")).rejects.toThrow(/Another tab took this pairing over/);
+    // older code (no tab id) is refused too once a tab has the pairing
+    await expect(hub.take(B, 0)).rejects.toBeInstanceOf(ConflictError);
+    hub.wake(B);
+    expect(await second).toEqual([]);
+    // the owner goes on looking
+    expect(await hub.take(B, 0, undefined, "tab-bbbbbbbb")).toEqual([]);
+  });
+});

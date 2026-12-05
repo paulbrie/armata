@@ -31,6 +31,9 @@ import type { DeliveredCommand, ExamCommand, PageCommand } from "@/schemas/entit
 export const BRIDGE_KEY = "armata_lab_bridge";
 /** A look waits this long for a command (the server's most). */
 export const LOOK_S = 25;
+/** This page load (a tab): one tab has a pairing, the last to look (another tab copied sessionStorage, #416). */
+export const TAB_ID = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `tab-${Date.now()}-${Math.round(Math.random() * 1e9)}`;
+
 /** Where this browser remembers the floating window's place and fold (localStorage: every tab, every visit). */
 export const WINDOW_KEY = "armata_bridge_window";
 
@@ -71,6 +74,8 @@ const browserDeps: LabBridgeDeps = {
 let deps: LabBridgeDeps = browserDeps;
 /** The loop under way (one per tab); `stopped` ends it after its look. */
 let loop: { id: string; stopped: boolean } | null = null;
+/** A resume under way: the Bridge card and the floating window both resume on mount (one loop, not two). */
+let resuming: Promise<void> | null = null;
 let autoplaying = false;
 /** Trainings that failed here, not taken again before then (a broken one would otherwise be retried at once). */
 const skipUntil = new Map<string, number>();
@@ -82,6 +87,7 @@ export function setLabBridgeDeps(next: Partial<LabBridgeDeps> | null): void {
   deps = next ? { ...browserDeps, ...next } : browserDeps;
   if (loop) loop.stopped = true;
   loop = null;
+  resuming = null;
   autoplaying = false;
   skipUntil.clear();
 }
@@ -133,7 +139,7 @@ export function foldBridgeWindow(collapsed: boolean): void {
 
 /** Connect: a new pairing, its code shown for the person to give the agent. */
 export async function connectBridge(): Promise<void> {
-  if (loop) return;
+  if (loop || resuming) return;
   handleBridgeConnecting();
   try {
     const { bridge, code } = await labBridgeApiClient.create();
@@ -147,7 +153,17 @@ export async function connectBridge(): Promise<void> {
 }
 
 /** On /lab: carries on the pairing this tab had before a reload (or goes on looking, if it never stopped). */
-export async function resumeBridge(): Promise<void> {
+export function resumeBridge(): Promise<void> {
+  if (loop) return Promise.resolve();
+  // two callers at once (the card and the window mount together) share one resume: two loops on one pairing
+  // would end each other's looks at once, over and over (#416: the server's rate limit stopped them)
+  resuming ??= resumeOnce().finally(() => {
+    resuming = null;
+  });
+  return resuming;
+}
+
+async function resumeOnce(): Promise<void> {
   if (loop) return;
   let id: string | null = null;
   try {
@@ -194,18 +210,32 @@ export async function sayToAgent(text: string): Promise<boolean> {
 }
 
 function startLoop(id: string): void {
+  if (loop) loop.stopped = true; // one loop a tab, always
   const mine = { id, stopped: false };
   loop = mine;
   void runLoop(mine);
 }
 
+/** Looks that come back empty this fast, this many times in a row, mean another looker on the pairing: slow down. */
+const QUICK_LOOK_MS = 1000;
+const QUICK_LOOKS = 3;
+const QUICK_PAUSE_MS = 2000;
+
 async function runLoop(mine: { id: string; stopped: boolean }): Promise<void> {
   let failures = 0;
+  let quick = 0;
   void autoplay(mine);
   while (!mine.stopped) {
     try {
-      const { bridge, commands } = await labBridgeApiClient.next(mine.id, LOOK_S);
+      const started = Date.now();
+      const { bridge, commands } = await labBridgeApiClient.next(mine.id, LOOK_S, TAB_ID);
       if (mine.stopped) return;
+      // a look the server ended at once with nothing: another tab (or loop) looks too; don't race it
+      quick = commands.length === 0 && Date.now() - started < QUICK_LOOK_MS ? quick + 1 : 0;
+      if (quick >= QUICK_LOOKS) {
+        if (quick === QUICK_LOOKS) handleBridgeLog({ who: "tab", text: "Another tab seems to be on this pairing too: looking less often", failed: true });
+        await deps.sleep(QUICK_PAUSE_MS);
+      }
       if (failures > 0) handleBridgeLog({ who: "tab", text: "Back in touch with the server" });
       failures = 0;
       handleBridgeStatus(bridge);
@@ -213,12 +243,14 @@ async function runLoop(mine: { id: string; stopped: boolean }): Promise<void> {
       void autoplay(mine);
     } catch (error) {
       if (mine.stopped) return;
-      if (error instanceof ApiError && (error.status === 404 || error.status === 401)) {
-        // ended (disconnected in another tab, or the person signed out): nothing more to look for
+      if (error instanceof ApiError && (error.status === 404 || error.status === 401 || error.status === 409)) {
+        // ended (disconnected, signed out) or taken over by another tab: nothing more to look for here
         mine.stopped = true;
         if (loop === mine) loop = null;
         remember(null);
-        handleBridgeOff(error.status === 404 ? "The pairing was ended" : "Signed out: the bridge is off");
+        handleBridgeOff(
+          error.status === 404 ? "The pairing was ended" : error.status === 401 ? "Signed out: the bridge is off" : "Another tab took the bridge over: it works there now",
+        );
         return;
       }
       failures += 1;
@@ -369,9 +401,13 @@ async function autoplay(mine: { id: string; stopped: boolean }): Promise<void> {
   if (busy.training || busy.exam) return;
   autoplaying = true;
   let next: PublicTraining | undefined;
+  let trainingsElsewhere = 0;
   try {
     const { trainings } = await trainingsApiClient.list();
     const now = Date.now();
+    trainingsElsewhere = trainings.filter(
+      (training) => training.runner === "browser" && training.status === "running" && training.leaseUntil && Date.parse(training.leaseUntil) > now,
+    ).length;
     next = trainings
       .filter((training) => waitsForBrowser(training, now) && (skipUntil.get(training.id) ?? 0) <= now)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
@@ -381,6 +417,8 @@ async function autoplay(mine: { id: string; stopped: boolean }): Promise<void> {
     autoplaying = false;
   }
   if (!next || mine.stopped || labBusy().training || labBusy().exam) return;
+  // one browser training at a time on this computer: not while another of the person's tabs plays one
+  if (trainingsElsewhere > 0) return;
   const training = next;
   handleBridgeLog({ who: "tab", text: `Playing “${training.name}” here` });
   await labBridgeApiClient.event(mine.id, { kind: "training", text: `Started “${training.name}”`, data: { id: training.id, state: "started" } }).catch(() => {});

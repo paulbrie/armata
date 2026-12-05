@@ -24,7 +24,11 @@ export type BridgeResponse = z.output<typeof BridgeResponseSchema>;
 export const NextCommandsResponseSchema = z.object({ bridge: PublicLabBridgeSchema, commands: z.array(DeliveredCommandSchema) });
 export type NextCommandsResponse = z.output<typeof NextCommandsResponseSchema>;
 
-export const NextCommandsQuerySchema = z.object({ wait: z.coerce.number().int().min(0).max(25).default(25) });
+export const NextCommandsQuerySchema = z.object({
+  wait: z.coerce.number().int().min(0).max(25).default(25),
+  /** the page load looking (one tab has a pairing: the last to look) */
+  tab: z.string().regex(/^[\w-]{8,64}$/).optional(),
+});
 
 export const CommandAnswerRequestSchema = CommandAnswerSchema;
 export type CommandAnswerRequest = z.input<typeof CommandAnswerRequestSchema>;
