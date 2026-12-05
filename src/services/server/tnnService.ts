@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { tnnNetworks, tnnTrainings, type TnnNetworkRow, type TnnTrainingRow } from "@/lib/db/schema";
 import { withAuditLog } from "@/lib/audit";
@@ -107,13 +107,34 @@ async function keptFrom(trainingIds: string[]): Promise<Map<string, string[]>> {
 
 // --- trainings ------------------------------------------------------------------------------------
 
+/**
+ * A browser training asked to stop whose tab then went (its lease ran out) never hears it, and would stay
+ * "stopping" for good (not resumable, not deletable): it is stopped, settled on every read (#413).
+ */
+async function settleAbandonedStops(where: SQL | undefined): Promise<void> {
+  const now = new Date();
+  await db
+    .update(tnnTrainings)
+    .set({ status: "stopped", progress: null, finishedAt: now, leaseId: null, leaseUntil: null })
+    .where(
+      and(
+        eq(tnnTrainings.status, "stopping"),
+        eq(tnnTrainings.runner, "browser"),
+        or(isNull(tnnTrainings.leaseUntil), lt(tnnTrainings.leaseUntil, now)),
+        where,
+      ),
+    );
+}
+
 export async function listTrainings(viewer: Viewer): Promise<PublicTraining[]> {
+  await settleAbandonedStops(trainingsOf(viewer));
   const rows = await db.select().from(tnnTrainings).where(trainingsOf(viewer)).orderBy(desc(tnnTrainings.createdAt));
   const kept = await keptFrom(rows.map((row) => row.id));
   return rows.map((row) => toPublicTraining(row, kept.get(row.id)));
 }
 
 async function getTrainingRow(viewer: Viewer, id: string): Promise<TnnTrainingRow> {
+  await settleAbandonedStops(and(eq(tnnTrainings.id, id), trainingsOf(viewer)));
   const [row] = await db
     .select()
     .from(tnnTrainings)
@@ -361,6 +382,7 @@ export const claimBrowserTraining = withAuditLog(
   "tnn.training.claim",
   async (viewer: Viewer, id: string): Promise<{ training: PublicTraining; run: TrainingRun }> => {
     const leaseId = randomUUID();
+    await settleAbandonedStops(and(eq(tnnTrainings.id, id), trainingsOf(viewer)));
     const row = await db.transaction(async (tx) => {
       const [current] = await tx
         .select()
@@ -371,13 +393,6 @@ export const claimBrowserTraining = withAuditLog(
       if (!current) throw new NotFoundError("Training not found");
       if (current.runner !== "browser") throw new ConflictError("This training runs on the server: resume it in the browser first");
       if (current.status === "running" && leaseHeld(current)) throw new ConflictError("Another browser tab is training it");
-      if (current.status === "stopping" && !leaseHeld(current)) {
-        await tx
-          .update(tnnTrainings)
-          .set({ status: "stopped", progress: null, finishedAt: new Date(), leaseId: null, leaseUntil: null })
-          .where(eq(tnnTrainings.id, id));
-        throw new ConflictError("The training was stopped");
-      }
       if (current.status !== "queued" && current.status !== "running") throw new ConflictError(`The training is ${current.status}: resume it first`);
       const [claimed] = await tx
         .update(tnnTrainings)

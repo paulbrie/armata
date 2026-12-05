@@ -221,5 +221,17 @@ describe("tnnService", () => {
       await tnn.recoverTrainings();
       expect(await tnn.trainingStatus(id)).toBe("running");
     });
+
+    it("stops for good when the tab asked to stop went away: it can be resumed or deleted (#413)", async () => {
+      // running in a tab (the test before), asked to stop; the tab is closed before it hears it
+      await expect(tnn.trainingAction(ana, id, { action: "stop" })).resolves.toMatchObject({ training: { status: "stopping" } });
+      const { tnnTrainings } = await import("@/lib/db/schema");
+      const { eq } = await import("drizzle-orm");
+      await db.update(tnnTrainings).set({ leaseUntil: new Date(Date.now() - 1000) }).where(eq(tnnTrainings.id, id));
+      expect((await tnn.listTrainings(ana)).find((training) => training.id === id)).toMatchObject({ status: "stopped", leaseUntil: null });
+      await expect(tnn.claimBrowserTraining(ana, id)).rejects.toThrow(/stopped: resume it first/);
+      await tnn.deleteTraining(ana, id);
+      await expect(tnn.getTraining(ana, id)).rejects.toBeInstanceOf(NotFoundError);
+    });
   });
 });
