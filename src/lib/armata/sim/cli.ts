@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { copyFile, mkdir, rename } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { BriefingSchema } from "@/schemas/armata/briefing";
@@ -77,6 +77,17 @@ export interface TickOptions {
 }
 
 const lastLine = (stdout: string) => stdout.trim().split("\n").at(-1) ?? "";
+
+/**
+ * Where a simulation build's maps are kept: `<root>/maps/build-…`, the build told apart by the binary's size and
+ * time. A state made by another build is refused (by the command line, and by the site's engine in the lab), so
+ * a simulation fetched again (`npm run armata:fetch -- --sim`, after armata.game updates) starts a fresh cache by
+ * itself instead of serving the last build's maps.
+ */
+export function mapsDirFor(root: string, bin: string): string {
+  const { size, mtimeMs } = statSync(bin);
+  return join(root, "maps", `build-${size.toString(36)}-${Math.floor(mtimeMs).toString(36)}`);
+}
 
 export class ArmataSim {
   constructor(private readonly run: SimRunner) {}

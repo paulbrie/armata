@@ -44,8 +44,9 @@ keep → tnn_networks ── /agents: commander "tnn" + network ── npm run a
   the battle, so it is part of the map's cache key (`seed-7-small-mixed-medium`; easy keeps the old names) and of
   `GET /api/lab/maps/:seed?difficulty=`. Trainings without one (before #413) parse as easy and stay so; the Lab's
   form offers medium.
-- Maps are made once per seed and cached in `TNN_DIR/maps` (default `.tnn/`, gitignored); every game copies
-  the tick-0 file into the training's folder (one file per parallel slot).
+- Maps are made once per seed and cached in `TNN_DIR/maps/build-…` (default `.tnn/`, gitignored), one folder per
+  simulation build (`mapsDirFor`: the binary's size and time), so a simulation fetched again starts a fresh cache
+  by itself; every game copies the tick-0 file into the training's folder (one file per parallel slot).
 
 ## The network
 
@@ -93,7 +94,8 @@ same networks; only the `SimBackend` differs.
 - **The maps** are still made by the documented command line, on the server (`labMapsService`, the trainer's
   `TNN_DIR/maps` cache): `GET /api/lab/maps/:seed` answers the scenario, the replay and the briefing (~7 MB).
   The engine refuses a map another build made: when the site updates, fetch the CLI again
-  (`npm run armata:fetch -- --sim`) and delete `TNN_DIR/maps`.
+  (`npm run armata:fetch -- --sim`); the maps are then remade for the new build (a folder per build). The
+  response is `no-cache`, so a reloaded tab gets the new map, not the browser's copy.
 - **The lease**: `POST /api/trainings/:id/claim` (queued, or running with no tab holding it) gives the tab a
   `lease_id`; every report (`POST /api/trainings/:id/run`: status every 2 s, start, generation, progress at most
   every 3 s, end, release) renews `lease_until` (+2 min). A closed tab lets it lapse: the training shows
@@ -126,10 +128,12 @@ draws both sides from above while it plays (`components/lab/battle-replay.tsx`).
   `frameOf` takes every unit (position, health as the situation reckons it), objective holders and scores.
 - **Cost**: a 240 s game recorded at 1 Hz takes ~8 s in headless Chrome, and a game the built-in AI won at 451 s
   took 13 s. A whole battle is up to ~1,900 frames, held in `$watch`, a plain `Subject` (not proxied).
-- **When armata.game deploys** (as at 22:57 UTC on 2026-12-04), the site's engine refuses every cached map
-  ("replay was recorded by a different simulation build"), and that breaks browser training and watching alike.
-  Fix: `npm run armata:fetch -- --sim`, move `TNN_DIR/maps` aside, run `npm run lab:build`, and restart
-  `npm run trainer` and `npm run agent`.
+- **When armata.game deploys** (22:57 UTC on 2026-12-04; 15:04 UTC on 2026-12-05), the site's engine refuses every
+  cached map ("replay was recorded by a different simulation build", or a new field it can't find, e.g. "missing
+  field `biome`"), and that breaks browser training and watching alike; the lab's error says so. Fix:
+  `npm run armata:fetch -- --sim` (the maps follow the new build by themselves), `npm run lab:build`, restart
+  `npm run trainer` and `npm run agent`, and reload the lab's tab. Check the site's build:
+  `curl -sI https://www.armata.game/developer/docs/files/armata-linux-x64` (last-modified).
 
 ## Next
 

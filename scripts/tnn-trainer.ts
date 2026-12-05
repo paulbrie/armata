@@ -11,7 +11,7 @@
 import { join, resolve } from "node:path";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
-import { ArmataSim, CliBackend } from "@/lib/armata/sim/cli";
+import { ArmataSim, CliBackend, mapsDirFor } from "@/lib/armata/sim/cli";
 import { simEvaluator } from "@/lib/armata/tnn/evaluate";
 import { runTraining, type TrainingStore } from "@/lib/armata/tnn/trainer";
 import type { EsState } from "@/lib/armata/tnn/es";
@@ -69,7 +69,7 @@ async function main(): Promise<void> {
       store,
       evaluator: (signal, onGame) =>
         simEvaluator({
-          backend: new CliBackend(sim, { mapsDir: join(root, "maps"), workDir: join(root, "trainings", row.id) }),
+          backend: new CliBackend(sim, { mapsDir: mapsDirFor(root, env.ARMATA_SIM_BIN), workDir: join(root, "trainings", row.id) }),
           hidden: config.hidden,
           parallel: config.parallel,
           decideEveryS: config.decideEveryS,

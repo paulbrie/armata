@@ -14,6 +14,6 @@ export const GET = withRoute(async (request, ctx: RouteContext<"/api/lab/maps/[s
   const difficulty = AiDifficultySchema.optional().safeParse(new URL(request.url).searchParams.get("difficulty") ?? undefined);
   if (!difficulty.success) throw new ValidationError("Pick easy, medium or hard", [{ path: "difficulty", message: "Pick easy, medium or hard" }]);
   const map = await getLabMap(seed.data, { difficulty: difficulty.data });
-  // a map is the same for a given seed and game build: the tab keeps it for its session
-  return jsonResponse(LabMapResponseSchema, { map }, { headers: { "cache-control": "private, max-age=3600" } });
+  // the tab keeps a map for its session; not the browser's cache: after armata.game updates, the map is remade
+  return jsonResponse(LabMapResponseSchema, { map }, { headers: { "cache-control": "private, no-cache" } });
 });

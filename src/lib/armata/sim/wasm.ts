@@ -178,7 +178,11 @@ export class WasmBackend implements SimBackend {
       battle = this.engine.Battle.resume(source.scenario, source.replay, source.tick);
     } catch (error) {
       // most often: the site was updated and the map was made by the previous build's command line
-      throw new EngineError(`Armata's engine refused the map ${map.key}: ${error instanceof Error ? error.message : String(error)}`);
+      throw new EngineError(
+        `Armata's engine refused the map ${map.key}: ${error instanceof Error ? error.message : String(error)}. ` +
+          "armata.game has most likely updated its game: the server needs its simulation fetched again " +
+          "(npm run armata:fetch -- --sim), then reload this page.",
+      );
     }
     return new WasmGame(this.engine, battle, this.decoders(), map.side, this.decoders);
   }

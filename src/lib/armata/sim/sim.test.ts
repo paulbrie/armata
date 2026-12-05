@@ -1,10 +1,10 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { rawSampleViews, sampleBriefing, sampleContext } from "@/lib/armata/fixtures";
-import { ArmataSim, CliBackend, DEFAULT_SIM_BIN, mapKey, SimFailedError, type SimRunner } from "@/lib/armata/sim/cli";
+import { ArmataSim, CliBackend, DEFAULT_SIM_BIN, mapKey, mapsDirFor, SimFailedError, type SimRunner } from "@/lib/armata/sim/cli";
 import { playEpisode } from "@/lib/armata/sim/episode";
 import type { MapInfo, SimGame } from "@/lib/armata/sim/types";
 import { ScriptedCommander } from "@/lib/armata/commanders/scripted";
@@ -54,6 +54,22 @@ describe("ArmataSim (the command line)", () => {
 
   it("says why a command failed", () => {
     expect(new SimFailedError(["tick", "x"], "warn\nstate was made by another build\n").message).toMatch(/armata tick failed: .*another build/);
+  });
+});
+
+describe("mapsDirFor", () => {
+  it("keeps each simulation build's maps apart: a binary fetched again starts a fresh cache", async () => {
+    const root = await scratch();
+    const bin = join(root, "armata");
+    await writeFile(bin, "build one");
+    await utimes(bin, new Date("2026-12-04T22:57:00Z"), new Date("2026-12-04T22:57:00Z"));
+    const first = mapsDirFor(root, bin);
+    expect(first.startsWith(join(root, "maps", "build-"))).toBe(true);
+    expect(mapsDirFor(root, bin)).toBe(first);
+    await writeFile(bin, "build two");
+    await utimes(bin, new Date("2026-12-05T15:05:00Z"), new Date("2026-12-05T15:05:00Z"));
+    expect(mapsDirFor(root, bin)).not.toBe(first);
+    expect(() => mapsDirFor(root, join(root, "none"))).toThrow();
   });
 });
 

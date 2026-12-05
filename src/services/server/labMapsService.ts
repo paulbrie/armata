@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import { env } from "@/lib/env";
 import { UnavailableError } from "@/lib/errors";
-import { ArmataSim, CliBackend, SimFailedError, SimMissingError } from "@/lib/armata/sim/cli";
+import { ArmataSim, CliBackend, mapsDirFor, SimFailedError, SimMissingError } from "@/lib/armata/sim/cli";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 
 /**
@@ -20,7 +20,7 @@ const StateFileSchema = z.object({
   tick: z.number().int(),
 });
 
-let backend: CliBackend | null = null;
+let backend: { mapsDir: string; cli: CliBackend } | null = null;
 
 /**
  * A path from the environment, relative to the project. The standalone server (`npm start`) runs from
@@ -32,19 +32,29 @@ export function projectPath(path: string, cwd = process.cwd()): string {
   return resolve(standalone ? resolve(cwd, "..", "..") : cwd, path);
 }
 
+const missing = () => new UnavailableError("The server has no Armata simulation to make maps with (npm run armata:fetch -- --sim)");
+
+/** The command line's backend, made again when the simulation is fetched again (its maps: that build's own). */
 function cliBackend(): CliBackend {
-  if (!backend) {
+  const bin = projectPath(env.ARMATA_SIM_BIN);
+  const root = projectPath(env.TNN_DIR);
+  let mapsDir: string;
+  try {
+    mapsDir = mapsDirFor(root, bin);
+  } catch {
+    throw missing();
+  }
+  if (backend?.mapsDir !== mapsDir) {
     let sim: ArmataSim;
     try {
-      sim = ArmataSim.fromBinary(projectPath(env.ARMATA_SIM_BIN));
+      sim = ArmataSim.fromBinary(bin);
     } catch (error) {
-      if (error instanceof SimMissingError) throw new UnavailableError("The server has no Armata simulation to make maps with (npm run armata:fetch -- --sim)");
+      if (error instanceof SimMissingError) throw missing();
       throw error;
     }
-    const root = projectPath(env.TNN_DIR);
-    backend = new CliBackend(sim, { mapsDir: join(root, "maps"), workDir: join(root, "lab") });
+    backend = { mapsDir, cli: new CliBackend(sim, { mapsDir, workDir: join(root, "lab") }) };
   }
-  return backend;
+  return backend.cli;
 }
 
 /** `difficulty`: the built-in AI's level, part of the battle (absent: easy, a battle's own). */
