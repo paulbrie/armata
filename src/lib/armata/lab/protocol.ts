@@ -26,6 +26,8 @@ export type ToWorker =
 export type FromWorker =
   | { type: "ready"; ms: number }
   | { type: "result"; id: number; result: EpisodeResult }
+  /** a training game under way: the battle's clock and score (every few seconds of it, at most a few a second) */
+  | { type: "progress"; id: number; timeS: number; us: number; them: number }
   | { type: "scene"; id: number; scene: BattleScene }
   /** the frames played since the last batch, in order */
   | { type: "frames"; id: number; frames: BattleFrame[] }

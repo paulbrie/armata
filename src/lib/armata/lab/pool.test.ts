@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LabPool, WorkerFailedError, type WorkerLike } from "@/lib/armata/lab/pool";
+import { LabPool, WorkerFailedError, type LaneStatus, type WorkerLike } from "@/lib/armata/lab/pool";
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import type { FromWorker, GameJob, ToWorker } from "@/lib/armata/lab/protocol";
@@ -128,6 +128,33 @@ describe("LabPool (the page's game workers)", () => {
 
     FakeWorker.all[0]!.respond(1);
     await expect(zero).resolves.toEqual({ ticks: 1 });
+    pool.close();
+  });
+
+  it("tells what each lane does: loading, its game's clock and score as it plays, between games, closed", async () => {
+    FakeWorker.all = [];
+    const told: [number, string][] = [];
+    const say = (slot: number, status: LaneStatus | null) =>
+      told.push([slot, status ? `${status.state} ${status.seed ?? "-"} ${status.timeS}/${status.maxS} ${status.us}-${status.them} ${status.games}` : "closed"]);
+    const pool = new LabPool({ size: 2, spawn: () => new FakeWorker(), engine, onLane: say });
+    const game = pool.play(1, { ...job, seed: "7" }, "k1", map);
+    await tick();
+    const worker = FakeWorker.all[0]!;
+    const sent = worker.received.findLast((message) => message.type === "game");
+    const id = sent?.type === "game" ? sent.id : -1;
+    worker.send({ type: "progress", id, timeS: 65, us: 12, them: 3 });
+    worker.send({ type: "progress", id: id + 100, timeS: 999, us: 0, them: 0 }); // not its game: ignored
+    worker.send({ type: "result", id, result: { ticks: 3000, timeS: 100.4 } as EpisodeResult });
+    await game;
+    pool.resize(1); // lane 1 is beyond it and idle: it closes
+    expect(told).toEqual([
+      [1, "loading - 0/0 0-0 0"],
+      [1, "idle - 0/0 0-0 0"],
+      [1, "playing 7 0/120 0-0 0"],
+      [1, "playing 7 65/120 12-3 0"],
+      [1, "idle 7 100/120 12-3 1"],
+      [1, "closed"],
+    ]);
     pool.close();
   });
 });

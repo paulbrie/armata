@@ -29,12 +29,26 @@ export class WorkerFailedError extends Error {
   }
 }
 
+/** What a lane (a core) is doing, for the page: loading its engine, playing a game, or between games. */
+export interface LaneStatus {
+  state: "loading" | "playing" | "idle";
+  /** the game under way (or the last one): its map, battle seconds played of at most `maxS`, its score */
+  seed: string | null;
+  timeS: number;
+  maxS: number;
+  us: number;
+  them: number;
+  /** the games this lane has finished */
+  games: number;
+}
+
 interface Lane {
   worker: WorkerLike;
   ready: Promise<void>;
   /** the maps this worker was sent (it keeps them) */
   maps: Set<string>;
   pending: { id: number; resolve: (result: EpisodeResult) => void; reject: (error: Error) => void } | null;
+  status: LaneStatus;
   /** the worker's own failure (its engine or decoder, or its script) */
   fail: (error: Error) => void;
 }
@@ -45,6 +59,8 @@ export interface LabPoolOptions {
   engine: EngineFiles;
   /** after a worker loaded its engine (milliseconds it took) */
   onReady?: (ms: number) => void;
+  /** a lane's status changed; null: the lane closed (its worker gone) */
+  onLane?: (slot: number, status: LaneStatus | null) => void;
 }
 
 const laneCount = (size: number) => Math.max(1, Math.min(MAX_LANES, Math.floor(size) || 1));
@@ -53,6 +69,8 @@ export class LabPool {
   private lanesWanted: number;
   private readonly lanes = new Map<number, Lane>();
   private readonly resized = new Set<() => void>();
+  /** games finished by slot (a lane's worker may be replaced; its count stays) */
+  private readonly finished = new Map<number, number>();
   private nextId = 1;
   private closed = false;
 
@@ -96,6 +114,7 @@ export class LabPool {
       ready,
       maps: new Set(),
       pending: null,
+      status: { state: "loading", seed: null, timeS: 0, maxS: 0, us: 0, them: 0, games: this.finished.get(slot) ?? 0 },
       fail: (error) => {
         readyReject(error);
         lane.pending?.reject(error);
@@ -107,12 +126,17 @@ export class LabPool {
       const message = event.data;
       if (message.type === "ready") {
         this.options.onReady?.(message.ms);
+        if (lane.status.state === "loading") this.tell(slot, lane, { state: "idle" });
         readyResolve();
       } else if (message.type === "result") {
         if (lane.pending?.id === message.id) {
+          this.finished.set(slot, (this.finished.get(slot) ?? 0) + 1);
+          this.tell(slot, lane, { state: "idle", timeS: Math.round(message.result.timeS), games: this.finished.get(slot)! });
           lane.pending.resolve(message.result);
           lane.pending = null;
         }
+      } else if (message.type === "progress") {
+        if (lane.pending?.id === message.id) this.tell(slot, lane, { timeS: message.timeS, us: message.us, them: message.them });
       } else if (message.type !== "error") {
         // a watched game's scene and frames: the pool only plays training games
       } else if (message.id === null) lane.fail(new WorkerFailedError(message.message));
@@ -127,12 +151,21 @@ export class LabPool {
     };
     worker.postMessage({ type: "init", engine: this.options.engine });
     this.lanes.set(slot, lane);
+    this.options.onLane?.(slot, { ...lane.status });
     return lane;
+  }
+
+  private tell(slot: number, lane: Lane, change: Partial<LaneStatus>): void {
+    lane.status = { ...lane.status, ...change };
+    if (this.lanes.get(slot) === lane) this.options.onLane?.(slot, { ...lane.status });
   }
 
   private drop(slot: number, lane: Lane): void {
     lane.worker.terminate();
-    if (this.lanes.get(slot) === lane) this.lanes.delete(slot);
+    if (this.lanes.get(slot) === lane) {
+      this.lanes.delete(slot);
+      this.options.onLane?.(slot, null);
+    }
   }
 
   /** Plays one game on lane `slot` (0 … size − 1, one game at a time each). */
@@ -157,6 +190,7 @@ export class LabPool {
       const send = !lane.maps.has(mapKey);
       lane.worker.postMessage({ type: "game", id, job, mapKey, map: send ? map : null });
       lane.maps.add(mapKey);
+      this.tell(slot, lane, { state: "playing", seed: job.seed, timeS: 0, maxS: job.maxS, us: 0, them: 0 });
       return await result;
     } finally {
       signal?.removeEventListener("abort", onAbort);

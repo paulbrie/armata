@@ -16,6 +16,7 @@ import { TrainingChart } from "@/components/lab/training-chart";
 import { NetworkDrawing } from "@/components/lab/network-drawing";
 import { WatchCard } from "@/components/lab/watch-card";
 import { DIFFICULTY_TEXT } from "@/components/lab/difficulty";
+import { CoreList } from "@/components/lab/core-list";
 import { CreateTrainingRequestSchema } from "@/schemas/api/tnn";
 import {
   AI_DIFFICULTIES,
@@ -386,7 +387,7 @@ function RunPanel({ run }: { run: LabRunState }) {
         run.failed ? "border-destructive/50 text-destructive" : run.phase === "ended" ? "" : "border-emerald-500/40",
       )}
     >
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div className="flex min-w-[min(100%,16rem)] flex-1 flex-col gap-0.5">
         <span className="font-medium">{phase}</span>
         {run.phase !== "ended" && (
           <span className="text-xs text-muted-foreground">
@@ -407,6 +408,7 @@ function RunPanel({ run }: { run: LabRunState }) {
           Dismiss
         </Button>
       ) : null}
+      {run.phase !== "ended" && <CoreList lanes={run.lanes} />}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { batch } from "subjecto";
 import { $lab } from "@/store/subjects";
 import { agentsErrorMessage } from "@/store/handlers/agents";
 import type { PublicNetwork, PublicTraining } from "@/schemas/entities/tnn";
+import type { LaneStatus } from "@/lib/armata/lab/pool";
 import type { LabRunState } from "@/store/types";
 
 // Handlers apply an outcome to $lab: no I/O, no decisions beyond the mapping itself.
@@ -147,7 +148,17 @@ export function handleCoresToUse(coresToUse: number): void {
 }
 
 export function handleRunStarting(trainingId: string, workers: number): void {
-  const run: LabRunState = { trainingId, phase: "starting", workers, engine: null, games: 0, lastGameS: null, message: null, failed: false };
+  const run: LabRunState = {
+    trainingId,
+    phase: "starting",
+    workers,
+    engine: null,
+    games: 0,
+    lastGameS: null,
+    lanes: [],
+    message: null,
+    failed: false,
+  };
   $lab.getValue().run = run;
 }
 
@@ -169,6 +180,14 @@ export function handleRunGame(seconds: number): void {
   });
 }
 
+/** A core's game moved on (`status` null: its worker closed). Slots in order. */
+export function handleRunLane(slot: number, status: LaneStatus | null): void {
+  const run = $lab.getValue().run;
+  if (!run) return;
+  const others = run.lanes.filter((lane) => lane.slot !== slot).map((lane) => ({ ...lane }));
+  run.lanes = status ? [...others, { slot, ...status }].sort((a, b) => a.slot - b.slot) : others;
+}
+
 export function handleRunStopping(): void {
   const run = $lab.getValue().run;
   if (run && run.phase !== "ended") run.phase = "stopping";
@@ -181,6 +200,7 @@ export function handleRunEnded(message: string | null, failed = false): void {
     run.phase = "ended";
     run.message = message;
     run.failed = failed;
+    run.lanes = [];
   });
 }
 

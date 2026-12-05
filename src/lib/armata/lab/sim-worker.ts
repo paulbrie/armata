@@ -31,6 +31,10 @@ async function loadDecoder(): Promise<() => ViewDecoder> {
   return decoderFactory(frames, views, memory);
 }
 
+/** A training game's clock and score go to the page every this many seconds of battle, at most every PROGRESS_MS. */
+const PROGRESS_EVERY_S = 5;
+const PROGRESS_MS = 400;
+
 async function play(id: number, message: Extract<ToWorker, { type: "game" }>): Promise<void> {
   if (!ready) throw new Error("the worker was not started");
   const { engine, decoders } = await ready;
@@ -43,6 +47,7 @@ async function play(id: number, message: Extract<ToWorker, { type: "game" }>): P
   const { job } = message;
   const map = await backend.prepare({ map: { seed: job.seed }, difficulty: job.difficulty });
   const game = await backend.open(map);
+  let sent = 0;
   try {
     const result = await playEpisode({
       game,
@@ -50,6 +55,17 @@ async function play(id: number, message: Extract<ToWorker, { type: "game" }>): P
       commander: new TnnCommander({ name: "variation", hidden: job.hidden, weights: job.weights, inputVersion: INPUT_VERSION }),
       decideEveryS: job.decideEveryS,
       maxS: job.maxS,
+      // the page shows each core's game as it goes (the game plays the same in runs of a few seconds)
+      frameEveryS: PROGRESS_EVERY_S,
+      onFrame: (step) => {
+        const now = performance.now();
+        if (now - sent < PROGRESS_MS) return;
+        sent = now;
+        // the view's scores are [blue, red]
+        const [blue, red] = PlainViewSchema.parse(step.observation ?? { tick: step.tick }).skirmish?.scores ?? [0, 0];
+        const [us, them] = map.side === "red" ? [red, blue] : [blue, red];
+        post({ type: "progress", id, timeS: Math.round(step.tick / map.context.tickHz), us: Math.round(us), them: Math.round(them) });
+      },
     });
     post({ type: "result", id, result });
   } finally {

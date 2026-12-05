@@ -1,5 +1,6 @@
 import type { BattleFrame, BattleScene } from "@/lib/armata/sim/frames";
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
+import type { LaneStatus } from "@/lib/armata/lab/pool";
 import type { PublicUser } from "@/schemas/entities/user";
 import type { DecisionEntry, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
 import type { PublicApiToken } from "@/schemas/entities/api-token";
@@ -106,9 +107,16 @@ export interface LabRunState {
   /** games this tab has played, and how long the last one took (wall-clock seconds) */
   games: number;
   lastGameS: number | null;
+  /** each core's game (a worker each), by slot; a closed one is gone */
+  lanes: LaneProgress[];
   /** how it ended (or why it couldn't start) */
   message: string | null;
   failed: boolean;
+}
+
+/** One core of a run: what its worker does now. */
+export interface LaneProgress extends LaneStatus {
+  slot: number;
 }
 
 /** /lab: the user's tiny-net trainings (the trainer or a browser plays them) and the networks kept from them. */

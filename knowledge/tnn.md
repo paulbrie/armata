@@ -90,7 +90,9 @@ same networks; only the `SimBackend` differs.
   `public/lab/sim-worker.js` with Armata's decoder from vendor/ (`armata-vendor` alias; `frame_reader_bg.wasm`
   copied beside it). Without `npm run armata:fetch` the bundle is a stub that says so (CI still builds). A
   worker plays one game at a time; `lib/armata/lab/pool.ts` gives each parallel lane its own worker, sends each
-  map once per worker, and cuts a game by terminating its worker.
+  map once per worker, and cuts a game by terminating its worker. While a game plays, its worker posts `progress`
+  (battle clock and score, every 5 s of battle, at most every 400 ms); the pool's `onLane` turns that into each
+  lane's status (`run.lanes`), which the run panel shows a core a line (`components/lab/core-list.tsx`).
 - **The maps** are still made by the documented command line, on the server (`labMapsService`, the trainer's
   `TNN_DIR/maps` cache): `GET /api/lab/maps/:seed` answers the scenario, the replay and the briefing (~7 MB).
   The engine refuses a map another build made: when the site updates, fetch the CLI again

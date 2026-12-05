@@ -6,6 +6,7 @@ import {
   handleRunCleared,
   handleRunEnded,
   handleRunGame,
+  handleRunLane,
   handleRunPlaying,
   handleRunStarting,
   handleRunStopping,
@@ -196,7 +197,7 @@ export async function trainHere(id: string): Promise<void> {
     leaseId = run.leaseId;
     const files = await labEngineFiles();
     // the tab's choice, not the training's `parallel` (that one is the server trainer's): it may change as it plays
-    pool = new LabPool({ size: coresToUse(), spawn: deps.spawn, engine: files });
+    pool = new LabPool({ size: coresToUse(), spawn: deps.spawn, engine: files, onLane: handleRunLane });
     here.pool = pool;
     handleRunPlaying(files.wasm.split("/").pop() ?? files.wasm);
 
