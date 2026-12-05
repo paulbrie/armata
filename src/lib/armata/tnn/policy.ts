@@ -1,6 +1,6 @@
 import type { CommanderOrder, Point } from "@/schemas/armata/orders";
 import { distance, type BattleContext, type OwnSummary, type Situation } from "@/lib/armata/situation";
-import { INPUT_VERSION, OBJECTIVE_SLOTS, objectiveSlots } from "@/lib/armata/tnn/features";
+import { INPUT_VERSION, NEAR_M, OBJECTIVE_SLOTS, objectiveSlots } from "@/lib/armata/tnn/features";
 
 /**
  * What a tiny net's outputs mean, and the few lines that turn them into orders. The net decides *what*
@@ -33,7 +33,24 @@ export const OUTPUTS: OutputInfo[] = [
     name: `buy ${category}`,
     hint: `the wish for ${category}: its share of the army (a softmax across the categories; version 1 networks: the highest affordable wins)`,
   })),
+  // version 3 (#416): at 0 both play as version 2, so a version 2 network widened with zeros plays as it did
+  { id: "focus", name: "focus", hint: "above 0: the army goes to fewer objectives (the shares sharpened); below: spread wider" },
+  {
+    id: "group",
+    name: "group",
+    hint: "above 0: units wait for each other (bought at home) and go to an objective we don't hold in groups of up to 5",
+  },
 ];
+
+/** The outputs a network of this version has (version 3 added `focus` and `group` at the end). */
+export const outputsFor = (version: number) => (version >= 3 ? OUTPUTS.length : OUTPUTS.length - 2);
+const FOCUS = OBJECTIVE_SLOTS + 3 + CATEGORIES.length;
+const GROUP = FOCUS + 1;
+/** The most `group` asks of a group. */
+export const MAX_GROUP = 5;
+
+/** How many units go to an objective we don't hold together (1: each as it comes, as version 2). */
+export const groupSize = (value: number) => Math.min(MAX_GROUP, 1 + Math.round(4 * Math.max(0, value)));
 
 const sigmoid = (value: number) => 1 / (1 + Math.exp(-value));
 
@@ -133,7 +150,10 @@ export function act(
   const notes: string[] = [];
   const slots = objectiveSlots(situation);
   const goOut = out.slice(0, OBJECTIVE_SLOTS);
-  const shares = slots.length ? softmax(goOut.slice(0, slots.length)) : [];
+  // version 3: `focus` sharpens (or flattens) the shares; at 0 (and before version 3) they are as they were
+  const focus = version >= 3 ? Math.exp(Math.max(-2, Math.min(2, out[FOCUS] ?? 0))) : 1;
+  const group = version >= 3 ? groupSize(out[GROUP] ?? 0) : 1;
+  const shares = slots.length ? softmax(goOut.slice(0, slots.length).map((value) => value * focus)) : [];
   const attack = out[OBJECTIVE_SLOTS]! > 0;
   const spend = out[OBJECTIVE_SLOTS + 1]! > 0;
   const dear = sigmoid(out[OBJECTIVE_SLOTS + 2]!);
@@ -141,7 +161,8 @@ export function act(
   if (situation.result || situation.phase === "finished") return { orders, shares, notes: ["The battle is over."] };
 
   const topSlot = shares.length ? shares.indexOf(Math.max(...shares)) : -1;
-  const rally: Point = topSlot >= 0 ? slots[topSlot]!.at : (context.enemyHome ?? context.home);
+  // units bought go to the most wanted objective, each on its own; in groups, they gather at home first
+  const rally: Point = group > 1 ? context.home : topSlot >= 0 ? slots[topSlot]!.at : (context.enemyHome ?? context.home);
 
   // --- buying ---
   const wallet = situation.wallet;
@@ -223,6 +244,14 @@ export function act(
     memory.assigned = kept;
     sent.forEach((units, slot) => {
       if (!units.length) return;
+      // in groups: to an objective we don't hold, units go only as many together, or to join as many there already
+      if (group > 1 && slots[slot]!.owner !== "us") {
+        const there = mobile.filter((unit) => kept.get(unit.id) === slot && distance(unit.at, slots[slot]!.at) <= NEAR_M).length;
+        if (units.length < group && there < group) {
+          notes.push(`${units.length} wait for ${group - units.length} more for objective ${slot + 1} (${slots[slot]!.id})`);
+          return;
+        }
+      }
       orders.push({ kind: attack ? "attack_move" : "move", units, goal: slots[slot]!.at });
       notes.push(`${units.length} to objective ${slot + 1} (${slots[slot]!.id})${attack ? " by attack-move" : ""}`);
     });

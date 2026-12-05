@@ -2,7 +2,7 @@ import type { Logger } from "pino";
 import type { TrainingConfig, TrainingProgress, TrainingStatus } from "@/schemas/entities/tnn";
 import { DEFAULT_ES, generation, startState, type EsState, type Evaluate, type GenerationLine } from "@/lib/armata/tnn/es";
 import { dice, randomWeights } from "@/lib/armata/tnn/net";
-import { shapeOf } from "@/lib/armata/tnn/commander";
+import { shapeOf, widenState, widenWeights } from "@/lib/armata/tnn/commander";
 
 /**
  * One training, generation after generation, until its limit, a stop, or a failure. Where it is kept and
@@ -47,9 +47,10 @@ export async function runTraining({ job, store, evaluator, log, signal, statusPo
   const { config } = job;
   const settings = { ...DEFAULT_ES, pop: config.pop, sigma: config.sigma, lr: config.lr, maps: config.maps };
   let state: EsState;
-  if (job.state) state = job.state;
+  // a network, or a state, of an older version (fewer outputs): widened with zeros, so it plays as it did
+  if (job.state) state = widenState(job.state, config.hidden);
   else {
-    state = startState(job.from ?? randomWeights(shapeOf(config.hidden), dice(config.seed ^ 0x5eed)), config.seed);
+    state = startState(job.from ? widenWeights(job.from, config.hidden) : randomWeights(shapeOf(config.hidden), dice(config.seed ^ 0x5eed)), config.seed);
     await store.saveStart(state);
   }
 

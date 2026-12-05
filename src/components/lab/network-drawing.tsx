@@ -2,6 +2,7 @@
 
 import { INPUTS } from "@/lib/armata/tnn/features";
 import { OUTPUTS } from "@/lib/armata/tnn/policy";
+import { shapeOf } from "@/lib/armata/tnn/commander";
 import { netLinks, type NetShape } from "@/lib/armata/tnn/net";
 
 /**
@@ -15,8 +16,9 @@ const W = 560;
 const LEFT = 120;
 const RIGHT = 440;
 
-export function NetworkDrawing({ hidden, weights }: { hidden: number; weights: number[] }) {
-  const shape: NetShape = { inputs: INPUTS.length, hidden, outputs: OUTPUTS.length };
+export function NetworkDrawing({ hidden, weights, version }: { hidden: number; weights: number[]; version: number }) {
+  const shape: NetShape = shapeOf(hidden, version);
+  const outputs = OUTPUTS.slice(0, shape.outputs);
   const links = netLinks(shape, weights);
   if (!links) return <p className="text-sm text-destructive">These weights don&apos;t fit this network&apos;s shape.</p>;
 
@@ -77,7 +79,7 @@ export function NetworkDrawing({ hidden, weights }: { hidden: number; weights: n
         {Array.from({ length: hidden }, (_, j) => (
           <circle key={j} cx={middle} cy={yOf(j, hidden)} r="5" className="fill-card stroke-muted-foreground" strokeWidth="1.5" />
         ))}
-        {OUTPUTS.map((output, o) => (
+        {outputs.map((output, o) => (
           <g key={output.id}>
             <title>{output.hint}</title>
             <circle cx={RIGHT} cy={yOf(o, shape.outputs)} r="3" className="fill-muted-foreground" />

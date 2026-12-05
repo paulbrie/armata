@@ -56,13 +56,18 @@ keep → tnn_networks ── /agents: commander "tnn" + network ── npm run a
 |---|---|
 | `net.ts` | the MLP: inputs → `hidden` tanh units → outputs (linear); carsim's flat weight order; seeded dice |
 | `features.ts` | `INPUTS` (25): phase, time, credits, units, purchases on the way, health, score lead, enemies, contacts, bias; for the 3 objectives nearest our entry: holder, capture, distance, ours near, theirs near |
-| `policy.ts` | `OUTPUTS` (12): each objective's share of the army (softmax), attack-move or move, spend or save, how dear, a wish per shop category; `act()` turns them into orders (largest-remainder split, units kept where they were sent, nearest free units fill gaps; purchases sent to the most wanted objective) |
+| `policy.ts` | `OUTPUTS` (14): each objective's share of the army (softmax), attack-move or move, spend or save, how dear, a wish per shop category (version 2: the army mix kept), then (version 3) `focus` (the shares sharpened, `e^focus`) and `group` (units bought gather at home and go to an objective we don't hold only 2–5 together); `act()` turns them into orders (largest-remainder split, units kept where they were sent, nearest free units fill gaps; purchases sent to the most wanted objective) |
 | `commander.ts` | `TnnCommander` (a `Commander`, like Claude's): its rationale lists the outputs, so the feed shows the net at work |
 | `es.ts` | one generation: pop/2 antithetic Gaussian nudges, rank-shaped fitness, Adam; the exam; back to the best after `back` generations without progress |
 | `evaluate.ts` | the games: `fitnessOf` (lead/100 ± 3 for a win or loss + ½ per objective held more), `inParallel` |
 | `trainer.ts` | a training's loop over an injected store and evaluator: start state, generations, stop / interrupt / fail |
 
 Weights are stored in the order of `INPUTS`/`OUTPUTS`, with `INPUT_VERSION`: change either list and bump it.
+Version 3 (#416) added two outputs at the end: a version 1 or 2 network plays in its own shape (`shapeOf(hidden,
+version)`), and a training from one starts from it widened with zeros (`widenWeights`, `widenState` for a training
+saved before: the trainer does it), so it plays as before until the training moves the new outputs. Why: watched
+games (the bridge's `watch`) showed D.8 holding 2 of 3 objectives for 20 minutes and still losing, its units sent
+one by one into red's bigger army (41 of 43 lost) until red took all three.
 
 ## Data
 

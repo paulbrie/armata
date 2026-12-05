@@ -753,7 +753,7 @@ function NetworkRow({ network }: { network: PublicNetwork }) {
       <details className="mt-2">
         <summary className="cursor-pointer text-xs text-muted-foreground">Its weights</summary>
         <div className="mt-2">
-          <NetworkDrawing hidden={network.hidden} weights={network.weights} />
+          <NetworkDrawing hidden={network.hidden} weights={network.weights} version={network.inputVersion} />
         </div>
       </details>
     </li>

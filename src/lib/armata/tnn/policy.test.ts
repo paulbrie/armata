@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import { sampleContext, sampleView } from "@/lib/armata/fixtures";
 import { buildSituation, type Situation } from "@/lib/armata/situation";
 import { features, INPUTS, OBJECTIVE_SLOTS, objectiveSlots } from "@/lib/armata/tnn/features";
-import { act, apportion, CATEGORIES, emptyPolicyMemory, mixPick, OUTPUTS, softmax } from "@/lib/armata/tnn/policy";
-import { shapeOf, TnnCommander, TNN_REPLY, checkNetwork, NetworkMismatchError } from "@/lib/armata/tnn/commander";
+import { act, apportion, CATEGORIES, emptyPolicyMemory, groupSize, mixPick, OUTPUTS, softmax } from "@/lib/armata/tnn/policy";
+import { shapeOf, TnnCommander, TNN_REPLY, checkNetwork, NetworkMismatchError, widenState, widenWeights } from "@/lib/armata/tnn/commander";
+import { startState } from "@/lib/armata/tnn/es";
 import { INPUT_VERSION } from "@/lib/armata/tnn/features";
-import { weightCount } from "@/lib/armata/tnn/net";
+import { forward, weightCount } from "@/lib/armata/tnn/net";
 import { emptyMemory } from "@/lib/armata/commanders/types";
 
 const context = sampleContext();
@@ -148,7 +149,7 @@ describe("TnnCommander", () => {
       memory: emptyMemory(),
       instructions: [{ id: 1, text: "focus red-2", fresh: true }],
     });
-    expect(decision.plan).toMatch(/Tiny net “Scout” \(25 inputs, 4 hidden, 12 outputs\)/);
+    expect(decision.plan).toMatch(/Tiny net “Scout” \(25 inputs, 4 hidden, 14 outputs\)/);
     expect(decision.rationale).toMatch(new RegExp(OUTPUTS[0]!.name));
     expect(decision.orders.length).toBeGreaterThan(0);
     expect(decision.reply).toBe(TNN_REPLY);
@@ -157,7 +158,74 @@ describe("TnnCommander", () => {
   it("refuses a network of another shape or inputs' version", () => {
     expect(() => checkNetwork({ ...network, weights: [1, 2] })).toThrow(NetworkMismatchError);
     expect(() => checkNetwork({ ...network, inputVersion: INPUT_VERSION + 1 })).toThrow(/version/);
-    // the version before #416's army mix still plays (it buys its old way)
-    expect(() => checkNetwork({ ...network, inputVersion: 1 })).not.toThrow();
+    // the versions before #416's army mix and its focus/group still play, in their own (smaller) shape
+    expect(() => checkNetwork({ ...network, inputVersion: 1 })).toThrow(/weights/);
+    const older = new Array(weightCount(shapeOf(4, 2))).fill(0.1);
+    expect(() => checkNetwork({ ...network, weights: older, inputVersion: 1 })).not.toThrow();
+    expect(() => checkNetwork({ ...network, weights: older, inputVersion: 2 })).not.toThrow();
+  });
+
+  it("widens a version 2 network with zeros: its outputs as they were, the new ones 0", () => {
+    for (const hidden of [0, 4]) {
+      const old = shapeOf(hidden, 2);
+      const weights = Array.from({ length: weightCount(old) }, (_, index) => Math.sin(index + 1));
+      const wide = widenWeights(weights, hidden);
+      expect(wide).toHaveLength(weightCount(shapeOf(hidden)));
+      const x = Array.from({ length: INPUTS.length }, (_, index) => Math.cos(index));
+      const before = forward(old, weights, x);
+      const after = forward(shapeOf(hidden), wide, x);
+      expect(after.slice(0, before.length).map((value) => value.toFixed(9))).toEqual(before.map((value) => value.toFixed(9)));
+      expect(after.slice(before.length)).toEqual([0, 0]);
+      // already wide, or of no known shape: as it is
+      expect(widenWeights(wide, hidden)).toEqual(wide);
+      expect(widenWeights([1, 2, 3], hidden)).toEqual([1, 2, 3]);
+    }
+    const state = { ...startState(new Array(weightCount(shapeOf(4, 2))).fill(0.5), 7), best: { w: new Array(weightCount(shapeOf(4, 2))).fill(1), exam: null!, gen: 3 } };
+    const wide = widenState(state, 4);
+    expect([wide.w.length, wide.m.length, wide.v.length, wide.best!.w.length]).toEqual(new Array(4).fill(weightCount(shapeOf(4))));
+    expect(widenState(wide, 4)).toBe(wide);
+  });
+});
+
+describe("version 3's focus and group", () => {
+  it("plays as version 2 with both at 0", () => {
+    const situation = active(2000);
+    const v2 = act(context, structuredClone(situation), outputs({ go: [1, 0.5, -1], spend: 1 }), emptyPolicyMemory(), 2);
+    const v3 = act(context, structuredClone(situation), [...outputs({ go: [1, 0.5, -1], spend: 1 }), 0, 0], emptyPolicyMemory(), 3);
+    expect(v3.orders).toEqual(v2.orders);
+    expect(v3.shares).toEqual(v2.shares);
+  });
+
+  it("focus: sharper shares above 0, flatter below", () => {
+    const go = [1, 0.5, -1];
+    const top = (focus: number) => Math.max(...act(context, active(), [...outputs({ go }), focus, 0], emptyPolicyMemory(), 3).shares);
+    expect(top(1)).toBeGreaterThan(top(0));
+    expect(top(-1)).toBeLessThan(top(0));
+    // too far either way is held to e^±2
+    expect(top(50)).toBe(top(2));
+  });
+
+  it("group: units bought gather at home, and go to an objective we don't hold only enough together", () => {
+    expect([groupSize(-1), groupSize(0), groupSize(0.1), groupSize(0.25), groupSize(1), groupSize(9)]).toEqual([1, 1, 1, 2, 5, 5]);
+    const situation = active(2000);
+    for (const objective of situation.objectives) objective.owner = null;
+    // everyone to objective 1, by groups of 5: three units, so they wait
+    situation.own = situation.own.slice(0, 3);
+    situation.wallet!.units = 3;
+    const few = situation.own.length;
+    const waiting = act(context, situation, [...outputs({ go: [10, 0, -10], spend: 1 }), 0, 1], emptyPolicyMemory(), 3);
+    expect(waiting.orders.filter((order) => order.kind === "attack_move")).toEqual([]);
+    expect(waiting.notes.join(" ")).toMatch(/wait for \d+ more/);
+    const purchases = waiting.orders.filter((order) => order.kind === "confirm_purchase");
+    expect(purchases.length).toBeGreaterThan(0);
+    expect(purchases.every((order) => order.kind === "confirm_purchase" && order.destination?.[0] === context.home[0] && order.destination?.[1] === context.home[1])).toBe(true);
+    // a group as big as they are goes
+    const going = act(context, situation, [...outputs({ go: [10, 0, -10] }), 0, (few - 1) / 4], emptyPolicyMemory(), 3);
+    expect(going.orders.find((order) => order.kind === "attack_move")).toMatchObject({ goal: [888, 900] });
+    // to an objective we hold, they go however few
+    const slot = objectiveSlots(situation)[0]!;
+    slot.owner = "us";
+    const holding = act(context, situation, [...outputs({ go: [10, 0, -10] }), 0, 1], emptyPolicyMemory(), 3);
+    expect(holding.orders.find((order) => order.kind === "attack_move")).toMatchObject({ goal: [888, 900] });
   });
 });

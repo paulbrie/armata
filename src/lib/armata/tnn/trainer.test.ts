@@ -56,6 +56,16 @@ describe("runTraining", () => {
     expect(saved.progress.find((progress) => progress?.played === 5)).toMatchObject({ games: 5 });
   });
 
+  it("starts from a network of an older version (fewer outputs) widened with zeros", async () => {
+    const { store, saved } = memoryStore();
+    const older = new Array(weightCount(shapeOf(2, 2))).fill(0.3);
+    expect(older.length).toBeLessThan(N);
+    const end = await runTraining({ job: { config: { ...config, generations: 1 }, state: null, from: older }, store, evaluator: () => fair, log, signal: new AbortController().signal });
+    expect(end).toBe("finished");
+    expect(saved.start!.w).toHaveLength(N);
+    expect(saved.start!.w.filter((weight) => weight === 0.3)).toHaveLength(older.length);
+  });
+
   it("carries on from a saved state, and stops when asked (keeping the last whole generation)", async () => {
     const { store, saved } = memoryStore(() => "stopping");
     const start: EsState = { w: new Array(N).fill(0), m: new Array(N).fill(0), v: new Array(N).fill(0), k: 1, gen: 1, rnd: 5, best: null, since: 0 };

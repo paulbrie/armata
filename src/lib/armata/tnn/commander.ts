@@ -2,7 +2,8 @@ import type { CommanderDecision } from "@/schemas/armata/orders";
 import type { Commander, DecisionInput } from "@/lib/armata/commanders/types";
 import { features, INPUT_VERSION, INPUTS, NETWORK_VERSIONS } from "@/lib/armata/tnn/features";
 import { forward, weightCount, type NetShape } from "@/lib/armata/tnn/net";
-import { act, emptyPolicyMemory, OUTPUTS, type PolicyMemory } from "@/lib/armata/tnn/policy";
+import { act, emptyPolicyMemory, OUTPUTS, outputsFor, type PolicyMemory } from "@/lib/armata/tnn/policy";
+import type { EsState } from "@/lib/armata/tnn/es";
 
 /** A trained network as the commander plays it: its weights and the shape they fit. */
 export interface TnnNetwork {
@@ -13,7 +14,45 @@ export interface TnnNetwork {
   inputVersion: number;
 }
 
-export const shapeOf = (hidden: number): NetShape => ({ inputs: INPUTS.length, hidden, outputs: OUTPUTS.length });
+/** A network's shape: its hidden layer, and the outputs of its version (the current one: what trainings make). */
+export const shapeOf = (hidden: number, version: number = INPUT_VERSION): NetShape => ({ inputs: INPUTS.length, hidden, outputs: outputsFor(version) });
+
+/**
+ * A network of an older version as the current shape: the outputs it lacks (they go at the end) get zero weights
+ * and biases, so they answer 0, which plays as the older version did. Weights already of the current shape, or of
+ * no known one, come back as they are (the shape checks say what's wrong).
+ */
+export function widenWeights(weights: readonly number[], hidden: number): number[] {
+  const to = shapeOf(hidden);
+  if (weights.length === weightCount(to)) return [...weights];
+  const version = NETWORK_VERSIONS.find((candidate) => weightCount(shapeOf(hidden, candidate)) === weights.length);
+  if (version === undefined) return [...weights];
+  const from = shapeOf(hidden, version);
+  const { inputs: I, outputs: O } = from;
+  const N = to.outputs;
+  const pad = (count: number) => new Array<number>(count).fill(0);
+  if (!hidden) {
+    // [O × I weights][O biases]: output o's weights are a row, so the new rows go after the last
+    return [...weights.slice(0, O * I), ...pad((N - O) * I), ...weights.slice(O * I), ...pad(N - O)];
+  }
+  // [h × I][h][h × O, hidden-major: unit j's weights to every output][O biases]
+  const firstLayer = I * hidden + hidden;
+  const second: number[] = [];
+  for (let j = 0; j < hidden; j++) second.push(...weights.slice(firstLayer + j * O, firstLayer + (j + 1) * O), ...pad(N - O));
+  return [...weights.slice(0, firstLayer), ...second, ...weights.slice(firstLayer + hidden * O), ...pad(N - O)];
+}
+
+/** A training's state saved before the current version: its weights, Adam's moments and its best, widened alike. */
+export function widenState(state: EsState, hidden: number): EsState {
+  if (state.w.length === weightCount(shapeOf(hidden))) return state;
+  return {
+    ...state,
+    w: widenWeights(state.w, hidden),
+    m: widenWeights(state.m, hidden),
+    v: widenWeights(state.v, hidden),
+    best: state.best ? { ...state.best, w: widenWeights(state.best.w, hidden) } : null,
+  };
+}
 
 export class NetworkMismatchError extends Error {
   constructor(message: string) {
@@ -28,7 +67,7 @@ export function checkNetwork(network: Pick<TnnNetwork, "hidden" | "weights" | "i
       `the network is of version ${network.inputVersion}; this code plays versions ${NETWORK_VERSIONS.join(", ")} (new ones: ${INPUT_VERSION})`,
     );
   }
-  const shape = shapeOf(network.hidden);
+  const shape = shapeOf(network.hidden, network.inputVersion);
   if (network.weights.length !== weightCount(shape)) {
     throw new NetworkMismatchError(`the network has ${network.weights.length} weights; ${weightCount(shape)} fit its shape`);
   }
@@ -56,7 +95,9 @@ export class TnnCommander implements Commander {
     const x = features(context, situation);
     const out = forward(this.shape, this.network.weights, x);
     const { orders, shares, notes } = act(context, situation, out, this.memory, this.network.inputVersion);
-    const outputs = OUTPUTS.map((info, index) => `${info.name} ${fixed(out[index]!)}`).join(", ");
+    const outputs = OUTPUTS.slice(0, out.length)
+      .map((info, index) => `${info.name} ${fixed(out[index]!)}`)
+      .join(", ");
     const goes = shares.map((share, slot) => `obj ${slot + 1} ${Math.round(share * 100)}%`).join(" · ");
     return {
       plan: `Tiny net “${this.network.name}” (${this.shape.inputs} inputs, ${this.shape.hidden || "no"} hidden, ${this.shape.outputs} outputs): the army split ${goes || "nowhere yet"}.`,
