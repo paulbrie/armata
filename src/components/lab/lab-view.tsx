@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
-import { useDeepSubject } from "subjecto/react";
+import { useDeepSubject, useDeepSubjectSelector } from "subjecto/react";
 import { formatDistanceToNow, parseISO } from "date-fns";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -228,7 +228,8 @@ function TrainingDetail({ training }: { training: PublicTraining }) {
   const kept = networks.filter((network) => training.networkIds.includes(network.id));
   const from = networks.find((network) => network.id === training.fromNetworkId);
   const { config, progress } = training;
-  const [run] = useDeepSubject($lab, "run");
+  // the run's identity and phase only: its cores' progress (several times a second) re-renders RunPanel alone
+  const run = useDeepSubjectSelector($lab, "run", runSummary, sameRunSummary);
   const [coresToUse] = useDeepSubject($lab, "coresToUse");
   const canStop = training.status === "queued" || training.status === "running";
   const canResume = training.status === "stopped" || training.status === "finished" || training.status === "failed";
@@ -289,7 +290,7 @@ function TrainingDetail({ training }: { training: PublicTraining }) {
             Waiting for the trainer. Is <code>npm run trainer</code> running?
           </p>
         )}
-        {run?.trainingId === training.id && <RunPanel run={run} />}
+        {run?.trainingId === training.id && <RunPanel />}
         {training.runner === "browser" && !here && training.status === "running" && !waiting && (
           <p className="text-muted-foreground">Another browser tab is training it.</p>
         )}
@@ -373,8 +374,18 @@ function TrainingDetail({ training }: { training: PublicTraining }) {
   );
 }
 
+/** The parts of this tab's run that the training's card and the form show (not its cores' progress). */
+function runSummary(run: LabRunState | null): { trainingId: string; phase: LabRunState["phase"] } | null {
+  return run ? { trainingId: run.trainingId, phase: run.phase } : null;
+}
+const sameRunSummary = (a: ReturnType<typeof runSummary>, b: ReturnType<typeof runSummary>) =>
+  a === b || (a !== null && b !== null && a.trainingId === b.trainingId && a.phase === b.phase);
+
 /** This tab playing the training: its workers, the engine's build, games played; leave it to another time. */
-function RunPanel({ run }: { run: LabRunState }) {
+function RunPanel() {
+  const [current] = useDeepSubject($lab, "run");
+  if (!current) return null;
+  const run = current;
   const phase =
     run.phase === "starting"
       ? "Loading Armata's engine…"
@@ -513,7 +524,7 @@ function NewTrainingForm() {
   const [formError] = useDeepSubject($lab, "formError");
   const [networks] = useDeepSubject($lab, "networks");
   const [cores] = useDeepSubject($lab, "cores");
-  const [run] = useDeepSubject($lab, "run");
+  const run = useDeepSubjectSelector($lab, "run", runSummary, sameRunSummary);
   // red at the game's default level: the trainings before #413 played the easy AI (a new room's)
   const defaults = TrainingConfigSchema.parse({ difficulty: NEW_TRAINING_DIFFICULTY });
   const {

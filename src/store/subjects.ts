@@ -52,11 +52,16 @@ export const $play = new DeepSubject<PlayState>(initialPlayState(), { name: "pla
 export const initialConsoleState = (): ConsoleState => ({
   open: false,
   entries: [],
+  summary: { count: 0, errors: 0, pending: 0, last: null },
   selectedId: null,
   filter: "",
 });
 
-export const $console = new DeepSubject<ConsoleState>(initialConsoleState(), { name: "console" });
+/**
+ * A plain Subject (replaced, not proxied, #416): every API call updates it twice, a tab training on 16 cores makes a
+ * few a second, and reading 200 calls through a DeepSubject's proxies each time took most of that tab's main thread.
+ */
+export const $console = new Subject<ConsoleState>(initialConsoleState(), { name: "console" });
 
 export const initialLabState = (): LabState => ({
   trainings: [],

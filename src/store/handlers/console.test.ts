@@ -68,6 +68,25 @@ describe("console handlers", () => {
     expect(selectedId).toBeNull();
   });
 
+  it("keeps the bar's summary as calls start, end and drop out (the bar never reads the list)", () => {
+    handleApiCallStarted(started("c1"));
+    handleApiCallStarted(started("c2"));
+    expect($console.getValue().summary).toMatchObject({ count: 2, pending: 2, errors: 0, last: { id: "c2", state: "pending" } });
+    handleApiCallFinished(finished("c2", { ok: false, status: 500 }));
+    handleApiCallFinished(finished("c1"));
+    expect($console.getValue().summary).toMatchObject({ count: 2, pending: 0, errors: 1, last: { id: "c2", state: "error", status: 500 } });
+
+    // the error and a pending call fall out of the 200 kept: the counts follow
+    handleApiCallStarted(started("c3"));
+    for (let i = 4; i <= MAX_CONSOLE_ENTRIES + 2; i++) handleApiCallStarted(started(`c${i}`));
+    const { entries, summary } = $console.getValue();
+    expect(entries[0]!.id).toBe("c3");
+    expect(summary).toMatchObject({ count: MAX_CONSOLE_ENTRIES, errors: 0, pending: MAX_CONSOLE_ENTRIES, last: { id: `c${MAX_CONSOLE_ENTRIES + 2}` } });
+
+    handleConsoleCleared();
+    expect($console.getValue().summary).toEqual({ count: 0, errors: 0, pending: 0, last: null });
+  });
+
   it("opens, filters, selects and clears", () => {
     handleConsoleToggled(true);
     handleConsoleFilterChanged("POST");

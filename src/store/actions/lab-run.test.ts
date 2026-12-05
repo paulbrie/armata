@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { $lab, initialLabState } from "@/store/subjects";
 import {
   CORES_KEY,
+  laneBatcher,
   clearRunNote,
   defaultCoresToUse,
   leaveTraining,
@@ -123,6 +124,27 @@ describe("lab-run actions (training in this browser)", () => {
     setLabRunDeps({ cores: () => 4, storage: () => fakeStorage({ [CORES_KEY]: "lots" }).storage });
     readLabCores();
     expect($lab.getValue().coresToUse).toBe(2);
+  });
+
+  it("hands the cores' news over together, at most every half second, the latest per core", () => {
+    vi.useFakeTimers();
+    try {
+      const applied: [number, unknown][][] = [];
+      const lanes = laneBatcher((updates) => applied.push(updates), 500);
+      const playing = (timeS: number) => ({ state: "playing" as const, seed: "1", timeS, maxS: 1860, us: 0, them: 0, games: 0 });
+      lanes.push(0, playing(5));
+      lanes.push(1, playing(5));
+      lanes.push(0, playing(10));
+      expect(applied).toEqual([]);
+      vi.advanceTimersByTime(500);
+      expect(applied).toEqual([[[0, playing(10)], [1, playing(5)]]]);
+      lanes.push(1, null);
+      lanes.cancel();
+      vi.advanceTimersByTime(1000);
+      expect(applied).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("claims the training, plays its games in workers, and saves its generation and its end under the lease", async () => {

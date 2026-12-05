@@ -1,68 +1,81 @@
-import { batch } from "subjecto";
 import { $console } from "@/store/subjects";
 import type { ApiCallFinished, ApiCallStarted } from "@/services/client/api-call-events";
+import type { ApiCallEntry, ConsoleState, ConsoleSummary } from "@/store/types";
 
-// Handlers apply an outcome to the store: no I/O, no decisions beyond the mapping itself.
+// Handlers apply an outcome to the store: no I/O, no decisions beyond the mapping itself. $console is a plain
+// Subject: each handler replaces the state (the entries array and a changed row get new references).
 
 /** How many calls the console keeps (the oldest go first). */
 export const MAX_CONSOLE_ENTRIES = 200;
 
+const update = (patch: Partial<ConsoleState>) => $console.next({ ...$console.getValue(), ...patch });
+
 export function handleApiCallStarted(event: ApiCallStarted): void {
-  batch(() => {
-    const state = $console.getValue();
-    state.entries.push({
-      id: event.id,
-      method: event.method,
-      url: event.url,
-      startedAt: event.startedAt,
-      state: "pending",
-      status: null,
-      durationMs: null,
-      errorCode: null,
-      errorMessage: null,
-      requestBody: event.requestBody,
-      responseBody: null,
-    });
-    const overflow = state.entries.length - MAX_CONSOLE_ENTRIES;
-    if (overflow > 0) {
-      const dropped = state.entries.splice(0, overflow);
-      if (dropped.some((entry) => entry.id === state.selectedId)) state.selectedId = null;
-    }
+  const state = $console.getValue();
+  const entry: ApiCallEntry = {
+    id: event.id,
+    method: event.method,
+    url: event.url,
+    startedAt: event.startedAt,
+    state: "pending",
+    status: null,
+    durationMs: null,
+    errorCode: null,
+    errorMessage: null,
+    requestBody: event.requestBody,
+    responseBody: null,
+  };
+  const entries = [...state.entries, entry];
+  const dropped = entries.splice(0, Math.max(0, entries.length - MAX_CONSOLE_ENTRIES));
+  const summary: ConsoleSummary = { ...state.summary, count: entries.length, pending: state.summary.pending + 1, last: entry };
+  for (const old of dropped) {
+    if (old.state === "pending") summary.pending -= 1;
+    if (old.state === "error") summary.errors -= 1;
+  }
+  update({
+    entries,
+    summary,
+    selectedId: dropped.some((old) => old.id === state.selectedId) ? null : state.selectedId,
   });
 }
 
 export function handleApiCallFinished(event: ApiCallFinished): void {
   const state = $console.getValue();
-  const index = state.entries.findIndex((item) => item.id === event.id);
+  // the newest first: most calls end soon after they start
+  const index = state.entries.findLastIndex((item) => item.id === event.id);
   if (index < 0) return; // cleared (or dropped) while in flight
-  // replaced, not mutated in place: the entries array and the row both get new references
-  state.entries.splice(index, 1, {
-    ...state.entries[index],
+  const before = state.entries[index]!;
+  const after: ApiCallEntry = {
+    ...before,
     state: event.ok ? "ok" : "error",
     status: event.status,
     durationMs: event.durationMs,
     responseBody: event.responseBody,
     errorCode: event.error?.code ?? null,
     errorMessage: event.error?.message ?? null,
-  });
+  };
+  const entries = state.entries.with(index, after);
+  const summary: ConsoleSummary = {
+    ...state.summary,
+    pending: state.summary.pending - (before.state === "pending" ? 1 : 0),
+    errors: state.summary.errors + (after.state === "error" ? 1 : 0),
+    last: state.summary.last?.id === after.id ? after : state.summary.last,
+  };
+  update({ entries, summary });
 }
 
 export function handleConsoleToggled(open: boolean): void {
-  $console.getValue().open = open;
+  update({ open });
 }
 
 export function handleConsoleCleared(): void {
-  batch(() => {
-    const state = $console.getValue();
-    state.entries = [];
-    state.selectedId = null;
-  });
+  update({ entries: [], summary: { count: 0, errors: 0, pending: 0, last: null }, selectedId: null });
 }
 
 export function handleApiCallSelected(id: string | null): void {
-  $console.getValue().selectedId = id;
+  update({ selectedId: id });
 }
 
 export function handleConsoleFilterChanged(filter: string): void {
-  $console.getValue().filter = filter;
+  update({ filter });
 }

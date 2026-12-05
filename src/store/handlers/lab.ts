@@ -182,10 +182,19 @@ export function handleRunGame(seconds: number): void {
 
 /** A core's game moved on (`status` null: its worker closed). Slots in order. */
 export function handleRunLane(slot: number, status: LaneStatus | null): void {
+  handleRunLanes([[slot, status]]);
+}
+
+/** Several cores' news at once (lab-run batches them: one store update, one render). */
+export function handleRunLanes(updates: [slot: number, status: LaneStatus | null][]): void {
   const run = $lab.getValue().run;
-  if (!run) return;
-  const others = run.lanes.filter((lane) => lane.slot !== slot).map((lane) => ({ ...lane }));
-  run.lanes = status ? [...others, { slot, ...status }].sort((a, b) => a.slot - b.slot) : others;
+  if (!run || updates.length === 0) return;
+  const lanes = new Map(run.lanes.map((lane) => [lane.slot, { ...lane }]));
+  for (const [slot, status] of updates) {
+    if (status) lanes.set(slot, { slot, ...status });
+    else lanes.delete(slot);
+  }
+  run.lanes = [...lanes.values()].sort((a, b) => a.slot - b.slot);
 }
 
 export function handleRunStopping(): void {

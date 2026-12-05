@@ -54,6 +54,6 @@ test("an agent pairs with the lab tab, works in it, and is cut off by Disconnect
   expect(events.events.map((event: { text: string }) => event.text)).toContain("Hello back");
 
   await card.getByRole("button", { name: "Disconnect" }).click();
-  await expect(card.getByRole("button", { name: "Connect" })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
   expect((await page.request.get("api/lab/agent/status", { headers: auth })).status()).toBe(401);
 });

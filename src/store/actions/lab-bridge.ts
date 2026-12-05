@@ -160,6 +160,7 @@ async function runLoop(mine: { id: string; stopped: boolean }): Promise<void> {
     try {
       const { bridge, commands } = await labBridgeApiClient.next(mine.id, LOOK_S);
       if (mine.stopped) return;
+      if (failures > 0) handleBridgeLog({ who: "tab", text: "Back in touch with the server" });
       failures = 0;
       handleBridgeStatus(bridge);
       for (const delivered of commands) await perform(mine.id, delivered);
@@ -175,6 +176,8 @@ async function runLoop(mine: { id: string; stopped: boolean }): Promise<void> {
         return;
       }
       failures += 1;
+      // said once a streak, in the card: a command taken but never answered shows why (#416)
+      if (failures === 1) handleBridgeLog({ who: "tab", text: `Lost touch with the server (${reason(error)}): trying again`, failed: true });
       handleBridgeOnline(false);
       await deps.sleep(Math.min(30_000, 1000 * 2 ** Math.min(failures, 5)));
     }

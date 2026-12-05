@@ -6,7 +6,7 @@ import {
   handleRunCleared,
   handleRunEnded,
   handleRunGame,
-  handleRunLane,
+  handleRunLanes,
   handleRunPlaying,
   handleRunStarting,
   handleRunStopping,
@@ -18,7 +18,7 @@ import { labMapsApiClient, trainingsApiClient } from "@/services/client/tnn-api-
 import { ApiError } from "@/services/client/base-api-client";
 import { withBasePath } from "@/lib/base-path";
 import { findEngine, type EngineFiles } from "@/lib/armata/lab/engine";
-import { LabPool, MAX_LANES, type WorkerLike } from "@/lib/armata/lab/pool";
+import { LabPool, MAX_LANES, type LaneStatus, type WorkerLike } from "@/lib/armata/lab/pool";
 import { browserEvaluator } from "@/lib/armata/lab/evaluate";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import { mapKey } from "@/lib/armata/sim/maps";
@@ -114,6 +114,38 @@ export function setCoresToUse(value: number): void {
   examining?.pool?.resize(chosen);
 }
 
+/**
+ * Each core reports its game every ~0.4 s (16 cores: ~40 times a second); the page shows them at most this often, all
+ * at once: one store update and one render instead of dozens (#416: the tab stayed responsive).
+ */
+export const LANES_EVERY_MS = 500;
+
+/** Gathers the cores' news (the latest per core) and hands them over together, at most every `ms`. */
+export function laneBatcher(apply: (updates: [number, LaneStatus | null][]) => void, ms = LANES_EVERY_MS) {
+  const pending = new Map<number, LaneStatus | null>();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const flush = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    if (pending.size === 0) return;
+    const updates = [...pending];
+    pending.clear();
+    apply(updates);
+  };
+  return {
+    push: (slot: number, status: LaneStatus | null) => {
+      pending.set(slot, status);
+      timer ??= setTimeout(flush, ms);
+    },
+    flush,
+    cancel: () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      pending.clear();
+    },
+  };
+}
+
 /** The cores this tab trains on now (read from the browser if the page hasn't yet). */
 function coresToUse(): number {
   if (!$lab.getValue().coresToUse) readLabCores();
@@ -182,6 +214,7 @@ export async function trainHere(id: string): Promise<void> {
   if (typeof window !== "undefined") window.addEventListener("beforeunload", warnOnLeave);
 
   let pool: LabPool | null = null;
+  const lanes = laneBatcher(handleRunLanes);
   let leaseId: string | null = null;
   let lost = false;
   let progressTimer: ReturnType<typeof setTimeout> | null = null;
@@ -213,7 +246,7 @@ export async function trainHere(id: string): Promise<void> {
     leaseId = run.leaseId;
     const files = await labEngineFiles();
     // the tab's choice, not the training's `parallel` (that one is the server trainer's): it may change as it plays
-    pool = new LabPool({ size: coresToUse(), spawn: deps.spawn, engine: files, onLane: handleRunLane });
+    pool = new LabPool({ size: coresToUse(), spawn: deps.spawn, engine: files, onLane: lanes.push });
     here.pool = pool;
     handleRunPlaying(files.wasm.split("/").pop() ?? files.wasm);
 
@@ -281,6 +314,7 @@ export async function trainHere(id: string): Promise<void> {
     handleRunEnded(error instanceof ApiError || !(error instanceof Error) ? labErrorMessage(error) : error.message, true);
   } finally {
     if (progressTimer) clearTimeout(progressTimer);
+    lanes.cancel();
     pool?.close();
     active = null;
     if (typeof window !== "undefined") window.removeEventListener("beforeunload", warnOnLeave);

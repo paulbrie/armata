@@ -3,7 +3,7 @@
 import { useEffect, useId } from "react";
 import { format } from "date-fns";
 import { ChevronDown, ChevronUp, SquareTerminal, Trash2 } from "lucide-react";
-import { useDeepSubject } from "subjecto/react";
+import { useSubject } from "subjecto/react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,15 +37,11 @@ export function ApiConsole() {
 }
 
 export function ConsoleBar({ variant, className }: { variant: ConsoleVariant; className?: string }) {
-  const [open] = useDeepSubject($console, "open");
-  const [entries] = useDeepSubject($console, "entries");
-  const [filter] = useDeepSubject($console, "filter");
+  const [{ open, summary }] = useSubject($console);
   const panelId = useId();
   const compact = variant === "mobile";
-  const errors = entries.filter((entry) => entry.state === "error").length;
-  const pending = entries.filter((entry) => entry.state === "pending").length;
-  const last = entries.at(-1);
-  const visible = open ? visibleApiCalls(entries, filter) : [];
+  // the bar shows the summary the handlers keep (the whole list is read only while the panel is open, #416)
+  const { count, errors, pending, last } = summary;
 
   return (
     <section
@@ -66,7 +62,7 @@ export function ConsoleBar({ variant, className }: { variant: ConsoleVariant; cl
         <SquareTerminal aria-hidden className="size-4 shrink-0" />
         <span className="font-sans font-medium">Console</span>
         <span className="rounded bg-muted px-1.5 py-0.5 tabular-nums" title="API calls">
-          {entries.length}
+          {count}
           <span className="sr-only"> calls</span>
         </span>
         {errors > 0 && (
@@ -92,42 +88,53 @@ export function ConsoleBar({ variant, className }: { variant: ConsoleVariant; cl
       </button>
 
       <div id={panelId} hidden={!open} className="border-t">
-        <div className="flex items-center gap-2 px-3 py-2">
-          <Input
-            type="search"
-            aria-label="Filter API calls"
-            placeholder={compact ? "Filter" : "Filter by method, path or status"}
-            value={filter}
-            onChange={(event) => filterApiConsole(event.target.value)}
-            className="h-7 max-w-xs font-sans text-xs"
-          />
-          <Button
-            variant="ghost"
-            size={compact ? "icon-sm" : "sm"}
-            aria-label={compact ? "Clear the console" : undefined}
-            onClick={() => clearApiConsole()}
-            disabled={entries.length === 0}
-            className="ml-auto font-sans"
-          >
-            <Trash2 aria-hidden />
-            {!compact && "Clear"}
-          </Button>
-        </div>
-        <div className={cn("overflow-y-auto overscroll-contain border-t", compact ? "h-[55dvh]" : "h-[40dvh]")}>
-          {visible.length === 0 ? (
-            <p className="px-3 py-6 text-center font-sans text-muted-foreground">
-              {entries.length === 0 ? "No API calls yet." : "No call matches the filter."}
-            </p>
-          ) : (
-            <ol aria-label="API calls, newest first">
-              {visible.map((entry) => (
-                <CallRow key={entry.id} entry={entry} compact={compact} />
-              ))}
-            </ol>
-          )}
-        </div>
+        {open && <ConsoleList compact={compact} />}
       </div>
     </section>
+  );
+}
+
+/** The open console: the filter, Clear, and the calls (newest first). */
+function ConsoleList({ compact }: { compact: boolean }) {
+  const [{ entries, filter }] = useSubject($console);
+  const visible = visibleApiCalls(entries, filter);
+  return (
+    <>
+      <div className="flex items-center gap-2 px-3 py-2">
+        <Input
+          type="search"
+          aria-label="Filter API calls"
+          placeholder={compact ? "Filter" : "Filter by method, path or status"}
+          value={filter}
+          onChange={(event) => filterApiConsole(event.target.value)}
+          className="h-7 max-w-xs font-sans text-xs"
+        />
+        <Button
+          variant="ghost"
+          size={compact ? "icon-sm" : "sm"}
+          aria-label={compact ? "Clear the console" : undefined}
+          onClick={() => clearApiConsole()}
+          disabled={entries.length === 0}
+          className="ml-auto font-sans"
+        >
+          <Trash2 aria-hidden />
+          {!compact && "Clear"}
+        </Button>
+      </div>
+      <div className={cn("overflow-y-auto overscroll-contain border-t", compact ? "h-[55dvh]" : "h-[40dvh]")}>
+        {visible.length === 0 ? (
+          <p className="px-3 py-6 text-center font-sans text-muted-foreground">
+            {entries.length === 0 ? "No API calls yet." : "No call matches the filter."}
+          </p>
+        ) : (
+          <ol aria-label="API calls, newest first">
+            {visible.map((entry) => (
+              <CallRow key={entry.id} entry={entry} compact={compact} />
+            ))}
+          </ol>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -137,7 +144,7 @@ const ROW_GRID = {
 };
 
 function CallRow({ entry, compact }: { entry: ApiCallEntry; compact: boolean }) {
-  const [selectedId] = useDeepSubject($console, "selectedId");
+  const [{ selectedId }] = useSubject($console);
   const detailsId = useId();
   const expanded = selectedId === entry.id;
 

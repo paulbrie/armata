@@ -86,9 +86,19 @@ export interface ApiCallEntry {
 }
 
 /** The API console (bottom bar): the latest calls, newest last. */
+/** What the closed console bar shows, kept by the handlers (#416: the bar reads this, never the whole list). */
+export interface ConsoleSummary {
+  count: number;
+  errors: number;
+  pending: number;
+  /** the newest call */
+  last: ApiCallEntry | null;
+}
+
 export interface ConsoleState {
   open: boolean;
   entries: ApiCallEntry[];
+  summary: ConsoleSummary;
   /** the call whose details are expanded */
   selectedId: string | null;
   /** narrows the list by method, path or status */
