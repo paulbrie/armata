@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { BattleFrame, BattleScene, FrameUnit } from "@/lib/armata/sim/frames";
+import type { BattleFrame, BattleKill, BattleScene, FrameUnit } from "@/lib/armata/sim/frames";
 
 /**
  * A simulated battle from above (#411): the map (ground, forests, roads, buildings), the objectives tinted by
@@ -19,6 +19,8 @@ const SIDE_CLASS: Record<string, { fill: string; stroke: string; tint: string }>
 };
 const NEUTRAL = { fill: "fill-[#898781]", stroke: "stroke-[#898781]", tint: "fill-[#898781]/10" };
 const sideClass = (side: string | null | undefined) => (side ? (SIDE_CLASS[side] ?? NEUTRAL) : NEUTRAL);
+const SIDE_TEXT: Record<string, string> = { blue: "text-[#2a78d6] dark:text-[#3987e5]", red: "text-[#e34948] dark:text-[#e66767]" };
+const sideText = (side: string) => SIDE_TEXT[side] ?? "text-muted-foreground";
 
 const CATEGORY_LABEL: Record<string, string> = {
   inf: "infantry",
@@ -87,10 +89,14 @@ export interface BattleReplayProps {
   frames: BattleFrame[];
   /** the game is still being played: more frames will come */
   live: boolean;
+  /** who destroyed whom (the game's report), in time order */
+  kills?: BattleKill[];
 }
 
-export function BattleReplay({ scene, frames, live }: BattleReplayProps) {
+export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayProps) {
   const [timeS, setTimeS] = useState(0);
+  // each unit's type beside its symbol (#416); off when the map gets crowded
+  const [names, setNames] = useState(true);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(10);
   const lastS = frames.at(-1)?.timeS ?? 0;
@@ -237,6 +243,19 @@ export function BattleReplay({ scene, frames, live }: BattleReplayProps) {
                 r={r}
                 className={`${sideClass(unit.side).fill} stroke-[#ecebe4] dark:stroke-[#22221f]`}
               />
+              {names && (
+                <text
+                  x={unit.x + r * 1.4}
+                  y={unit.y + r * 0.7}
+                  fontSize={r * 2}
+                  aria-hidden
+                  className={`${sideClass(unit.side).fill} stroke-[#ecebe4] dark:stroke-[#22221f]`}
+                  strokeWidth={r * 0.5}
+                  paintOrder="stroke"
+                >
+                  {kindName(unit)}
+                </text>
+              )}
             </g>
           ))}
         </svg>
@@ -284,6 +303,10 @@ export function BattleReplay({ scene, frames, live }: BattleReplayProps) {
         <span className="text-sm tabular-nums">
           {clock(frame?.timeS ?? 0)} <span className="text-muted-foreground">/ {clock(lastS)}{live ? "+" : ""}</span>
         </span>
+        <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <input type="checkbox" checked={names} onChange={(event) => setNames(event.target.checked)} className="accent-[#2a78d6]" />
+          Names
+        </label>
       </div>
       <p className="text-sm text-muted-foreground">
         {frame ? (
@@ -298,6 +321,51 @@ export function BattleReplay({ scene, frames, live }: BattleReplayProps) {
           "Waiting for the first frame…"
         )}
       </p>
+      <KillList kills={kills} upTo={atEnd && !live ? Infinity : (frame?.timeS ?? 0)} name={(kind) => scene.kinds[kind]?.name ?? kind.replaceAll("_", " ")} />
     </figure>
+  );
+}
+
+/** Who destroyed whom, up to the playhead, newest first (the game's report; a kill nobody is credited with says so). */
+function KillList({ kills, upTo, name }: { kills: BattleKill[]; upTo: number; name: (kind: string) => string }) {
+  const shown = kills.filter((kill) => kill.timeS <= upTo);
+  if (kills.length === 0) return null;
+  const bySide = (side: string) => shown.filter((kill) => kill.killer?.side === side).length;
+  const sides = [...new Set(kills.flatMap((kill) => [kill.victim.side, kill.killer?.side ?? kill.victim.side]))];
+  const unit = (who: { side: string; id: number | null; kind: string }) => (
+    <span className={sideText(who.side)}>
+      {capitalize(who.side)} {name(who.kind)}
+      {who.id !== null && <span className="text-muted-foreground"> #{who.id}</span>}
+    </span>
+  );
+  return (
+    <section aria-label="Kills" className="flex flex-col gap-1.5">
+      <h3 className="text-sm font-medium">
+        Kills <span className="font-normal text-muted-foreground">· {sides.map((side) => `${capitalize(side)} ${bySide(side)}`).join(" · ")}</span>
+      </h3>
+      {shown.length === 0 ? (
+        <p className="text-xs text-muted-foreground">None yet at this point of the battle.</p>
+      ) : (
+        <ol className="flex max-h-56 flex-col gap-0.5 overflow-y-auto rounded-md border p-2 text-xs">
+          {shown
+            .slice()
+            .reverse()
+            .map((kill, index) => (
+              <li key={`${kill.tick}:${kill.victim.side}:${kill.victim.id ?? index}`} className="flex flex-wrap gap-x-1.5">
+                <span className="tabular-nums text-muted-foreground">{clock(kill.timeS)}</span>
+                {kill.killer ? (
+                  <>
+                    {unit(kill.killer)} <span className="text-muted-foreground">destroyed</span> {unit(kill.victim)}
+                  </>
+                ) : (
+                  <>
+                    {unit(kill.victim)} <span className="text-muted-foreground">was destroyed (nobody credited)</span>
+                  </>
+                )}
+              </li>
+            ))}
+        </ol>
+      )}
+    </section>
   );
 }

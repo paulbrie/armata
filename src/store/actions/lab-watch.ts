@@ -7,6 +7,7 @@ import {
   handleWatchClosed,
   handleWatchFailed,
   handleWatchFrames,
+  handleWatchKills,
   handleWatchResult,
   handleWatchScene,
   handleWatchStarting,
@@ -85,6 +86,7 @@ export async function watchGame(request: WatchRequest): Promise<void> {
           });
         } else if (message.type === "scene") handleWatchScene(message.scene);
         else if (message.type === "frames") handleWatchFrames(message.frames);
+        else if (message.type === "kills") handleWatchKills(message.kills);
         else if (message.type === "result") {
           handleWatchResult(message.result);
           resolve();

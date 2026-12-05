@@ -1,4 +1,4 @@
-import type { BattleFrame, BattleScene } from "@/lib/armata/sim/frames";
+import type { BattleFrame, BattleScene, BattleKill } from "@/lib/armata/sim/frames";
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { LaneStatus } from "@/lib/armata/lab/pool";
 import type { PublicUser } from "@/schemas/entities/user";
@@ -163,6 +163,8 @@ export interface WatchState {
   frames: BattleFrame[];
   frameEveryS: number;
   result: EpisodeResult | null;
+  /** who destroyed whom, in time order (#416) */
+  kills: BattleKill[];
 }
 
 /** A line of the bridge's log on /lab: what the agent did in this tab (or asked of it), what the tab did, what the person wrote. */

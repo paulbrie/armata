@@ -180,7 +180,7 @@ export function WatchCard() {
                 {watch.message}
               </p>
             )}
-            {watch.scene && <BattleReplay scene={watch.scene} frames={watch.frames} live={watch.phase === "playing"} />}
+            {watch.scene && <BattleReplay scene={watch.scene} frames={watch.frames} kills={watch.kills} live={watch.phase === "playing"} />}
           </div>
         )}
       </CardContent>

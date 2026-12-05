@@ -4,7 +4,7 @@ import * as views from "armata-vendor/observation.ts";
 import { mapKey } from "@/lib/armata/sim/maps";
 import { playEpisode } from "@/lib/armata/sim/episode";
 import { WasmBackend, type GameEngine, type WasmGame, type WasmMapSource } from "@/lib/armata/sim/wasm";
-import { frameOf, sceneOf, type BattleFrame } from "@/lib/armata/sim/frames";
+import { frameOf, killKey, killsOf, sceneOf, type BattleFrame, type BattleKill } from "@/lib/armata/sim/frames";
 import { PlainViewSchema } from "@/schemas/armata/view";
 import { decoderFactory, type ViewDecoder } from "@/lib/armata/view-decoder";
 import { TnnCommander } from "@/lib/armata/tnn/commander";
@@ -88,6 +88,20 @@ async function watch(id: number, message: Extract<ToWorker, { type: "watch" }>):
   const game = (await backend.open(map)) as WasmGame;
   let batch: BattleFrame[] = [];
   let sent = performance.now();
+  // who destroyed whom: the match report in either side's view, each kill sent once (#416)
+  const killsSent = new Set<string>();
+  const freshKills = (views: unknown[]) => {
+    const fresh: BattleKill[] = [];
+    for (const view of views) {
+      for (const kill of killsOf(map.context, view)) {
+        const key = killKey(kill);
+        if (killsSent.has(key)) continue;
+        killsSent.add(key);
+        fresh.push(kill);
+      }
+    }
+    return fresh.sort((a, b) => a.tick - b.tick);
+  };
   const flush = () => {
     if (batch.length) post({ type: "frames", id, frames: batch });
     batch = [];
@@ -102,15 +116,21 @@ async function watch(id: number, message: Extract<ToWorker, { type: "watch" }>):
       maxS: job.maxS,
       frameEveryS: message.frameEveryS,
       onFrame: (step) => {
+        const enemyView = game.view(map.context.enemySide);
         const views = [
           { side: map.side, view: PlainViewSchema.parse(step.observation ?? { tick: step.tick }) },
-          { side: map.context.enemySide, view: PlainViewSchema.parse(game.view(map.context.enemySide) ?? { tick: step.tick }) },
+          { side: map.context.enemySide, view: PlainViewSchema.parse(enemyView ?? { tick: step.tick }) },
         ];
-        batch.push(frameOf(map.context, views));
+        const frame = frameOf(map.context, views);
+        const kills = freshKills([step.observation, enemyView]);
+        batch.push(kills.length ? { ...frame, kills } : frame);
         if (performance.now() - sent >= FRAMES_EVERY_MS) flush();
       },
     });
     flush();
+    // a finished match's report may only be whole now
+    const lastKills = freshKills([game.view(map.side), game.view(map.context.enemySide)]);
+    if (lastKills.length) post({ type: "kills", id, kills: lastKills });
     post({ type: "result", id, result });
   } finally {
     game.free();

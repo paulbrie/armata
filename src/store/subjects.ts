@@ -87,6 +87,7 @@ export const initialWatchState = (): WatchState => ({
   frames: [],
   frameEveryS: 1,
   result: null,
+  kills: [],
 });
 
 /** A plain Subject (replaced, not proxied): a whole battle is ~2,000 frames of every unit. */

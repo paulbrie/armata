@@ -1,7 +1,7 @@
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import type { EngineFiles } from "@/lib/armata/lab/engine";
-import type { BattleFrame, BattleScene } from "@/lib/armata/sim/frames";
+import type { BattleFrame, BattleScene, BattleKill } from "@/lib/armata/sim/frames";
 
 /** The messages between the lab page and its game workers (public/lab/sim-worker.js, built from sim-worker.ts). */
 
@@ -33,5 +33,7 @@ export type FromWorker =
   | { type: "scene"; id: number; scene: BattleScene }
   /** the frames played since the last batch, in order */
   | { type: "frames"; id: number; frames: BattleFrame[] }
+  /** the kills the match's final report adds (after its last frame) */
+  | { type: "kills"; id: number; kills: BattleKill[] }
   /** `id` null: the worker itself failed (its engine or its decoder) */
   | { type: "error"; id: number | null; message: string };

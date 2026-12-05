@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { PlainView } from "@/schemas/armata/view";
 import type { BattleContext } from "@/lib/armata/situation";
 
@@ -46,6 +47,61 @@ export interface BattleFrame {
   /** points by side */
   scores: Record<string, number>;
   result: string | null;
+  /** the kills the game's report lists since the frame before (#416) */
+  kills?: BattleKill[];
+}
+
+/** A unit destroyed, and the unit the game credits with it (null: nobody is). */
+export interface BattleKill {
+  tick: number;
+  timeS: number;
+  victim: { side: string; id: number | null; kind: string };
+  killer: { side: string; id: number | null; kind: string } | null;
+}
+
+/** The match report's events in a side's view (the decoder's `skirmish.report`: spawns, refunds and kills). */
+const ReportSchema = z.object({
+  skirmish: z
+    .object({
+      report: z
+        .object({
+          events: z.array(
+            z.object({
+              kind: z.string(),
+              tick: z.number().nullable(),
+              side: z.string(),
+              unitId: z.number().nullable(),
+              unitKind: z.string(),
+              killer: z.object({ side: z.string(), unitId: z.number().nullable(), unitKind: z.string() }).nullable().optional(),
+            }),
+          ),
+        })
+        .nullable()
+        .optional(),
+    })
+    .nullable()
+    .optional(),
+});
+
+/** A kill's identity, to tell the ones already sent (each side's view lists the same report). */
+export const killKey = (kill: BattleKill) => `${kill.tick}:${kill.victim.side}:${kill.victim.id ?? kill.victim.kind}`;
+
+/** The kills in a view's match report (the raw decoder view: our schema drops the report), in time order. */
+export function killsOf(context: Pick<BattleContext, "tickHz">, view: unknown): BattleKill[] {
+  const parsed = ReportSchema.safeParse(view);
+  const events = parsed.success ? (parsed.data.skirmish?.report?.events ?? []) : [];
+  return events
+    .filter((event) => event.kind === "kill")
+    .map((event) => {
+      const tick = event.tick ?? 0;
+      return {
+        tick,
+        timeS: Math.round((tick / context.tickHz) * 10) / 10,
+        victim: { side: event.side, id: event.unitId, kind: event.unitKind },
+        killer: event.killer ? { side: event.killer.side, id: event.killer.unitId, kind: event.killer.unitKind } : null,
+      };
+    })
+    .sort((a, b) => a.tick - b.tick);
 }
 
 const round1 = (value: number) => Math.round(value * 10) / 10;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { rawSampleViews, sampleContext } from "@/lib/armata/fixtures";
 import { PlainViewSchema } from "@/schemas/armata/view";
-import { frameOf, sceneOf, thin } from "@/lib/armata/sim/frames";
+import { frameOf, sceneOf, thin, killKey, killsOf } from "@/lib/armata/sim/frames";
 
 const scenario = JSON.stringify({
   map: {
@@ -65,5 +65,27 @@ describe("frameOf", () => {
 describe("thin", () => {
   it("keeps the first and last points and those far enough apart", () => {
     expect(thin([[0, 0], [1, 0], [2, 0], [30, 0], [31, 0]], 10)).toEqual([[0, 0], [30, 0], [31, 0]]);
+  });
+});
+
+describe("killsOf (who destroyed whom, from the match report)", () => {
+  const view = (events: unknown[]) => ({ tick: 900, skirmish: { phase: "active", report: { totals: [], events } } });
+  it("reads the kills of a view's report, in time order, with the unit credited (or none)", () => {
+    const kills = killsOf({ tickHz: 30 }, view([
+      { kind: "spawn", tick: 10, side: "blue", unitId: 4, unitKind: "us_hmmwv", owner: 1, amount: 50, victimCost: null, killer: null },
+      { kind: "kill", tick: 600, side: "blue", unitId: 4, unitKind: "us_hmmwv", owner: 1, amount: null, victimCost: 50, killer: { side: "red", unitId: 6, unitKind: "ztq15", owner: 2, cost: 300 } },
+      { kind: "kill", tick: 300, side: "red", unitId: 9, unitKind: "rifle", owner: 2, amount: null, victimCost: 90, killer: null },
+    ]));
+    expect(kills).toEqual([
+      { tick: 300, timeS: 10, victim: { side: "red", id: 9, kind: "rifle" }, killer: null },
+      { tick: 600, timeS: 20, victim: { side: "blue", id: 4, kind: "us_hmmwv" }, killer: { side: "red", id: 6, kind: "ztq15" } },
+    ]);
+    expect(killKey(kills[0]!)).toBe("300:red:9");
+  });
+
+  it("finds none without a report (or in a view it can't read)", () => {
+    expect(killsOf({ tickHz: 30 }, { tick: 1, skirmish: { phase: "active", report: null } })).toEqual([]);
+    expect(killsOf({ tickHz: 30 }, null)).toEqual([]);
+    expect(killsOf({ tickHz: 30 }, { skirmish: { report: { events: "nope" } } })).toEqual([]);
   });
 });

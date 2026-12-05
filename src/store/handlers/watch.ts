@@ -1,5 +1,5 @@
 import { $watch, initialWatchState } from "@/store/subjects";
-import type { BattleFrame, BattleScene } from "@/lib/armata/sim/frames";
+import type { BattleFrame, BattleKill, BattleScene } from "@/lib/armata/sim/frames";
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { WatchState } from "@/store/types";
 
@@ -18,7 +18,15 @@ export function handleWatchScene(scene: BattleScene): void {
 /** Frames arrive in batches while the game is played: appended in order. */
 export function handleWatchFrames(frames: BattleFrame[]): void {
   if (!frames.length) return;
-  update({ frames: [...$watch.getValue().frames, ...frames] });
+  const state = $watch.getValue();
+  const kills = frames.flatMap((frame) => frame.kills ?? []);
+  update({ frames: [...state.frames, ...frames], ...(kills.length ? { kills: [...state.kills, ...kills] } : {}) });
+}
+
+/** The kills the final report adds (after the last frame). */
+export function handleWatchKills(kills: BattleKill[]): void {
+  if (!kills.length) return;
+  update({ kills: [...$watch.getValue().kills, ...kills] });
 }
 
 export function handleWatchResult(result: EpisodeResult): void {

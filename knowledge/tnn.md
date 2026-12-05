@@ -128,6 +128,13 @@ draws both sides from above while it plays (`components/lab/battle-replay.tsx`).
   `referee_view()` has only counts and credits, no positions. `sim/frames.ts` (pure): `sceneOf` takes the map
   from the scenario (road centre lines, forests thinned to 12 m, building centres, objectives, entries), and
   `frameOf` takes every unit (position, health as the situation reckons it), objective holders and scores.
+- **Its own page** (#416): `/lab/watch` (`components/lab/watch-view.tsx`), linked from /lab's header, so the replay
+  growing doesn't move the lab's page about. Each unit's type is written beside its symbol (a "Names" switch).
+- **Who destroyed whom** (#416): the decoder's `skirmish.report.events` (spawns, refunds, kills with the unit
+  credited, `killer`) is in each side's view *during* the match, not only at its end (map 103 at hard: 59 kills,
+  all sent with the frames). Our `PlainViewSchema` drops it, so `killsOf` reads the raw view; the worker sends
+  each kill once (`killKey`) with the frame that first lists it (`frame.kills`), and a last `kills` message for
+  any the final report adds. `$watch.kills` gathers them; the replay lists them up to the playhead, newest first.
 - **Cost**: a 240 s game recorded at 1 Hz takes ~8 s in headless Chrome, and a game the built-in AI won at 451 s
   took 13 s. A whole battle is up to ~1,900 frames, held in `$watch`, a plain `Subject` (not proxied).
 - **When armata.game deploys** (22:57 UTC on 2026-12-04; 15:04 UTC on 2026-12-05), the site's engine refuses every
