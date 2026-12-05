@@ -126,8 +126,9 @@ export async function disconnectBridge(): Promise<void> {
   if (loop) loop.stopped = true;
   loop = null;
   remember(null);
-  handleBridgeOff();
+  // the token ends on the server first: once the card says off, the agent is cut off
   if (id) await labBridgeApiClient.close(id).catch(() => {});
+  handleBridgeOff();
   handleBridgeLog({ who: "tab", text: "Disconnected" });
 }
 
