@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useState } from "react";
 import type { GenerationLine } from "@/schemas/entities/tnn";
+import { battleTime } from "@/components/lab/format";
 
 /**
  * A training's progress, one point per generation: the exam's fitness (the network as it stands, on the fixed
@@ -177,8 +178,14 @@ export function TrainingChart({ history }: { history: GenerationLine[] }) {
               </p>
             ))}
             <p className="mt-1 text-muted-foreground">
-              Exam {shown.exam.wins}/{shown.exam.games} won · lead {fmt(shown.exam.lead)} · {shown.seconds}s
+              Exam {shown.exam.wins}/{shown.exam.games} won · lead {fmt(shown.exam.lead)}
             </p>
+            {(shown.battleS !== undefined || shown.exam.battleS !== undefined) && (
+              <p className="text-muted-foreground">
+                Games lasted {battleTime(shown.battleS)} of battle · the exam&apos;s {battleTime(shown.exam.battleS)}
+              </p>
+            )}
+            <p className="text-muted-foreground">Took {shown.seconds}s to play here</p>
           </div>
         )}
       </div>
@@ -195,7 +202,15 @@ export function TrainingChart({ history }: { history: GenerationLine[] }) {
                 <th className="pr-3 font-normal">Lead</th>
                 <th className="pr-3 font-normal">Mean</th>
                 <th className="pr-3 font-normal">Best</th>
-                <th className="font-normal">Time</th>
+                <th className="pr-3 font-normal" title="How long the variations' games lasted, in battle time (on average)">
+                  Game time
+                </th>
+                <th className="pr-3 font-normal" title="How long the exam's games lasted, in battle time (on average)">
+                  Exam time
+                </th>
+                <th className="font-normal" title="How long the generation took to play, in real (wall-clock) time">
+                  Took
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -210,6 +225,8 @@ export function TrainingChart({ history }: { history: GenerationLine[] }) {
                   <td className="pr-3">{fmt(line.exam.lead)}</td>
                   <td className="pr-3">{fmt(line.mean)}</td>
                   <td className="pr-3">{fmt(line.top)}</td>
+                  <td className="pr-3">{battleTime(line.battleS)}</td>
+                  <td className="pr-3">{battleTime(line.exam.battleS)}</td>
                   <td>{line.seconds}s</td>
                 </tr>
               ))}

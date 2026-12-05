@@ -1,13 +1,8 @@
 "use client";
 
 import { cn } from "@/lib/utils";
+import { clock } from "@/components/lab/format";
 import type { LaneProgress } from "@/store/types";
-
-/** Battle time as m:ss. */
-export function clock(seconds: number): string {
-  const whole = Math.max(0, Math.round(seconds));
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-}
 
 /** What a core is doing, in a line: its game's map, battle clock and score, or why it has none. */
 export function laneText(lane: LaneProgress): string {

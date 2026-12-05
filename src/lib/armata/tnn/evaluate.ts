@@ -15,7 +15,7 @@ export function fitnessOf(result: EpisodeResult): GameScore {
   const won = result.result === "won";
   const lost = result.result === "lost";
   const fitness = lead / 100 + (won ? 3 : lost ? -3 : 0) + 0.5 * (result.held.us - result.held.them);
-  return { fitness: Math.round(fitness * 1000) / 1000, won, lost, lead: Math.round(lead) };
+  return { fitness: Math.round(fitness * 1000) / 1000, won, lost, lead: Math.round(lead), battleS: Math.round(result.timeS) };
 }
 
 /** Runs `jobs` with at most `limit` at once (`slot`: which lane runs it), results in order. */

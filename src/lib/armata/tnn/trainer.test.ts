@@ -120,7 +120,7 @@ describe("the games", () => {
   });
 
   it("count the lead, the objectives held and the result", () => {
-    expect(fitnessOf(result({}))).toEqual({ fitness: 0.8, won: false, lost: false, lead: 30 });
+    expect(fitnessOf(result({}))).toEqual({ fitness: 0.8, won: false, lost: false, lead: 30, battleS: 300 });
     expect(fitnessOf(result({ result: "won" }))).toMatchObject({ fitness: 3.8, won: true });
     expect(fitnessOf(result({ result: "lost", scores: { us: 0, them: 100 }, held: { us: 0, them: 3 } }))).toMatchObject({ fitness: -5.5, lost: true });
   });

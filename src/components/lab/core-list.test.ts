@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { clock, laneText } from "@/components/lab/core-list";
+import { laneText } from "@/components/lab/core-list";
+import { battleTime, clock } from "@/components/lab/format";
 import type { LaneProgress } from "@/store/types";
 
 const lane = (overrides: Partial<LaneProgress>): LaneProgress => ({
@@ -30,5 +31,7 @@ describe("a core's line", () => {
     expect(clock(0)).toBe("0:00");
     expect(clock(59.6)).toBe("1:00");
     expect(clock(1860)).toBe("31:00");
+    expect(battleTime(400)).toBe("6:40");
+    expect(battleTime(undefined)).toBe("–");
   });
 });

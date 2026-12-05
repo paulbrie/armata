@@ -91,6 +91,8 @@ export const ExamSchema = z.object({
   losses: z.number().int(),
   lead: z.number(),
   fitness: z.number(),
+  /** the games' average length in battle seconds (older lines have none) */
+  battleS: z.number().optional(),
 });
 export type Exam = z.output<typeof ExamSchema>;
 
@@ -100,7 +102,10 @@ export const GenerationLineSchema = z.object({
   exam: ExamSchema,
   mean: z.number(),
   top: z.number(),
+  /** wall-clock seconds the generation took (its games and its exam) */
   seconds: z.number(),
+  /** the variations' games' average length in battle seconds (older lines have none) */
+  battleS: z.number().optional(),
 });
 export type GenerationLine = z.output<typeof GenerationLineSchema>;
 

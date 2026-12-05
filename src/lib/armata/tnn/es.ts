@@ -37,6 +37,8 @@ export interface GameScore {
   lost: boolean;
   /** our score less theirs at the end */
   lead: number;
+  /** battle seconds the game lasted (preparation included) */
+  battleS?: number;
 }
 
 export type Evaluate = (games: Game[]) => Promise<GameScore[]>;
@@ -48,6 +50,8 @@ export interface Exam {
   /** the average lead (our score less theirs) */
   lead: number;
   fitness: number;
+  /** the games' average length, in battle seconds (absent: a line from before it was kept) */
+  battleS?: number;
 }
 
 /** One line of the chart a generation. */
@@ -59,6 +63,14 @@ export interface GenerationLine {
   top: number;
   /** wall-clock seconds the generation took */
   seconds: number;
+  /** the variations' games' average length, in battle seconds (absent: a line from before it was kept) */
+  battleS?: number;
+}
+
+/** The games' average length in battle seconds, whole; undefined when none says. */
+export function meanBattleS(scores: GameScore[]): number | undefined {
+  const lengths = scores.flatMap((score) => (score.battleS === undefined ? [] : [score.battleS]));
+  return lengths.length ? Math.round(lengths.reduce((sum, value) => sum + value, 0) / lengths.length) : undefined;
 }
 
 /** A training as it stands: everything needed to carry on after a restart (JSON-safe). */
@@ -94,6 +106,7 @@ export async function examine(weights: number[], seeds: string[], evaluate: Eval
     losses: scores.filter((score) => score.lost).length,
     lead: round(mean(scores.map((score) => score.lead))),
     fitness: round(mean(scores.map((score) => score.fitness))),
+    battleS: meanBattleS(scores),
   };
 }
 
@@ -163,5 +176,12 @@ export async function generation(
   }
   const mean = fits.reduce((sum, value) => sum + value, 0) / pop;
   const round = (value: number) => Math.round(value * 1000) / 1000;
-  return { gen: state.gen, exam, mean: round(mean), top: round(Math.max(...fits)), seconds: Math.round((Date.now() - started) / 1000) };
+  return {
+    gen: state.gen,
+    exam,
+    mean: round(mean),
+    top: round(Math.max(...fits)),
+    seconds: Math.round((Date.now() - started) / 1000),
+    battleS: meanBattleS(scores),
+  };
 }

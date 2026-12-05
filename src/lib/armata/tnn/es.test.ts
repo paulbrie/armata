@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { betterExam, DEFAULT_ES, generation, startState, type Evaluate } from "@/lib/armata/tnn/es";
+import { betterExam, DEFAULT_ES, generation, meanBattleS, startState, type Evaluate } from "@/lib/armata/tnn/es";
 
 // A stand-in for the games: the fitness is how near the weights are to a target (the same on every map).
 const target = [0.8, -0.5, 0.3, 0.1];
@@ -37,6 +37,19 @@ describe("evolution strategy", () => {
     const resumed = structuredClone(half);
     for (let gen = 0; gen < 2; gen++) await generation(resumed, DEFAULT_ES, ["1"], ["9"], toy);
     expect(resumed.w).toEqual(a.w);
+  });
+
+  it("tells how long the games lasted in battle time: the variations' and the exam's, on average", async () => {
+    // a variation's game lasts 100 s on map 1, 300 s on map 2; the exam's 600 s
+    const timed: Evaluate = async (games) =>
+      (await toy(games)).map((score, index) => ({ ...score, battleS: games[index]!.seed === "9" ? 600 : games[index]!.seed === "1" ? 100 : 300 }));
+    const line = await generation(startState([0, 0, 0, 0], 1), { ...DEFAULT_ES, pop: 4, maps: 2 }, ["1", "2"], ["9"], timed);
+    expect(line.exam.battleS).toBe(600);
+    expect(line.battleS).toBeGreaterThanOrEqual(100);
+    expect(line.battleS).toBeLessThanOrEqual(300);
+    // games that don't say (a toy, or an older line) give none
+    expect((await generation(startState([0, 0, 0, 0], 1), DEFAULT_ES, ["1"], ["9"], toy)).battleS).toBeUndefined();
+    expect(meanBattleS([{ fitness: 0, won: false, lost: false, lead: 0, battleS: 100 }, { fitness: 0, won: false, lost: false, lead: 0, battleS: 201 }])).toBe(151);
   });
 
   it("plays each variation on the same maps, and the exam on its own", async () => {
