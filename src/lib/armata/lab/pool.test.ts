@@ -100,4 +100,34 @@ describe("LabPool (the page's game workers)", () => {
     await expect(broken.play(0, job, "k1", map)).rejects.toBeInstanceOf(WorkerFailedError);
     expect(FakeWorker.all.at(-1)!.terminated).toBe(true);
   });
+
+  it("resizes while it plays: new lanes start at once; lanes beyond a smaller size finish their game, then close", async () => {
+    FakeWorker.all = [];
+    const pool = new LabPool({ size: 2, spawn: () => new FakeWorker(), engine });
+    const sizes: number[] = [];
+    const off = pool.onResize(() => sizes.push(pool.size));
+    const zero = pool.play(0, job, "k1", map);
+    const one = pool.play(1, job, "k1", map);
+    await tick();
+
+    pool.resize(1);
+    expect(pool.size).toBe(1);
+    expect(FakeWorker.all[1]!.terminated).toBe(false);
+    FakeWorker.all[1]!.respond(7);
+    await expect(one).resolves.toEqual({ ticks: 7 });
+    expect(FakeWorker.all[1]!.terminated).toBe(true);
+    expect(FakeWorker.all[0]!.terminated).toBe(false);
+
+    pool.resize(99);
+    expect(pool.size).toBe(16);
+    pool.resize(0);
+    expect(pool.size).toBe(1);
+    off();
+    pool.resize(3);
+    expect(sizes).toEqual([1, 16, 1]);
+
+    FakeWorker.all[0]!.respond(1);
+    await expect(zero).resolves.toEqual({ ticks: 1 });
+    pool.close();
+  });
 });

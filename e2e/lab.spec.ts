@@ -52,3 +52,21 @@ test("a game's length follows where it plays, unless typed by hand", async ({ pa
   await runner.selectOption("server");
   await expect(length).toHaveValue("2400");
 });
+
+test("the cores a browser trains on: picked on the form, remembered, not asked for the server", async ({ page }) => {
+  await signIn(page, "/lab");
+  const cores = page.locator("#training-cores");
+  await expect(cores).toBeVisible();
+  const options = await cores.locator("option").count();
+  await cores.selectOption("1");
+  await page.reload();
+  await expect(cores).toHaveValue("1");
+  if (options > 1) {
+    await cores.selectOption(String(options));
+    await expect(page.getByText(/all of them, this page may stutter/).first()).toBeVisible();
+  }
+  await page.getByLabel("Where it plays").selectOption("server");
+  await expect(cores).toHaveCount(0);
+  await page.getByText("More settings").click();
+  await expect(page.getByLabel("Games at once")).toBeVisible();
+});

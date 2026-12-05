@@ -91,8 +91,13 @@ same networks; only the `SimBackend` differs.
   for the server (the tab hears "stopping"); a training no tab plays stops at once. `npm run trainer` only
   claims (and recovers) `runner = 'server'` rows; resume can move a training either way.
 - **The page**: `store/actions/lab-run.ts` (`trainHere`, `leaveTraining`): module state, so the training goes on
-  while the person moves between the app's pages; a `beforeunload` prompt guards the tab. Workers: the
-  training's `parallel`, at most the cores less one.
+  while the person moves between the app's pages; a `beforeunload` prompt guards the tab. Workers (#412): the
+  "Cores to use" the person picks on /lab (1 … all the cores, 16 at most; half of them until picked), kept in
+  `localStorage` (`armata_lab_cores`) for every training this browser plays; the training's `parallel` is the
+  server trainer's only. Changing it mid-training resizes the pool at once (`LabPool.resize`; the evaluator's
+  `inLanes` follows `pool.size`): more lanes start games straight away, fewer let the games under way finish
+  and then close their workers. A worker's game is a tight loop on its own thread, so the page stays
+  responsive as long as some cores are left free.
 
 ## Watching a game (#411)
 

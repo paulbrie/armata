@@ -1,6 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { $lab, initialLabState } from "@/store/subjects";
-import { clearRunNote, leaveTraining, setLabRunDeps, trainHere, workersFor } from "@/store/actions/lab-run";
+import {
+  CORES_KEY,
+  clearRunNote,
+  defaultCoresToUse,
+  leaveTraining,
+  maxCoresToUse,
+  readLabCores,
+  setCoresToUse,
+  setLabRunDeps,
+  trainHere,
+} from "@/store/actions/lab-run";
 import { labMapsApiClient, trainingsApiClient } from "@/services/client/tnn-api-client";
 import { ApiError } from "@/services/client/base-api-client";
 import { TrainingConfigSchema, type PublicTraining, type TrainingReport } from "@/schemas/entities/tnn";
@@ -35,20 +45,28 @@ const training = (overrides: Partial<PublicTraining> = {}): PublicTraining => ({
 
 const won = { ticks: 4000, timeS: 133, finished: true, result: "won", scores: { us: 40, them: 0 }, held: { us: 3, them: 0 }, own: 9, enemies: 0, decisions: 7, refused: 0, ms: 5400 } as EpisodeResult;
 
+/** A browser's localStorage. */
+function fakeStorage(initial: Record<string, string> = {}) {
+  const items = new Map(Object.entries(initial));
+  return { items, storage: { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => void items.set(key, value) } };
+}
+
 /** Workers that load at once and win every game they're given (or never answer: `silent`). */
 function fakeWorkers({ silent = false } = {}) {
-  const workers: { received: ToWorker[]; terminated: boolean }[] = [];
+  const workers: { received: ToWorker[]; terminated: boolean; answer: () => void }[] = [];
   const spawn = (): WorkerLike => {
-    const record = { received: [] as ToWorker[], terminated: false };
+    const record = { received: [] as ToWorker[], terminated: false, answer: () => {} };
     workers.push(record);
     const worker: WorkerLike = {
       onmessage: null,
       onerror: null,
       postMessage(message) {
         record.received.push(message);
-        const answer: FromWorker | null =
-          message.type === "init" ? { type: "ready", ms: 3 } : silent ? null : { type: "result", id: message.id, result: won };
-        if (answer) queueMicrotask(() => worker.onmessage?.({ data: answer } as MessageEvent<FromWorker>));
+        if (message.type === "watch") return;
+        const answer: FromWorker = message.type === "init" ? { type: "ready", ms: 3 } : { type: "result", id: message.id, result: won };
+        const send = () => worker.onmessage?.({ data: answer } as MessageEvent<FromWorker>);
+        if (silent && message.type === "game") record.answer = send;
+        else queueMicrotask(send);
       },
       terminate() {
         record.terminated = true;
@@ -81,20 +99,43 @@ describe("lab-run actions (training in this browser)", () => {
   });
   afterEach(() => setLabRunDeps(null));
 
-  it("leaves a core to the page", () => {
-    expect(workersFor({ parallel: 6 }, 10)).toBe(6);
-    expect(workersFor({ parallel: 6 }, 4)).toBe(3);
-    expect(workersFor({ parallel: 6 }, 1)).toBe(1);
+  it("trains on half the cores until told otherwise, on 1 to all of them (16 at most), remembered by the browser", () => {
+    expect([defaultCoresToUse(1), defaultCoresToUse(2), defaultCoresToUse(8), defaultCoresToUse(64)]).toEqual([1, 1, 4, 16]);
+    expect([maxCoresToUse(1), maxCoresToUse(8), maxCoresToUse(64)]).toEqual([1, 8, 16]);
+
+    const { items, storage } = fakeStorage();
+    setLabRunDeps({ cores: () => 8, storage: () => storage });
+    readLabCores();
+    expect($lab.getValue()).toMatchObject({ cores: 8, coresToUse: 4 });
+    setCoresToUse(6);
+    expect(items.get(CORES_KEY)).toBe("6");
+    setCoresToUse(40);
+    expect($lab.getValue().coresToUse).toBe(8);
+    setCoresToUse(0);
+    expect($lab.getValue().coresToUse).toBe(1);
+
+    // remembered, but never more than this computer has; a broken value is ignored
+    setLabRunDeps({ cores: () => 4, storage: () => fakeStorage({ [CORES_KEY]: "6" }).storage });
+    readLabCores();
+    expect($lab.getValue().coresToUse).toBe(4);
+    setLabRunDeps({ cores: () => 4, storage: () => fakeStorage({ [CORES_KEY]: "lots" }).storage });
+    readLabCores();
+    expect($lab.getValue().coresToUse).toBe(2);
   });
 
   it("claims the training, plays its games in workers, and saves its generation and its end under the lease", async () => {
     const { workers, spawn } = fakeWorkers();
-    setLabRunDeps({ spawn, cores: () => 3, findEngine: async () => ({ glue: "https://g.test/assets/module-a.js", wasm: "https://g.test/assets/game_wasm_bg-Z.wasm" }) });
+    setLabRunDeps({
+      spawn,
+      cores: () => 4,
+      storage: () => null,
+      findEngine: async () => ({ glue: "https://g.test/assets/module-a.js", wasm: "https://g.test/assets/game_wasm_bg-Z.wasm" }),
+    });
     const maps = vi.spyOn(labMapsApiClient, "map").mockImplementation(async (seed) => map(seed));
 
     await trainHere(T1);
 
-    // 2 variations on map 1, then the exam on map 9; two workers (3 cores, one left to the page)
+    // 2 variations on map 1, then the exam on map 9; two workers (half of 4 cores; not the training's `parallel`)
     expect(workers).toHaveLength(2);
     expect(workers.every((worker) => worker.terminated)).toBe(true);
     expect(maps.mock.calls.map(([seed]) => seed).sort()).toEqual(["1", "9"]);
@@ -118,7 +159,7 @@ describe("lab-run actions (training in this browser)", () => {
 
   it("lets the training go when the person leaves: the games are cut, it goes back to waiting", async () => {
     const { workers, spawn } = fakeWorkers({ silent: true });
-    setLabRunDeps({ spawn, cores: () => 8, findEngine: async () => ({ glue: "g", wasm: "w/e.wasm" }) });
+    setLabRunDeps({ spawn, cores: () => 8, storage: () => null, findEngine: async () => ({ glue: "g", wasm: "w/e.wasm" }) });
     vi.spyOn(labMapsApiClient, "map").mockImplementation(async (seed) => map(seed));
 
     const running = trainHere(T1);
@@ -131,6 +172,25 @@ describe("lab-run actions (training in this browser)", () => {
     expect(workers.every((worker) => worker.terminated)).toBe(true);
     expect(reports.at(-1)).toMatchObject({ op: "release", leaseId: LEASE });
     expect($lab.getValue().run).toMatchObject({ phase: "ended", failed: false, message: expect.stringMatching(/waits for a browser/) });
+  });
+
+  it("follows a new choice of cores while it trains: a second game starts at once", async () => {
+    const { workers, spawn } = fakeWorkers({ silent: true });
+    setLabRunDeps({ spawn, cores: () => 4, storage: () => fakeStorage({ [CORES_KEY]: "1" }).storage, findEngine: async () => ({ glue: "g", wasm: "w/e.wasm" }) });
+    vi.spyOn(labMapsApiClient, "map").mockImplementation(async (seed) => map(seed));
+    const playing = () => workers.filter((worker) => worker.received.some((message) => message.type === "game"));
+
+    const running = trainHere(T1);
+    await vi.waitFor(() => expect(playing()).toHaveLength(1));
+    expect($lab.getValue().run).toMatchObject({ workers: 1 });
+
+    setCoresToUse(2);
+    expect($lab.getValue().run).toMatchObject({ workers: 2 });
+    await vi.waitFor(() => expect(playing()).toHaveLength(2));
+
+    leaveTraining();
+    await running;
+    expect(workers.every((worker) => worker.terminated)).toBe(true);
   });
 
   it("says why it couldn't start", async () => {

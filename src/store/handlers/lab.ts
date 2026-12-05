@@ -129,8 +129,21 @@ export function handleLabNotice(message: string): void {
 
 // --- this tab playing a training (actions/lab-run.ts) -----------------------------------------------------
 
-export function handleLabCores(cores: number): void {
-  $lab.getValue().cores = cores;
+export function handleLabCores(cores: number, coresToUse: number): void {
+  batch(() => {
+    const lab = $lab.getValue();
+    lab.cores = cores;
+    lab.coresToUse = coresToUse;
+  });
+}
+
+/** The cores this tab trains on, chosen anew (the run under way, if any, follows). */
+export function handleCoresToUse(coresToUse: number): void {
+  batch(() => {
+    const lab = $lab.getValue();
+    lab.coresToUse = coresToUse;
+    if (lab.run && lab.run.phase !== "ended") lab.run.workers = coresToUse;
+  });
 }
 
 export function handleRunStarting(trainingId: string, workers: number): void {

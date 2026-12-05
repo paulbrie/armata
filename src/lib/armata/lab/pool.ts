@@ -7,8 +7,12 @@ import type { FromWorker, GameJob, ToWorker } from "@/lib/armata/lab/protocol";
  * The lab page's game workers (public/lab/sim-worker.js): one per lane, started on first use, each loading
  * Armata's engine once and then playing the games it is given, one at a time. A lane's game is cut by
  * terminating its worker (a game is a tight loop: it won't read a message until it ends); the next game on
- * that lane starts a fresh worker.
+ * that lane starts a fresh worker. Its size can change while it plays (#412): more lanes start at once; fewer
+ * let the games under way finish, then close the lanes beyond it.
  */
+
+/** The most lanes (workers) a pool has, whatever the computer. */
+export const MAX_LANES = 16;
 
 /** The parts of a Worker the pool uses (tests give fakes). */
 export interface WorkerLike {
@@ -43,14 +47,37 @@ export interface LabPoolOptions {
   onReady?: (ms: number) => void;
 }
 
+const laneCount = (size: number) => Math.max(1, Math.min(MAX_LANES, Math.floor(size) || 1));
+
 export class LabPool {
-  readonly size: number;
+  private lanesWanted: number;
   private readonly lanes = new Map<number, Lane>();
+  private readonly resized = new Set<() => void>();
   private nextId = 1;
   private closed = false;
 
   constructor(private readonly options: LabPoolOptions) {
-    this.size = Math.max(1, options.size);
+    this.lanesWanted = laneCount(options.size);
+  }
+
+  /** Games at once: lanes 0 … size − 1 take new games. */
+  get size(): number {
+    return this.lanesWanted;
+  }
+
+  /** Plays more (or fewer) games at once from now on; the games under way finish where they are. */
+  resize(size: number): void {
+    const next = laneCount(size);
+    if (next === this.lanesWanted) return;
+    this.lanesWanted = next;
+    for (const [slot, lane] of this.lanes) if (slot >= next && !lane.pending) this.drop(slot, lane);
+    for (const listener of [...this.resized]) listener();
+  }
+
+  /** Calls `listener` after each resize; returns its removal. */
+  onResize(listener: () => void): () => void {
+    this.resized.add(listener);
+    return () => this.resized.delete(listener);
   }
 
   private lane(slot: number): Lane {
@@ -133,12 +160,15 @@ export class LabPool {
       return await result;
     } finally {
       signal?.removeEventListener("abort", onAbort);
+      // a lane beyond a smaller size closes once its game is over (its engine's memory with it)
+      if (slot >= this.lanesWanted && this.lanes.get(slot) === lane && !lane.pending) this.drop(slot, lane);
     }
   }
 
   /** Every worker gone (their engines' memory with them). */
   close(): void {
     this.closed = true;
+    this.resized.clear();
     for (const [slot, lane] of this.lanes) {
       lane.pending?.reject(new Error("the lab's workers were closed"));
       lane.pending = null;

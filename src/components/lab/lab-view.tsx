@@ -37,7 +37,7 @@ import {
   stopLab,
   stopTraining,
 } from "@/store/actions/lab";
-import { clearRunNote, leaveTraining, readLabCores, trainHere, workersFor } from "@/store/actions/lab-run";
+import { clearRunNote, leaveTraining, maxCoresToUse, readLabCores, setCoresToUse, trainHere } from "@/store/actions/lab-run";
 import type { LabRunState } from "@/store/types";
 
 const selectClass = "h-8 w-full rounded-lg border bg-background px-2 text-sm";
@@ -219,13 +219,12 @@ function TrainingDetail({ training }: { training: PublicTraining }) {
   const from = networks.find((network) => network.id === training.fromNetworkId);
   const { config, progress } = training;
   const [run] = useDeepSubject($lab, "run");
-  const [cores] = useDeepSubject($lab, "cores");
+  const [coresToUse] = useDeepSubject($lab, "coresToUse");
   const canStop = training.status === "queued" || training.status === "running";
   const canResume = training.status === "stopped" || training.status === "finished" || training.status === "failed";
   const here = run?.trainingId === training.id && run.phase !== "ended" ? run : null;
   const playingElsewhere = Boolean(run && run.phase !== "ended" && !here);
   const waiting = unplayed(training);
-  const workers = workersFor(config, cores || 2);
   const resumeHere = async () => {
     if (await resumeTraining(training.id, 10, "browser")) void trainHere(training.id);
   };
@@ -241,7 +240,7 @@ function TrainingDetail({ training }: { training: PublicTraining }) {
           {training.runner === "browser" ? "Played in a browser" : "Played on the server"} ·{" "}
           {config.hidden ? `${config.hidden} hidden units` : "no hidden layer"} · {config.pop} variations × {config.maps} map
           {config.maps > 1 ? "s" : ""} a generation · exam on {config.examMaps.length} · games of up to {config.maxS}s, deciding every{" "}
-          {config.decideEveryS}s · {config.parallel} at once
+          {config.decideEveryS}s{training.runner === "server" && ` · ${config.parallel} at once`}
           {from && ` · from “${from.name}”`}
           {training.createdAt && ` · started ${formatDistanceToNow(parseISO(training.createdAt), { addSuffix: true })}`}
         </CardDescription>
@@ -291,8 +290,9 @@ function TrainingDetail({ training }: { training: PublicTraining }) {
             <p className="min-w-0 flex-1 text-muted-foreground">
               {training.status === "running"
                 ? "The tab that trained it is gone: carry it on here, from its last generation."
-                : "It waits for a browser: this one can play its games, " + workers + " at once."}
+                : `It waits for a browser: this one can play its games, ${coresToUse || 1} at once (a core each).`}
             </p>
+            <CoresPicker id={`cores-${training.id}`} />
             <Button size="sm" disabled={busy || playingElsewhere} onClick={() => void trainHere(training.id)}>
               Train in this browser
             </Button>
@@ -401,6 +401,7 @@ function RunPanel({ run }: { run: LabRunState }) {
           </span>
         )}
       </div>
+      {(run.phase === "starting" || run.phase === "playing") && <CoresPicker id={`cores-run-${run.trainingId}`} />}
       {run.phase === "starting" || run.phase === "playing" ? (
         <Button variant="outline" size="sm" onClick={() => leaveTraining()}>
           Leave
@@ -410,6 +411,41 @@ function RunPanel({ run }: { run: LabRunState }) {
           Dismiss
         </Button>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * The cores this tab trains on (#412): a game each, so the fewer, the more the computer keeps for this page and the
+ * rest. Remembered by this browser; a training under way follows at once (games under way finish first).
+ */
+function CoresPicker({ id }: { id: string }) {
+  const [cores] = useDeepSubject($lab, "cores");
+  const [coresToUse] = useDeepSubject($lab, "coresToUse");
+  if (!cores) return null;
+  const max = maxCoresToUse(cores);
+  return (
+    <div className="flex items-center gap-2">
+      <Label htmlFor={id} className="whitespace-nowrap text-xs">
+        Cores to use
+      </Label>
+      <select
+        id={id}
+        className={cn(selectClass, "h-7 w-auto")}
+        value={coresToUse}
+        aria-describedby={`${id}-hint`}
+        onChange={(event) => setCoresToUse(Number(event.target.value))}
+      >
+        {Array.from({ length: max }, (_, index) => index + 1).map((count) => (
+          <option key={count} value={count}>
+            {count}
+          </option>
+        ))}
+      </select>
+      <span id={`${id}-hint`} className="text-xs text-muted-foreground">
+        of {cores}
+        {coresToUse >= cores ? ": all of them, this page may stutter" : ""}
+      </span>
     </div>
   );
 }
@@ -426,7 +462,6 @@ function NewTrainingForm() {
     handleSubmit,
     reset,
     setValue,
-    getFieldState,
     getValues,
     control,
     formState: { errors },
@@ -436,12 +471,6 @@ function NewTrainingForm() {
   });
   const runner = useWatch({ control, name: "runner" });
   const busyHere = Boolean(run && run.phase !== "ended");
-
-  // in a browser, a game a core: as many at once as this computer has cores to spare (unless set by hand)
-  useEffect(() => {
-    if (!cores || getFieldState("config.parallel").isDirty) return;
-    setValue("config.parallel", runner === "browser" ? workersFor({ parallel: 16 }, cores) : defaults.parallel);
-  }, [cores, runner, setValue, getFieldState, defaults.parallel]);
 
   // whole battles in a browser; on the server, short ones (each decision replays the battle there). Only while the
   // field holds one of these two: a length typed by hand stays.
@@ -493,7 +522,7 @@ function NewTrainingForm() {
         <CardTitle>New training</CardTitle>
         <CardDescription>
           {runner === "browser"
-            ? `In this browser a whole battle (up to ~31 min of game) takes up to ~2 min of a core${cores ? `; this computer has ${cores}` : ""}. Keep the tab open while it trains.`
+            ? `In this browser a whole battle (up to ~31 min of game) takes up to ~2 min of a core, a game a core${cores ? `; this computer has ${cores}` : ""}. Keep the tab open while it trains.`
             : "On the server every decision replays the battle from its start: a 300 s game takes a minute or two, a whole battle over an hour."}
         </CardDescription>
       </CardHeader>
@@ -521,6 +550,7 @@ function NewTrainingForm() {
               <option value="browser">This browser (Armata&apos;s engine in Web Workers)</option>
               <option value="server">The server (npm run trainer)</option>
             </select>
+            {runner === "browser" && <CoresPicker id="training-cores" />}
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="training-from">Start from</Label>
@@ -546,7 +576,7 @@ function NewTrainingForm() {
             <div className="mt-3 grid grid-cols-2 gap-3">
               {number("sigma", "Nudge size", "0.01")}
               {number("lr", "Step", "0.01")}
-              {number("parallel", "Games at once")}
+              {runner === "server" && number("parallel", "Games at once")}
               {number("seed", "Dice seed")}
               <div className="col-span-2 flex flex-col gap-1.5">
                 <Label htmlFor="training-pool">Training maps (seeds)</Label>

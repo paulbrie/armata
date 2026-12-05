@@ -1,12 +1,60 @@
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
-import { fitnessOf, inParallel } from "@/lib/armata/tnn/evaluate";
+import { fitnessOf } from "@/lib/armata/tnn/evaluate";
 import type { Evaluate, Game, GameScore } from "@/lib/armata/tnn/es";
 import type { LabPool } from "@/lib/armata/lab/pool";
 
+/** Lanes whose number can change while they play (the lab's pool). */
+export interface ResizableLanes {
+  readonly size: number;
+  onResize(listener: () => void): () => void;
+}
+
+/**
+ * Runs the jobs on lanes 0 … size − 1, one job a lane at a time, as `inParallel`, but the number of lanes follows
+ * `lanes.size` while it runs: a bigger size starts jobs on the new lanes at once; a smaller one gives no new job to
+ * the lanes beyond it (their jobs under way finish). Results in the jobs' order; the first failure rejects.
+ */
+export function inLanes<T, R>(jobs: T[], lanes: ResizableLanes, run: (job: T, slot: number) => Promise<R>): Promise<R[]> {
+  return new Promise<R[]>((resolve, reject) => {
+    const results = new Array<R>(jobs.length);
+    const busy = new Set<number>();
+    let next = 0;
+    let over = false;
+    const finish = (outcome: () => void) => {
+      if (over) return;
+      over = true;
+      stop();
+      outcome();
+    };
+    const pump = () => {
+      if (over) return;
+      if (next >= jobs.length && busy.size === 0) return finish(() => resolve(results));
+      for (let slot = 0; slot < lanes.size && next < jobs.length; slot++) {
+        if (busy.has(slot)) continue;
+        const index = next++;
+        busy.add(slot);
+        Promise.resolve()
+          .then(() => run(jobs[index]!, slot))
+          .then(
+            (result) => {
+              results[index] = result;
+              busy.delete(slot);
+              pump();
+            },
+            (error: unknown) => finish(() => reject(error)),
+          );
+      }
+    };
+    const stop = lanes.onResize(pump);
+    pump();
+  });
+}
+
 /**
  * The games of a training played in this browser: as the server's `simEvaluator`, but each game goes to one of
- * the page's workers (lib/armata/lab/pool.ts), its lane's own, and the maps come from the server.
+ * the page's workers (lib/armata/lab/pool.ts), its lane's own, as many at once as the pool's size is now, and the
+ * maps come from the server.
  */
 export interface BrowserEvaluatorOptions {
   pool: LabPool;
@@ -21,7 +69,7 @@ export interface BrowserEvaluatorOptions {
 
 export function browserEvaluator(options: BrowserEvaluatorOptions): Evaluate {
   return (games) =>
-    inParallel(games, options.pool.size, async (game, slot) => {
+    inLanes(games, options.pool, async (game, slot) => {
       options.signal?.throwIfAborted();
       const map = await options.map(game.seed);
       const result = await options.pool.play(

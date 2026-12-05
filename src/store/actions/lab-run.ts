@@ -1,5 +1,6 @@
 import { $lab } from "@/store/subjects";
 import {
+  handleCoresToUse,
   handleLabCores,
   handleLabNotice,
   handleRunCleared,
@@ -16,12 +17,12 @@ import { labMapsApiClient, trainingsApiClient } from "@/services/client/tnn-api-
 import { ApiError } from "@/services/client/base-api-client";
 import { withBasePath } from "@/lib/base-path";
 import { findEngine, type EngineFiles } from "@/lib/armata/lab/engine";
-import { LabPool, type WorkerLike } from "@/lib/armata/lab/pool";
+import { LabPool, MAX_LANES, type WorkerLike } from "@/lib/armata/lab/pool";
 import { browserEvaluator } from "@/lib/armata/lab/evaluate";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import { runTraining, type TrainingStore } from "@/lib/armata/tnn/trainer";
 import type { EsState } from "@/lib/armata/tnn/es";
-import type { TrainingConfig, TrainingProgress, TrainingReport, TrainingStatus } from "@/schemas/entities/tnn";
+import type { TrainingProgress, TrainingReport, TrainingStatus } from "@/schemas/entities/tnn";
 
 /**
  * This tab plays a training on its own computer (knowledge/tnn.md, "In the browser"): it claims it (a lease the
@@ -35,21 +36,33 @@ import type { TrainingConfig, TrainingProgress, TrainingReport, TrainingStatus }
 export const LAB_WORKER_PATH = "/lab/sim-worker.js";
 /** Progress (a report per game) is sent at most this often; status asks renew the lease meanwhile. */
 export const PROGRESS_EVERY_MS = 3000;
+/** Where this browser remembers the cores it trains on (localStorage). */
+export const CORES_KEY = "armata_lab_cores";
+
+type CoresStorage = Pick<Storage, "getItem" | "setItem">;
 
 export interface LabRunDeps {
   findEngine: () => Promise<EngineFiles>;
   spawn: () => WorkerLike;
   cores: () => number;
+  storage: () => CoresStorage | null;
 }
 
 const browserDeps: LabRunDeps = {
   findEngine: () => findEngine(),
   spawn: () => new Worker(withBasePath(LAB_WORKER_PATH), { type: "module", name: "armata-lab" }) as unknown as WorkerLike,
   cores: () => (typeof navigator === "undefined" ? 1 : navigator.hardwareConcurrency || 2),
+  storage: () => {
+    try {
+      return typeof localStorage === "undefined" ? null : localStorage;
+    } catch {
+      return null; // storage blocked: the choice lasts as long as the page
+    }
+  },
 };
 
 let deps: LabRunDeps = browserDeps;
-let active: { id: string; controller: AbortController } | null = null;
+let active: { id: string; controller: AbortController; pool: LabPool | null } | null = null;
 let engine: Promise<EngineFiles> | null = null;
 const maps = new Map<string, Promise<WasmMapSource>>();
 
@@ -60,14 +73,48 @@ export function setLabRunDeps(next: Partial<LabRunDeps> | null): void {
   maps.clear();
 }
 
-/** Games at once: the training's `parallel`, but one core is left to the page (and the person). */
-export function workersFor(config: Pick<TrainingConfig, "parallel">, cores: number): number {
-  return Math.max(1, Math.min(config.parallel, cores - 1, 16));
+/** The most cores this tab may train on: all of them (a game each), up to the pool's lanes. */
+export function maxCoresToUse(cores: number): number {
+  return Math.max(1, Math.min(cores, MAX_LANES));
 }
 
-/** Tells the page how many cores this computer has (the lab's form offers that many workers). */
+/** Until chosen: half the computer's cores, so this tab, the person's other tabs and the computer stay responsive. */
+export function defaultCoresToUse(cores: number): number {
+  return Math.max(1, Math.min(Math.floor(cores / 2), MAX_LANES));
+}
+
+function storedCores(): number | null {
+  try {
+    const value = Number(deps.storage()?.getItem(CORES_KEY));
+    return Number.isInteger(value) && value > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Tells the page how many cores this computer has, and how many this browser trains on (as chosen before). */
 export function readLabCores(): void {
-  handleLabCores(deps.cores());
+  const cores = deps.cores();
+  handleLabCores(cores, Math.min(storedCores() ?? defaultCoresToUse(cores), maxCoresToUse(cores)));
+}
+
+/** The cores this tab trains on (a game each), remembered by this browser; a training under way follows at once. */
+export function setCoresToUse(value: number): void {
+  const cores = $lab.getValue().cores || deps.cores();
+  const chosen = Math.max(1, Math.min(Math.floor(value) || 1, maxCoresToUse(cores)));
+  try {
+    deps.storage()?.setItem(CORES_KEY, String(chosen));
+  } catch {
+    // storage full or blocked: the choice still holds for this page
+  }
+  handleCoresToUse(chosen);
+  active?.pool?.resize(chosen);
+}
+
+/** The cores this tab trains on now (read from the browser if the page hasn't yet). */
+function coresToUse(): number {
+  if (!$lab.getValue().coresToUse) readLabCores();
+  return $lab.getValue().coresToUse;
 }
 
 /** The engine's files on armata.game, looked up once per page (a failure is retried next time). */
@@ -111,9 +158,9 @@ export async function trainHere(id: string): Promise<void> {
     return;
   }
   const controller = new AbortController();
-  active = { id, controller };
-  const training = $lab.getValue().trainings.find((item) => item.id === id);
-  handleRunStarting(id, workersFor(training?.config ?? { parallel: 1 }, deps.cores()));
+  const here = { id, controller, pool: null as LabPool | null };
+  active = here;
+  handleRunStarting(id, coresToUse());
   if (typeof window !== "undefined") window.addEventListener("beforeunload", warnOnLeave);
 
   let pool: LabPool | null = null;
@@ -147,8 +194,9 @@ export async function trainHere(id: string): Promise<void> {
     const { run } = claimed;
     leaseId = run.leaseId;
     const files = await labEngineFiles();
-    const workers = workersFor(run.config, deps.cores());
-    pool = new LabPool({ size: workers, spawn: deps.spawn, engine: files });
+    // the tab's choice, not the training's `parallel` (that one is the server trainer's): it may change as it plays
+    pool = new LabPool({ size: coresToUse(), spawn: deps.spawn, engine: files });
+    here.pool = pool;
     handleRunPlaying(files.wasm.split("/").pop() ?? files.wasm);
 
     const lease = run.leaseId;

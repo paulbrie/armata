@@ -129,6 +129,8 @@ export interface LabState {
   run: LabRunState | null;
   /** this computer's cores (navigator.hardwareConcurrency; 0 until known) */
   cores: number;
+  /** the cores this tab trains on (a game each), as chosen here and remembered by this browser; 0 until known */
+  coresToUse: number;
 }
 
 /** /lab's battle movie (#411): one game of a kept network, played in a Web Worker, drawn as it is played. */
