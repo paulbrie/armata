@@ -82,6 +82,7 @@ export function WatchCard() {
       seed: values.seed,
       weights: Array.from(picked.weights),
       hidden: picked.hidden,
+      version: picked.inputVersion,
       decideEveryS,
       maxS,
       difficulty: values.difficulty,

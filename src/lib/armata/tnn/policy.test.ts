@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { sampleContext, sampleView } from "@/lib/armata/fixtures";
 import { buildSituation, type Situation } from "@/lib/armata/situation";
 import { features, INPUTS, OBJECTIVE_SLOTS, objectiveSlots } from "@/lib/armata/tnn/features";
-import { act, apportion, CATEGORIES, emptyPolicyMemory, OUTPUTS, softmax } from "@/lib/armata/tnn/policy";
+import { act, apportion, CATEGORIES, emptyPolicyMemory, mixPick, OUTPUTS, softmax } from "@/lib/armata/tnn/policy";
 import { shapeOf, TnnCommander, TNN_REPLY, checkNetwork, NetworkMismatchError } from "@/lib/armata/tnn/commander";
 import { INPUT_VERSION } from "@/lib/armata/tnn/features";
 import { weightCount } from "@/lib/armata/tnn/net";
@@ -65,12 +65,39 @@ describe("the tiny net's outputs as orders", () => {
     expect(softmax([0, 0]).map((value) => value.toFixed(2))).toEqual(["0.50", "0.50"]);
   });
 
-  it("buys the most wanted affordable category, as dear as asked, sent to the most wanted objective", () => {
-    const { orders } = act(context, active(500), outputs({ spend: 1, dear: 5, buy: { veh: 2, inf: 1 }, go: [0, 3, 0] }), emptyPolicyMemory());
+  it("version 1: buys the most wanted affordable category, as dear as asked, sent to the most wanted objective", () => {
+    const { orders } = act(context, active(500), outputs({ spend: 1, dear: 5, buy: { veh: 2, inf: 1 }, go: [0, 3, 0] }), emptyPolicyMemory(), 1);
     const buys = orders.filter((order) => order.kind === "confirm_purchase");
     // 500 credits: the dearest vehicle it can afford (Abrams 320); with 180 left no vehicle is, so infantry (90) twice
     expect(buys.map((order) => order.kind === "confirm_purchase" && order.variant)).toEqual(["us_m1_abrams_sep_v2", "rifle_squad", "rifle_squad"]);
     expect(buys[0]).toMatchObject({ destination: [794, 294] });
+  });
+
+  it("version 2: keeps the army mix the net wants, buying what is furthest below its share", () => {
+    // all six wished alike: each purchase fills the emptiest category it can afford
+    const situation = active(2000);
+    const counts = (categories: (string | null)[]) => CATEGORIES.map((category) => categories.filter((item) => item === category).length);
+    const fielded = counts(situation.own.map((unit) => unit.category));
+    const { orders } = act(context, situation, outputs({ spend: 1, dear: -5 }), emptyPolicyMemory(), 2);
+    const bought = orders.flatMap((order) => (order.kind === "confirm_purchase" ? [context.units[order.variant]?.category ?? null] : []));
+    expect(bought).toHaveLength(3);
+    // never two of a category while another affordable one has fewer
+    const after = counts(bought).map((count, index) => count + fielded[index]!);
+    for (const category of new Set(bought)) {
+      const index = CATEGORIES.indexOf(category as (typeof CATEGORIES)[number]);
+      expect(counts(bought)[index]).toBeLessThanOrEqual(1 + Math.max(0, Math.min(...after) - fielded[index]!));
+    }
+    expect(new Set(bought).size).toBeGreaterThan(1);
+  });
+
+  it("mixPick: the category furthest below its share, the more wanted on a tie, only what it can afford", () => {
+    // wanted: half vehicles, half infantry; have 3 vehicles, 0 infantry → infantry
+    expect(mixPick([0.5, 0.5, 0, 0, 0, 0], [0, 3, 0, 0, 0, 0], () => true)).toBe(0);
+    // infantry unaffordable → the next furthest below (vehicles still under 50% of 4? 2 − 3 < 0: recon, 0 share, gap 0)
+    expect(mixPick([0.5, 0.5, 0, 0, 0, 0], [0, 3, 0, 0, 0, 0], (index) => index !== 0)).toBe(2);
+    // a tie: the more wanted
+    expect(mixPick([0.2, 0.4, 0.4, 0, 0, 0], [0, 0, 0, 0, 0, 0], () => true)).toBe(1);
+    expect(mixPick([0.2, 0.4, 0.4, 0, 0, 0], [0, 0, 0, 0, 0, 0], () => false)).toBe(-1);
   });
 
   it("saves when told to", () => {
@@ -130,5 +157,7 @@ describe("TnnCommander", () => {
   it("refuses a network of another shape or inputs' version", () => {
     expect(() => checkNetwork({ ...network, weights: [1, 2] })).toThrow(NetworkMismatchError);
     expect(() => checkNetwork({ ...network, inputVersion: INPUT_VERSION + 1 })).toThrow(/version/);
+    // the version before #416's army mix still plays (it buys its old way)
+    expect(() => checkNetwork({ ...network, inputVersion: 1 })).not.toThrow();
   });
 });

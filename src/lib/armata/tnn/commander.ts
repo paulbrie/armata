@@ -1,6 +1,6 @@
 import type { CommanderDecision } from "@/schemas/armata/orders";
 import type { Commander, DecisionInput } from "@/lib/armata/commanders/types";
-import { features, INPUT_VERSION, INPUTS } from "@/lib/armata/tnn/features";
+import { features, INPUT_VERSION, INPUTS, NETWORK_VERSIONS } from "@/lib/armata/tnn/features";
 import { forward, weightCount, type NetShape } from "@/lib/armata/tnn/net";
 import { act, emptyPolicyMemory, OUTPUTS, type PolicyMemory } from "@/lib/armata/tnn/policy";
 
@@ -9,7 +9,7 @@ export interface TnnNetwork {
   name: string;
   hidden: number;
   weights: number[];
-  /** the inputs' version it was trained on (features.ts) */
+  /** the version it was trained on (features.ts): its inputs, and how its outputs are read */
   inputVersion: number;
 }
 
@@ -23,8 +23,10 @@ export class NetworkMismatchError extends Error {
 }
 
 export function checkNetwork(network: Pick<TnnNetwork, "hidden" | "weights" | "inputVersion">): NetShape {
-  if (network.inputVersion !== INPUT_VERSION) {
-    throw new NetworkMismatchError(`the network reads inputs of version ${network.inputVersion}; this code has version ${INPUT_VERSION}`);
+  if (!NETWORK_VERSIONS.includes(network.inputVersion)) {
+    throw new NetworkMismatchError(
+      `the network is of version ${network.inputVersion}; this code plays versions ${NETWORK_VERSIONS.join(", ")} (new ones: ${INPUT_VERSION})`,
+    );
   }
   const shape = shapeOf(network.hidden);
   if (network.weights.length !== weightCount(shape)) {
@@ -53,7 +55,7 @@ export class TnnCommander implements Commander {
   async decide({ context, situation, instructions }: DecisionInput): Promise<CommanderDecision> {
     const x = features(context, situation);
     const out = forward(this.shape, this.network.weights, x);
-    const { orders, shares, notes } = act(context, situation, out, this.memory);
+    const { orders, shares, notes } = act(context, situation, out, this.memory, this.network.inputVersion);
     const outputs = OUTPUTS.map((info, index) => `${info.name} ${fixed(out[index]!)}`).join(", ");
     const goes = shares.map((share, slot) => `obj ${slot + 1} ${Math.round(share * 100)}%`).join(" · ");
     return {

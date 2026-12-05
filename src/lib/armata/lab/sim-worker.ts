@@ -52,7 +52,7 @@ async function play(id: number, message: Extract<ToWorker, { type: "game" }>): P
     const result = await playEpisode({
       game,
       map,
-      commander: new TnnCommander({ name: "variation", hidden: job.hidden, weights: job.weights, inputVersion: INPUT_VERSION }),
+      commander: new TnnCommander({ name: "variation", hidden: job.hidden, weights: job.weights, inputVersion: job.version ?? INPUT_VERSION }),
       decideEveryS: job.decideEveryS,
       maxS: job.maxS,
       // the page shows each core's game as it goes (the game plays the same in runs of a few seconds)
@@ -97,7 +97,7 @@ async function watch(id: number, message: Extract<ToWorker, { type: "watch" }>):
     const result = await playEpisode({
       game,
       map,
-      commander: new TnnCommander({ name: "watched", hidden: job.hidden, weights: job.weights, inputVersion: INPUT_VERSION }),
+      commander: new TnnCommander({ name: "watched", hidden: job.hidden, weights: job.weights, inputVersion: job.version ?? INPUT_VERSION }),
       decideEveryS: job.decideEveryS,
       maxS: job.maxS,
       frameEveryS: message.frameEveryS,

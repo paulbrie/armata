@@ -14,7 +14,7 @@ import { examHere, labBusy, leaveTraining, setCoresToUse, trainHere } from "@/st
 import { labBridgeApiClient } from "@/services/client/lab-bridge-api-client";
 import { networksApiClient, trainingsApiClient } from "@/services/client/tnn-api-client";
 import { ApiError } from "@/services/client/base-api-client";
-import { INPUT_VERSION } from "@/lib/armata/tnn/features";
+import { NETWORK_VERSIONS } from "@/lib/armata/tnn/features";
 import { NEW_TRAINING_DIFFICULTY, WHOLE_GAME_S, type PublicTraining } from "@/schemas/entities/tnn";
 import type { DeliveredCommand, ExamCommand, PageCommand } from "@/schemas/entities/lab-bridge";
 
@@ -273,7 +273,7 @@ async function startExam(id: string, examId: number, command: ExamCommand) {
   const { networks } = await networksApiClient.list();
   const network = networks.find((item) => item.id === command.networkId);
   if (!network) throw new Error("No kept network has that id");
-  if (network.inputVersion !== INPUT_VERSION) throw new Error("That network was trained on other inputs: it can't play any more");
+  if (!NETWORK_VERSIONS.includes(network.inputVersion)) throw new Error("That network was trained on other inputs: it can't play any more");
   const settings = {
     difficulty: command.difficulty ?? NEW_TRAINING_DIFFICULTY,
     decideEveryS: command.decideEveryS ?? 20,
@@ -284,6 +284,7 @@ async function startExam(id: string, examId: number, command: ExamCommand) {
   const running = examHere({
     weights: network.weights,
     hidden: network.hidden,
+    version: network.inputVersion,
     maps: command.maps,
     ...settings,
     onGame: () => handleBridgeExamGame(),

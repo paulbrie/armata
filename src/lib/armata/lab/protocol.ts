@@ -14,6 +14,8 @@ export interface GameJob {
   maxS: number;
   /** the built-in AI's level (absent: easy) */
   difficulty?: string;
+  /** the network's version (features.ts; absent: the current one, what trainings play) */
+  version?: number;
 }
 
 export type ToWorker =

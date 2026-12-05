@@ -65,6 +65,8 @@ export interface BrowserEvaluatorOptions {
   maxS: number;
   /** the built-in AI's level (absent: easy) */
   difficulty?: string;
+  /** the network's version (absent: the current one) */
+  version?: number;
   signal?: AbortSignal;
   onGame?: (game: Game, result: EpisodeResult, score: GameScore) => void;
 }
@@ -83,6 +85,7 @@ export function browserEvaluator(options: BrowserEvaluatorOptions): Evaluate {
           decideEveryS: options.decideEveryS,
           maxS: options.maxS,
           difficulty: options.difficulty,
+          version: options.version,
         },
         `${map.key}-${map.side}`,
         map,

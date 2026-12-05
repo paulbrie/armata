@@ -329,6 +329,8 @@ let examining: { controller: AbortController; pool: LabPool | null } | null = nu
 export interface ExamRequest {
   weights: number[];
   hidden: number;
+  /** the network's version (absent: the current one) */
+  version?: number;
   /** the maps it plays, once each */
   maps: string[];
   difficulty?: string;
@@ -369,6 +371,7 @@ export async function examHere(request: ExamRequest): Promise<{ exam: Exam; game
       decideEveryS: request.decideEveryS,
       maxS: request.maxS,
       difficulty: request.difficulty,
+      version: request.version,
       signal: here.controller.signal,
       onGame: (game, result) => {
         const played: ExamGame = {

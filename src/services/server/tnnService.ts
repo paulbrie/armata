@@ -31,7 +31,7 @@ import {
   type TrainingStatus,
 } from "@/schemas/entities/tnn";
 import type { EsState } from "@/lib/armata/tnn/es";
-import { INPUT_VERSION } from "@/lib/armata/tnn/features";
+import { INPUT_VERSION, NETWORK_VERSIONS } from "@/lib/armata/tnn/features";
 import { shapeOf } from "@/lib/armata/tnn/commander";
 import { weightCount } from "@/lib/armata/tnn/net";
 
@@ -165,7 +165,8 @@ export const createTraining = withAuditLog(
     const { name, config, fromNetworkId, runner } = CreateTrainingInputSchema.parse(input);
     if (fromNetworkId) {
       const from = await getNetworkRowFor(viewer, fromNetworkId);
-      if (from.inputVersion !== INPUT_VERSION) {
+      // an older version plays the same inputs: its weights seed the new training (read the current way)
+      if (!NETWORK_VERSIONS.includes(from.inputVersion)) {
         throw new ValidationError("That network was trained on other inputs: start from scratch", [
           { path: "fromNetworkId", message: "Trained on other inputs" },
         ]);

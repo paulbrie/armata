@@ -3,7 +3,9 @@ import { distance, type BattleContext, type Holder, type Situation } from "@/lib
 /**
  * What a tiny net sees: the commander's `Situation` boiled down to a fixed list of numbers, each about −1 … 1.
  * The order is the weights' order, so **a new input goes at the end** (and a network saved before it can't
- * use it: `INPUT_VERSION` is stored with each network, and a network of another version is refused).
+ * use it: `INPUT_VERSION` is stored with each network, and a network of a version not in `NETWORK_VERSIONS` is
+ * refused). The version also says how the outputs are read (policy.ts): 1, the single most-wished category buys
+ * everything; 2 (#416), the category outputs are the army mix to keep.
  *
  * Objectives are the map's objectives sorted by distance from our entry (nearest first), in `OBJECTIVE_SLOTS`
  * slots: a map with fewer leaves the rest at 0, one with more shows the nearest ones.
@@ -12,7 +14,10 @@ import { distance, type BattleContext, type Holder, type Situation } from "@/lib
 export const OBJECTIVE_SLOTS = 3;
 /** units this close to an objective count as being at it */
 export const NEAR_M = 200;
-export const INPUT_VERSION = 1;
+/** The version new networks are trained and kept with. */
+export const INPUT_VERSION = 2;
+/** The versions this code can still play (same inputs; they read the buying outputs differently). */
+export const NETWORK_VERSIONS: readonly number[] = [1, 2];
 
 export interface InputInfo {
   id: string;

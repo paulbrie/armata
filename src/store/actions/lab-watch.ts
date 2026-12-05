@@ -30,6 +30,8 @@ export interface WatchRequest {
   maxS: number;
   /** the built-in AI's level (absent: easy) */
   difficulty?: string;
+  /** the network's version (absent: the current one) */
+  version?: number;
   /** seconds of battle between two frames (default 1) */
   frameEveryS?: number;
 }
@@ -75,6 +77,7 @@ export async function watchGame(request: WatchRequest): Promise<void> {
               decideEveryS: request.decideEveryS,
               maxS: request.maxS,
               difficulty: request.difficulty,
+              version: request.version,
             },
             map,
             mapKey: `${mapKey({ map: { seed: request.seed }, difficulty: request.difficulty })}-${map.side}`,
