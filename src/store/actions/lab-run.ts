@@ -64,7 +64,8 @@ const browserDeps: LabRunDeps = {
 };
 
 let deps: LabRunDeps = browserDeps;
-let active: { id: string; controller: AbortController; pool: LabPool | null } | null = null;
+/** The training this tab plays; `leaveAfterGeneration`: it leaves once the generation under way is saved. */
+let active: { id: string; controller: AbortController; pool: LabPool | null; leaveAfterGeneration: boolean } | null = null;
 let engine: Promise<EngineFiles> | null = null;
 const maps = new Map<string, Promise<WasmMapSource>>();
 
@@ -208,7 +209,7 @@ export async function trainHere(id: string): Promise<void> {
     return;
   }
   const controller = new AbortController();
-  const here = { id, controller, pool: null as LabPool | null };
+  const here = { id, controller, pool: null as LabPool | null, leaveAfterGeneration: false };
   active = here;
   handleRunStarting(id, coresToUse());
   if (typeof window !== "undefined") window.addEventListener("beforeunload", warnOnLeave);
@@ -257,6 +258,8 @@ export async function trainHere(id: string): Promise<void> {
       },
       saveGeneration: async (state: EsState, line) => {
         await report({ op: "generation", leaseId: lease, state, line });
+        // asked to leave at the end of a generation (the bridge's reload): nothing played is lost
+        if (here.leaveAfterGeneration) controller.abort();
       },
       progress: async (progress) => {
         pending = progress;
@@ -306,9 +309,13 @@ export async function trainHere(id: string): Promise<void> {
       await report({ op: "release", leaseId: lease }).catch(() => {});
       handleRunEnded("Left: it waits for a browser to carry it on");
     } else if (lost) handleRunEnded("Another tab took it over, or it was stopped while this tab was away");
-    else if (end === "failed") handleRunEnded("The training failed: its error is on it", true);
+    else if (end === "failed") {
+      forgetGameFiles();
+      handleRunEnded("The training failed: its error is on it", true);
+    }
     else handleRunEnded(end === "finished" ? "Finished" : "Stopped");
   } catch (error) {
+    forgetGameFiles();
     if (leaseId && !lost) await report({ op: "release", leaseId }).catch(() => {});
     // the engine's or the workers' own reasons are worth reading; the API's are mapped as everywhere else
     handleRunEnded(error instanceof ApiError || !(error instanceof Error) ? labErrorMessage(error) : error.message, true);
@@ -389,6 +396,9 @@ export async function examHere(request: ExamRequest): Promise<{ exam: Exam; game
     });
     const exam = await examine(request.weights, request.maps, evaluate);
     return { exam, games };
+  } catch (error) {
+    forgetGameFiles();
+    throw error;
   } finally {
     here.pool?.close();
     if (examining === here) examining = null;
@@ -405,11 +415,33 @@ export function labBusy(): { training: string | null; exam: boolean } {
   return { training: active?.id ?? null, exam: examining !== null };
 }
 
-/** Stops playing here (the games under way are cut); the training waits for a browser to carry it on. */
-export function leaveTraining(): void {
+/**
+ * Stops playing here: at once (the generation under way is cut), or `afterGeneration` (once it is saved); the
+ * training waits for a browser to carry it on from its last whole generation.
+ */
+export function leaveTraining({ afterGeneration = false }: { afterGeneration?: boolean } = {}): void {
   if (!active) return;
+  if (afterGeneration) {
+    active.leaveAfterGeneration = true;
+    return;
+  }
   handleRunStopping();
   active.controller.abort();
+}
+
+/** Is this tab leaving its training once the generation under way is saved? */
+export function leavingAfterGeneration(): boolean {
+  return active?.leaveAfterGeneration ?? false;
+}
+
+/**
+ * Forgets the maps this page fetched and the engine it looked up. After a game failed (most often armata.game
+ * updated its engine: the server's simulation, fetched again, makes the maps anew), the next one fetches both
+ * again instead of the refused copies.
+ */
+export function forgetGameFiles(): void {
+  maps.clear();
+  engine = null;
 }
 
 /** Is this tab playing that training? */

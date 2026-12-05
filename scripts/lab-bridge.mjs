@@ -6,9 +6,12 @@
 //   npm run bridge -- status | state | trainings | networks | training <id>
 //   npm run bridge -- train '{"name":"Wide","config":{"hidden":8,"generations":20,"difficulty":"medium"}}'
 //   npm run bridge -- stop <id> | resume <id> [generations] | keep <id> <name>
-//   npm run bridge -- exam <networkId> 101,102,103 [--difficulty hard] [--maxS 1860] [--decideEveryS 20]
+//   npm run bridge -- exam <networkId> 101,102,103 [--difficulty hard] [--maxS 1860] [--decideEveryS 20] [--wait]
+//   npm run bridge -- watch <networkId> 103 [--difficulty hard] [--maxS 1860] [--decideEveryS 20] [--wait]
+//   npm run bridge -- reload [--now] [--wait]   (the tab leaves its training once the generation is saved, then reloads)
 //   npm run bridge -- cores <n> | leave | say "text for the person"
 //   npm run bridge -- events [--wait 25] [--follow] [--after N]
+//   --wait: until the result's event (an exam's, a watch's) or the reloaded page answers; --timeout <s> (default 3600)
 //   npm run bridge -- cmd '{"type":"state"}' | forget
 //
 // ARMATA_URL: the app (default http://localhost:3022/projects/armata). The token is kept per app URL in
@@ -48,6 +51,20 @@ function flags(args) {
   return { rest, options };
 }
 
+/** As `call`, but a failure is returned (null), not the end of the command: a reloading tab answers nothing for a while. */
+async function tryCall(method, path, body, token = saved()?.token) {
+  try {
+    const response = await fetch(`${BASE}/api/lab/agent${path}`, {
+      method,
+      headers: { ...(body ? { "content-type": "application/json" } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
 async function call(method, path, body, token = saved()?.token) {
   const response = await fetch(`${BASE}/api/lab/agent${path}`, {
     method,
@@ -71,7 +88,31 @@ async function call(method, path, body, token = saved()?.token) {
 }
 
 const print = (value) => console.log(JSON.stringify(value, null, 2));
-const command = async (body) => print((await call("POST", "/command", body)).data);
+const command = async (body) => {
+  const { data } = await call("POST", "/command", body);
+  print(data);
+  return data;
+};
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Follows the events until one matches (printed), or the timeout (exit 1). The events read are marked read. */
+async function waitForEvent(match, timeoutS) {
+  const until = Date.now() + timeoutS * 1000;
+  let after = saved()?.after ?? 0;
+  while (Date.now() < until) {
+    const answer = await tryCall("GET", `/events?after=${after}&wait=25`);
+    if (!answer) {
+      await sleep(5000);
+      continue;
+    }
+    after = Math.max(after, answer.last);
+    save({ ...saved(), after });
+    const found = answer.events.find(match);
+    if (found) return print(found);
+  }
+  console.error(`Nothing came in ${timeoutS} s`);
+  process.exit(1);
+}
 const needToken = () => {
   if (!saved()?.token) {
     console.error(`Not paired with ${BASE}: claim a code first (npm run bridge -- claim <code>)`);
@@ -139,9 +180,9 @@ switch (verb) {
     needToken();
     await command({ type: "say", text: rest.join(" ") });
     break;
-  case "exam":
+  case "exam": {
     needToken();
-    await command({
+    const { examId } = await command({
       type: "exam",
       networkId: rest[0],
       maps: String(rest[1] ?? "").split(",").filter(Boolean),
@@ -149,7 +190,40 @@ switch (verb) {
       maxS: number(options.maxS),
       decideEveryS: number(options.decideEveryS),
     });
+    if (options.wait) await waitForEvent((event) => event.kind === "exam" && event.data?.examId === examId, number(options.timeout) ?? 3600);
     break;
+  }
+  case "watch": {
+    needToken();
+    const { watchId } = await command({
+      type: "watch",
+      networkId: rest[0],
+      map: rest[1],
+      difficulty: options.difficulty,
+      maxS: number(options.maxS),
+      decideEveryS: number(options.decideEveryS),
+    });
+    if (options.wait) await waitForEvent((event) => event.kind === "watch" && event.data?.watchId === watchId, number(options.timeout) ?? 3600);
+    break;
+  }
+  case "reload": {
+    needToken();
+    const before = (await call("POST", "/command", { type: "state" })).data?.loadedAt;
+    await command({ type: "reload", now: options.now === true ? true : undefined });
+    if (!options.wait) break;
+    // the page answers again, loaded anew (the tab carries the pairing on by itself)
+    const until = Date.now() + (number(options.timeout) ?? 3600) * 1000;
+    while (Date.now() < until) {
+      await sleep(5000);
+      const answer = await tryCall("POST", "/command", { type: "state" });
+      if (answer?.data?.loadedAt && answer.data.loadedAt !== before) {
+        print(answer.data);
+        process.exit(0);
+      }
+    }
+    console.error("The page didn't come back (reload it by hand?)");
+    process.exit(1);
+  }
   case "cmd":
     needToken();
     await command(JSON.parse(rest[0]));

@@ -5,7 +5,9 @@ import {
   laneBatcher,
   clearRunNote,
   defaultCoresToUse,
+  forgetGameFiles,
   leaveTraining,
+  leavingAfterGeneration,
   mapOf,
   maxCoresToUse,
   readLabCores,
@@ -68,7 +70,11 @@ function fakeWorkers({ silent = false } = {}) {
         if (message.type === "watch") return;
         const answer: FromWorker = message.type === "init" ? { type: "ready", ms: 3 } : { type: "result", id: message.id, result: won };
         const send = () => worker.onmessage?.({ data: answer } as MessageEvent<FromWorker>);
-        if (silent && message.type === "game") record.answer = send;
+        if (silent && message.type === "game")
+          record.answer = () => {
+            record.answer = () => {};
+            send();
+          };
         else queueMicrotask(send);
       },
       terminate() {
@@ -199,6 +205,31 @@ describe("lab-run actions (training in this browser)", () => {
     expect($lab.getValue().run).toMatchObject({ phase: "ended", failed: false, message: expect.stringMatching(/waits for a browser/) });
   });
 
+  it("leaves once the generation under way is saved when asked to (the bridge's reload): nothing played is lost", async () => {
+    vi.spyOn(trainingsApiClient, "claim").mockResolvedValue({
+      training: training(),
+      run: { leaseId: LEASE, leaseUntil: "2026-12-04T10:02:00.000Z", config: { ...config, generations: 3 }, state: null, from: null },
+    });
+    const { workers, spawn } = fakeWorkers({ silent: true });
+    setLabRunDeps({ spawn, cores: () => 4, storage: () => null, findEngine: async () => ({ glue: "g", wasm: "w/e.wasm" }) });
+    vi.spyOn(labMapsApiClient, "map").mockImplementation(async (seed, difficulty) => map(seed, difficulty));
+
+    const running = trainHere(T1);
+    await vi.waitFor(() => expect(workers.some((worker) => worker.received.some((message) => message.type === "game"))).toBe(true));
+    leaveTraining({ afterGeneration: true });
+    expect(leavingAfterGeneration()).toBe(true);
+    // the generation's games go on to its end
+    await vi.waitFor(() => {
+      for (const worker of workers) worker.answer();
+      expect(reports.some((report) => report.op === "generation")).toBe(true);
+    });
+    await running;
+    expect(reports.filter((report) => report.op === "generation")).toHaveLength(1);
+    expect(reports.at(-1)).toMatchObject({ op: "release", leaseId: LEASE });
+    expect($lab.getValue().run).toMatchObject({ phase: "ended", failed: false, message: expect.stringMatching(/waits for a browser/) });
+    expect(leavingAfterGeneration()).toBe(false);
+  });
+
   it("follows a new choice of cores while it trains: a second game starts at once", async () => {
     const { workers, spawn } = fakeWorkers({ silent: true });
     setLabRunDeps({ spawn, cores: () => 4, storage: () => fakeStorage({ [CORES_KEY]: "1" }).storage, findEngine: async () => ({ glue: "g", wasm: "w/e.wasm" }) });
@@ -219,6 +250,10 @@ describe("lab-run actions (training in this browser)", () => {
   });
 
   it("says why it couldn't start", async () => {
+    const maps = vi.spyOn(labMapsApiClient, "map").mockImplementation(async (seed, difficulty) => map(seed, difficulty));
+    await mapOf("1", "hard");
+    await mapOf("1", "hard");
+    expect(maps).toHaveBeenCalledTimes(1);
     vi.spyOn(trainingsApiClient, "claim").mockRejectedValueOnce(new ApiError("Another browser tab is training it", 409, "conflict"));
     await trainHere(T1);
     expect($lab.getValue().run).toMatchObject({ phase: "ended", failed: true, message: "Another browser tab is training it" });
@@ -228,6 +263,12 @@ describe("lab-run actions (training in this browser)", () => {
     expect($lab.getValue().run).toMatchObject({ failed: true, message: "Armata's game module changed: it lacks Battle.step" });
     // it held the lease by then: given back
     expect(reports.at(-1)).toMatchObject({ op: "release" });
+    // a failure forgets the page's maps (armata.game may have updated: the next game fetches them anew)
+    await mapOf("1", "hard");
+    expect(maps).toHaveBeenCalledTimes(2);
+    forgetGameFiles();
+    await mapOf("1", "hard");
+    expect(maps).toHaveBeenCalledTimes(3);
   });
 
   it("refuses a map other than the one asked for (a server on older code answered easy for medium), and asks again later", async () => {

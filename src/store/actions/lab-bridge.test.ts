@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { $lab, $labBridge, initialLabBridgeState, initialLabState } from "@/store/subjects";
+import { $lab, $labBridge, $watch, initialLabBridgeState, initialLabState } from "@/store/subjects";
 import {
   BRIDGE_KEY,
   connectBridge,
   disconnectBridge,
   foldBridgeWindow,
   moveBridgeWindow,
+  PAGE_LOADED_AT,
   readBridgeWindow,
   resumeBridge,
   sayToAgent,
@@ -24,6 +25,7 @@ import type { NextCommandsResponse } from "@/schemas/api/lab-bridge";
 import type { WorkerLike } from "@/lib/armata/lab/pool";
 import type { FromWorker, ToWorker } from "@/lib/armata/lab/protocol";
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
+import type { BattleScene } from "@/lib/armata/sim/frames";
 import { INPUT_VERSION } from "@/lib/armata/tnn/features";
 
 const B = "55555555-5555-4555-8555-555555555555";
@@ -39,6 +41,18 @@ const bridge = (agent: string | null): PublicLabBridge => ({
   createdAt: "2026-12-05T10:00:00.000Z",
 });
 
+const scene: BattleScene = {
+  size: [2000, 1500],
+  roads: [],
+  forests: [],
+  buildings: [],
+  objectives: [{ id: "hill", center: [0, 0], radius: 50, kind: null }],
+  entries: [],
+  sides: ["blue", "red"],
+  kinds: { rifle: { name: "Rifle Squad", category: "inf" }, hmmwv: { name: "HMMWV", category: "veh" } },
+};
+const unit = (side: string, id: number, kind: string) => ({ id, side, kind, x: 0, y: 0, health: 100 });
+
 const won = { ticks: 4000, timeS: 133, finished: true, result: "won", scores: { us: 40, them: 0 }, held: { us: 3, them: 0 }, own: 9, enemies: 0, decisions: 7, refused: 0, ms: 5400 } as EpisodeResult;
 
 function fakeWorkers() {
@@ -47,9 +61,31 @@ function fakeWorkers() {
       onmessage: null,
       onerror: null,
       postMessage(message: ToWorker) {
-        const answer: FromWorker | null =
-          message.type === "init" ? { type: "ready", ms: 3 } : message.type === "game" ? { type: "result", id: message.id, result: won } : null;
-        if (answer) queueMicrotask(() => worker.onmessage?.({ data: answer } as MessageEvent<FromWorker>));
+        const say = (answer: FromWorker) => queueMicrotask(() => worker.onmessage?.({ data: answer } as MessageEvent<FromWorker>));
+        if (message.type === "init") say({ type: "ready", ms: 3 });
+        else if (message.type === "game") say({ type: "result", id: message.id, result: won });
+        else if (message.type === "watch") {
+          // a short game: our rifle squad takes the hill, their HMMWV is destroyed
+          say({ type: "scene", id: message.id, scene });
+          say({
+            type: "frames",
+            id: message.id,
+            frames: [
+              { tick: 0, timeS: 0, phase: "battle", units: [unit("blue", 1, "rifle"), unit("red", 1, "hmmwv")], holders: { hill: null }, scores: { blue: 0, red: 0 }, result: null },
+              {
+                tick: 3990,
+                timeS: 133,
+                phase: "ended",
+                units: [unit("blue", 1, "rifle")],
+                holders: { hill: "blue" },
+                scores: { blue: 40, red: 0 },
+                result: "won",
+                kills: [{ tick: 3000, timeS: 100, victim: { side: "red", id: 1, kind: "hmmwv" }, killer: { side: "blue", id: 1, kind: "rifle" } }],
+              },
+            ],
+          });
+          say({ type: "result", id: message.id, result: won });
+        }
       },
       terminate() {},
     };
@@ -206,6 +242,51 @@ describe("lab-bridge actions (this tab, worked in by an agent)", () => {
     server.deliver("Claude", [{ command: { type: "exam", networkId: T, maps: ["101"] }, notice: null }]);
     await vi.waitFor(() => expect(server.answers).toHaveLength(2));
     expect(server.answers[1]).toMatchObject({ ok: false, error: "No kept network has that id" });
+  });
+
+  it("reloads the page when asked (at once when idle), tells the agent first, and starts nothing new meanwhile", async () => {
+    const server = fakeServer();
+    const reload = vi.fn();
+    setLabBridgeDeps({ storage: () => store.storage, sleep: async () => {}, browser: () => ({ userAgent: "Mac M5", visible: true, page: "/lab" }), reload });
+    vi.spyOn(labBridgeApiClient, "create").mockResolvedValue({ bridge: bridge(null), code: "K7QF-2M9X" });
+    vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [queued] });
+    const claim = vi.spyOn(trainingsApiClient, "claim").mockRejectedValue(new ApiError("Another browser tab is training it", 409, "conflict"));
+    await connectBridge();
+    server.deliver("Claude", [{ command: { type: "reload" }, notice: null }]);
+
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(server.answers[0]).toMatchObject({ ok: true, data: { reloading: true, training: null, when: "now", loadedAt: PAGE_LOADED_AT } });
+    expect(server.events.find((event) => event.kind === "page")).toMatchObject({ text: "Reloading the page", data: { loadedAt: PAGE_LOADED_AT } });
+    // the queued training waits for the page to come back
+    server.deliver("Claude");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(claim).not.toHaveBeenCalled();
+    expect($labBridge.getValue().log.map((line) => line.text)).toContain("Reload this page (once the generation under way is saved)");
+  });
+
+  it("watches a game for the agent: answers at once, then sends the game's numbers as an event", async () => {
+    const server = fakeServer();
+    vi.spyOn(labBridgeApiClient, "create").mockResolvedValue({ bridge: bridge(null), code: "K7QF-2M9X" });
+    vi.spyOn(networksApiClient, "list").mockResolvedValue({ networks: [network] });
+    await connectBridge();
+    server.deliver("Claude", [{ command: { type: "watch", networkId: N, map: "103", difficulty: "hard" }, notice: null }]);
+
+    await vi.waitFor(() => expect(server.events.some((event) => event.kind === "watch")).toBe(true));
+    expect(server.answers[0]).toMatchObject({ ok: true, data: { network: "Scout gen 3", map: "103", difficulty: "hard", maxS: 1860 } });
+    const watched = server.events.find((event) => event.kind === "watch")!;
+    expect(watched.text).toBe("“Scout gen 3” on map 103: won, 40–0 at 133s");
+    expect(watched.data).toMatchObject({
+      networkId: N,
+      map: "103",
+      summary: {
+        fielded: { blue: { "Rifle Squad": 1 }, red: { HMMWV: 1 } },
+        lost: { red: { HMMWV: 1 } },
+        kills: { "blue Rifle Squad → red HMMWV": 1 },
+        firstHeld: { blue: { objective: "hill", timeS: 133 }, red: null },
+      },
+    });
+    // the person can watch it too, on /lab/watch
+    expect($watch.getValue()).toMatchObject({ phase: "done", title: "Scout gen 3 · map 103" });
   });
 
   it("plays the trainings waiting for a browser while paired, and tells the agent", async () => {

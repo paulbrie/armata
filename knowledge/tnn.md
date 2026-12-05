@@ -163,8 +163,23 @@ tests it asks for: modelled on carsim's agent bridge, cut to the lab.
   (`trainings`, `training {id}`, `networks`, `train {name, config, fromNetworkId?}` (a *browser* training), `stop`,
   `resume {id, generations?}` (in the browser), `keep {id, name}`; no delete) run in `labBridgeService` and reach the
   tab as a line for its log (`notice`); the tab's (`state`, `cores {count}`, `exam {networkId, maps, difficulty?,
-  decideEveryS?, maxS?}`, `leave`, `say {text}`) go to it through `lib/lab-bridge/hub.ts` and wait 30 s for its
-  answer (409: the tab isn't listening; 504: no answer). An `exam` answers at once; its result comes as an event.
+  decideEveryS?, maxS?}`, `leave`, `say {text}`, `reload {now?}`, `watch {networkId, map, difficulty?, decideEveryS?,
+  maxS?}`) go to it through `lib/lab-bridge/hub.ts` and wait 30 s for its answer (409: the tab isn't listening; 504:
+  no answer). An `exam` or a `watch` answers at once; its result comes as an event.
+- **Reload** (#416): the tab starts nothing new, leaves its training once the generation under way is saved
+  (`leaveTraining({ afterGeneration })`: nothing played is lost; `now`: at once, that generation's games lost), cuts
+  a test, posts a `page` event, then `location.reload()`. Leaving first also drops the training's "leave this page?"
+  prompt, which would otherwise hold the reload until someone answers it. After the reload the pairing carries on
+  from sessionStorage and autoplay takes the training again (its lease was given back). `state.loadedAt` (when the
+  page was loaded) tells the agent it happened. Use it after a client-code change, or after armata.game updates.
+- **Watch** (#416): one game of a kept network on a map, played by `watchGame` beside whatever the tab does (one
+  more worker; the person sees it on /lab/watch too); a `watch` event carries `summarizeBattle`'s numbers
+  (`lib/armata/sim/summary.ts`): what each side fielded (by unit and category), lost, and to what, and points,
+  objectives and units every 60 s: why a network loses a map, without the frames.
+- **After armata.game updates** its engine, the maps the server made with the last build are refused ("a different
+  simulation build"): `npm run armata:fetch -- --sim` (the maps' cache moves to the new build's folder by itself),
+  `npm run lab:build` if the decoder changed too. A failed training, test or watch makes the tab forget its maps and
+  its engine lookup (`forgetGameFiles`), so the next one fetches both anew; `reload` if it still refuses.
 - **Live state in memory** (`bridgeHub`, on `globalThis`, one process): the tab long-polls
   `GET /api/lab/bridges/:id/next?wait=25` (listening = a look open or one in the last 35 s), answers on
   `/answers`, and posts events on `/events` (`exam`: the result and each game; `training`: started, ended with its
@@ -177,8 +192,10 @@ tests it asks for: modelled on carsim's agent bridge, cut to the lab.
   pool of the tab's "Cores to use", scored by `examine` as the trainer's exam) never runs beside a training: each
   refuses while the other runs.
 - **On the box**: `npm run bridge -- claim <code>`, then `status`, `state`, `trainings`, `train '<json>'`,
-  `exam <networkId> 101,102 --difficulty hard`, `events --follow`... (`scripts/lab-bridge.mjs`; `ARMATA_URL`, default
-  the dev server; the token in `~/.armata-bridge.json` per app URL, with the last event read).
+  `exam <networkId> 101,102 --difficulty hard [--wait]`, `watch <networkId> 103 --difficulty hard [--wait]`,
+  `reload [--now] [--wait]`, `events --follow`... (`scripts/lab-bridge.mjs`; `ARMATA_URL`, default the dev server;
+  the token in `~/.armata-bridge.json` per app URL, with the last event read). `--wait` follows the events until the
+  result's own (by its `examId`/`watchId`), or until the reloaded page answers with a new `loadedAt`.
 - Checked for real (2026-12-05, headless Chromium on the box against a standalone build): a training queued with
   `train` played in the tab (a generation in 12 s), `keep`, then `exam` on map 101 came back as an event.
 

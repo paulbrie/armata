@@ -13,7 +13,7 @@ import {
   handleWatchStarting,
   handleWatchStopped,
 } from "@/store/handlers/watch";
-import { labEngineFiles, mapOf, spawnLabWorker } from "@/store/actions/lab-run";
+import { forgetGameFiles, labEngineFiles, mapOf, spawnLabWorker } from "@/store/actions/lab-run";
 
 /**
  * /lab's battle movie (#411): one game of a kept network against the built-in AI, played in a Web Worker on
@@ -99,6 +99,7 @@ export async function watchGame(request: WatchRequest): Promise<void> {
       spawned.postMessage({ type: "init", engine: files });
     });
   } catch (error) {
+    forgetGameFiles();
     if (current()) handleWatchFailed(error instanceof ApiError || !(error instanceof Error) ? labErrorMessage(error) : error.message);
   } finally {
     if (current()) endWorker();

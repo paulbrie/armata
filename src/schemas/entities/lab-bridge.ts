@@ -57,6 +57,17 @@ export const ExamCommandSchema = z.object({
 });
 export type ExamCommand = z.output<typeof ExamCommandSchema>;
 
+/** One game of a network on a map, played (and shown on /lab/watch) beside whatever the tab does; told as numbers. */
+export const WatchCommandSchema = z.object({
+  type: z.literal("watch"),
+  networkId: UuidSchema,
+  map: MapSeedSchema,
+  difficulty: AiDifficultySchema.optional(),
+  decideEveryS: seconds("decideEveryS", 5, 120).optional(),
+  maxS: seconds("maxS", 90, MAX_GAME_S).optional(),
+});
+export type WatchCommand = z.output<typeof WatchCommandSchema>;
+
 /** Commands the server answers itself, as the tab's person (they show in the tab's log). */
 export const ServerCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("trainings") }),
@@ -79,11 +90,17 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("leave") }),
   /** a line for the person, in the tab's log */
   z.object({ type: z.literal("say"), text: z.string().trim().min(1).max(500) }),
+  /**
+   * reload the page (a new build of the app or of armata.game's engine): a training under way is left first, once
+   * its generation is saved (`now`: at once, the generation's games lost), and taken again after the reload
+   */
+  z.object({ type: z.literal("reload"), now: z.boolean().optional() }),
+  WatchCommandSchema,
 ]);
 export type PageCommand = z.output<typeof PageCommandSchema>;
 
 export const SERVER_COMMANDS = ["trainings", "training", "networks", "train", "stop", "resume", "keep"] as const;
-export const PAGE_COMMANDS = ["state", "cores", "exam", "leave", "say"] as const;
+export const PAGE_COMMANDS = ["state", "cores", "exam", "leave", "say", "reload", "watch"] as const;
 
 export const BridgeCommandSchema = z.union([ServerCommandSchema, PageCommandSchema], {
   error: `A command's type is one of: ${[...SERVER_COMMANDS, ...PAGE_COMMANDS].join(", ")}`,
@@ -109,8 +126,11 @@ export const CommandAnswerSchema = z.discriminatedUnion("ok", [
 ]);
 export type CommandAnswer = z.output<typeof CommandAnswerSchema>;
 
-/** What the tab tells the agent unasked: a test's result, a training started or ended, a line the person wrote. */
-export const BRIDGE_EVENT_KINDS = ["exam", "training", "message"] as const;
+/**
+ * What the tab tells the agent unasked: a test's result, a training started or ended, a line the person wrote, a
+ * watched game told as numbers, the page about to reload.
+ */
+export const BRIDGE_EVENT_KINDS = ["exam", "training", "message", "watch", "page"] as const;
 export const PageEventSchema = z.object({
   kind: z.enum(BRIDGE_EVENT_KINDS),
   text: z.string().trim().min(1).max(1000),

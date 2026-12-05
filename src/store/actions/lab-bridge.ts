@@ -1,4 +1,4 @@
-import { $lab, $labBridge } from "@/store/subjects";
+import { $lab, $labBridge, $watch } from "@/store/subjects";
 import {
   handleBridgeConnecting,
   handleBridgeExam,
@@ -11,13 +11,16 @@ import {
   handleBridgeWindow,
 } from "@/store/handlers/lab-bridge";
 import { labErrorMessage } from "@/store/handlers/lab";
-import { examHere, labBusy, leaveTraining, setCoresToUse, trainHere } from "@/store/actions/lab-run";
+import { examHere, labBusy, leaveTraining, leavingAfterGeneration, setCoresToUse, stopExam, trainHere } from "@/store/actions/lab-run";
+import { watchGame } from "@/store/actions/lab-watch";
+import { summarizeBattle } from "@/lib/armata/sim/summary";
 import { labBridgeApiClient } from "@/services/client/lab-bridge-api-client";
 import { networksApiClient, trainingsApiClient } from "@/services/client/tnn-api-client";
 import { ApiError } from "@/services/client/base-api-client";
 import { NETWORK_VERSIONS } from "@/lib/armata/tnn/features";
 import { NEW_TRAINING_DIFFICULTY, WHOLE_GAME_S, type PublicTraining } from "@/schemas/entities/tnn";
-import type { DeliveredCommand, ExamCommand, PageCommand } from "@/schemas/entities/lab-bridge";
+import type { PublicNetwork } from "@/schemas/entities/tnn";
+import type { DeliveredCommand, ExamCommand, PageCommand, WatchCommand } from "@/schemas/entities/lab-bridge";
 
 /**
  * This /lab tab's side of the bridge (#415, knowledge/tnn.md "The bridge"): it makes a pairing and shows its code,
@@ -34,6 +37,9 @@ export const LOOK_S = 25;
 /** This page load (a tab): one tab has a pairing, the last to look (another tab copied sessionStorage, #416). */
 export const TAB_ID = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `tab-${Date.now()}-${Math.round(Math.random() * 1e9)}`;
 
+/** When this page was loaded (the module is read once a page load): the agent tells a reload happened by it. */
+export const PAGE_LOADED_AT = new Date().toISOString();
+
 /** Where this browser remembers the floating window's place and fold (localStorage: every tab, every visit). */
 export const WINDOW_KEY = "armata_bridge_window";
 
@@ -46,6 +52,8 @@ export interface LabBridgeDeps {
   sleep: (ms: number) => Promise<void>;
   /** what the agent may read of this browser (its maker and model: "an M5") */
   browser: () => { userAgent: string; visible: boolean; page: string };
+  /** loads the page again (the bridge's `reload`) */
+  reload: () => void;
 }
 
 const browserDeps: LabBridgeDeps = {
@@ -69,6 +77,9 @@ const browserDeps: LabBridgeDeps = {
     visible: typeof document === "undefined" ? true : document.visibilityState === "visible",
     page: typeof location === "undefined" ? "" : location.pathname,
   }),
+  reload: () => {
+    if (typeof location !== "undefined") location.reload();
+  },
 };
 
 let deps: LabBridgeDeps = browserDeps;
@@ -77,6 +88,10 @@ let loop: { id: string; stopped: boolean } | null = null;
 /** A resume under way: the Bridge card and the floating window both resume on mount (one loop, not two). */
 let resuming: Promise<void> | null = null;
 let autoplaying = false;
+/** A reload asked for: nothing new starts here; the page reloads once the training (or test) under way is left. */
+let reloading: { now: boolean } | null = null;
+/** How often a reload looks whether the tab is idle yet. */
+export const RELOAD_LOOK_MS = 500;
 /** Trainings that failed here, not taken again before then (a broken one would otherwise be retried at once). */
 const skipUntil = new Map<string, number>();
 /** How long a training that failed here waits before this tab tries it again. */
@@ -89,6 +104,7 @@ export function setLabBridgeDeps(next: Partial<LabBridgeDeps> | null): void {
   loop = null;
   resuming = null;
   autoplaying = false;
+  reloading = null;
   skipUntil.clear();
 }
 
@@ -276,6 +292,10 @@ function describe(command: PageCommand): string {
       return "Leave the training this tab plays";
     case "say":
       return command.text;
+    case "reload":
+      return command.now ? "Reload this page now" : "Reload this page (once the generation under way is saved)";
+    case "watch":
+      return `Watch a game on map ${command.map}${command.difficulty ? ` (${command.difficulty})` : ""}`;
   }
 }
 
@@ -320,6 +340,9 @@ export function bridgeState() {
       : null,
     lastRun: lab.run?.phase === "ended" ? { id: lab.run.trainingId, message: lab.run.message, failed: lab.run.failed } : null,
     exam: busy.exam ? $labBridge.getValue().exam : null,
+    watch: watching,
+    loadedAt: PAGE_LOADED_AT,
+    reloading: reloading ? (busy.training && leavingAfterGeneration() ? "after this generation" : "now") : null,
   };
 }
 
@@ -340,7 +363,91 @@ async function execute(id: string, commandId: number, command: PageCommand): Pro
       return { shown: true };
     case "exam":
       return startExam(id, commandId, command);
+    case "reload":
+      return startReload(id, command.now ?? false);
+    case "watch":
+      return startWatch(id, commandId, command);
   }
+}
+
+/** A network the agent named, if this browser can play it. */
+async function playableNetwork(networkId: string): Promise<PublicNetwork> {
+  const { networks } = await networksApiClient.list();
+  const network = networks.find((item) => item.id === networkId);
+  if (!network) throw new Error("No kept network has that id");
+  if (!NETWORK_VERSIONS.includes(network.inputVersion)) throw new Error("That network was trained on other inputs: it can't play any more");
+  return network;
+}
+
+/**
+ * Answers at once, then: leaves the training (once its generation is saved, or at once), cuts a test, and reloads
+ * the page. Nothing new starts meanwhile; after the reload the pairing carries on and the training is taken again.
+ */
+function startReload(id: string, now: boolean) {
+  const busy = labBusy();
+  if (reloading) {
+    // asked again: "now" hurries a reload that waited for the generation's end
+    if (now && !reloading.now) {
+      reloading.now = true;
+      if (busy.training) leaveTraining();
+    }
+    return { reloading: true, training: busy.training, exam: busy.exam, when: "already asked" };
+  }
+  reloading = { now };
+  if (busy.exam) stopExam();
+  if (busy.training) leaveTraining({ afterGeneration: !now });
+  const when = busy.training && !now ? "after this generation" : "now";
+  handleBridgeLog({ who: "tab", text: busy.training && !now ? "Reloading once this generation is saved" : "Reloading" });
+  void reloadWhenIdle(id);
+  return { reloading: true, training: busy.training, exam: busy.exam, when, loadedAt: PAGE_LOADED_AT };
+}
+
+async function reloadWhenIdle(id: string): Promise<void> {
+  while (labBusy().training || labBusy().exam) await deps.sleep(RELOAD_LOOK_MS);
+  await labBridgeApiClient.event(id, { kind: "page", text: "Reloading the page", data: { loadedAt: PAGE_LOADED_AT } }).catch(() => {});
+  deps.reload();
+}
+
+/** The game the agent watches (one at a time), until its numbers are sent. */
+let watching: { network: string; map: string } | null = null;
+
+/** Starts the game and answers at once; its numbers go to the agent as a `watch` event (the person can watch it on /lab/watch). */
+async function startWatch(id: string, watchId: number, command: WatchCommand) {
+  if (watching) throw new Error(`A game is being watched already (${watching.network} on map ${watching.map})`);
+  const network = await playableNetwork(command.networkId);
+  const settings = {
+    difficulty: command.difficulty ?? NEW_TRAINING_DIFFICULTY,
+    decideEveryS: command.decideEveryS ?? 20,
+    maxS: command.maxS ?? WHOLE_GAME_S,
+  };
+  const title = `${network.name} · map ${command.map}`;
+  watching = { network: network.name, map: command.map };
+  handleBridgeLog({ who: "tab", text: `Watching “${network.name}” on map ${command.map} against ${settings.difficulty}` });
+  void watchGame({
+    title,
+    seed: command.map,
+    weights: network.weights,
+    hidden: network.hidden,
+    version: network.inputVersion,
+    frameEveryS: 2,
+    ...settings,
+  }).then(async () => {
+    watching = null;
+    const watched = $watch.getValue();
+    const base = { watchId, networkId: network.id, network: network.name, map: command.map, ...settings };
+    if (watched.phase !== "done" || !watched.scene) {
+      const message = watched.message ?? "The game didn't end";
+      handleBridgeLog({ who: "tab", text: `Watch failed: ${message}`, failed: true });
+      await labBridgeApiClient.event(id, { kind: "watch", text: `Watch failed: ${message}`, data: { ...base, error: message } }).catch(() => {});
+      return;
+    }
+    const summary = summarizeBattle(watched.scene, watched.frames, watched.kills, watched.result);
+    const [us, them] = summary.sides;
+    const text = `“${network.name}” on map ${command.map}: ${summary.result ?? "no result"}, ${summary.scores[us] ?? 0}–${summary.scores[them] ?? 0} at ${summary.timeS}s`;
+    handleBridgeLog({ who: "tab", text: `Watched: ${text}` });
+    await labBridgeApiClient.event(id, { kind: "watch", text, data: { ...base, summary } }).catch(() => {});
+  });
+  return { watchId, network: network.name, map: command.map, ...settings };
 }
 
 /** Starts the test and answers at once; its result goes to the agent as an `exam` event. */
@@ -348,10 +455,7 @@ async function startExam(id: string, examId: number, command: ExamCommand) {
   const busy = labBusy();
   if (busy.training) throw new Error("This tab is playing a training: leave it first (or wait for it to end)");
   if (busy.exam) throw new Error("A test is under way in this tab already");
-  const { networks } = await networksApiClient.list();
-  const network = networks.find((item) => item.id === command.networkId);
-  if (!network) throw new Error("No kept network has that id");
-  if (!NETWORK_VERSIONS.includes(network.inputVersion)) throw new Error("That network was trained on other inputs: it can't play any more");
+  const network = await playableNetwork(command.networkId);
   const settings = {
     difficulty: command.difficulty ?? NEW_TRAINING_DIFFICULTY,
     decideEveryS: command.decideEveryS ?? 20,
@@ -396,7 +500,7 @@ export const waitsForBrowser = (training: PublicTraining, now = Date.now()) =>
 
 /** While paired and idle: plays the oldest training waiting for a browser, then looks for the next. */
 async function autoplay(mine: { id: string; stopped: boolean }): Promise<void> {
-  if (autoplaying || mine.stopped || $labBridge.getValue().phase !== "paired") return;
+  if (autoplaying || reloading || mine.stopped || $labBridge.getValue().phase !== "paired") return;
   const busy = labBusy();
   if (busy.training || busy.exam) return;
   autoplaying = true;
@@ -416,7 +520,7 @@ async function autoplay(mine: { id: string; stopped: boolean }): Promise<void> {
   } finally {
     autoplaying = false;
   }
-  if (!next || mine.stopped || labBusy().training || labBusy().exam) return;
+  if (!next || reloading || mine.stopped || labBusy().training || labBusy().exam) return;
   // one browser training at a time on this computer: not while another of the person's tabs plays one
   if (trainingsElsewhere > 0) return;
   const training = next;
