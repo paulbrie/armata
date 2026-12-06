@@ -66,7 +66,8 @@ export const TrainingConfigSchema = z.object({
   sigma: decimal("the nudges' size", 0.01, 2).default(0.3),
   lr: decimal("a step", 0.001, 1).default(0.1),
   /** maps each variation plays a generation (8: a pool of 8 played whole by every variation) */
-  maps: whole("a number", 1, 8).default(1),
+  // up to 16 (#416): with a version 5 network, 8 games a variation are too few to tell a better one from luck
+  maps: whole("a number", 1, 16).default(1),
   generations: whole("a number", 1, MAX_GENERATIONS).default(30),
   /** a game: decide every n seconds of battle, cut after maxS seconds (preparation included) */
   decideEveryS: whole("seconds", 5, 120).default(20),
