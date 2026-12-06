@@ -234,6 +234,11 @@ tests it asks for: modelled on carsim's agent bridge, cut to the lab.
   with no enemy about. The network already sees each objective's holder, ours near and theirs near; its outputs
   (a share per objective) can't say "leave a guard". Not a fitness penalty: the exam's wins say whether it pays.
   Trainings and agents never have them; if one pays, it can become how every network plays.
+  Result (2026-12-06, M1, H.16+veh1 at hard on 101–130 without 104 and 125, 28 maps): none 23 won; spread 14;
+  guard 1 20; guard 2 21; spread + guard 1 19. Spread loses because the army is small: on 121 (none: won 71–0 at
+  209 s) blue was down to 2 units by 120 s against 13, red took an objective at 140 s that it never took before,
+  and blue lost 107–62. Three to six units standing together fire together; spread, they're picked off one by one.
+  Guard moves wins and losses between maps (106, 120, 122 and 129 lost; 130 won) for no gain. Neither is kept.
 - **After armata.game updates** its engine, the maps the server made with the last build are refused ("a different
   simulation build"): `npm run armata:fetch -- --sim` (the maps' cache moves to the new build's folder by itself),
   `npm run lab:build` if the decoder changed too. A failed training, test or watch makes the tab forget its maps and
