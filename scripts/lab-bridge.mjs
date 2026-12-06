@@ -111,6 +111,11 @@ async function waitForEvent(match, timeoutS) {
       await sleep(5000);
       continue;
     }
+    // the server's events restart at 1 when it does (they're in memory): a cursor past its last one is from before
+    if (answer.last < after) {
+      after = 0;
+      continue;
+    }
     after = Math.max(after, answer.last);
     save({ ...saved(), after });
     const found = answer.events.find(match);
@@ -159,7 +164,8 @@ switch (verb) {
     do {
       const { events, last } = await call("GET", `/events?after=${after}&wait=${wait}`);
       for (const event of events) print(event);
-      after = Math.max(after, last);
+      // the server restarted (its events are in memory, from 1 again): read on from its first
+      after = last < after ? 0 : Math.max(after, last);
       save({ ...saved(), after });
     } while (options.follow);
     break;
