@@ -149,6 +149,15 @@ draws both sides from above while it plays (`components/lab/battle-replay.tsx`).
   catalog's `sensors.ground_m`, briefing → `UnitInfo.sightM` → `scene.kinds[kind].sightM`; none for aircraft,
   which see the ground at 1 m) behind a "View range" switch, and a life bar above its symbol (green, amber below
   60 %, red below 30 %). The kills list sits left of the map on wide screens, under it on phones.
+- **Ammunition, who is seen** (#425): each own unit's `mounts[].ammo` in the raw view (rounds left per
+  ammunition kind, null for unlimited; our schema drops it, so `roundsOf` reads the raw view) is summed per unit;
+  `frame.units[].ammo` is that as a percent of the most rounds the unit has carried yet (the worker keeps the most,
+  so a resupply reads full again). A unit whose weapons never run out (a HMMWV, a Little Bird) has none. The
+  watch draws it as a grey bar under the life bar. `frame.units[].seen`: the other side's view identifies it now.
+  `identified` ids are that side's own handles, not the unit's id (an Abrams #3 is red's #1), so each one is
+  matched to the unit of the same kind where it stands (within 5 m; at the same tick it is 0 m). The watch rings it
+  in the colour of the side that sees it (a "Seen" switch). The bridge's watch summary counts both per side, each
+  minute: `timeline[].seen` (that side's units the other sees) and `lowAmmo` (at 25 % or less).
 - **Cost**: a 240 s game recorded at 1 Hz takes ~8 s in headless Chrome, and a game the built-in AI won at 451 s
   took 13 s. A whole battle is up to ~1,900 frames, held in `$watch`, a plain `Subject` (not proxied).
 - **When armata.game deploys** (22:57 UTC on 2026-12-04; 15:04 UTC on 2026-12-05), the site's engine refuses every

@@ -98,6 +98,8 @@ async function watch(id: number, message: Extract<ToWorker, { type: "watch" }>):
   let sent = performance.now();
   // who destroyed whom: the match report in either side's view, each kill sent once (#416)
   const killsSent = new Set<string>();
+  // each unit's most rounds seen: its ammunition reads as a share of that (#425)
+  const mostRounds = new Map<string, number>();
   const freshKills = (views: unknown[]) => {
     const fresh: BattleKill[] = [];
     for (const view of views) {
@@ -126,10 +128,10 @@ async function watch(id: number, message: Extract<ToWorker, { type: "watch" }>):
       onFrame: (step) => {
         const enemyView = game.view(map.context.enemySide);
         const views = [
-          { side: map.side, view: PlainViewSchema.parse(step.observation ?? { tick: step.tick }) },
-          { side: map.context.enemySide, view: PlainViewSchema.parse(enemyView ?? { tick: step.tick }) },
+          { side: map.side, view: PlainViewSchema.parse(step.observation ?? { tick: step.tick }), raw: step.observation },
+          { side: map.context.enemySide, view: PlainViewSchema.parse(enemyView ?? { tick: step.tick }), raw: enemyView },
         ];
-        const frame = frameOf(map.context, views);
+        const frame = frameOf(map.context, views, mostRounds);
         const kills = freshKills([step.observation, enemyView]);
         batch.push(kills.length ? { ...frame, kills } : frame);
         if (performance.now() - sent >= FRAMES_EVERY_MS) flush();

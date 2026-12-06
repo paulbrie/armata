@@ -35,6 +35,10 @@ export interface FrameUnit {
   y: number;
   /** 0–100 */
   health: number;
+  /** rounds left, in percent of the most it has carried (#425); absent: its weapons never run out */
+  ammo?: number;
+  /** the other side has it identified at this moment (#425: its view lists it) */
+  seen?: boolean;
 }
 
 export interface BattleFrame {
@@ -168,21 +172,80 @@ function healthOf(unit: PlainView["own"][number], maxHp: number | null | undefin
   return Math.max(0, Math.min(100, Math.round(health)));
 }
 
-/** One frame from each side's view at the same tick (the first view's skirmish gives the holders and scores). */
-export function frameOf(context: BattleContext, views: { side: string; view: PlainView }[]): BattleFrame {
+/** Own units' weapon mounts in a side's raw view (the decoder's `toPlain`; our schema drops them): rounds left per ammunition kind, null for unlimited. */
+const MountsSchema = z.object({
+  own: z
+    .array(
+      z.object({
+        id: z.number().transform((value) => Math.round(value)),
+        mounts: z.array(z.object({ ammo: z.array(z.number().nullable()).default([]) })).default([]),
+      }),
+    )
+    .default([]),
+});
+
+/** Each own unit's rounds left, all its mounts and ammunition kinds together; units whose weapons never run out are left out. */
+export function roundsOf(raw: unknown): Map<number, number> {
+  const parsed = MountsSchema.safeParse(raw);
+  const rounds = new Map<number, number>();
+  for (const unit of parsed.success ? parsed.data.own : []) {
+    const limited = unit.mounts.flatMap((mount) => mount.ammo).filter((left): left is number => left !== null && Number.isFinite(left));
+    if (limited.length > 0) rounds.set(unit.id, limited.reduce((sum, left) => sum + left, 0));
+  }
+  return rounds;
+}
+
+/** Same kind, and where an identified enemy stands at the same tick (the view's ids are its own handles, not the unit's). */
+const SEEN_WITHIN_M = 5;
+
+/**
+ * One frame from each side's view at the same tick (the first view's skirmish gives the holders and scores).
+ * `raw` is the side's undecoded plain view, for the ammunition; `mostRounds` (side:id → the most rounds seen) is kept
+ * by the caller across frames, so a unit's ammunition reads as a share of what it carried at its fullest (#425).
+ */
+export function frameOf(
+  context: BattleContext,
+  views: { side: string; view: PlainView; raw?: unknown }[],
+  mostRounds: Map<string, number> = new Map(),
+): BattleFrame {
   const first = views[0]?.view;
   const tick = first?.tick ?? 0;
   const units: FrameUnit[] = [];
-  for (const { side, view } of views) {
+  for (const { side, view, raw } of views) {
+    const rounds = raw === undefined ? new Map<number, number>() : roundsOf(raw);
     for (const unit of view.own) {
-      units.push({
+      const frameUnit: FrameUnit = {
         id: unit.id,
         side,
         kind: unit.kind,
         x: round1(unit.position[0]),
         y: round1(unit.position[1]),
         health: healthOf(unit, context.units[unit.kind]?.maxHp),
-      });
+      };
+      const left = rounds.get(unit.id);
+      if (left !== undefined) {
+        const key = `${side}:${unit.id}`;
+        const most = Math.max(mostRounds.get(key) ?? 0, left);
+        mostRounds.set(key, most);
+        frameUnit.ammo = most > 0 ? Math.round((100 * left) / most) : 0;
+      }
+      units.push(frameUnit);
+    }
+  }
+  // who the other side sees: each view's identified enemies, matched to that side's units
+  for (const { side, view } of views) {
+    for (const enemy of view.identified) {
+      let best: FrameUnit | null = null;
+      let bestM = SEEN_WITHIN_M;
+      for (const unit of units) {
+        if (unit.side === side || unit.kind !== enemy.kind) continue;
+        const distance = Math.hypot(unit.x - enemy.position[0], unit.y - enemy.position[1]);
+        if (distance <= bestM) {
+          best = unit;
+          bestM = distance;
+        }
+      }
+      if (best) best.seen = true;
     }
   }
   const skirmish = first?.skirmish ?? null;

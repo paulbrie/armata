@@ -21,11 +21,24 @@ export interface BattleSummary {
   lost: Record<string, Record<string, number>>;
   /** "blue Rifle squad → red HMMWV" → how many times (the game's own credit; "nobody" when it names no killer) */
   kills: Record<string, number>;
-  /** every `everyS` seconds (and the last frame): points, objectives held and units on the field, by side */
-  timeline: { timeS: number; scores: Record<string, number>; held: Record<string, number>; units: Record<string, number> }[];
+  /**
+   * every `everyS` seconds (and the last frame), by side: points, objectives held, units on the field, how many of
+   * them the other side sees, and how many are down to their last quarter of ammunition (#425)
+   */
+  timeline: {
+    timeS: number;
+    scores: Record<string, number>;
+    held: Record<string, number>;
+    units: Record<string, number>;
+    seen: Record<string, number>;
+    lowAmmo: Record<string, number>;
+  }[];
   /** the first objective each side took, and when */
   firstHeld: Record<string, { objective: string; timeS: number } | null>;
 }
+
+/** Ammunition at or under this share (percent) counts as low in the timeline. */
+export const LOW_AMMO = 25;
 
 const bump = (counts: Record<string, number>, key: string) => {
   counts[key] = (counts[key] ?? 0) + 1;
@@ -65,10 +78,17 @@ export function summarizeBattle(
     if (frame.timeS >= nextAt || index === frames.length - 1) {
       const held: Record<string, number> = Object.fromEntries(sides.map((side) => [side, 0]));
       for (const holder of Object.values(frame.holders)) if (holder) held[holder] = (held[holder] ?? 0) + 1;
-      const units: Record<string, number> = Object.fromEntries(sides.map((side) => [side, 0]));
-      for (const unit of frame.units) units[unit.side] = (units[unit.side] ?? 0) + 1;
+      const zero = (): Record<string, number> => Object.fromEntries(sides.map((side) => [side, 0]));
+      const units = zero();
+      const seenNow = zero();
+      const lowAmmo = zero();
+      for (const unit of frame.units) {
+        bump(units, unit.side);
+        if (unit.seen) bump(seenNow, unit.side);
+        if (unit.ammo !== undefined && unit.ammo <= LOW_AMMO) bump(lowAmmo, unit.side);
+      }
       const scores = Object.fromEntries(Object.entries(frame.scores).map(([side, points]) => [side, Math.round(points)]));
-      timeline.push({ timeS: Math.round(frame.timeS), scores, held, units });
+      timeline.push({ timeS: Math.round(frame.timeS), scores, held, units, seen: seenNow, lowAmmo });
       while (nextAt <= frame.timeS) nextAt += everyS;
     }
   });

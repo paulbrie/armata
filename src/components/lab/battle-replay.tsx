@@ -105,6 +105,29 @@ function LifeBar({ x, y, width, height, health }: { x: number; y: number; width:
   );
 }
 
+/** Ammunition's colour: a neutral ink, so it doesn't read as health (#425). */
+const AMMO_CLASS = "fill-[#55534d] dark:fill-[#d6d4cb]";
+
+/** A unit's ammunition bar, under its life bar: rounds left, of the most it carried (#425). */
+function AmmoBar({ x, y, width, height, ammo }: { x: number; y: number; width: number; height: number; ammo: number }) {
+  const left = x - width / 2;
+  return (
+    <g aria-hidden>
+      <rect x={left} y={y - height / 2} width={width} height={height} className="fill-[#1f1e1b]/20 dark:fill-black/45" />
+      <rect x={left} y={y - height / 2} width={(width * Math.max(0, Math.min(100, ammo))) / 100} height={height} className={AMMO_CLASS} />
+    </g>
+  );
+}
+
+/** A unit's tooltip: side, type, id, health, and what it has left, sees, and whether the other side sees it. */
+export function unitTitle(unit: FrameUnit, kind: string, sight: number | null, other: string): string {
+  const parts = [`${capitalize(unit.side)} · ${kind} #${unit.id}`, `${unit.health}% life`];
+  if (unit.ammo !== undefined) parts.push(`${unit.ammo}% ammunition`);
+  if (sight) parts.push(`sees ${sight} m`);
+  if (unit.seen) parts.push(`seen by ${capitalize(other)}`);
+  return parts.join(" · ");
+}
+
 export interface BattleReplayProps {
   scene: BattleScene;
   frames: BattleFrame[];
@@ -120,6 +143,8 @@ export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayPr
   const [names, setNames] = useState(true);
   // how far each unit sees the ground, as a circle (#418)
   const [ranges, setRanges] = useState(true);
+  // a ring, in the other side's colour, round each unit the other side has identified (#425)
+  const [rings, setRings] = useState(true);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(10);
   const lastS = frames.at(-1)?.timeS ?? 0;
@@ -184,6 +209,20 @@ export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayPr
             <circle cx="7" cy="6" r="5" className="fill-[#898781]/15 stroke-[#898781]" strokeWidth="1" />
           </svg>
           objective (tinted: who holds it)
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <svg width="14" height="12" aria-hidden>
+            <rect x="1" y="2" width="12" height="3" className={lifeClass(100)} />
+            <rect x="1" y="7" width="8" height="2.5" className={AMMO_CLASS} />
+          </svg>
+          life, ammunition
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <svg width="14" height="14" viewBox="-7 -7 14 14" aria-hidden>
+            <circle r="2.6" className={sideClass(them).fill} />
+            <circle r="5.6" fill="none" strokeWidth="1.4" className={sideClass(us).stroke} />
+          </svg>
+          ringed: the other side sees it
         </span>
       </figcaption>
 
@@ -280,7 +319,18 @@ export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayPr
             )}
             {frame?.units.map((unit) => (
               <g key={`${unit.side}:${unit.id}`}>
-                <title>{`${capitalize(unit.side)} · ${kindName(unit)} #${unit.id} · ${unit.health}%${sightOf(scene, unit) ? ` · sees ${sightOf(scene, unit)} m` : ""}`}</title>
+                <title>{unitTitle(unit, kindName(unit), sightOf(scene, unit), unit.side === us ? them : us)}</title>
+                {rings && unit.seen && (
+                  <circle
+                    cx={unit.x}
+                    cy={unit.y}
+                    r={r * 1.9}
+                    fill="none"
+                    strokeWidth="1.75"
+                    vectorEffect="non-scaling-stroke"
+                    className={sideClass(unit.side === us ? them : us).stroke}
+                  />
+                )}
                 <Mark
                   shape={shapeOf(scene.kinds[unit.kind]?.category)}
                   x={unit.x}
@@ -288,7 +338,8 @@ export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayPr
                   r={r}
                   className={`${sideClass(unit.side).fill} stroke-[#ecebe4] dark:stroke-[#22221f]`}
                 />
-                <LifeBar x={unit.x} y={unit.y - r * 2} width={r * 2.6} height={r * 0.5} health={unit.health} />
+                <LifeBar x={unit.x} y={unit.y - (unit.ammo === undefined ? r * 2 : r * 2.55)} width={r * 2.6} height={r * 0.5} health={unit.health} />
+                {unit.ammo !== undefined && <AmmoBar x={unit.x} y={unit.y - r * 2} width={r * 2.6} height={r * 0.38} ammo={unit.ammo} />}
                 {names && (
                   <text
                     x={unit.x + r * 1.4}
@@ -363,6 +414,10 @@ export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayPr
         <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
           <input type="checkbox" checked={ranges} onChange={(event) => setRanges(event.target.checked)} className="accent-[#2a78d6]" />
           View range
+        </label>
+        <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <input type="checkbox" checked={rings} onChange={(event) => setRings(event.target.checked)} className="accent-[#2a78d6]" />
+          Seen
         </label>
       </div>
       <p className="text-sm text-muted-foreground">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { frameIndexAt, lifeClass, sightOf, trailsOf } from "@/components/lab/battle-replay";
+import { frameIndexAt, lifeClass, sightOf, trailsOf, unitTitle } from "@/components/lab/battle-replay";
 import type { BattleFrame } from "@/lib/armata/sim/frames";
 
 const frame = (timeS: number, units: [string, number, number][]): BattleFrame => ({
@@ -53,5 +53,15 @@ describe("each unit's view range and life (#418)", () => {
     expect(lifeClass(100)).toContain("#3a9a4a");
     expect(lifeClass(59)).toContain("#d9a21b");
     expect(lifeClass(29)).toContain("#d64545");
+  });
+});
+
+describe("unitTitle (a unit's tooltip, #425)", () => {
+  const unit = { id: 7, side: "red", kind: "t72", x: 0, y: 0, health: 80 };
+  it("says the ammunition left and who sees it, when the frame does", () => {
+    expect(unitTitle({ ...unit, ammo: 35, seen: true }, "T-72", 350, "blue")).toBe("Red · T-72 #7 · 80% life · 35% ammunition · sees 350 m · seen by Blue");
+  });
+  it("leaves out what the frame doesn't say", () => {
+    expect(unitTitle(unit, "T-72", null, "blue")).toBe("Red · T-72 #7 · 80% life");
   });
 });

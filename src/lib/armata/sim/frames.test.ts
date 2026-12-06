@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { rawSampleViews, sampleContext } from "@/lib/armata/fixtures";
 import { PlainViewSchema } from "@/schemas/armata/view";
-import { frameOf, sceneOf, thin, killKey, killsOf } from "@/lib/armata/sim/frames";
+import { frameOf, roundsOf, sceneOf, thin, killKey, killsOf } from "@/lib/armata/sim/frames";
 
 const scenario = JSON.stringify({
   map: {
@@ -59,6 +59,44 @@ describe("frameOf", () => {
     expect(frame.units.at(-1)).toMatchObject({ id: 900, side: "red", x: 10, y: 20 });
     expect(frame.holders).toEqual({ crossroads: "red", bridge: null, hill: null });
     expect(frame.scores).toEqual({ blue: 12, red: 31 });
+  });
+});
+
+describe("frameOf: ammunition and who is seen (#425)", () => {
+  const context = sampleContext();
+  const unit = (id: number, kind: string, x: number, y: number) => ({ id, owner: 0, kind, position: [x, y, 0], hp: 100, state: "idle" });
+  const blueRaw = (rounds: (number | null)[]) => ({
+    tick: 10,
+    own: [
+      { ...unit(1, "rifle_squad", 100, 100), mounts: [{ ammo: rounds }, { ammo: [null] }] },
+      { ...unit(2, "rifle_squad", 200, 100), mounts: [{ ammo: [null] }] },
+    ],
+    // a red unit where red's #900 stands (the handle isn't its id), and one nowhere near any
+    identified: [
+      { id: 3, kind: "rifle_squad", position: [500.2, 400.1, 0] },
+      { id: 4, kind: "rifle_squad", position: [1500, 1400, 0] },
+    ],
+  });
+  const red = PlainViewSchema.parse({ tick: 10, own: [unit(900, "rifle_squad", 500, 400), unit(901, "rifle_squad", 900, 900)] });
+
+  it("reads rounds left per unit, limited kinds only", () => {
+    expect(roundsOf(blueRaw([30.0, 12.0]))).toEqual(new Map([[1, 42]]));
+    expect(roundsOf({ tick: 1 })).toEqual(new Map());
+    expect(roundsOf("not a view")).toEqual(new Map());
+  });
+
+  it("gives ammunition as a share of the most rounds seen, and marks the units the other side identified", () => {
+    const most = new Map<string, number>();
+    const frameAt = (rounds: (number | null)[]) => {
+      const raw = blueRaw(rounds);
+      return frameOf(context, [{ side: "blue", view: PlainViewSchema.parse(raw), raw }, { side: "red", view: red }], most);
+    };
+    const full = frameAt([40, 20]);
+    expect(full.units.find((u) => u.id === 1)).toMatchObject({ ammo: 100 });
+    // unlimited weapons: no ammunition at all
+    expect(full.units.find((u) => u.id === 2)?.ammo).toBeUndefined();
+    expect(frameAt([10, 5]).units.find((u) => u.id === 1)?.ammo).toBe(25);
+    expect(full.units.filter((u) => u.seen).map((u) => `${u.side}:${u.id}`)).toEqual(["red:900"]);
   });
 });
 
