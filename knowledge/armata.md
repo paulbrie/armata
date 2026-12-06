@@ -4,6 +4,8 @@ Armata (https://www.armata.game) is a real-time combined-arms skirmish game, pre
 (https://www.armata.game/developer/docs: an SPA, so the text lives in its JS bundle) describe an **AI API**:
 an AI is a player over HTTP. This app connects such AIs, plays them with a *commander* (Claude through Claude
 Code's CLI, a scripted baseline, or a tiny net trained in the Lab: [tnn.md](tnn.md)), and shows the game in an iframe beside the AI's decisions.
+How the game's own simulation and 3D view fit together, and what of its rules is editable data:
+[armata-sim-3d.md](armata-sim-3d.md).
 
 ```
 /play (browser) ── iframe ──► www.armata.game  (a person hosts a room there and seats the AI)
