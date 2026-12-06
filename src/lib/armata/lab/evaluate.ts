@@ -1,3 +1,4 @@
+import type { HoldRule } from "@/lib/armata/tnn/hold";
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import { fitnessOf } from "@/lib/armata/tnn/evaluate";
@@ -67,6 +68,8 @@ export interface BrowserEvaluatorOptions {
   difficulty?: string;
   /** the network's version (absent: the current one) */
   version?: number;
+  /** a test's what-if (tnn/hold.ts; trainings have none) */
+  hold?: HoldRule;
   signal?: AbortSignal;
   onGame?: (game: Game, result: EpisodeResult, score: GameScore) => void;
 }
@@ -86,6 +89,7 @@ export function browserEvaluator(options: BrowserEvaluatorOptions): Evaluate {
           maxS: options.maxS,
           difficulty: options.difficulty,
           version: options.version,
+          hold: options.hold,
         },
         `${map.key}-${map.side}`,
         map,

@@ -53,11 +53,24 @@ const seconds = (label: string, min: number, max: number) =>
 export const OutputTweakSchema = z.record(z.string().regex(/^[a-z0-9.]{1,20}$/), z.number().min(-10).max(10));
 export type OutputTweak = z.output<typeof OutputTweakSchema>;
 
+/**
+ * A what-if rule on top of a network for a test or a watch (#416, lib/armata/tnn/hold.ts): once the enemies seen are
+ * `ratio` times our units, or we lead by `lead` points, the whole army holds one objective of ours.
+ */
+export const HoldRuleSchema = z
+  .object({
+    ratio: z.number().min(0.25).max(20).optional(),
+    lead: z.number().int().min(0).max(1000).optional(),
+  })
+  .refine((rule) => rule.ratio !== undefined || rule.lead !== undefined, { error: "A ratio, a lead, or both" });
+export type HoldRuleInput = z.output<typeof HoldRuleSchema>;
+
 /** A test of a network: it plays each map once against the built-in AI, scored as the trainer's exam. */
 export const ExamCommandSchema = z.object({
   type: z.literal("exam"),
   networkId: UuidSchema,
   tweak: OutputTweakSchema.optional(),
+  hold: HoldRuleSchema.optional(),
   // up to 40: a test on 30+ maps none of the trainings saw (#416)
   maps: z.array(MapSeedSchema).min(1, { error: "At least one map" }).max(40),
   difficulty: AiDifficultySchema.optional(),
@@ -71,6 +84,7 @@ export const WatchCommandSchema = z.object({
   type: z.literal("watch"),
   networkId: UuidSchema,
   tweak: OutputTweakSchema.optional(),
+  hold: HoldRuleSchema.optional(),
   map: MapSeedSchema,
   difficulty: AiDifficultySchema.optional(),
   decideEveryS: seconds("decideEveryS", 5, 120).optional(),

@@ -8,9 +8,16 @@ import { frameOf, killKey, killsOf, sceneOf, type BattleFrame, type BattleKill }
 import { PlainViewSchema } from "@/schemas/armata/view";
 import { decoderFactory, type ViewDecoder } from "@/lib/armata/view-decoder";
 import { TnnCommander } from "@/lib/armata/tnn/commander";
+import { withHold } from "@/lib/armata/tnn/hold";
 import { INPUT_VERSION } from "@/lib/armata/tnn/features";
 import { loadEngine } from "@/lib/armata/lab/engine";
-import type { FromWorker, ToWorker } from "@/lib/armata/lab/protocol";
+import type { FromWorker, GameJob, ToWorker } from "@/lib/armata/lab/protocol";
+
+/** The job's network as our commander, with its what-if rule on top if it has one. */
+function commanderOf(job: GameJob, name: string) {
+  const network = new TnnCommander({ name, hidden: job.hidden, weights: job.weights, inputVersion: job.version ?? INPUT_VERSION });
+  return job.hold ? withHold(network, job.hold) : network;
+}
 
 /**
  * A lab game worker (bundled into public/lab/sim-worker.js by `npm run lab:build`): Armata's engine, loaded
@@ -53,7 +60,7 @@ async function play(id: number, message: Extract<ToWorker, { type: "game" }>): P
     const result = await playEpisode({
       game,
       map,
-      commander: new TnnCommander({ name: "variation", hidden: job.hidden, weights: job.weights, inputVersion: job.version ?? INPUT_VERSION }),
+      commander: commanderOf(job, "variation"),
       decideEveryS: job.decideEveryS,
       maxS: job.maxS,
       // the page shows each core's game as it goes (the game plays the same in runs of a few seconds)
@@ -112,7 +119,7 @@ async function watch(id: number, message: Extract<ToWorker, { type: "watch" }>):
     const result = await playEpisode({
       game,
       map,
-      commander: new TnnCommander({ name: "watched", hidden: job.hidden, weights: job.weights, inputVersion: job.version ?? INPUT_VERSION }),
+      commander: commanderOf(job, "watched"),
       decideEveryS: job.decideEveryS,
       maxS: job.maxS,
       frameEveryS: message.frameEveryS,

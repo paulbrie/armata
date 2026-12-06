@@ -2,6 +2,7 @@ import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import type { EngineFiles } from "@/lib/armata/lab/engine";
 import type { BattleFrame, BattleScene, BattleKill } from "@/lib/armata/sim/frames";
+import type { HoldRule } from "@/lib/armata/tnn/hold";
 
 /** The messages between the lab page and its game workers (public/lab/sim-worker.js, built from sim-worker.ts). */
 
@@ -16,6 +17,8 @@ export interface GameJob {
   difficulty?: string;
   /** the network's version (features.ts; absent: the current one, what trainings play) */
   version?: number;
+  /** a test's or a watch's what-if (tnn/hold.ts): one objective held with everything when the rule fires */
+  hold?: HoldRule;
 }
 
 export type ToWorker =

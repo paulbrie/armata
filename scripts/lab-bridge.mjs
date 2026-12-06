@@ -10,6 +10,8 @@
 //   npm run bridge -- exam <networkId> 101,102,103 [--difficulty hard] [--maxS 1860] [--decideEveryS 20] [--wait]
 //   npm run bridge -- watch <networkId> 103 [--difficulty hard] [--maxS 1860] [--decideEveryS 20] [--wait]
 //   (exam and watch) --tweak dear=2,group=1: the network's outputs' biases nudged, a quick what-if
+//   (exam and watch) --hold ratio=1.5,lead=100: the whole army holds one objective of ours once the enemies seen are
+//     1.5 times our units, or we lead by 100 points (either or both)
 //   npm run bridge -- reload [--now] [--wait]   (the tab leaves its training once the generation is saved, then reloads)
 //   npm run bridge -- cores <n> | leave | say "text for the person"
 //   npm run bridge -- events [--wait 25] [--follow] [--after N]
@@ -128,6 +130,8 @@ const number = (value) => (value === undefined ? undefined : Number(value));
 /** --tweak dear=2,group=1: nudges to the network's outputs' biases */
 const tweak = (value) =>
   typeof value === "string" ? Object.fromEntries(value.split(",").filter(Boolean).map((pair) => [pair.split("=")[0], Number(pair.split("=")[1])])) : undefined;
+/** --hold ratio=1.5,lead=100: the hold rule (same form) */
+const hold = tweak;
 
 switch (verb) {
   case "claim": {
@@ -196,6 +200,7 @@ switch (verb) {
       networkId: rest[0],
       maps: String(rest[1] ?? "").split(",").filter(Boolean),
       tweak: tweak(options.tweak),
+      hold: hold(options.hold),
       difficulty: options.difficulty,
       maxS: number(options.maxS),
       decideEveryS: number(options.decideEveryS),
@@ -210,6 +215,7 @@ switch (verb) {
       networkId: rest[0],
       map: rest[1],
       tweak: tweak(options.tweak),
+      hold: hold(options.hold),
       difficulty: options.difficulty,
       maxS: number(options.maxS),
       decideEveryS: number(options.decideEveryS),

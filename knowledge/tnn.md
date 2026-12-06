@@ -196,6 +196,12 @@ tests it asks for: modelled on carsim's agent bridge, cut to the lab.
   source's training and generation). Found this way: G.16 with `dear` +2 buys real units instead of HMMWVs and
   wins 101 and 102 outright. Judge with `--maxS` past 1860 too: a game cut at 1860 s scores neither win nor
   loss, and on 103 red took the last objective at 1910 s.
+- **Hold rule** (#416, `tnn/hold.ts`): `exam` and `watch` take `hold {ratio?, lead?}` (CLI `--hold ratio=1.5,lead=100`):
+  once the enemies seen are `ratio` times our units, or we lead by `lead` points, and we hold an objective, the
+  network's moves give way and the whole army goes to one held objective (kept while ours), purchases arriving there.
+  Why: at hard, H.16's losses while far ahead (121: 209–36, 111: 200–93) were red taking all three objectives at once
+  from 3–7 units spread over two, against 12–23. A fixed rule in the game worker, named so ("H.16 (hold ×1.5)");
+  trainings never have one. If it pays, a network output can learn it.
 - **After armata.game updates** its engine, the maps the server made with the last build are refused ("a different
   simulation build"): `npm run armata:fetch -- --sim` (the maps' cache moves to the new build's folder by itself),
   `npm run lab:build` if the decoder changed too. A failed training, test or watch makes the tab forget its maps and

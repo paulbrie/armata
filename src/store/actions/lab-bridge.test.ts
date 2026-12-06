@@ -23,7 +23,7 @@ import { TrainingConfigSchema, type PublicNetwork, type PublicTraining } from "@
 import type { CommandAnswer, DeliveredCommand, PageEvent, PublicLabBridge } from "@/schemas/entities/lab-bridge";
 import type { NextCommandsResponse } from "@/schemas/api/lab-bridge";
 import type { WorkerLike } from "@/lib/armata/lab/pool";
-import type { FromWorker, ToWorker } from "@/lib/armata/lab/protocol";
+import type { FromWorker, GameJob, ToWorker } from "@/lib/armata/lab/protocol";
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { BattleScene } from "@/lib/armata/sim/frames";
 import { INPUT_VERSION } from "@/lib/armata/tnn/features";
@@ -57,6 +57,9 @@ const unit = (side: string, id: number, kind: string) => ({ id, side, kind, x: 0
 
 const won = { ticks: 4000, timeS: 133, finished: true, result: "won", scores: { us: 40, them: 0 }, held: { us: 3, them: 0 }, own: 9, enemies: 0, decisions: 7, refused: 0, ms: 5400 } as EpisodeResult;
 
+/** the games' jobs the fake workers were sent, in order */
+const sentJobs: GameJob[] = [];
+
 function fakeWorkers() {
   const spawn = (): WorkerLike => {
     const worker: WorkerLike = {
@@ -64,6 +67,7 @@ function fakeWorkers() {
       onerror: null,
       postMessage(message: ToWorker) {
         const say = (answer: FromWorker) => queueMicrotask(() => worker.onmessage?.({ data: answer } as MessageEvent<FromWorker>));
+        if (message.type === "game" || message.type === "watch") sentJobs.push(message.job);
         if (message.type === "init") say({ type: "ready", ms: 3 });
         else if (message.type === "game") say({ type: "result", id: message.id, result: won });
         else if (message.type === "watch") {
@@ -260,6 +264,33 @@ describe("lab-bridge actions (this tab, worked in by an agent)", () => {
     server.deliver("Claude", [{ command: { type: "exam", networkId: N, maps: ["101"], tweak: { courage: 1 } }, notice: null }]);
     await vi.waitFor(() => expect(server.answers).toHaveLength(2));
     expect(server.answers[1]).toMatchObject({ ok: false, error: expect.stringMatching(/has no output “courage”/) });
+  });
+
+  it("tests and watches with the hold rule on top: each game's job carries it, the network is named so", async () => {
+    const server = fakeServer();
+    vi.spyOn(labBridgeApiClient, "create").mockResolvedValue({ bridge: bridge(null), code: "K7QF-2M9X" });
+    vi.spyOn(networksApiClient, "list").mockResolvedValue({ networks: [network] });
+    await connectBridge();
+    sentJobs.length = 0;
+    server.deliver("Claude", [{ command: { type: "exam", networkId: N, maps: ["101", "102"], hold: { ratio: 1.5, lead: 150 } }, notice: null }]);
+    await vi.waitFor(() => expect(server.events.some((event) => event.kind === "exam")).toBe(true));
+    expect(server.answers[0]).toMatchObject({ ok: true, data: { network: "Scout gen 3 (hold ×1.5/+150)" } });
+    expect(sentJobs.map((job) => job.hold)).toEqual([
+      { ratio: 1.5, lead: 150 },
+      { ratio: 1.5, lead: 150 },
+    ]);
+
+    server.deliver("Claude", [{ command: { type: "watch", networkId: N, map: "103", hold: { lead: 100 } }, notice: null }]);
+    await vi.waitFor(() => expect(server.events.some((event) => event.kind === "watch")).toBe(true));
+    expect(server.answers[1]).toMatchObject({ ok: true, data: { network: "Scout gen 3 (hold +100)" } });
+    expect(sentJobs.at(-1)!.hold).toEqual({ lead: 100 });
+
+    // without one, nothing changes
+    sentJobs.length = 0;
+    server.deliver("Claude", [{ command: { type: "exam", networkId: N, maps: ["101"] }, notice: null }]);
+    await vi.waitFor(() => expect(server.answers).toHaveLength(3));
+    await vi.waitFor(() => expect(sentJobs).toHaveLength(1));
+    expect(sentJobs[0]!.hold).toBeUndefined();
   });
 
   it("reloads the page when asked (at once when idle), tells the agent first, and starts nothing new meanwhile", async () => {
