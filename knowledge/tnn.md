@@ -239,6 +239,26 @@ tests it asks for: modelled on carsim's agent bridge, cut to the lab.
   209 s) blue was down to 2 units by 120 s against 13, red took an objective at 140 s that it never took before,
   and blue lost 107–62. Three to six units standing together fire together; spread, they're picked off one by one.
   Guard moves wins and losses between maps (106, 120, 122 and 129 lost; 130 won) for no gain. Neither is kept.
+- **The playbook** (#416, `lib/armata/playbook/playbook.ts`, bridge `exam`/`watch --playbook '<json>'|@file`): a
+  hand-written strategy played instead of a network, its settings sent with the test (no build): an opening and an
+  army mix by role/name/filters, the army on one objective or spread (one unit for each objective we don't hold, the
+  rest where the enemies are), artillery standing back, set up and firing, supply beside it. A watch's event carries
+  a decision log (`data.log`: each decision's rationale and the orders the game refused). Found by playing at hard
+  (2026-12-06, M1; 28 = 101–130 without 104/125, 30 = 131–160):
+  - **rush-am** (two M1E3 Abrams first, then Abrams : HMMWV : M-SHORAD 3 : 3 : 1, at most 2 AA, spread, attack-move):
+    26/28 and 20/30, against H.16+veh1's 23/28 and 14/30. Holding every objective wins outright, so speed and
+    coverage win: a unit on each objective nobody holds, and the best tank (Trophy) where the enemies are.
+  - Worse: everything on one objective with artillery 7/28; plain move 23; Stryker ICV runners 23; HIMARS added 22;
+    attacking red's objectives only in groups of 3 or 5: 18, 14 (waiting lets red grow); 1 or 2 kept on each held
+    objective 25, 24 (20/30); M1A2 SEP v2 instead of the M1E3 16.
+  - Artillery fires (set up, `attack` on what's seen) but rarely kills; red's air contacts are refused (`air_contact`).
+- **Version 5** (#416, `tnn/policy5.ts`): the outputs are the playbook's knobs, read each decision (`planFromOutputs`):
+  go1–3 (each objective's pull), attack, spend, take (objectives we don't hold), keep, opening (tanks first),
+  weigh (the enemies' pull), and a wish for each of 7 kinds (tank, runner, air defence, artillery, attack helicopter,
+  troop carrier, infantry; faction-free filters). Its own family: it trains only as 5, and from a version 5 network
+  (`sameFamily`). The bridge's `seed <name> --version 5 --hidden 6 --biases …` makes a network of those biases (the
+  hidden layer's input side small and random, its links to the outputs 0): with `SEED_V5` it plays rush-am exactly
+  (R5.0: 26/28, the same games), and a training moves it from there.
 - **After armata.game updates** its engine, the maps the server made with the last build are refused ("a different
   simulation build"): `npm run armata:fetch -- --sim` (the maps' cache moves to the new build's folder by itself),
   `npm run lab:build` if the decoder changed too. A failed training, test or watch makes the tab forget its maps and

@@ -1,6 +1,7 @@
 import type { CommanderOrder, Point } from "@/schemas/armata/orders";
 import { distance, type BattleContext, type OwnSummary, type Situation } from "@/lib/armata/situation";
 import { INPUT_VERSION, NEAR_M, OBJECTIVE_SLOTS, objectiveSlots } from "@/lib/armata/tnn/features";
+import { OUTPUTS_V5 } from "@/lib/armata/tnn/policy5";
 
 /**
  * What a tiny net's outputs mean, and the few lines that turn them into orders. The net decides *what*
@@ -46,8 +47,14 @@ export const OUTPUTS: OutputInfo[] = [
   },
 ];
 
-/** The outputs a network of this version has (version 3 added `focus` and `group` at the end). */
-export const outputsFor = (version: number) => (version >= 3 ? OUTPUTS.length : OUTPUTS.length - 2);
+/** The outputs a network of this version has (version 3 added `focus` and `group` at the end; 5 has its own, policy5.ts). */
+export const outputsFor = (version: number) => outputsOf(version).length;
+
+/** A version's outputs, in the weights' order. */
+export function outputsOf(version: number): OutputInfo[] {
+  if (version >= 5) return OUTPUTS_V5;
+  return version >= 3 ? OUTPUTS : OUTPUTS.slice(0, OUTPUTS.length - 2);
+}
 const FOCUS = OBJECTIVE_SLOTS + 3 + CATEGORIES.length;
 const GROUP = FOCUS + 1;
 /** The most `group` asks of a group. */

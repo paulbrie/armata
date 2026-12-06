@@ -1,8 +1,10 @@
 import type { CommanderDecision } from "@/schemas/armata/orders";
 import type { Commander, DecisionInput } from "@/lib/armata/commanders/types";
-import { features, INPUT_VERSION, INPUTS, NETWORK_VERSIONS } from "@/lib/armata/tnn/features";
+import { features, INPUT_VERSION, INPUTS, NETWORK_VERSIONS, sameFamily } from "@/lib/armata/tnn/features";
 import { forward, outputBiasIndex, weightCount, type NetShape } from "@/lib/armata/tnn/net";
-import { act, emptyPolicyMemory, OUTPUTS, outputsFor, type PlayOptions, type PolicyMemory } from "@/lib/armata/tnn/policy";
+import { act, emptyPolicyMemory, outputsFor, outputsOf, type PlayOptions, type PolicyMemory } from "@/lib/armata/tnn/policy";
+import { planFromOutputs } from "@/lib/armata/tnn/policy5";
+import { PlaybookCommander } from "@/lib/armata/playbook/playbook";
 import type { EsState } from "@/lib/armata/tnn/es";
 
 /** A trained network as the commander plays it: its weights and the shape they fit. */
@@ -22,10 +24,11 @@ export const shapeOf = (hidden: number, version: number = INPUT_VERSION): NetSha
  * and biases, so they answer 0, which plays as the older version did. Weights already of the current shape, or of
  * no known one, come back as they are (the shape checks say what's wrong).
  */
-export function widenWeights(weights: readonly number[], hidden: number): number[] {
-  const to = shapeOf(hidden);
+export function widenWeights(weights: readonly number[], hidden: number, toVersion: number = INPUT_VERSION): number[] {
+  const to = shapeOf(hidden, toVersion);
   if (weights.length === weightCount(to)) return [...weights];
-  const version = NETWORK_VERSIONS.find((candidate) => weightCount(shapeOf(hidden, candidate)) === weights.length);
+  // only within a family (1–4, 5): another family's outputs mean other things
+  const version = NETWORK_VERSIONS.find((candidate) => sameFamily(candidate, toVersion) && weightCount(shapeOf(hidden, candidate)) === weights.length);
   if (version === undefined) return [...weights];
   const from = shapeOf(hidden, version);
   const { inputs: I, outputs: O } = from;
@@ -54,9 +57,10 @@ export function tweakWeights(
   const weights = [...network.weights];
   const nudges = Object.entries(tweak).filter(([, delta]) => delta !== 0);
   for (const [id, delta] of nudges) {
-    const o = OUTPUTS.findIndex((output) => output.id === id);
+    const outputs = outputsOf(network.inputVersion);
+    const o = outputs.findIndex((output) => output.id === id);
     if (o < 0 || o >= shape.outputs) {
-      throw new NetworkMismatchError(`no output “${id}” (its outputs: ${OUTPUTS.slice(0, shape.outputs).map((output) => output.id).join(", ")})`);
+      throw new NetworkMismatchError(`no output “${id}” (its outputs: ${outputs.map((output) => output.id).join(", ")})`);
     }
     weights[outputBiasIndex(shape, o)]! += delta;
   }
@@ -64,14 +68,14 @@ export function tweakWeights(
 }
 
 /** A training's state saved before the current version: its weights, Adam's moments and its best, widened alike. */
-export function widenState(state: EsState, hidden: number): EsState {
-  if (state.w.length === weightCount(shapeOf(hidden))) return state;
+export function widenState(state: EsState, hidden: number, toVersion: number = INPUT_VERSION): EsState {
+  if (state.w.length === weightCount(shapeOf(hidden, toVersion))) return state;
   return {
     ...state,
-    w: widenWeights(state.w, hidden),
-    m: widenWeights(state.m, hidden),
-    v: widenWeights(state.v, hidden),
-    best: state.best ? { ...state.best, w: widenWeights(state.best.w, hidden) } : null,
+    w: widenWeights(state.w, hidden, toVersion),
+    m: widenWeights(state.m, hidden, toVersion),
+    v: widenWeights(state.v, hidden, toVersion),
+    best: state.best ? { ...state.best, w: widenWeights(state.best.w, hidden, toVersion) } : null,
   };
 }
 
@@ -106,6 +110,8 @@ export class TnnCommander implements Commander {
   readonly model: string;
   private readonly shape: NetShape;
   private readonly memory: PolicyMemory = emptyPolicyMemory();
+  /** version 5: the playbook its outputs set */
+  private readonly playbook: PlaybookCommander | null;
 
   /** `play`: a test's what-ifs on how the army is placed (policy.ts); trainings and agents have none */
   constructor(
@@ -114,15 +120,27 @@ export class TnnCommander implements Commander {
   ) {
     this.shape = checkNetwork(network);
     this.model = network.name;
+    this.playbook = network.inputVersion >= 5 ? new PlaybookCommander({ army: [{ share: 1 }] }) : null;
   }
 
   async decide({ context, situation, instructions }: DecisionInput): Promise<CommanderDecision> {
     const x = features(context, situation);
     const out = forward(this.shape, this.network.weights, x);
-    const { orders, shares, notes } = act(context, situation, out, this.memory, this.network.inputVersion, this.play);
-    const outputs = OUTPUTS.slice(0, out.length)
+    const outputs = outputsOf(this.network.inputVersion)
+      .slice(0, out.length)
       .map((info, index) => `${info.name} ${fixed(out[index]!)}`)
       .join(", ");
+    if (this.playbook) {
+      // version 5: the outputs are the playbook's knobs (policy5.ts)
+      const decision = this.playbook.play({ context, situation }, planFromOutputs(out, this.network.name));
+      return {
+        plan: `Tiny net “${this.network.name}” (${this.shape.inputs} inputs, ${this.shape.hidden || "no"} hidden, ${this.shape.outputs} outputs) setting a playbook.`,
+        rationale: `${decision.rationale} Outputs: ${outputs}.`.slice(0, 1200),
+        orders: decision.orders,
+        reply: instructions.some((instruction) => instruction.fresh) ? TNN_REPLY : "",
+      };
+    }
+    const { orders, shares, notes } = act(context, situation, out, this.memory, this.network.inputVersion, this.play);
     const goes = shares.map((share, slot) => `obj ${slot + 1} ${Math.round(share * 100)}%`).join(" · ");
     return {
       plan: `Tiny net “${this.network.name}” (${this.shape.inputs} inputs, ${this.shape.hidden || "no"} hidden, ${this.shape.outputs} outputs): the army split ${goes || "nowhere yet"}.`,

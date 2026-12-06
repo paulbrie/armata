@@ -26,15 +26,25 @@ const PickSchema = z.object({
   pick: z.number().min(0).max(1).default(0),
   /** at most so many alive or on the way */
   max: z.number().int().min(0).optional(),
+  /** only vehicles (true: a hull) or only squads (false) */
+  vehicle: z.boolean().optional(),
+  /** only what sets up in place to work (true), or only what doesn't (false) */
+  deploys: z.boolean().optional(),
+  /** carrying at least so many squads (0: none, i.e. not a transport) */
+  seats: z.number().int().min(0).optional(),
+  /** reaching at least so far, in metres */
+  reach: z.number().min(0).optional(),
 });
 
 export const PlanSchema = z.object({
   name: z.string().max(40).default("plan"),
   army: z.array(PickSchema).min(1),
-  /** bought first, in this order (names' starts): the opening, before the mix */
-  open: z.array(z.string()).default([]),
+  /** bought first, in this order: a name's start, or an `army` entry's index (its unit): the opening, before the mix */
+  open: z.array(z.union([z.string(), z.number().int().min(0)])).default([]),
   /** wait for the unit the mix wants, rather than buy something else */
   save: z.boolean().default(true),
+  /** buy at all now (false: the credits wait) */
+  spend: z.boolean().default(true),
   arty: z
     .object({
       /** where it stands: this share of its reach back from the objective, toward home */
@@ -63,11 +73,17 @@ export const PlanSchema = z.object({
       open: z.number().min(0).default(2),
       /** spread: an objective they hold is attacked only by this many together; till then they wait at ours nearest it */
       group: z.number().int().min(1).default(1),
+      /** spread: at least so many stay on each objective of ours (after one for each objective we don't hold) */
+      keep: z.number().int().min(0).default(0),
+      /** spread: how much the enemies about an objective count (× their cost / 200) */
+      weigh: z.number().min(0).default(1),
+      /** spread: added to each objective's weight, nearest our entry first (a version 5 network's go1…) */
+      bias: z.array(z.number()).default([]),
     })
-    .default({ gather: 0, defend: true, air: 0, attack: true, mode: "one", threat: 700, open: 2, group: 1 }),
+    .default({ gather: 0, defend: true, air: 0, attack: true, mode: "one", threat: 700, open: 2, group: 1, keep: 0, weigh: 1, bias: [] }),
 });
 export type Plan = z.output<typeof PlanSchema>;
-type Pick = Plan["army"][number];
+type ArmyPick = Plan["army"][number];
 
 type Role = "arty" | "supply" | "air" | "ground";
 
@@ -79,8 +95,17 @@ function roleOf(info: UnitInfo | undefined): Role {
   return "ground";
 }
 
-const matches = (pick: Pick, info: { name: string; roles: string[] } | undefined) =>
-  !!info && (pick.name ? info.name.startsWith(pick.name) : true) && (pick.role ? info.roles.includes(pick.role) : true);
+/** Whether a unit type is one the entry asks for. */
+export function matches(pick: Omit<ArmyPick, "share" | "pick">, info: UnitInfo | undefined): boolean {
+  if (!info) return false;
+  if (pick.name && !info.name.startsWith(pick.name)) return false;
+  if (pick.role && !info.roles.includes(pick.role)) return false;
+  if (pick.vehicle !== undefined && (info.maxHp !== null) !== pick.vehicle) return false;
+  if (pick.deploys !== undefined && !!info.deploys !== pick.deploys) return false;
+  if (pick.seats !== undefined && (pick.seats === 0 ? (info.seats ?? 0) > 0 : (info.seats ?? 0) < pick.seats)) return false;
+  if (pick.reach !== undefined && (info.rangeM ?? 0) < pick.reach) return false;
+  return true;
+}
 
 const round = (point: readonly number[]): Point => [Math.round(point[0]!), Math.round(point[1]!)];
 
@@ -126,7 +151,7 @@ interface ArtyState {
 export class PlaybookCommander implements Commander {
   readonly kind = "scripted" as const;
   readonly model: string;
-  private readonly plan: Plan;
+  private plan: Plan;
   /** the goal each unit was last sent to ("x,y") */
   private readonly goals = new Map<number, string>();
   private readonly arty = new Map<number, ArtyState>();
@@ -144,7 +169,13 @@ export class PlaybookCommander implements Commander {
     this.model = `playbook ${this.plan.name}`;
   }
 
-  async decide({ context, situation }: DecisionInput): Promise<CommanderDecision> {
+  async decide(input: DecisionInput): Promise<CommanderDecision> {
+    return this.play(input, this.plan);
+  }
+
+  /** One decision with this plan (a version 5 network gives one each time: tnn/policy5.ts). */
+  play({ context, situation }: Pick<DecisionInput, "context" | "situation">, plan: Plan): CommanderDecision {
+    this.plan = plan;
     if (situation.tick < this.lastTick) {
       this.goals.clear();
       this.arty.clear();
@@ -156,16 +187,17 @@ export class PlaybookCommander implements Commander {
     this.lastTick = situation.tick;
     const orders: CommanderOrder[] = [];
     const notes: string[] = [];
-    const plan = this.plan;
     const front = frontOf(situation, plan.push.defend);
     this.homeOf = context.home;
     const info = (kind: string) => context.units[kind];
 
     // --- buying ---
     const wallet = situation.wallet;
-    if (wallet && situation.phase !== "finished") {
+    if (wallet && situation.phase !== "finished" && plan.spend) {
       const shop = context.shop.filter((item) => item.cost > 0);
-      const entryOf = (unit: { name: string; roles: string[] } | undefined) => plan.army.findIndex((pick) => matches(pick, unit));
+      const entryOf = (unit: UnitInfo | undefined) => plan.army.findIndex((pick) => matches(pick, unit));
+      const itemOf = (pick: ArmyPick) =>
+        shop.filter((item) => matches(pick, info(item.key))).sort((a, b) => a.cost - b.cost || a.key.localeCompare(b.key));
       const have = plan.army.map(() => 0);
       for (const unit of situation.own) {
         const index = entryOf(info(unit.kind));
@@ -181,8 +213,13 @@ export class PlaybookCommander implements Commander {
       const cap = wallet.cap ?? context.rules.maxUnits ?? 30;
       const bought: string[] = [];
       while (this.opened < plan.open.length && fielded < cap) {
-        const name = plan.open[this.opened]!;
-        const item = shop.filter((option) => option.name.startsWith(name)).sort((a, b) => a.cost - b.cost)[0];
+        const opening = plan.open[this.opened]!;
+        const entry = typeof opening === "number" ? plan.army[opening] : undefined;
+        const entryItems = entry ? itemOf(entry) : [];
+        const item =
+          typeof opening === "string"
+            ? shop.filter((option) => option.name.startsWith(opening)).sort((a, b) => a.cost - b.cost)[0]
+            : entryItems[Math.round(entry!.pick * (entryItems.length - 1))];
         if (!item) {
           this.opened += 1;
           continue;
@@ -200,12 +237,13 @@ export class PlaybookCommander implements Commander {
         const after = have.reduce((sum, count) => sum + count, 0) + 1;
         const order = plan.army
           .map((pick, index) => ({ pick, index, gap: (pick.share / total) * after - have[index]! }))
-          .filter(({ pick, index }) => pick.share > 0 && (pick.max === undefined || have[index]! < pick.max))
-          .filter(({ pick }) => shop.some((item) => matches(pick, item)))
+          // a share under 2% is none (a version 5 network's softmax never gives a true 0)
+          .filter(({ pick, index }) => pick.share / total >= 0.02 && (pick.max === undefined || have[index]! < pick.max))
+          .filter(({ pick }) => itemOf(pick).length > 0)
           .sort((a, b) => b.gap - a.gap || a.index - b.index);
         let chosen: { index: number; item: (typeof shop)[number] } | null = null;
         for (const { pick, index } of order) {
-          const options = shop.filter((item) => matches(pick, item)).sort((a, b) => a.cost - b.cost || a.key.localeCompare(b.key));
+          const options = itemOf(pick);
           const item = options[Math.round(pick.pick * (options.length - 1))]!;
           if (item.cost <= credits) {
             chosen = { index, item };
@@ -351,8 +389,17 @@ export class PlaybookCommander implements Commander {
         left -= 1;
       }
     }
+    for (let round = 0; round < plan.keep; round++) {
+      for (let index = 0; index < objectives.length && left > 0; index++) {
+        if (objectives[index]!.owner === "us") {
+          want[index]! += 1;
+          left -= 1;
+        }
+      }
+    }
     const weights = objectives.map(
-      (objective, index) => threat[index]! + (objective.owner !== "us" ? plan.open : 0) + (objective.capturing === "them" ? 2 : 0),
+      (objective, index) =>
+        Math.max(0, plan.weigh * threat[index]! + (objective.owner !== "us" ? plan.open : 0) + (objective.capturing === "them" ? 2 : 0) + (plan.bias[index] ?? 0)),
     );
     const total = weights.reduce((sum, weight) => sum + weight, 0);
     if (left > 0) {

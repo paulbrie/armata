@@ -26,3 +26,11 @@ describe("the placing what-ifs' schema", () => {
     expect(BridgeCommandSchema.parse({ type: "watch", networkId: N, map: "121", play: { spread: true } })).toMatchObject({ play: { spread: true } });
   });
 });
+
+describe("the seed command", () => {
+  it("names a version, a hidden layer and output biases", () => {
+    const seed = { type: "seed", name: "Rush", version: 5, hidden: 6, biases: { attack: 1, "want.tank": 1.1 } };
+    expect(BridgeCommandSchema.parse(seed)).toMatchObject(seed);
+    expect(BridgeCommandSchema.safeParse({ ...seed, hidden: 99 }).success).toBe(false);
+  });
+});

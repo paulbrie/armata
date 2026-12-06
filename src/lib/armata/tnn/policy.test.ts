@@ -173,7 +173,9 @@ describe("TnnCommander", () => {
 
   it("refuses a network of another shape or inputs' version", () => {
     expect(() => checkNetwork({ ...network, weights: [1, 2] })).toThrow(NetworkMismatchError);
-    expect(() => checkNetwork({ ...network, inputVersion: INPUT_VERSION + 1 })).toThrow(/version/);
+    expect(() => checkNetwork({ ...network, inputVersion: 6 })).toThrow(/version/);
+    // version 5 has outputs of its own (the playbook's knobs): another shape
+    expect(() => checkNetwork({ ...network, inputVersion: 5 })).toThrow(/weights/);
     // the versions before #416's army mix and its focus/group still play, in their own (smaller) shape
     expect(() => checkNetwork({ ...network, inputVersion: 1 })).toThrow(/weights/);
     const older = new Array(weightCount(shapeOf(4, 2))).fill(0.1);

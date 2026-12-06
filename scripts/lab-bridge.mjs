@@ -15,6 +15,8 @@
 //   (exam and watch) --playbook '<json>' | @file.json: a hand-written strategy (lib/armata/playbook) plays instead
 //   (exam and watch) --spread: each unit to a spot of its own at an objective, not all onto its centre
 //   (exam and watch) --guard 1: at most 1 unit at an objective of ours with no enemy within 400 m; the rest go elsewhere
+//   npm run bridge -- seed <name> --version 5 --hidden 6 --biases attack=1,spend=1 [--seed n]: a new network playing
+//     its output biases (its other weights 0, the first layer's small and random), to train from
 //   npm run bridge -- reload [--now] [--wait]   (the tab leaves its training once the generation is saved, then reloads)
 //   npm run bridge -- cores <n> | leave | say "text for the person"
 //   npm run bridge -- events [--wait 25] [--follow] [--after N]
@@ -197,6 +199,18 @@ switch (verb) {
   case "derive":
     needToken();
     await command({ type: "derive", networkId: rest[0], name: rest.slice(1).join(" "), tweak: tweak(options.tweak) ?? {} });
+    break;
+  case "seed":
+    // seed <name> --version 5 --hidden 6 --biases attack=1,spend=1,… [--seed n]
+    needToken();
+    await command({
+      type: "seed",
+      name: rest.join(" "),
+      version: number(options.version),
+      hidden: number(options.hidden) ?? 6,
+      biases: tweak(options.biases) ?? {},
+      seed: number(options.seed),
+    });
     break;
   case "train":
     needToken();

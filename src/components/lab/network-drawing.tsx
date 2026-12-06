@@ -1,7 +1,7 @@
 "use client";
 
 import { INPUTS } from "@/lib/armata/tnn/features";
-import { OUTPUTS } from "@/lib/armata/tnn/policy";
+import { outputsOf } from "@/lib/armata/tnn/policy";
 import { shapeOf } from "@/lib/armata/tnn/commander";
 import { netLinks, type NetShape } from "@/lib/armata/tnn/net";
 
@@ -18,7 +18,7 @@ const RIGHT = 440;
 
 export function NetworkDrawing({ hidden, weights, version }: { hidden: number; weights: number[]; version: number }) {
   const shape: NetShape = shapeOf(hidden, version);
-  const outputs = OUTPUTS.slice(0, shape.outputs);
+  const outputs = outputsOf(version).slice(0, shape.outputs);
   const links = netLinks(shape, weights);
   if (!links) return <p className="text-sm text-destructive">These weights don&apos;t fit this network&apos;s shape.</p>;
 

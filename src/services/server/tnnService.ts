@@ -36,10 +36,9 @@ import {
   type TrainingStatus,
 } from "@/schemas/entities/tnn";
 import type { EsState } from "@/lib/armata/tnn/es";
-import { INPUT_VERSION, NETWORK_VERSIONS } from "@/lib/armata/tnn/features";
-import { OUTPUTS, outputsFor } from "@/lib/armata/tnn/policy";
+import { INPUT_VERSION, NETWORK_VERSIONS, sameFamily, TRAINABLE_VERSIONS } from "@/lib/armata/tnn/features";
 import { shapeOf, tweakWeights } from "@/lib/armata/tnn/commander";
-import { weightCount } from "@/lib/armata/tnn/net";
+import { dice, weightCount } from "@/lib/armata/tnn/net";
 import { networkFile } from "@/lib/armata/tnn/network-file";
 
 /**
@@ -172,8 +171,8 @@ export const createTraining = withAuditLog(
   async (viewer: Viewer, input: CreateTrainingInput): Promise<PublicTraining> => {
     const { name, config, fromNetworkId, runner } = CreateTrainingInputSchema.parse(input);
     // a version its networks play as: one this code plays, with the current outputs (the weights are widened to them)
-    if (config.version !== undefined && (!NETWORK_VERSIONS.includes(config.version) || outputsFor(config.version) !== OUTPUTS.length)) {
-      const message = `Version ${config.version} can't be trained: ${NETWORK_VERSIONS.filter((version) => outputsFor(version) === OUTPUTS.length).join(" or ")}`;
+    if (config.version !== undefined && !TRAINABLE_VERSIONS.includes(config.version)) {
+      const message = `Version ${config.version} can't be trained: ${TRAINABLE_VERSIONS.join(", ")}`;
       throw new ValidationError(message, [{ path: "config.version", message }]);
     }
     if (fromNetworkId) {
@@ -183,6 +182,11 @@ export const createTraining = withAuditLog(
         throw new ValidationError("That network was trained on other inputs: start from scratch", [
           { path: "fromNetworkId", message: "Trained on other inputs" },
         ]);
+      }
+      // its outputs must mean what the training's do (1–4 the army's shares, 5 the playbook's knobs)
+      if (!sameFamily(from.inputVersion, config.version ?? INPUT_VERSION)) {
+        const message = `That network is of version ${from.inputVersion}: its outputs mean other things than version ${config.version ?? INPUT_VERSION}'s`;
+        throw new ValidationError(message, [{ path: "config.version", message }]);
       }
       config.hidden = from.hidden;
     }
@@ -302,6 +306,38 @@ export const deriveNetwork = withAuditLog(
     return toPublicNetwork(row);
   },
   { describe: ([viewer, input], network) => ({ userId: viewer.sub, fromNetworkId: input.networkId, networkId: network?.id }) },
+);
+
+/**
+ * A new network that plays what its output biases say (#416, the bridge's `seed`): a hand-written plan as a network
+ * to train from. The hidden layer's input weights and biases are small and random (so a training can move the rest),
+ * its links to the outputs 0: the outputs are the biases, whatever the inputs.
+ */
+export const seedNetwork = withAuditLog(
+  "tnn.network.seed",
+  async (viewer: Viewer, input: { name: string; version: number; hidden: number; biases: Record<string, number>; seed?: number }): Promise<PublicNetwork> => {
+    if (!TRAINABLE_VERSIONS.includes(input.version)) {
+      const message = `Version ${input.version} can't be trained: ${TRAINABLE_VERSIONS.join(", ")}`;
+      throw new ValidationError(message, [{ path: "version", message }]);
+    }
+    const shape = shapeOf(input.hidden, input.version);
+    const weights = new Array<number>(weightCount(shape)).fill(0);
+    const firstLayer = shape.inputs * shape.hidden + shape.hidden;
+    const rnd = dice(input.seed ?? 5);
+    for (let index = 0; index < firstLayer; index++) weights[index] = 0.3 * rnd.gauss();
+    let seeded: number[];
+    try {
+      seeded = tweakWeights({ hidden: input.hidden, weights, inputVersion: input.version }, input.biases).weights;
+    } catch (error) {
+      throw new ValidationError(`The network has ${error instanceof Error ? error.message : String(error)}`, [{ path: "biases", message: "Unknown output" }]);
+    }
+    const [row] = await db
+      .insert(tnnNetworks)
+      .values({ ownerId: viewer.sub, name: input.name, hidden: input.hidden, inputVersion: input.version, weights: seeded, trainingId: null, generation: null, exam: null })
+      .returning();
+    return toPublicNetwork(row);
+  },
+  { describe: ([viewer, input], network) => ({ userId: viewer.sub, version: input.version, networkId: network?.id }) },
 );
 
 export const renameNetwork = withAuditLog(
@@ -468,7 +504,8 @@ export async function endTraining(id: string, status: Extract<TrainingStatus, "s
 
 /** A state a browser sends: the network's size must be the training's, and the generation its next. */
 function checkState(row: TnnTrainingRow, state: EsState): void {
-  const n = weightCount(shapeOf(TrainingConfigSchema.parse(row.config).hidden));
+  const config = TrainingConfigSchema.parse(row.config);
+  const n = weightCount(shapeOf(config.hidden, config.version ?? INPUT_VERSION));
   const sizes = [state.w.length, state.m.length, state.v.length, ...(state.best ? [state.best.w.length] : [])];
   if (sizes.some((size) => size !== n)) {
     throw new ValidationError(`The state's network has the wrong size (${n} weights expected)`, [{ path: "state", message: "Wrong size" }]);

@@ -127,6 +127,18 @@ export const ServerCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("keep"), id: UuidSchema, name: TnnNameSchema }),
   /** a kept network copied with some outputs' biases nudged (#416), kept under a new name */
   z.object({ type: z.literal("derive"), networkId: UuidSchema, name: TnnNameSchema, tweak: OutputTweakSchema }),
+  /**
+   * a new network that plays what its output biases say (#416): its other weights 0 but the first layer's, small and
+   * random, so a training can move them; version 5's biases set the playbook's knobs (tnn/policy5.ts `SEED_V5`)
+   */
+  z.object({
+    type: z.literal("seed"),
+    name: TnnNameSchema,
+    version: z.number().int().min(1).max(99),
+    hidden: z.number().int().min(0).max(32),
+    biases: OutputTweakSchema,
+    seed: z.number().int().min(0).max(2 ** 31 - 1).optional(),
+  }),
 ]);
 export type ServerCommand = z.output<typeof ServerCommandSchema>;
 

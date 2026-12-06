@@ -20,8 +20,15 @@ export const OBJECTIVE_SLOTS = 3;
 export const NEAR_M = 200;
 /** The version new networks are trained and kept with. */
 export const INPUT_VERSION = 4;
-/** The versions this code can still play (same inputs; they read the outputs differently, 3 and 4 have two more). */
-export const NETWORK_VERSIONS: readonly number[] = [1, 2, 3, 4];
+/**
+ * The versions this code can still play (same inputs; they read the outputs differently, 3 and 4 have two more). 5
+ * (#416, policy5.ts) has outputs of its own: the playbook's knobs. A training is of 3, 4 or 5 (`TRAINABLE_VERSIONS`).
+ */
+export const NETWORK_VERSIONS: readonly number[] = [1, 2, 3, 4, 5];
+/** The versions a training can play and keep: each family's latest (the shares' 3 and 4, the playbook's 5). */
+export const TRAINABLE_VERSIONS: readonly number[] = [3, 4, 5];
+/** Two versions whose outputs mean the same (1–4: the army's shares; 5: the playbook's knobs): weights carry over. */
+export const sameFamily = (a: number, b: number) => (a >= 5) === (b >= 5);
 
 export interface InputInfo {
   id: string;

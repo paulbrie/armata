@@ -4,7 +4,7 @@ import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { startState } from "@/lib/armata/tnn/es";
 import { shapeOf } from "@/lib/armata/tnn/commander";
 import { outputBiasIndex, weightCount } from "@/lib/armata/tnn/net";
-import { OUTPUTS } from "@/lib/armata/tnn/policy";
+import { outputsOf, OUTPUTS } from "@/lib/armata/tnn/policy";
 
 vi.mock("@/lib/db", async () => ({ db: await createTestDb() }));
 
@@ -105,7 +105,7 @@ describe("tnnService", () => {
   });
 
   it("trains and keeps a network as the version it was asked to play (#416), one with the current outputs only", async () => {
-    await expect(tnn.createTraining(ana, { name: "Old", config: { version: 2 } })).rejects.toThrow(/Version 2 can't be trained: 3 or 4/);
+    await expect(tnn.createTraining(ana, { name: "Old", config: { version: 2 } })).rejects.toThrow(/Version 2 can't be trained: 3, 4, 5/);
     await expect(tnn.createTraining(ana, { name: "Odd", config: { version: 9 } })).rejects.toBeInstanceOf(ValidationError);
     const training = await tnn.createTraining(ana, { name: "As tested", config: { generations: 1, version: 3 } });
     expect(training.config.version).toBe(3);
@@ -117,6 +117,28 @@ describe("tnnService", () => {
     expect(network).toMatchObject({ inputVersion: 3, generation: 1 });
     await tnn.deleteNetwork(ana, network!.id);
     await tnn.deleteTraining(ana, training.id);
+  });
+
+  it("seeds a version 5 network playing its output biases, and trains it only as version 5 (#416)", async () => {
+    const seeded = await tnn.seedNetwork(ana, { name: "Rush", version: 5, hidden: 6, biases: { attack: 1, "want.tank": 1.1 } });
+    const shape = shapeOf(6, 5);
+    expect(seeded).toMatchObject({ name: "Rush", hidden: 6, inputVersion: 5, generation: null, trainingId: null, exam: null });
+    expect(seeded.weights).toHaveLength(weightCount(shape));
+    const attack = outputsOf(5).findIndex((output) => output.id === "attack");
+    expect(seeded.weights[outputBiasIndex(shape, attack)]).toBe(1);
+    // the hidden layer's links to the outputs are 0: the outputs are the biases
+    const firstLayer = shape.inputs * 6 + 6;
+    expect(seeded.weights.slice(firstLayer, firstLayer + 6 * shape.outputs).every((weight) => weight === 0)).toBe(true);
+    expect(seeded.weights.slice(0, firstLayer).some((weight) => weight !== 0)).toBe(true);
+    await expect(tnn.seedNetwork(ana, { name: "Odd", version: 5, hidden: 6, biases: { dear: 1 } })).rejects.toThrow(/no output “dear”/);
+    await expect(tnn.seedNetwork(ana, { name: "Old", version: 2, hidden: 6, biases: {} })).rejects.toBeInstanceOf(ValidationError);
+    // trained from as version 5, never as 4 (its outputs mean other things), and a version 4 network not as 5
+    const training = await tnn.createTraining(ana, { name: "Rush training", config: { version: 5 }, fromNetworkId: seeded.id });
+    expect(training.config.version).toBe(5);
+    await expect(tnn.createTraining(ana, { name: "Mixed", config: { version: 4 }, fromNetworkId: seeded.id })).rejects.toThrow(/outputs mean other things/);
+    await expect(tnn.createTraining(ana, { name: "Mixed", config: { version: 5 }, fromNetworkId: networkId })).rejects.toThrow(/outputs mean other things/);
+    await tnn.deleteTraining(ana, training.id);
+    await tnn.deleteNetwork(ana, seeded.id);
   });
 
   it("derives a network with some outputs nudged (the bridge's what-if, #416): the owner's alone, known outputs only", async () => {
