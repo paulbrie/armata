@@ -46,10 +46,18 @@ export type PublicLabBridge = z.output<typeof PublicLabBridgeSchema>;
 const seconds = (label: string, min: number, max: number) =>
   z.coerce.number({ error: `${label}: a number` }).int({ error: `${label}: whole seconds` }).min(min).max(max);
 
+/**
+ * Nudges to a network's outputs for a test or a watch (#416): output id (policy.ts `OUTPUTS`, "dear", "group"...) →
+ * what is added to its bias. A quick "what if it bought dearer units" without training.
+ */
+export const OutputTweakSchema = z.record(z.string().regex(/^[a-z0-9.]{1,20}$/), z.number().min(-10).max(10));
+export type OutputTweak = z.output<typeof OutputTweakSchema>;
+
 /** A test of a network: it plays each map once against the built-in AI, scored as the trainer's exam. */
 export const ExamCommandSchema = z.object({
   type: z.literal("exam"),
   networkId: UuidSchema,
+  tweak: OutputTweakSchema.optional(),
   maps: z.array(MapSeedSchema).min(1, { error: "At least one map" }).max(16),
   difficulty: AiDifficultySchema.optional(),
   decideEveryS: seconds("decideEveryS", 5, 120).optional(),
@@ -61,6 +69,7 @@ export type ExamCommand = z.output<typeof ExamCommandSchema>;
 export const WatchCommandSchema = z.object({
   type: z.literal("watch"),
   networkId: UuidSchema,
+  tweak: OutputTweakSchema.optional(),
   map: MapSeedSchema,
   difficulty: AiDifficultySchema.optional(),
   decideEveryS: seconds("decideEveryS", 5, 120).optional(),
@@ -78,6 +87,8 @@ export const ServerCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stop"), id: UuidSchema }),
   z.object({ type: z.literal("resume"), id: UuidSchema, generations: z.number().int().min(1).max(MAX_GENERATIONS).optional() }),
   z.object({ type: z.literal("keep"), id: UuidSchema, name: TnnNameSchema }),
+  /** a kept network copied with some outputs' biases nudged (#416), kept under a new name */
+  z.object({ type: z.literal("derive"), networkId: UuidSchema, name: TnnNameSchema, tweak: OutputTweakSchema }),
 ]);
 export type ServerCommand = z.output<typeof ServerCommandSchema>;
 
@@ -99,7 +110,7 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
 ]);
 export type PageCommand = z.output<typeof PageCommandSchema>;
 
-export const SERVER_COMMANDS = ["trainings", "training", "networks", "train", "stop", "resume", "keep"] as const;
+export const SERVER_COMMANDS = ["trainings", "training", "networks", "train", "stop", "resume", "keep", "derive"] as const;
 export const PAGE_COMMANDS = ["state", "cores", "exam", "leave", "say", "reload", "watch"] as const;
 
 export const BridgeCommandSchema = z.union([ServerCommandSchema, PageCommandSchema], {

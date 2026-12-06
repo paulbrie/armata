@@ -32,7 +32,7 @@ import {
 } from "@/schemas/entities/tnn";
 import type { EsState } from "@/lib/armata/tnn/es";
 import { INPUT_VERSION, NETWORK_VERSIONS } from "@/lib/armata/tnn/features";
-import { shapeOf } from "@/lib/armata/tnn/commander";
+import { shapeOf, tweakWeights } from "@/lib/armata/tnn/commander";
 import { weightCount } from "@/lib/armata/tnn/net";
 
 /**
@@ -257,6 +257,39 @@ export async function listNetworks(viewer: Viewer): Promise<PublicNetwork[]> {
   const rows = await db.select().from(tnnNetworks).where(networksOf(viewer)).orderBy(desc(tnnNetworks.createdAt));
   return rows.map(toPublicNetwork);
 }
+
+/**
+ * A kept network copied with some outputs' biases nudged (#416, the bridge's `derive`): a what-if that tested
+ * well becomes a network to train from. Its exam is unknown (null); its training and generation are the source's.
+ */
+export const deriveNetwork = withAuditLog(
+  "tnn.network.derive",
+  async (viewer: Viewer, input: { networkId: string; name: string; tweak: Record<string, number> }): Promise<PublicNetwork> => {
+    const source = await getNetworkRowFor(viewer, input.networkId);
+    if (!NETWORK_VERSIONS.includes(source.inputVersion)) throw new ValidationError("That network was trained on other inputs", [{ path: "networkId", message: "Trained on other inputs" }]);
+    let weights: number[];
+    try {
+      weights = tweakWeights(source, input.tweak).weights;
+    } catch (error) {
+      throw new ValidationError(`The network has ${error instanceof Error ? error.message : String(error)}`, [{ path: "tweak", message: "Unknown output" }]);
+    }
+    const [row] = await db
+      .insert(tnnNetworks)
+      .values({
+        ownerId: viewer.sub,
+        name: input.name,
+        hidden: source.hidden,
+        inputVersion: source.inputVersion,
+        weights,
+        trainingId: source.trainingId,
+        generation: source.generation,
+        exam: null,
+      })
+      .returning();
+    return toPublicNetwork(row);
+  },
+  { describe: ([viewer, input], network) => ({ userId: viewer.sub, fromNetworkId: input.networkId, networkId: network?.id }) },
+);
 
 export const renameNetwork = withAuditLog(
   "tnn.network.rename",

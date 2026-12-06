@@ -23,7 +23,7 @@ import {
   type ServerCommand,
 } from "@/schemas/entities/lab-bridge";
 import type { PublicNetwork, PublicTraining } from "@/schemas/entities/tnn";
-import { createTraining, getTraining, listNetworks, listTrainings, trainingAction } from "@/services/server/tnnService";
+import { createTraining, deriveNetwork, getTraining, listNetworks, listTrainings, trainingAction } from "@/services/server/tnnService";
 
 /**
  * The lab's bridge (#415; knowledge/tnn.md, "The bridge"): pairings of a person's /lab tab with an agent. The tab
@@ -189,6 +189,10 @@ function noticeOf(command: ServerCommand, result: { name?: string } = {}): strin
       return `Resumed the training “${result.name ?? command.id}”${command.generations ? ` for ${command.generations} more generations` : ""}`;
     case "keep":
       return `Kept the network “${command.name}” from “${result.name ?? command.id}”`;
+    case "derive":
+      return `Kept “${command.name}”: a network copied with its outputs nudged (${Object.entries(command.tweak)
+        .map(([id, delta]) => `${id}${delta > 0 ? "+" : ""}${delta}`)
+        .join(", ")})`;
   }
 }
 
@@ -209,6 +213,10 @@ async function serverCommand(viewer: Viewer, command: ServerCommand): Promise<{ 
     case "train": {
       const training = await createTraining(viewer, { name: command.name, config: command.config, fromNetworkId: command.fromNetworkId, runner: "browser" });
       return { data: { training: trainingSummary(training) }, notice: noticeOf(command) };
+    }
+    case "derive": {
+      const network = await deriveNetwork(viewer, { networkId: command.networkId, name: command.name, tweak: command.tweak });
+      return { data: { network: networkSummary(network) }, notice: noticeOf(command) };
     }
     case "stop":
     case "resume":

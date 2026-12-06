@@ -181,6 +181,12 @@ tests it asks for: modelled on carsim's agent bridge, cut to the lab.
   more worker; the person sees it on /lab/watch too); a `watch` event carries `summarizeBattle`'s numbers
   (`lib/armata/sim/summary.ts`): what each side fielded (by unit and category), lost, and to what, and points,
   objectives and units every 60 s: why a network loses a map, without the frames.
+- **What-ifs** (#416): `exam` and `watch` take `tweak {output: delta}` (CLI `--tweak dear=2,group=1`): the
+  network's outputs' biases nudged (`tweakWeights`, commander.ts), named so ("G.16 (dear+2)"). One that tests well
+  becomes a network to train from with the server command `derive {networkId, name, tweak}` (exam null, the
+  source's training and generation). Found this way: G.16 with `dear` +2 buys real units instead of HMMWVs and
+  wins 101 and 102 outright. Judge with `--maxS` past 1860 too: a game cut at 1860 s scores neither win nor
+  loss, and on 103 red took the last objective at 1910 s.
 - **After armata.game updates** its engine, the maps the server made with the last build are refused ("a different
   simulation build"): `npm run armata:fetch -- --sim` (the maps' cache moves to the new build's folder by itself),
   `npm run lab:build` if the decoder changed too. A failed training, test or watch makes the tab forget its maps and

@@ -20,7 +20,8 @@ import { ApiError } from "@/services/client/base-api-client";
 import { NETWORK_VERSIONS } from "@/lib/armata/tnn/features";
 import { NEW_TRAINING_DIFFICULTY, WHOLE_GAME_S, type PublicTraining } from "@/schemas/entities/tnn";
 import type { PublicNetwork } from "@/schemas/entities/tnn";
-import type { DeliveredCommand, ExamCommand, PageCommand, WatchCommand } from "@/schemas/entities/lab-bridge";
+import type { DeliveredCommand, ExamCommand, OutputTweak, PageCommand, WatchCommand } from "@/schemas/entities/lab-bridge";
+import { tweakWeights } from "@/lib/armata/tnn/commander";
 
 /**
  * This /lab tab's side of the bridge (#415, knowledge/tnn.md "The bridge"): it makes a pairing and shows its code,
@@ -370,13 +371,22 @@ async function execute(id: string, commandId: number, command: PageCommand): Pro
   }
 }
 
-/** A network the agent named, if this browser can play it. */
-async function playableNetwork(networkId: string): Promise<PublicNetwork> {
+/**
+ * A network the agent named, if this browser can play it; with `tweak`, its outputs' biases nudged (named so:
+ * "G.8 (dear+2)"), an output it doesn't have refused.
+ */
+async function playableNetwork(networkId: string, tweak?: OutputTweak): Promise<PublicNetwork> {
   const { networks } = await networksApiClient.list();
   const network = networks.find((item) => item.id === networkId);
   if (!network) throw new Error("No kept network has that id");
   if (!NETWORK_VERSIONS.includes(network.inputVersion)) throw new Error("That network was trained on other inputs: it can't play any more");
-  return network;
+  if (!Object.values(tweak ?? {}).some((delta) => delta !== 0)) return network;
+  try {
+    const { weights, label } = tweakWeights(network, tweak!);
+    return { ...network, name: `${network.name} (${label})`, weights };
+  } catch (error) {
+    throw new Error(`“${network.name}” has ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 /**
@@ -414,7 +424,7 @@ let watching: { network: string; map: string } | null = null;
 /** Starts the game and answers at once; its numbers go to the agent as a `watch` event (the person can watch it on /lab/watch). */
 async function startWatch(id: string, watchId: number, command: WatchCommand) {
   if (watching) throw new Error(`A game is being watched already (${watching.network} on map ${watching.map})`);
-  const network = await playableNetwork(command.networkId);
+  const network = await playableNetwork(command.networkId, command.tweak);
   const settings = {
     difficulty: command.difficulty ?? NEW_TRAINING_DIFFICULTY,
     decideEveryS: command.decideEveryS ?? 20,
@@ -455,7 +465,7 @@ async function startExam(id: string, examId: number, command: ExamCommand) {
   const busy = labBusy();
   if (busy.training) throw new Error("This tab is playing a training: leave it first (or wait for it to end)");
   if (busy.exam) throw new Error("A test is under way in this tab already");
-  const network = await playableNetwork(command.networkId);
+  const network = await playableNetwork(command.networkId, command.tweak);
   const settings = {
     difficulty: command.difficulty ?? NEW_TRAINING_DIFFICULTY,
     decideEveryS: command.decideEveryS ?? 20,

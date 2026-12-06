@@ -6,8 +6,10 @@
 //   npm run bridge -- status | state | trainings | networks | training <id>
 //   npm run bridge -- train '{"name":"Wide","config":{"hidden":8,"generations":20,"difficulty":"medium"}}'
 //   npm run bridge -- stop <id> | resume <id> [generations] | keep <id> <name>
+//   npm run bridge -- derive <networkId> <new name> --tweak dear=2   (a copy with its outputs nudged, to train from)
 //   npm run bridge -- exam <networkId> 101,102,103 [--difficulty hard] [--maxS 1860] [--decideEveryS 20] [--wait]
 //   npm run bridge -- watch <networkId> 103 [--difficulty hard] [--maxS 1860] [--decideEveryS 20] [--wait]
+//   (exam and watch) --tweak dear=2,group=1: the network's outputs' biases nudged, a quick what-if
 //   npm run bridge -- reload [--now] [--wait]   (the tab leaves its training once the generation is saved, then reloads)
 //   npm run bridge -- cores <n> | leave | say "text for the person"
 //   npm run bridge -- events [--wait 25] [--follow] [--after N]
@@ -123,6 +125,9 @@ const needToken = () => {
 const [verb, ...args] = process.argv.slice(2);
 const { rest, options } = flags(args);
 const number = (value) => (value === undefined ? undefined : Number(value));
+/** --tweak dear=2,group=1: nudges to the network's outputs' biases */
+const tweak = (value) =>
+  typeof value === "string" ? Object.fromEntries(value.split(",").filter(Boolean).map((pair) => [pair.split("=")[0], Number(pair.split("=")[1])])) : undefined;
 
 switch (verb) {
   case "claim": {
@@ -168,6 +173,10 @@ switch (verb) {
     needToken();
     await command({ type: "keep", id: rest[0], name: rest.slice(1).join(" ") });
     break;
+  case "derive":
+    needToken();
+    await command({ type: "derive", networkId: rest[0], name: rest.slice(1).join(" "), tweak: tweak(options.tweak) ?? {} });
+    break;
   case "train":
     needToken();
     await command({ type: "train", ...JSON.parse(rest[0] ?? "{}") });
@@ -186,6 +195,7 @@ switch (verb) {
       type: "exam",
       networkId: rest[0],
       maps: String(rest[1] ?? "").split(",").filter(Boolean),
+      tweak: tweak(options.tweak),
       difficulty: options.difficulty,
       maxS: number(options.maxS),
       decideEveryS: number(options.decideEveryS),
@@ -199,6 +209,7 @@ switch (verb) {
       type: "watch",
       networkId: rest[0],
       map: rest[1],
+      tweak: tweak(options.tweak),
       difficulty: options.difficulty,
       maxS: number(options.maxS),
       decideEveryS: number(options.decideEveryS),

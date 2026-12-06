@@ -1,7 +1,7 @@
 import type { CommanderDecision } from "@/schemas/armata/orders";
 import type { Commander, DecisionInput } from "@/lib/armata/commanders/types";
 import { features, INPUT_VERSION, INPUTS, NETWORK_VERSIONS } from "@/lib/armata/tnn/features";
-import { forward, weightCount, type NetShape } from "@/lib/armata/tnn/net";
+import { forward, outputBiasIndex, weightCount, type NetShape } from "@/lib/armata/tnn/net";
 import { act, emptyPolicyMemory, OUTPUTS, outputsFor, type PolicyMemory } from "@/lib/armata/tnn/policy";
 import type { EsState } from "@/lib/armata/tnn/es";
 
@@ -40,6 +40,27 @@ export function widenWeights(weights: readonly number[], hidden: number): number
   const second: number[] = [];
   for (let j = 0; j < hidden; j++) second.push(...weights.slice(firstLayer + j * O, firstLayer + (j + 1) * O), ...pad(N - O));
   return [...weights.slice(0, firstLayer), ...second, ...weights.slice(firstLayer + hidden * O), ...pad(N - O)];
+}
+
+/**
+ * A network's weights with some outputs' biases nudged (#416: "what if it bought dearer units"), and a label
+ * for them ("dear+2, group+0.5"). An output the network's version doesn't have is refused.
+ */
+export function tweakWeights(
+  network: Pick<TnnNetwork, "hidden" | "weights" | "inputVersion">,
+  tweak: Record<string, number>,
+): { weights: number[]; label: string } {
+  const shape = shapeOf(network.hidden, network.inputVersion);
+  const weights = [...network.weights];
+  const nudges = Object.entries(tweak).filter(([, delta]) => delta !== 0);
+  for (const [id, delta] of nudges) {
+    const o = OUTPUTS.findIndex((output) => output.id === id);
+    if (o < 0 || o >= shape.outputs) {
+      throw new NetworkMismatchError(`no output “${id}” (its outputs: ${OUTPUTS.slice(0, shape.outputs).map((output) => output.id).join(", ")})`);
+    }
+    weights[outputBiasIndex(shape, o)]! += delta;
+  }
+  return { weights, label: nudges.map(([id, delta]) => `${id}${delta > 0 ? "+" : ""}${delta}`).join(", ") };
 }
 
 /** A training's state saved before the current version: its weights, Adam's moments and its best, widened alike. */

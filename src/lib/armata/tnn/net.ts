@@ -16,6 +16,11 @@ export function weightCount({ inputs: I, hidden: h, outputs: O }: NetShape): num
   return h ? I * h + h + h * O + O : I * O + O;
 }
 
+/** Where output `o`'s bias is in the flat weights. */
+export function outputBiasIndex({ inputs: I, hidden: h, outputs: O }: NetShape, o: number): number {
+  return (h ? I * h + h + h * O : O * I) + o;
+}
+
 /** The outputs for these inputs; `hiddenOut`, when given, receives the hidden layer's activations (for showing). */
 export function forward(shape: NetShape, w: readonly number[], x: readonly number[], hiddenOut?: number[]): number[] {
   const { inputs: I, hidden: h, outputs: O } = shape;

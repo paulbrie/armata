@@ -27,6 +27,8 @@ import type { FromWorker, ToWorker } from "@/lib/armata/lab/protocol";
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { BattleScene } from "@/lib/armata/sim/frames";
 import { INPUT_VERSION } from "@/lib/armata/tnn/features";
+import { shapeOf } from "@/lib/armata/tnn/commander";
+import { weightCount } from "@/lib/armata/tnn/net";
 
 const B = "55555555-5555-4555-8555-555555555555";
 const N = "66666666-6666-4666-8666-666666666666";
@@ -242,6 +244,21 @@ describe("lab-bridge actions (this tab, worked in by an agent)", () => {
     server.deliver("Claude", [{ command: { type: "exam", networkId: T, maps: ["101"] }, notice: null }]);
     await vi.waitFor(() => expect(server.answers).toHaveLength(2));
     expect(server.answers[1]).toMatchObject({ ok: false, error: "No kept network has that id" });
+  });
+
+  it("tests a network with its outputs nudged (a what-if), and refuses an output it doesn't have", async () => {
+    const server = fakeServer();
+    const sized = { ...network, weights: new Array(weightCount(shapeOf(0))).fill(0) };
+    vi.spyOn(labBridgeApiClient, "create").mockResolvedValue({ bridge: bridge(null), code: "K7QF-2M9X" });
+    vi.spyOn(networksApiClient, "list").mockResolvedValue({ networks: [sized] });
+    await connectBridge();
+    server.deliver("Claude", [{ command: { type: "exam", networkId: N, maps: ["101"], tweak: { dear: 2, group: 0 } }, notice: null }]);
+    await vi.waitFor(() => expect(server.events.some((event) => event.kind === "exam")).toBe(true));
+    expect(server.answers[0]).toMatchObject({ ok: true, data: { network: "Scout gen 3 (dear+2)" } });
+
+    server.deliver("Claude", [{ command: { type: "exam", networkId: N, maps: ["101"], tweak: { courage: 1 } }, notice: null }]);
+    await vi.waitFor(() => expect(server.answers).toHaveLength(2));
+    expect(server.answers[1]).toMatchObject({ ok: false, error: expect.stringMatching(/has no output “courage”/) });
   });
 
   it("reloads the page when asked (at once when idle), tells the agent first, and starts nothing new meanwhile", async () => {

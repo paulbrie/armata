@@ -3,7 +3,8 @@ import { createTestDb } from "@/test/pglite";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { startState } from "@/lib/armata/tnn/es";
 import { shapeOf } from "@/lib/armata/tnn/commander";
-import { weightCount } from "@/lib/armata/tnn/net";
+import { outputBiasIndex, weightCount } from "@/lib/armata/tnn/net";
+import { OUTPUTS } from "@/lib/armata/tnn/policy";
 
 vi.mock("@/lib/db", async () => ({ db: await createTestDb() }));
 
@@ -101,6 +102,18 @@ describe("tnnService", () => {
     await agentsService.updateAgent(ana, agent.id, { commander: "claude" });
     await expect(agentsService.updateAgent(ana, agent.id, { commander: "tnn" })).resolves.toMatchObject({ networkId });
     expect((await tnn.getNetworkRow(networkId))!.name).toBe("Scout gen 1");
+  });
+
+  it("derives a network with some outputs nudged (the bridge's what-if, #416): the owner's alone, known outputs only", async () => {
+    const derived = await tnn.deriveNetwork(ana, { networkId, name: "Scout dear+2", tweak: { dear: 2 } });
+    expect(derived).toMatchObject({ name: "Scout dear+2", hidden: 6, generation: 1, exam: null, trainingId });
+    const shape = shapeOf(6);
+    const dear = OUTPUTS.findIndex((output) => output.id === "dear");
+    expect(derived.weights[outputBiasIndex(shape, dear)]).toBeCloseTo(2.2);
+    expect(derived.weights.filter((weight) => weight === 0.2)).toHaveLength(weightCount(shape) - 1);
+    await expect(tnn.deriveNetwork(bob, { networkId, name: "Theft", tweak: { dear: 1 } })).rejects.toBeInstanceOf(NotFoundError);
+    await expect(tnn.deriveNetwork(ana, { networkId, name: "Odd", tweak: { courage: 1 } })).rejects.toThrow(/no output “courage”/);
+    await tnn.deleteNetwork(ana, derived.id);
   });
 
   it("resumes with more generations, and a new training can start from a kept network", async () => {
