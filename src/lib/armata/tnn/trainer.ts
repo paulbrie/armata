@@ -1,6 +1,6 @@
 import type { Logger } from "pino";
 import type { TrainingConfig, TrainingProgress, TrainingStatus } from "@/schemas/entities/tnn";
-import { DEFAULT_ES, generation, startState, type EsState, type Evaluate, type GenerationLine } from "@/lib/armata/tnn/es";
+import { DEFAULT_ES, examine, generation, startState, type EsState, type Evaluate, type GenerationLine } from "@/lib/armata/tnn/es";
 import { dice, randomWeights } from "@/lib/armata/tnn/net";
 import { shapeOf, widenState, widenWeights } from "@/lib/armata/tnn/commander";
 import { INPUT_VERSION } from "@/lib/armata/tnn/features";
@@ -84,6 +84,16 @@ export async function runTraining({ job, store, evaluator, log, signal, statusPo
   });
 
   try {
+    // a training from a network first sits that network's exam (#416), as generation 0's best: what it gives back is
+    // never worse than what it started from (before, the first generation's exam was the best, worse or not)
+    if (job.from && !job.state && !state.best) {
+      progress = { gen: 1, played: 0, games: config.examMaps.length, last: null };
+      await store.progress(progress);
+      const exam = await examine(state.w, config.examMaps, evaluate);
+      state.best = { w: [...state.w], exam, gen: 0 };
+      await store.saveStart(state);
+      log.info({ exam }, "start examined");
+    }
     while (state.gen < config.generations) {
       progress = { gen: state.gen + 1, played: 0, games: perGeneration, last: progress.last };
       await store.progress(progress);

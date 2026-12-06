@@ -18,7 +18,7 @@ export const MENU = [
   { id: "aa", name: "air defence", hint: "the cheapest air-defence vehicle that needn't set up (at most 2)", pick: { role: "air_defense", vehicle: true, deploys: false, pick: 0, max: 2 } },
   { id: "arty", name: "artillery", hint: "the cheapest artillery reaching 1.5 km (at most 3): stands back, sets up, fires at what's seen", pick: { role: "artillery", reach: 1500, pick: 0, max: 3 } },
   // the dearest (the Apache): in 40 games at hard it killed 1.6 units each, T-14s too (#416)
-  { id: "heli", name: "attack helicopter", hint: "the dearest helicopter that carries nobody", pick: { role: "helicopter", seats: 0, pick: 1 } },
+  { id: "heli", name: "attack helicopter", hint: "the dearest helicopter that carries nobody (at most 2)", pick: { role: "helicopter", seats: 0, pick: 1, max: 2 } },
   { id: "ifv", name: "troop carrier", hint: "the dearest light vehicle carrying 6 or more (empty)", pick: { role: "light_vehicle", seats: 6, pick: 1 } },
   { id: "inf", name: "infantry", hint: "the dearest infantry squad", pick: { role: "infantry", pick: 1 } },
 ] as const;

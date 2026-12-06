@@ -67,6 +67,21 @@ describe("runTraining", () => {
     expect(saved.start!.w.filter((weight) => weight === 0.3)).toHaveLength(older.length);
   });
 
+  it("from a network, first sits its exam as generation 0's best: what it gives back is never worse (#416)", async () => {
+    const { store, saved } = memoryStore();
+    // the start (all 0.3) wins its exam; every nudge loses
+    const start = new Array(N).fill(0.3);
+    const evaluate: Evaluate = async (games) =>
+      games.map((game) => {
+        const same = game.weights.every((weight) => weight === 0.3);
+        return { fitness: same ? 1 : -1, won: same, lost: !same, lead: 0 };
+      });
+    const end = await runTraining({ job: { config: { ...config, generations: 2 }, state: null, from: start }, store, evaluator: () => evaluate, log, signal: new AbortController().signal });
+    expect(end).toBe("finished");
+    expect(saved.start!.best).toMatchObject({ gen: 0, exam: { wins: 1, losses: 0 }, w: start });
+    expect(saved.lines.map((line) => line.exam.wins)).toEqual([0, 0]);
+  });
+
   it("carries on from a saved state, and stops when asked (keeping the last whole generation)", async () => {
     const { store, saved } = memoryStore(() => "stopping");
     const start: EsState = { w: new Array(N).fill(0), m: new Array(N).fill(0), v: new Array(N).fill(0), k: 1, gen: 1, rnd: 5, best: null, since: 0 };
