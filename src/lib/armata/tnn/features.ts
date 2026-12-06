@@ -7,7 +7,9 @@ import { distance, type BattleContext, type Holder, type Situation } from "@/lib
  * refused). The version also says how the outputs are read (policy.ts): 1, the single most-wished category buys
  * everything; 2 (#416), the category outputs are the army mix to keep; 3 (#416), two more outputs (`focus`,
  * `group`: how the army goes to the objectives), so a version 1 or 2 network has two outputs fewer (it is widened
- * with zeros to train on: it plays as it did until the training moves them, commander.ts `widenWeights`).
+ * with zeros to train on: it plays as it did until the training moves them, commander.ts `widenWeights`); 4 (#416),
+ * the same outputs, but `dear` names a price in the category's whole list and the credits wait until it is
+ * affordable (before, it chose among what was affordable now: with the income trickling in, the cheapest vehicle).
  *
  * Objectives are the map's objectives sorted by distance from our entry (nearest first), in `OBJECTIVE_SLOTS`
  * slots: a map with fewer leaves the rest at 0, one with more shows the nearest ones.
@@ -17,9 +19,9 @@ export const OBJECTIVE_SLOTS = 3;
 /** units this close to an objective count as being at it */
 export const NEAR_M = 200;
 /** The version new networks are trained and kept with. */
-export const INPUT_VERSION = 3;
-/** The versions this code can still play (same inputs; they read the outputs differently, 3 has two more). */
-export const NETWORK_VERSIONS: readonly number[] = [1, 2, 3];
+export const INPUT_VERSION = 4;
+/** The versions this code can still play (same inputs; they read the outputs differently, 3 and 4 have two more). */
+export const NETWORK_VERSIONS: readonly number[] = [1, 2, 3, 4];
 
 export interface InputInfo {
   id: string;

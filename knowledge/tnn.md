@@ -68,6 +68,11 @@ version)`), and a training from one starts from it widened with zeros (`widenWei
 saved before: the trainer does it), so it plays as before until the training moves the new outputs. Why: watched
 games (the bridge's `watch`) showed D.8 holding 2 of 3 objectives for 20 minutes and still losing, its units sent
 one by one into red's bigger army (41 of 43 lost) until red took all three.
+Version 4 (#416) reads `dear` differently, with the same outputs: it names a price in the category's whole list,
+and until that unit is affordable the credits wait for it (version 3 chose among what was affordable now). Why: H.16,
+8/8 on 101–108, won 12 of 21 maps it had never seen; on the lost ones it bought 13–15 M1151 HMMWVs (the income
+trickles in, so the cheapest vehicle was all it could afford at each decision) and lost nearly all of them to an army
+of 35. A version 3 network trains into version 4 as it is (same shape).
 
 ## Data
 

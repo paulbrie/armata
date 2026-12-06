@@ -27,7 +27,11 @@ export const OUTPUTS: OutputInfo[] = [
   })),
   { id: "attack", name: "attack-move", hint: "above 0: units go by attack-move (fighting on the way); below: they just move" },
   { id: "spend", name: "spend", hint: "above 0: buy now; below: save the credits" },
-  { id: "dear", name: "dear", hint: "where in a category's prices to buy: low the cheapest, high the dearest it can afford" },
+  {
+    id: "dear",
+    name: "dear",
+    hint: "where in a category's prices to buy: low the cheapest, high the dearest (before version 4: the dearest it can afford now; from 4, it saves up for it)",
+  },
   ...CATEGORIES.map((category) => ({
     id: `buy.${category}`,
     name: `buy ${category}`,
@@ -183,6 +187,24 @@ export function act(
     for (let slot = 0; slot < MAX_BUYS && fielded < cap; slot++) {
       const affordable = (category: string) => shop.filter((item) => item.category === category && item.cost <= credits);
       let best = -1;
+      if (version >= 4) {
+        // version 4 (#416): `dear` names a price in the category's whole list; until it is affordable, the credits wait
+        const offered = (category: string) => shop.filter((item) => item.category === category);
+        best = mixPick(target, have, (index) => offered(CATEGORIES[index]!).length > 0);
+        if (best < 0) break;
+        const options = offered(CATEGORIES[best]!).sort((a, b) => a.cost - b.cost || a.variant.localeCompare(b.variant));
+        const pick = options[Math.min(options.length - 1, Math.floor(dear * options.length))]!;
+        if (pick.cost > credits) {
+          notes.push(`saving for ${pick.name}`);
+          break;
+        }
+        have[best]! += 1;
+        orders.push({ kind: "confirm_purchase", variant: pick.variant, carrier: pick.carrier, destination: rally });
+        credits -= pick.cost;
+        fielded += 1;
+        bought.push(pick.name);
+        continue;
+      }
       if (version >= 2) best = mixPick(target, have, (index) => affordable(CATEGORIES[index]!).length > 0);
       else {
         for (let index = 0; index < CATEGORIES.length; index++) {

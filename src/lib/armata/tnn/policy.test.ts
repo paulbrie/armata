@@ -101,6 +101,21 @@ describe("the tiny net's outputs as orders", () => {
     expect(mixPick([0.2, 0.4, 0.4, 0, 0, 0], [0, 0, 0, 0, 0, 0], () => false)).toBe(-1);
   });
 
+  it("version 4: dear names a price in the whole category, and the credits wait until it is affordable", () => {
+    const vehicles = context.shop.filter((item) => item.category === "veh").sort((a, b) => a.cost - b.cost);
+    const dearest = vehicles.at(-1)!;
+    const only = (dear: number) => [...outputs({ spend: 1, dear, buy: { veh: 5, inf: -5, rec: -5, sup: -5, air: -5, hel: -5 } }), 0, 0];
+    const buys = (result: ReturnType<typeof act>) => result.orders.flatMap((order) => (order.kind === "confirm_purchase" ? [order.variant] : []));
+    // short of the dearest vehicle: nothing bought (version 3 would take the dearest it can afford now)
+    const poor = act(context, active(dearest.cost - 1), only(5), emptyPolicyMemory(), 4);
+    expect(buys(poor)).toEqual([]);
+    expect(poor.notes).toContain(`saving for ${dearest.name}`);
+    expect(buys(act(context, active(dearest.cost - 1), only(5), emptyPolicyMemory(), 3))).not.toEqual([]);
+    // enough: the dearest; cheap: the cheapest, as many as it may buy at once
+    expect(buys(act(context, active(dearest.cost), only(5), emptyPolicyMemory(), 4))).toEqual([dearest.key]);
+    expect(new Set(buys(act(context, active(5000), only(-5), emptyPolicyMemory(), 4)))).toEqual(new Set([vehicles[0]!.key]));
+  });
+
   it("saves when told to", () => {
     const { orders } = act(context, active(), outputs({ spend: -1 }), emptyPolicyMemory());
     expect(orders.some((order) => order.kind === "confirm_purchase")).toBe(false);
