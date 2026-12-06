@@ -1,0 +1,2 @@
+ALTER TABLE "tnn_networks" ADD COLUMN "exposed_at" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "tnn_networks_exposed_idx" ON "tnn_networks" USING btree ("exposed_at") WHERE "tnn_networks"."exposed_at" is not null;

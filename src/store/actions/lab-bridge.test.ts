@@ -151,6 +151,7 @@ const network: PublicNetwork = {
   trainingId: null,
   generation: 3,
   exam: null,
+  exposedAt: null,
   createdAt: "2026-12-05T09:00:00.000Z",
 };
 

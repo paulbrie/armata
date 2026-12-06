@@ -68,6 +68,13 @@ export const routesTable: readonly RouteRule[] = [
   { route: "/agents", methods: ["GET"], roles: SIGNED_IN, description: "Connect and manage Armata AIs" },
   { route: "/lab", methods: ["GET"], roles: SIGNED_IN, description: "Train tiny neural networks on Armata's simulation; keep them" },
   { route: "/lab/watch", methods: ["GET"], roles: SIGNED_IN, description: "Watch a kept network play a battle, drawn from above" },
+  { route: "/networks", methods: ["GET"], public: true, description: "Tiny nets their owners expose, to download and run (#416); owners pick theirs" },
+  {
+    route: "/tnn/armata-tnn.mjs",
+    methods: ["GET"],
+    public: true,
+    description: "The module that plays an exposed network on Armata's own data (public/, built by npm run lab:build)",
+  },
   {
     route: "/extension/armata-commander.zip",
     methods: ["GET"],
@@ -230,6 +237,27 @@ export const routesTable: readonly RouteRule[] = [
     roles: SIGNED_IN,
     resourceValidator: tnnIdShape,
     description: "Rename or delete a kept network (owner or admin: tnnService checks)",
+  },
+  {
+    route: "/api/networks/:id/exposed",
+    methods: ["PUT"],
+    roles: SIGNED_IN,
+    resourceValidator: tnnIdShape,
+    description: "Show a kept network on the public /networks page, or take it off (owner or admin: tnnService checks)",
+  },
+  {
+    route: "/api/public/networks",
+    methods: ["GET"],
+    public: true,
+    rateLimit: { limit: 60, windowMs: 60 * 1000 },
+    description: "The networks their owners expose (no weights)",
+  },
+  {
+    route: "/api/public/networks/:id",
+    methods: ["GET"],
+    public: true,
+    rateLimit: { limit: 60, windowMs: 60 * 1000 },
+    description: "An exposed network as a file to run (its weights; a private one is not found)",
   },
   { route: "/api/tokens", methods: ["GET", "POST"], roles: SIGNED_IN, description: "The user's browser-extension tokens; create one" },
   {

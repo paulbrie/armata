@@ -4,7 +4,7 @@ import type { LaneStatus } from "@/lib/armata/lab/pool";
 import type { PublicUser } from "@/schemas/entities/user";
 import type { DecisionEntry, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
 import type { PublicApiToken } from "@/schemas/entities/api-token";
-import type { PublicNetwork, PublicTraining } from "@/schemas/entities/tnn";
+import type { ExposedNetwork, PublicNetwork, PublicTraining } from "@/schemas/entities/tnn";
 
 /** "unknown" until the first /api/auth/me answer; "loading" while one is in flight. */
 export type AuthStatus = "unknown" | "loading" | "authenticated" | "anonymous";
@@ -200,4 +200,16 @@ export interface BridgeWindowState {
   x: number | null;
   y: number | null;
   collapsed: boolean;
+}
+
+/** The public /networks page (#416): the networks their owners expose, and (signed in) yours to pick from. */
+export interface NetworksPageState {
+  exposed: ExposedNetwork[];
+  status: LoadStatus;
+  error: string | null;
+  /** the signed-in person's own kept networks (empty when signed out) */
+  mine: PublicNetwork[];
+  mineStatus: LoadStatus;
+  /** networks being exposed or taken off */
+  busyIds: string[];
 }

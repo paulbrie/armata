@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   CreateTrainingInputSchema,
+  ExposedNetworkSchema,
+  ExposeNetworkInputSchema,
   PublicNetworkSchema,
   PublicTrainingSchema,
   RenameNetworkInputSchema,
@@ -39,6 +41,14 @@ export type RenameNetworkRequest = z.input<typeof RenameNetworkRequestSchema>;
 
 export const NetworkResponseSchema = z.object({ network: PublicNetworkSchema });
 export type NetworkResponse = z.output<typeof NetworkResponseSchema>;
+
+/** PUT /api/networks/:id/exposed */
+export const ExposeNetworkRequestSchema = ExposeNetworkInputSchema;
+export type ExposeNetworkRequest = z.input<typeof ExposeNetworkRequestSchema>;
+
+/** GET /api/public/networks (anyone): the networks their owners expose; GET /api/public/networks/:id: NetworkFileSchema */
+export const ExposedNetworksResponseSchema = z.object({ networks: z.array(ExposedNetworkSchema) });
+export type ExposedNetworksResponse = z.output<typeof ExposedNetworksResponseSchema>;
 
 /** POST /api/trainings/:id/claim: this browser tab plays the training (a browser one, queued or let go) */
 export const ClaimTrainingResponseSchema = z.object({ training: PublicTrainingSchema, run: TrainingRunSchema });

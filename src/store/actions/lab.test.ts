@@ -50,6 +50,7 @@ const network = (overrides: Partial<PublicNetwork> = {}): PublicNetwork => ({
   trainingId: T1,
   generation: 3,
   exam: null,
+  exposedAt: null,
   createdAt: "2026-12-03T10:00:00.000Z",
   ...overrides,
 });

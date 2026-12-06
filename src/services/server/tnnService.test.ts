@@ -116,6 +116,41 @@ describe("tnnService", () => {
     await tnn.deleteNetwork(ana, derived.id);
   });
 
+  it("exposes a network on the public page (#416): its owner's call; anyone lists it and downloads its file", async () => {
+    expect(await tnn.listExposedNetworks()).toEqual([]);
+    await expect(tnn.getExposedNetworkFile(networkId)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(tnn.setNetworkExposed(bob, networkId, { exposed: true })).rejects.toBeInstanceOf(NotFoundError);
+
+    const exposed = await tnn.setNetworkExposed(ana, networkId, { exposed: true });
+    expect(exposed.exposedAt).not.toBeNull();
+    // exposing again keeps its date
+    expect((await tnn.setNetworkExposed(ana, networkId, { exposed: true })).exposedAt).toBe(exposed.exposedAt);
+
+    const [listed, ...others] = await tnn.listExposedNetworks();
+    expect(others).toEqual([]);
+    expect(listed).toEqual({
+      id: networkId,
+      name: "Scout gen 1",
+      hidden: 6,
+      inputVersion: expect.any(Number),
+      weightCount: weightCount(shapeOf(6)),
+      generation: 1,
+      exam,
+      exposedAt: exposed.exposedAt,
+    });
+    expect(listed).not.toHaveProperty("weights");
+
+    const file = await tnn.getExposedNetworkFile(networkId);
+    expect(file).toMatchObject({ format: "armata-tnn-network", id: networkId, name: "Scout gen 1", hidden: 6, decideEveryS: 20 });
+    expect(file.weights).toHaveLength(weightCount(shapeOf(6)));
+    expect(file.outputs.map((output) => output.id)).toEqual(OUTPUTS.map((output) => output.id));
+
+    // an admin may take it off too; then it is gone for everyone
+    expect((await tnn.setNetworkExposed(admin, networkId, { exposed: false })).exposedAt).toBeNull();
+    expect(await tnn.listExposedNetworks()).toEqual([]);
+    await expect(tnn.getExposedNetworkFile(networkId)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
   it("resumes with more generations, and a new training can start from a kept network", async () => {
     // it has played 2: 999 more would go past the 1000 a training may have
     await expect(tnn.trainingAction(ana, trainingId, { action: "resume", generations: 999 })).rejects.toThrow("At most 998 more");

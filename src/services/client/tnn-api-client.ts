@@ -2,6 +2,8 @@ import { BaseApiClient, type Fetcher } from "@/services/client/base-api-client";
 import {
   ClaimTrainingResponseSchema,
   CreateTrainingRequestSchema,
+  ExposedNetworksResponseSchema,
+  ExposeNetworkRequestSchema,
   LabMapResponseSchema,
   NetworkResponseSchema,
   NetworksResponseSchema,
@@ -14,6 +16,8 @@ import {
   TrainingsResponseSchema,
   type ClaimTrainingResponse,
   type CreateTrainingRequest,
+  type ExposedNetworksResponse,
+  type ExposeNetworkRequest,
   type LabMapResponse,
   type NetworkResponse,
   type NetworksResponse,
@@ -94,8 +98,25 @@ export class NetworksApiClient extends BaseApiClient {
   remove(id: string): Promise<OkResponse> {
     return this.delete(`/${encodeURIComponent(id)}`, OkResponseSchema);
   }
+
+  /** On the public /networks page, or off it (#416). */
+  expose(id: string, input: ExposeNetworkRequest): Promise<NetworkResponse> {
+    return this.put(`/${encodeURIComponent(id)}/exposed`, NetworkResponseSchema, ExposeNetworkRequestSchema.parse(input));
+  }
 }
 
+/** The public /networks page's list (anyone, #416); a network's file is a plain download link. */
+export class ExposedNetworksApiClient extends BaseApiClient {
+  constructor(fetcher?: Fetcher, basePath?: string) {
+    super("/api/public/networks", fetcher, basePath);
+  }
+
+  list(): Promise<ExposedNetworksResponse> {
+    return this.get("", ExposedNetworksResponseSchema);
+  }
+}
+
+export const exposedNetworksApiClient = new ExposedNetworksApiClient();
 export const trainingsApiClient = new TrainingsApiClient();
 export const networksApiClient = new NetworksApiClient();
 export const labMapsApiClient = new LabMapsApiClient();

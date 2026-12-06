@@ -1,5 +1,15 @@
 import { DeepSubject, Subject } from "subjecto";
-import type { AgentsState, AuthState, ConsoleState, LabBridgeState, LabState, PlayState, TokensState, WatchState } from "@/store/types";
+import type {
+  AgentsState,
+  AuthState,
+  ConsoleState,
+  LabBridgeState,
+  LabState,
+  NetworksPageState,
+  PlayState,
+  TokensState,
+  WatchState,
+} from "@/store/types";
 
 // One $subject per domain. Components read them with useDeepSubject / useSubject and never write:
 // actions (src/store/actions) decide, handlers (src/store/handlers) apply results to state.
@@ -107,3 +117,14 @@ export const initialLabBridgeState = (): LabBridgeState => ({
 });
 
 export const $labBridge = new DeepSubject<LabBridgeState>(initialLabBridgeState(), { name: "labBridge" });
+
+export const initialNetworksPageState = (): NetworksPageState => ({
+  exposed: [],
+  status: "idle",
+  error: null,
+  mine: [],
+  mineStatus: "idle",
+  busyIds: [],
+});
+
+export const $networks = new DeepSubject<NetworksPageState>(initialNetworksPageState(), { name: "networks" });

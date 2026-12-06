@@ -60,3 +60,4 @@ next-env.d.ts
 /public/extension/
 # the lab's game worker (npm run lab:build)
 /public/lab/
+/public/tnn/

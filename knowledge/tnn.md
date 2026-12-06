@@ -215,6 +215,22 @@ tests it asks for: modelled on carsim's agent bridge, cut to the lab.
 - Checked for real (2026-12-05, headless Chromium on the box against a standalone build): a training queued with
   `train` played in the tab (a generation in 12 s), `keep`, then `exam` on map 101 came back as an event.
 
+## Sharing a network: the public /networks page (#416)
+
+A kept network's owner (or an admin) ticks it on `/networks` to show it there; anyone can then see the list and
+download it, for Armata's developer to seat it beside the built-in AI.
+- `tnn_networks.exposed_at` (null: private). `PUT /api/networks/:id/exposed {exposed}` (tnnService
+  `setNetworkExposed`; exposing again keeps its date).
+- `GET /api/public/networks` lists the exposed ones, without weights. `GET /api/public/networks/:id` gives one as a
+  file (`NetworkFileSchema`, `tnn/network-file.ts`): the weights, their layout, the inputs and outputs it has for
+  its version, and how often it decides. Both are public and rate-limited; a private network is a 404 like an
+  unknown one.
+- `public/tnn/armata-tnn.mjs` (`npm run lab:build`, from `tnn/player.ts`) is one ES module with no dependencies:
+  `createTnnPlayer({ network, briefing }).decide(view)` takes the side's `toPlain` view and returns Armata's wire
+  orders for `Battle.accept_order`. It is the lab's commander, plus `ready` in preparation (`addReady`, shared
+  with `sim/episode.ts`). Played through the bundled module on Armata's engine, H.16 gives the same games as the
+  trainer (101, 103, 106: same results, scores and times).
+
 ## Next
 
 - Supervised warm start from the `decisions` table (Claude's games: situation → orders).

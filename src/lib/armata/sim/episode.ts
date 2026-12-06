@@ -59,6 +59,27 @@ export interface EpisodeOptions {
   now?: () => number;
 }
 
+/** Where a side stands in the preparation phase: whether it said ready, and how many decisions it made there. */
+export interface PreparationState {
+  readySent: boolean;
+  looks: number;
+}
+
+export const startPreparation = (): PreparationState => ({ readySent: false, looks: 0 });
+
+/**
+ * As online: ready after the first purchases (or on the second look), so preparation never waits on us. Adds the
+ * `ready` order to `orders` when it is due; `state` is updated.
+ */
+export function addReady(situation: Situation, orders: CommanderOrder[], state: PreparationState): void {
+  if (situation.phase === "preparation" && !state.readySent) {
+    const buys = orders.some((order) => order.kind === "confirm_purchase");
+    if ((buys || state.looks >= 1) && !orders.some((order) => order.kind === "ready")) orders.push({ kind: "ready" });
+    state.looks += 1;
+  }
+  if (orders.some((order) => order.kind === "ready")) state.readySent = true;
+}
+
 export async function playEpisode(options: EpisodeOptions): Promise<EpisodeResult> {
   const { game, map, commander, signal } = options;
   const now = options.now ?? Date.now;
@@ -71,8 +92,7 @@ export async function playEpisode(options: EpisodeOptions): Promise<EpisodeResul
   let gesture = 0;
   let decisions = 0;
   let refused = 0;
-  let readySent = false;
-  let preparationLooks = 0;
+  const preparation = startPreparation();
   let finished = false;
   let situation: Situation;
 
@@ -103,13 +123,7 @@ export async function playEpisode(options: EpisodeOptions): Promise<EpisodeResul
 
     const decision = await commander.decide({ context: map.context, situation, memory, instructions: [] }, signal);
     const orders: CommanderOrder[] = [...decision.orders];
-    // as online: ready after the first purchases (or on the second look), so preparation never waits on us
-    if (situation.phase === "preparation" && !readySent) {
-      const buys = orders.some((order) => order.kind === "confirm_purchase");
-      if ((buys || preparationLooks >= 1) && !orders.some((order) => order.kind === "ready")) orders.push({ kind: "ready" });
-      preparationLooks += 1;
-    }
-    if (orders.some((order) => order.kind === "ready")) readySent = true;
+    addReady(situation, orders, preparation);
     memory.plan = decision.plan;
     decisions += 1;
 

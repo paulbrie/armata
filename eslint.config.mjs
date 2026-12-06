@@ -29,6 +29,7 @@ const eslintConfig = defineConfig([
     "extension/dist-test/**",
     // the lab's built game worker (npm run lab:build)
     "public/lab/**",
+    "public/tnn/**",
   ]),
 ]);
 

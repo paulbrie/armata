@@ -5,6 +5,7 @@ export * from "@/store/actions/play";
 export * from "@/store/actions/console";
 export * from "@/store/actions/tokens";
 export * from "@/store/actions/lab";
+export * from "@/store/actions/networks";
 export type * from "@/store/types";
 export * from "@/store/actions/lab-run";
 export * from "@/store/actions/lab-watch";

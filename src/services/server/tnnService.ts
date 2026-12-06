@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { tnnNetworks, tnnTrainings, type TnnNetworkRow, type TnnTrainingRow } from "@/lib/db/schema";
 import { withAuditLog } from "@/lib/audit";
@@ -10,6 +10,8 @@ import {
   CreateTrainingInputSchema,
   EsStateSchema,
   ExamSchema,
+  ExposedNetworkSchema,
+  ExposeNetworkInputSchema,
   GenerationLineSchema,
   MAX_GENERATIONS,
   PublicNetworkSchema,
@@ -20,7 +22,10 @@ import {
   TrainingProgressSchema,
   TrainingReportSchema,
   type CreateTrainingInput,
+  type ExposedNetwork,
+  type ExposeNetworkInput,
   type GenerationLine,
+  type NetworkFile,
   type PublicNetwork,
   type PublicTraining,
   type RenameNetworkInput,
@@ -34,6 +39,7 @@ import type { EsState } from "@/lib/armata/tnn/es";
 import { INPUT_VERSION, NETWORK_VERSIONS } from "@/lib/armata/tnn/features";
 import { shapeOf, tweakWeights } from "@/lib/armata/tnn/commander";
 import { weightCount } from "@/lib/armata/tnn/net";
+import { networkFile } from "@/lib/armata/tnn/network-file";
 
 /**
  * Tiny-net trainings and the networks kept from them. People create, stop, resume and delete trainings and
@@ -89,6 +95,7 @@ export function toPublicNetwork(row: TnnNetworkRow): PublicNetwork {
     trainingId: row.trainingId,
     generation: row.generation,
     exam: row.exam ? ExamSchema.parse(row.exam) : null,
+    exposedAt: row.exposedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
   });
 }
@@ -301,6 +308,60 @@ export const renameNetwork = withAuditLog(
   },
   { describe: ([viewer, id]) => ({ userId: viewer.sub, networkId: id }) },
 );
+
+/** Shows a network on the public /networks page, or takes it off (#416): its owner's call (or an admin's). */
+export const setNetworkExposed = withAuditLog(
+  "tnn.network.expose",
+  async (viewer: Viewer, id: string, input: ExposeNetworkInput): Promise<PublicNetwork> => {
+    const { exposed } = ExposeNetworkInputSchema.parse(input);
+    const current = await getNetworkRowFor(viewer, id);
+    // exposing again keeps its date (the list's order)
+    const exposedAt = exposed ? (current.exposedAt ?? new Date()) : null;
+    const [row] = await db.update(tnnNetworks).set({ exposedAt }).where(eq(tnnNetworks.id, id)).returning();
+    return toPublicNetwork(row);
+  },
+  { describe: ([viewer, id, input]) => ({ userId: viewer.sub, networkId: id, exposed: input.exposed }) },
+);
+
+// --- the public /networks page (anyone, no session) ---------------------------------------------------
+
+const exposedOnly = isNotNull(tnnNetworks.exposedAt);
+
+/** The networks their owners expose, the latest first: what they are and how they did (not their weights). */
+export async function listExposedNetworks(): Promise<ExposedNetwork[]> {
+  const rows = await db.select().from(tnnNetworks).where(exposedOnly).orderBy(desc(tnnNetworks.exposedAt), asc(tnnNetworks.name));
+  return rows.map((row) =>
+    ExposedNetworkSchema.parse({
+      id: row.id,
+      name: row.name,
+      hidden: row.hidden,
+      inputVersion: row.inputVersion,
+      weightCount: row.weights.length,
+      generation: row.generation,
+      exam: row.exam ? ExamSchema.parse(row.exam) : null,
+      exposedAt: row.exposedAt!.toISOString(),
+    }),
+  );
+}
+
+/** An exposed network as a file to run (`armata-tnn.mjs`); a private or unknown one is "not found" alike. */
+export async function getExposedNetworkFile(id: string): Promise<NetworkFile> {
+  const [row] = await db
+    .select()
+    .from(tnnNetworks)
+    .where(and(eq(tnnNetworks.id, id), exposedOnly))
+    .limit(1);
+  if (!row) throw new NotFoundError("Network not found");
+  return networkFile({
+    id: row.id,
+    name: row.name,
+    hidden: row.hidden,
+    inputVersion: row.inputVersion,
+    weights: row.weights,
+    exam: row.exam ? ExamSchema.parse(row.exam) : null,
+    exposedAt: row.exposedAt!.toISOString(),
+  });
+}
 
 /** Agents playing it lose it (network_id set null): the worker then reports them in error. */
 export const deleteNetwork = withAuditLog(

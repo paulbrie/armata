@@ -176,12 +176,60 @@ export const PublicNetworkSchema = z.object({
   trainingId: UuidSchema.nullable(),
   generation: z.number().int().nullable(),
   exam: ExamSchema.nullable(),
+  /** since when it is on the public /networks page (null: private) */
+  exposedAt: IsoDateTimeSchema.nullable(),
   createdAt: IsoDateTimeSchema,
 });
 export type PublicNetwork = z.output<typeof PublicNetworkSchema>;
 
 export const RenameNetworkInputSchema = z.object({ name: TnnNameSchema });
 export type RenameNetworkInput = z.input<typeof RenameNetworkInputSchema>;
+
+/** Show a network on the public /networks page, or take it off (#416). */
+export const ExposeNetworkInputSchema = z.object({ exposed: z.boolean() });
+export type ExposeNetworkInput = z.input<typeof ExposeNetworkInputSchema>;
+
+// --- the public /networks page (#416): networks their owners expose, for anyone to download and run ---------
+
+/** A network as the public list shows it: what it is and how it did, not its weights (the file has them). */
+export const ExposedNetworkSchema = z.object({
+  id: UuidSchema,
+  name: z.string(),
+  hidden: z.number().int(),
+  inputVersion: z.number().int(),
+  weightCount: z.number().int(),
+  generation: z.number().int().nullable(),
+  exam: ExamSchema.nullable(),
+  exposedAt: IsoDateTimeSchema,
+});
+export type ExposedNetwork = z.output<typeof ExposedNetworkSchema>;
+
+export const NETWORK_FILE_FORMAT = "armata-tnn-network";
+
+const NetworkIoSchema = z.object({ id: z.string(), name: z.string(), hint: z.string() });
+
+/**
+ * A network as a file (GET /api/public/networks/:id): everything `armata-tnn.mjs` needs to play it, and what a
+ * reader needs to understand it. The weights are in `layout`'s order (src/lib/armata/tnn/net.ts).
+ */
+export const NetworkFileSchema = z.object({
+  format: z.literal(NETWORK_FILE_FORMAT),
+  formatVersion: z.literal(1),
+  id: UuidSchema,
+  name: z.string(),
+  /** the inputs' version (src/lib/armata/tnn/features.ts): what it reads, and how its outputs are read */
+  inputVersion: z.number().int(),
+  hidden: z.number().int(),
+  inputs: z.array(NetworkIoSchema),
+  outputs: z.array(NetworkIoSchema),
+  layout: z.string(),
+  weights: z.array(z.number()),
+  /** how often it decides, in seconds of battle (as it was trained) */
+  decideEveryS: z.number(),
+  exam: ExamSchema.nullable(),
+  exposedAt: IsoDateTimeSchema,
+});
+export type NetworkFile = z.output<typeof NetworkFileSchema>;
 
 // --- a browser playing a training (the lab page: POST /api/trainings/:id/claim, /run) ----------------------
 

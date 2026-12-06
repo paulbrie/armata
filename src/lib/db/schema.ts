@@ -237,10 +237,13 @@ export const tnnNetworks = pgTable(
     generation: integer("generation"),
     // its exam when it was kept (src/lib/armata/tnn/es.ts Exam)
     exam: jsonb("exam"),
+    // since when its owner exposes it on the public /networks page (null: private)
+    exposedAt: timestamp("exposed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index("tnn_networks_owner_idx").on(table.ownerId, table.createdAt),
+    index("tnn_networks_exposed_idx").on(table.exposedAt).where(sql`${table.exposedAt} is not null`),
     check("tnn_networks_name_length", sql`char_length(${table.name}) between 1 and 80`),
   ],
 );
