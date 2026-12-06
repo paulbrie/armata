@@ -41,7 +41,15 @@ export const PROGRESS_EVERY_MS = 3000;
 /** Where this browser remembers the cores it trains on (localStorage). */
 export const CORES_KEY = "armata_lab_cores";
 
-type CoresStorage = Pick<Storage, "getItem" | "setItem">;
+/**
+ * Where this browser's tabs say one of them plays a training (localStorage: shared by the tabs of this browser on this
+ * computer, not by another computer's, #416). The tab playing renews it; a tab that died leaves one that runs out.
+ */
+export const PLAYING_KEY = "armata_lab_playing";
+export const PLAYING_TTL_MS = 90_000;
+const PLAYING_BEAT_MS = 30_000;
+
+type CoresStorage = Pick<Storage, "getItem" | "setItem"> & Partial<Pick<Storage, "removeItem">>;
 
 export interface LabRunDeps {
   findEngine: () => Promise<EngineFiles>;
@@ -198,6 +206,35 @@ const consoleLog = {
   error: (...args: unknown[]) => console.error("[lab]", ...args),
 };
 
+/** Another tab of this browser plays a training now (its mark in localStorage hasn't run out). */
+export function trainingPlayedNearby(now = Date.now()): boolean {
+  try {
+    const raw = deps.storage()?.getItem(PLAYING_KEY);
+    if (!raw) return false;
+    const mark = JSON.parse(raw) as { token?: unknown; until?: unknown };
+    return typeof mark.until === "number" && mark.until > now && (!active || mark.token !== playingToken);
+  } catch {
+    return false;
+  }
+}
+
+/** This tab's mark while it plays (the token tells its own mark from another tab's). */
+let playingToken: string | null = null;
+
+function markPlaying(token: string | null): void {
+  try {
+    const storage = deps.storage();
+    if (!storage) return;
+    if (token) storage.setItem(PLAYING_KEY, JSON.stringify({ token, until: Date.now() + PLAYING_TTL_MS }));
+    else if (playingToken) {
+      const raw = storage.getItem(PLAYING_KEY);
+      if (raw && (JSON.parse(raw) as { token?: unknown }).token === playingToken) storage.removeItem?.(PLAYING_KEY);
+    }
+  } catch {
+    // storage blocked: other tabs of this browser can't tell, as before the mark
+  }
+}
+
 /** Plays the training here until it ends, is stopped, or `leaveTraining()`. Resolves when it is over. */
 export async function trainHere(id: string): Promise<void> {
   if (active) {
@@ -213,6 +250,10 @@ export async function trainHere(id: string): Promise<void> {
   active = here;
   handleRunStarting(id, coresToUse());
   if (typeof window !== "undefined") window.addEventListener("beforeunload", warnOnLeave);
+  // the other tabs of this browser (this computer) leave queued trainings alone meanwhile
+  playingToken = `${id}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
+  markPlaying(playingToken);
+  const beat = setInterval(() => markPlaying(playingToken), PLAYING_BEAT_MS);
 
   let pool: LabPool | null = null;
   const lanes = laneBatcher(handleRunLanes);
@@ -323,6 +364,9 @@ export async function trainHere(id: string): Promise<void> {
     if (progressTimer) clearTimeout(progressTimer);
     lanes.cancel();
     pool?.close();
+    clearInterval(beat);
+    markPlaying(null);
+    playingToken = null;
     active = null;
     if (typeof window !== "undefined") window.removeEventListener("beforeunload", warnOnLeave);
     await refreshTrainings();

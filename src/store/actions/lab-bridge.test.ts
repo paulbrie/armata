@@ -14,7 +14,7 @@ import {
   waitsForBrowser,
   WINDOW_KEY,
 } from "@/store/actions/lab-bridge";
-import { setLabRunDeps } from "@/store/actions/lab-run";
+import { PLAYING_KEY, PLAYING_TTL_MS, setLabRunDeps } from "@/store/actions/lab-run";
 import { labBridgeApiClient } from "@/services/client/lab-bridge-api-client";
 import { mapKey } from "@/lib/armata/sim/maps";
 import { labMapsApiClient, networksApiClient, trainingsApiClient } from "@/services/client/tnn-api-client";
@@ -326,6 +326,32 @@ describe("lab-bridge actions (this tab, worked in by an agent)", () => {
     server.deliver("Claude");
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(claim).toHaveBeenCalledTimes(1);
+  });
+
+  it("plays beside another computer's training, but not beside another tab of this browser (#416)", async () => {
+    // this browser's localStorage, shared by its tabs
+    const shared = new Map<string, string>();
+    const local = { getItem: (key: string) => shared.get(key) ?? null, setItem: (key: string, value: string) => void shared.set(key, value), removeItem: (key: string) => void shared.delete(key) };
+    setLabRunDeps({ spawn: fakeWorkers(), cores: () => 10, storage: () => local, findEngine: async () => ({ glue: "g", wasm: "w/e.wasm" }) });
+    const elsewhere = { ...queued, id: "99999999-9999-4999-8999-999999999999", name: "On the M1", status: "running" as const, leaseUntil: new Date(Date.now() + 60_000).toISOString() };
+    vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [elsewhere, queued] });
+    const claim = vi.spyOn(trainingsApiClient, "claim").mockRejectedValue(new ApiError("Another browser tab is training it", 409, "conflict"));
+
+    // another tab of this browser marks that it plays one: this tab leaves the queue alone
+    shared.set(PLAYING_KEY, JSON.stringify({ token: "other-tab", until: Date.now() + PLAYING_TTL_MS }));
+    const server = fakeServer();
+    vi.spyOn(labBridgeApiClient, "create").mockResolvedValue({ bridge: bridge(null), code: "K7QF-2M9X" });
+    await connectBridge();
+    server.deliver("Claude");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(claim).not.toHaveBeenCalled();
+
+    // that tab is done (or its mark ran out): another computer's running training doesn't hold this one back
+    shared.delete(PLAYING_KEY);
+    server.deliver("Claude");
+    await vi.waitFor(() => expect(claim).toHaveBeenCalledWith(T));
+    // and this tab's own mark is gone once it stopped playing
+    await vi.waitFor(() => expect(shared.has(PLAYING_KEY)).toBe(false));
   });
 
   it("carries a pairing on after a reload, and ends when the server says it was ended", async () => {

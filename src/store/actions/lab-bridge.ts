@@ -11,7 +11,7 @@ import {
   handleBridgeWindow,
 } from "@/store/handlers/lab-bridge";
 import { labErrorMessage } from "@/store/handlers/lab";
-import { examHere, labBusy, leaveTraining, leavingAfterGeneration, setCoresToUse, stopExam, trainHere } from "@/store/actions/lab-run";
+import { examHere, labBusy, leaveTraining, leavingAfterGeneration, setCoresToUse, stopExam, trainHere, trainingPlayedNearby } from "@/store/actions/lab-run";
 import { watchGame } from "@/store/actions/lab-watch";
 import { summarizeBattle } from "@/lib/armata/sim/summary";
 import { labBridgeApiClient } from "@/services/client/lab-bridge-api-client";
@@ -515,13 +515,9 @@ async function autoplay(mine: { id: string; stopped: boolean }): Promise<void> {
   if (busy.training || busy.exam) return;
   autoplaying = true;
   let next: PublicTraining | undefined;
-  let trainingsElsewhere = 0;
   try {
     const { trainings } = await trainingsApiClient.list();
     const now = Date.now();
-    trainingsElsewhere = trainings.filter(
-      (training) => training.runner === "browser" && training.status === "running" && training.leaseUntil && Date.parse(training.leaseUntil) > now,
-    ).length;
     next = trainings
       .filter((training) => waitsForBrowser(training, now) && (skipUntil.get(training.id) ?? 0) <= now)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
@@ -531,8 +527,9 @@ async function autoplay(mine: { id: string; stopped: boolean }): Promise<void> {
     autoplaying = false;
   }
   if (!next || reloading || mine.stopped || labBusy().training || labBusy().exam) return;
-  // one browser training at a time on this computer: not while another of the person's tabs plays one
-  if (trainingsElsewhere > 0) return;
+  // one browser training at a time on this computer: not while another tab of this browser plays one. Another
+  // computer's tab (a second Mac on the same account) doesn't count (#416: it used to block every other computer)
+  if (trainingPlayedNearby()) return;
   const training = next;
   handleBridgeLog({ who: "tab", text: `Playing “${training.name}” here` });
   await labBridgeApiClient.event(mine.id, { kind: "training", text: `Started “${training.name}”`, data: { id: training.id, state: "started" } }).catch(() => {});
