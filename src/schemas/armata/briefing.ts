@@ -38,6 +38,8 @@ export const UnitTypeSchema = z.object({
       hull: z.object({ hp: z.number() }).optional(),
     })
     .optional(),
+  // how far it sees the ground (#418: the watch page draws it); the catalog also has air ranges and a sight shape
+  sensors: z.object({ ground_m: z.number().optional() }).optional(),
   capabilities: z
     .object({
       carriage: z.object({ seats: z.number() }).optional(),

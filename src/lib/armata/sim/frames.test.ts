@@ -32,7 +32,7 @@ describe("sceneOf", () => {
     expect(scene.entries.map((entry) => entry.side)).toEqual(["blue", "red"]);
     expect(scene.objectives.map((objective) => objective.id)).toEqual(["crossroads", "bridge", "hill"]);
     expect(scene.sides).toEqual(["blue", "red"]);
-    expect(scene.kinds.rifle_squad).toEqual({ name: "Rifle Squad", category: "inf" });
+    expect(scene.kinds.rifle_squad).toEqual({ name: "Rifle Squad", category: "inf", sightM: 600 });
   });
 
   it("falls back on the briefing's map size", () => {

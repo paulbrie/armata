@@ -21,6 +21,8 @@ export interface UnitInfo {
   squadSize: number | null;
   /** squads it carries */
   seats: number | null;
+  /** how far it sees the ground, in metres (the catalog's `sensors.ground_m`; null: not said) */
+  sightM: number | null;
 }
 
 export interface ShopItem {
@@ -86,6 +88,7 @@ export function buildBattleContext(briefing: Briefing): BattleContext {
         maxHp: unit.body?.hull?.hp ?? null,
         squadSize: unit.body?.squad?.slots.length ?? null,
         seats: unit.capabilities?.carriage?.seats ?? null,
+        sightM: unit.sensors?.ground_m ?? null,
       };
       units[key] = info;
       const buyable = unit.cost !== undefined && !unit.planned && faction !== null && unit.roster?.factions.includes(faction);

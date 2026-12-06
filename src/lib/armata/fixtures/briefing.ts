@@ -21,6 +21,7 @@ export const sampleBriefing: z.input<typeof BriefingSchema> = {
         units: {
           rifle_squad: {
             name: "Rifle Squad",
+            sensors: { ground_m: 600 },
             description: "Eight riflemen with a light machine gun and anti-tank rockets.",
             roles: ["infantry"],
             cost: 90,
@@ -29,6 +30,7 @@ export const sampleBriefing: z.input<typeof BriefingSchema> = {
           },
           us_army_scouts_light_patrol: {
             name: "Army Scouts",
+            sensors: { ground_m: 750 },
             roles: ["recon"],
             cost: 80,
             roster: { factions: ["us"], category: "rec" },
@@ -44,6 +46,7 @@ export const sampleBriefing: z.input<typeof BriefingSchema> = {
           },
           us_m1_abrams_sep_v2: {
             name: "M1A2 SEP v2",
+            sensors: { ground_m: 350 },
             roles: ["mbt"],
             cost: 320,
             roster: { factions: ["us"], category: "veh" },

@@ -65,6 +65,9 @@ describe("buildBattleContext", () => {
   it("knows every catalog unit, the enemy's too (to name what it sees)", () => {
     expect(context.units.eastern_rifle_squad).toMatchObject({ name: "Motor Rifle Squad", category: "inf", squadSize: 8 });
     expect(context.units.us_m270_mlrs_m270a2).toMatchObject({ maxHp: 125, squadSize: null });
+    // how far each sees the ground (#418), when the catalog says
+    expect(context.units.us_army_scouts_light_patrol?.sightM).toBe(750);
+    expect(context.units.us_m270_mlrs_m270a2?.sightM).toBeNull();
   });
 
   it("refuses a briefing whose `you` is no player", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { frameIndexAt, trailsOf } from "@/components/lab/battle-replay";
+import { frameIndexAt, lifeClass, sightOf, trailsOf } from "@/components/lab/battle-replay";
 import type { BattleFrame } from "@/lib/armata/sim/frames";
 
 const frame = (timeS: number, units: [string, number, number][]): BattleFrame => ({
@@ -31,5 +31,27 @@ describe("the battle movie's clock", () => {
     const trails = trailsOf(frames, 1, 2);
     expect(trails.get("blue:1")).toEqual([[5, 0], [9, 0]]);
     expect(trails.get("red:1")).toEqual([[50, 0], [40, 0]]);
+  });
+});
+
+describe("each unit's view range and life (#418)", () => {
+  const scene = {
+    kinds: {
+      scouts: { name: "Army Scouts", category: "rec", sightM: 750 },
+      jet: { name: "F-16C", category: "air", sightM: 1 },
+      old: { name: "Kept before #418", category: "veh" },
+    },
+  };
+  it("draws a circle at the kind's ground sight, none for aircraft or a kind that doesn't say", () => {
+    expect(sightOf(scene, { kind: "scouts" })).toBe(750);
+    expect(sightOf(scene, { kind: "jet" })).toBeNull();
+    expect(sightOf(scene, { kind: "old" })).toBeNull();
+    expect(sightOf(scene, { kind: "unknown" })).toBeNull();
+  });
+
+  it("colours life green, amber below 60 %, red below 30 %", () => {
+    expect(lifeClass(100)).toContain("#3a9a4a");
+    expect(lifeClass(59)).toContain("#d9a21b");
+    expect(lifeClass(29)).toContain("#d64545");
   });
 });

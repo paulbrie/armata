@@ -84,6 +84,27 @@ function Mark({ shape, x, y, r, className }: { shape: Shape; x: number; y: numbe
   return <polygon points={`${x},${y - flip * r * 1.3} ${x + r * 1.15},${y + flip * r * 0.8} ${x - r * 1.15},${y + flip * r * 0.8}`} className={className} />;
 }
 
+/** A unit's ground sight in metres, when its kind says (aircraft see the ground at 1 m: no circle for them). */
+export function sightOf(scene: Pick<BattleScene, "kinds">, unit: Pick<FrameUnit, "kind">): number | null {
+  const sight = scene.kinds[unit.kind]?.sightM ?? null;
+  return sight !== null && sight >= 10 ? sight : null;
+}
+
+/** Health's colour: green, then amber below 60 %, red below 30 % (the number is in the tooltip). */
+export const lifeClass = (health: number) =>
+  health >= 60 ? "fill-[#3a9a4a] dark:fill-[#4fb35f]" : health >= 30 ? "fill-[#d9a21b] dark:fill-[#e3b13a]" : "fill-[#d64545] dark:fill-[#e05d5d]";
+
+/** A unit's life bar, centred above it (#418). */
+function LifeBar({ x, y, width, height, health }: { x: number; y: number; width: number; height: number; health: number }) {
+  const left = x - width / 2;
+  return (
+    <g aria-hidden>
+      <rect x={left} y={y - height / 2} width={width} height={height} className="fill-[#1f1e1b]/45 dark:fill-black/60" />
+      <rect x={left} y={y - height / 2} width={(width * Math.max(0, Math.min(100, health))) / 100} height={height} className={lifeClass(health)} />
+    </g>
+  );
+}
+
 export interface BattleReplayProps {
   scene: BattleScene;
   frames: BattleFrame[];
@@ -97,6 +118,8 @@ export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayPr
   const [timeS, setTimeS] = useState(0);
   // each unit's type beside its symbol (#416); off when the map gets crowded
   const [names, setNames] = useState(true);
+  // how far each unit sees the ground, as a circle (#418)
+  const [ranges, setRanges] = useState(true);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(10);
   const lastS = frames.at(-1)?.timeS ?? 0;
@@ -164,101 +187,131 @@ export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayPr
         </span>
       </figcaption>
 
-      <div className="overflow-hidden rounded-lg border bg-[#ecebe4] dark:bg-[#22221f]">
-        <svg
-          viewBox={`0 0 ${width} ${height}`}
-          className="mx-auto block h-auto max-h-[70vh] w-full"
-          role="img"
-          aria-label={
-            frame
-              ? `The battle at ${clock(frame.timeS)}: ${capitalize(us)} ${counts(us)} units, ${capitalize(them)} ${counts(them)} units; score ${frame.scores[us] ?? 0} to ${frame.scores[them] ?? 0}`
-              : "The battle's map"
-          }
-        >
-          <g aria-hidden>
-            {scene.forests.map((ring, i) => (
-              <polygon key={`f${i}`} points={ring.map((p) => p.join(",")).join(" ")} className="fill-[#5e8c4a]/25 dark:fill-[#5e8c4a]/20" />
-            ))}
-            {scene.roads.map((road, i) => (
-              <polyline
-                key={`r${i}`}
-                points={road.points.map((p) => p.join(",")).join(" ")}
-                fill="none"
-                strokeWidth={Math.max(road.width, 4)}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="stroke-[#c9c7bd] dark:stroke-[#3d3c38]"
-              />
-            ))}
-            {scene.buildings.map((p, i) => (
-              <rect key={`b${i}`} x={p[0] - 5} y={p[1] - 5} width="10" height="10" className="fill-[#a8a69c] dark:fill-[#56544e]" />
-            ))}
-          </g>
-          {scene.objectives.map((objective) => {
-            const holder = frame?.holders[objective.id] ?? null;
-            return (
-              <g key={objective.id}>
-                <title>{`Objective ${objective.kind ?? objective.id}: ${holder ? `held by ${holder}` : "nobody holds it"}`}</title>
-                <circle
-                  cx={objective.center[0]}
-                  cy={objective.center[1]}
-                  r={Math.max(objective.radius, r * 2.5)}
-                  strokeWidth="1.5"
-                  vectorEffect="non-scaling-stroke"
-                  strokeDasharray={holder ? undefined : "4 3"}
-                  className={`${sideClass(holder).tint} ${sideClass(holder).stroke}`}
-                />
-              </g>
-            );
-          })}
-          {scene.entries.map((entry) => (
-            <g key={entry.side} aria-hidden>
-              <rect x={entry.center[0] - r * 2} y={entry.center[1] - r * 0.6} width={r * 4} height={r * 1.2} className={sideClass(entry.side).fill} opacity="0.5" />
-            </g>
-          ))}
-          <g aria-hidden>
-            {[...trails.entries()].map(([key, points]) =>
-              points.length > 1 ? (
+      <div className="grid gap-3 lg:grid-cols-[16rem_minmax(0,1fr)]">
+        <div className="order-1 overflow-hidden rounded-lg border bg-[#ecebe4] lg:order-2 dark:bg-[#22221f]">
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            className="mx-auto block h-auto max-h-[70vh] w-full"
+            role="img"
+            aria-label={
+              frame
+                ? `The battle at ${clock(frame.timeS)}: ${capitalize(us)} ${counts(us)} units, ${capitalize(them)} ${counts(them)} units; score ${frame.scores[us] ?? 0} to ${frame.scores[them] ?? 0}`
+                : "The battle's map"
+            }
+          >
+            <g aria-hidden>
+              {scene.forests.map((ring, i) => (
+                <polygon key={`f${i}`} points={ring.map((p) => p.join(",")).join(" ")} className="fill-[#5e8c4a]/25 dark:fill-[#5e8c4a]/20" />
+              ))}
+              {scene.roads.map((road, i) => (
                 <polyline
-                  key={key}
-                  points={points.map((p) => p.join(",")).join(" ")}
+                  key={`r${i}`}
+                  points={road.points.map((p) => p.join(",")).join(" ")}
                   fill="none"
-                  strokeWidth="2"
-                  vectorEffect="non-scaling-stroke"
+                  strokeWidth={Math.max(road.width, 4)}
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  opacity="0.45"
-                  className={sideClass(key.split(":")[0]).stroke}
+                  className="stroke-[#c9c7bd] dark:stroke-[#3d3c38]"
                 />
-              ) : null,
-            )}
-          </g>
-          {frame?.units.map((unit) => (
-            <g key={`${unit.side}:${unit.id}`} opacity={0.45 + 0.55 * (unit.health / 100)}>
-              <title>{`${capitalize(unit.side)} · ${kindName(unit)} #${unit.id} · ${unit.health}%`}</title>
-              <Mark
-                shape={shapeOf(scene.kinds[unit.kind]?.category)}
-                x={unit.x}
-                y={unit.y}
-                r={r}
-                className={`${sideClass(unit.side).fill} stroke-[#ecebe4] dark:stroke-[#22221f]`}
-              />
-              {names && (
-                <text
-                  x={unit.x + r * 1.4}
-                  y={unit.y + r * 0.7}
-                  fontSize={r * 2}
-                  aria-hidden
-                  className={`${sideClass(unit.side).fill} stroke-[#ecebe4] dark:stroke-[#22221f]`}
-                  strokeWidth={r * 0.5}
-                  paintOrder="stroke"
-                >
-                  {kindName(unit)}
-                </text>
+              ))}
+              {scene.buildings.map((p, i) => (
+                <rect key={`b${i}`} x={p[0] - 5} y={p[1] - 5} width="10" height="10" className="fill-[#a8a69c] dark:fill-[#56544e]" />
+              ))}
+            </g>
+            {scene.objectives.map((objective) => {
+              const holder = frame?.holders[objective.id] ?? null;
+              return (
+                <g key={objective.id}>
+                  <title>{`Objective ${objective.kind ?? objective.id}: ${holder ? `held by ${holder}` : "nobody holds it"}`}</title>
+                  <circle
+                    cx={objective.center[0]}
+                    cy={objective.center[1]}
+                    r={Math.max(objective.radius, r * 2.5)}
+                    strokeWidth="1.5"
+                    vectorEffect="non-scaling-stroke"
+                    strokeDasharray={holder ? undefined : "4 3"}
+                    className={`${sideClass(holder).tint} ${sideClass(holder).stroke}`}
+                  />
+                </g>
+              );
+            })}
+            {scene.entries.map((entry) => (
+              <g key={entry.side} aria-hidden>
+                <rect x={entry.center[0] - r * 2} y={entry.center[1] - r * 0.6} width={r * 4} height={r * 1.2} className={sideClass(entry.side).fill} opacity="0.5" />
+              </g>
+            ))}
+            <g aria-hidden>
+              {[...trails.entries()].map(([key, points]) =>
+                points.length > 1 ? (
+                  <polyline
+                    key={key}
+                    points={points.map((p) => p.join(",")).join(" ")}
+                    fill="none"
+                    strokeWidth="2"
+                    vectorEffect="non-scaling-stroke"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    opacity="0.45"
+                    className={sideClass(key.split(":")[0]).stroke}
+                  />
+                ) : null,
               )}
             </g>
-          ))}
-        </svg>
+            {ranges && (
+              <g aria-hidden>
+                {frame?.units.map((unit) => {
+                  const sight = sightOf(scene, unit);
+                  return sight ? (
+                    <circle
+                      key={`${unit.side}:${unit.id}`}
+                      cx={unit.x}
+                      cy={unit.y}
+                      r={sight}
+                      fill="none"
+                      strokeWidth="1"
+                      strokeDasharray="3 4"
+                      vectorEffect="non-scaling-stroke"
+                      opacity="0.35"
+                      className={sideClass(unit.side).stroke}
+                    />
+                  ) : null;
+                })}
+              </g>
+            )}
+            {frame?.units.map((unit) => (
+              <g key={`${unit.side}:${unit.id}`}>
+                <title>{`${capitalize(unit.side)} · ${kindName(unit)} #${unit.id} · ${unit.health}%${sightOf(scene, unit) ? ` · sees ${sightOf(scene, unit)} m` : ""}`}</title>
+                <Mark
+                  shape={shapeOf(scene.kinds[unit.kind]?.category)}
+                  x={unit.x}
+                  y={unit.y}
+                  r={r}
+                  className={`${sideClass(unit.side).fill} stroke-[#ecebe4] dark:stroke-[#22221f]`}
+                />
+                <LifeBar x={unit.x} y={unit.y - r * 2} width={r * 2.6} height={r * 0.5} health={unit.health} />
+                {names && (
+                  <text
+                    x={unit.x + r * 1.4}
+                    y={unit.y + r * 0.7}
+                    fontSize={r * 2}
+                    aria-hidden
+                    className={`${sideClass(unit.side).fill} stroke-[#ecebe4] dark:stroke-[#22221f]`}
+                    strokeWidth={r * 0.5}
+                    paintOrder="stroke"
+                  >
+                    {kindName(unit)}
+                  </text>
+                )}
+              </g>
+            ))}
+          </svg>
+        </div>
+        <KillList
+          className="order-2 lg:order-1"
+          kills={kills}
+          upTo={atEnd && !live ? Infinity : (frame?.timeS ?? 0)}
+          name={(kind) => scene.kinds[kind]?.name ?? kind.replaceAll("_", " ")}
+        />
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -307,6 +360,10 @@ export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayPr
           <input type="checkbox" checked={names} onChange={(event) => setNames(event.target.checked)} className="accent-[#2a78d6]" />
           Names
         </label>
+        <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <input type="checkbox" checked={ranges} onChange={(event) => setRanges(event.target.checked)} className="accent-[#2a78d6]" />
+          View range
+        </label>
       </div>
       <p className="text-sm text-muted-foreground">
         {frame ? (
@@ -321,15 +378,16 @@ export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayPr
           "Waiting for the first frame…"
         )}
       </p>
-      <KillList kills={kills} upTo={atEnd && !live ? Infinity : (frame?.timeS ?? 0)} name={(kind) => scene.kinds[kind]?.name ?? kind.replaceAll("_", " ")} />
     </figure>
   );
 }
 
-/** Who destroyed whom, up to the playhead, newest first (the game's report; a kill nobody is credited with says so). */
-function KillList({ kills, upTo, name }: { kills: BattleKill[]; upTo: number; name: (kind: string) => string }) {
+/**
+ * Who destroyed whom, up to the playhead, newest first (the game's report; a kill nobody is credited with says so).
+ * Always shown, so the layout doesn't jump when the first kill comes: left of the map on wide screens (#418).
+ */
+function KillList({ kills, upTo, name, className }: { kills: BattleKill[]; upTo: number; name: (kind: string) => string; className?: string }) {
   const shown = kills.filter((kill) => kill.timeS <= upTo);
-  if (kills.length === 0) return null;
   const bySide = (side: string) => shown.filter((kill) => kill.killer?.side === side).length;
   const sides = [...new Set(kills.flatMap((kill) => [kill.victim.side, kill.killer?.side ?? kill.victim.side]))];
   const unit = (who: { side: string; id: number | null; kind: string }) => (
@@ -339,14 +397,17 @@ function KillList({ kills, upTo, name }: { kills: BattleKill[]; upTo: number; na
     </span>
   );
   return (
-    <section aria-label="Kills" className="flex flex-col gap-1.5">
+    <section aria-label="Kills" className={`flex min-w-0 flex-col gap-1.5 ${className ?? ""}`}>
       <h3 className="text-sm font-medium">
-        Kills <span className="font-normal text-muted-foreground">· {sides.map((side) => `${capitalize(side)} ${bySide(side)}`).join(" · ")}</span>
+        Kills
+        {sides.length > 0 && (
+          <span className="font-normal text-muted-foreground"> · {sides.map((side) => `${capitalize(side)} ${bySide(side)}`).join(" · ")}</span>
+        )}
       </h3>
       {shown.length === 0 ? (
         <p className="text-xs text-muted-foreground">None yet at this point of the battle.</p>
       ) : (
-        <ol className="flex max-h-56 flex-col gap-0.5 overflow-y-auto rounded-md border p-2 text-xs">
+        <ol className="flex max-h-56 flex-col gap-0.5 overflow-y-auto rounded-md border p-2 text-xs lg:max-h-[70vh]">
           {shown
             .slice()
             .reverse()

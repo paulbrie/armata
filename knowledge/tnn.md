@@ -145,6 +145,10 @@ draws both sides from above while it plays (`components/lab/battle-replay.tsx`).
   all sent with the frames). Our `PlainViewSchema` drops it, so `killsOf` reads the raw view; the worker sends
   each kill once (`killKey`) with the frame that first lists it (`frame.kills`), and a last `kills` message for
   any the final report adds. `$watch.kills` gathers them; the replay lists them up to the playhead, newest first.
+- **View range, life, kills on the left** (#418): each unit has a dashed circle at its kind's ground sight (the
+  catalog's `sensors.ground_m`, briefing → `UnitInfo.sightM` → `scene.kinds[kind].sightM`; none for aircraft,
+  which see the ground at 1 m) behind a "View range" switch, and a life bar above its symbol (green, amber below
+  60 %, red below 30 %). The kills list sits left of the map on wide screens, under it on phones.
 - **Cost**: a 240 s game recorded at 1 Hz takes ~8 s in headless Chrome, and a game the built-in AI won at 451 s
   took 13 s. A whole battle is up to ~1,900 frames, held in `$watch`, a plain `Subject` (not proxied).
 - **When armata.game deploys** (22:57 UTC on 2026-12-04; 15:04 UTC on 2026-12-05), the site's engine refuses every

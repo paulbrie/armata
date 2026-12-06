@@ -23,8 +23,8 @@ export interface BattleScene {
   entries: { side: string; center: Point }[];
   /** our side first, then the enemy's */
   sides: [string, string];
-  /** unit kinds → name and category, for the legend and the tooltips */
-  kinds: Record<string, { name: string; category: string | null }>;
+  /** unit kinds → name and category (the legend, the tooltips), and how far they see the ground (metres, #418) */
+  kinds: Record<string, { name: string; category: string | null; sightM?: number | null }>;
 }
 
 export interface FrameUnit {
@@ -143,7 +143,7 @@ export function sceneOf(scenarioJson: string, context: BattleContext): BattleSce
     .map((entry) => ({ side: entry.side, center: point(entry.center) }))
     .filter((entry): entry is { side: string; center: Point } => entry.center !== null);
   const kinds: BattleScene["kinds"] = {};
-  for (const [kind, info] of Object.entries(context.units)) kinds[kind] = { name: info.name, category: info.category };
+  for (const [kind, info] of Object.entries(context.units)) kinds[kind] = { name: info.name, category: info.category, sightM: info.sightM };
   return {
     size: point(map.size) ?? [context.mapSize[0], context.mapSize[1]],
     roads,
