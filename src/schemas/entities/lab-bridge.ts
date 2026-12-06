@@ -65,12 +65,24 @@ export const HoldRuleSchema = z
   .refine((rule) => rule.ratio !== undefined || rule.lead !== undefined, { error: "A ratio, a lead, or both" });
 export type HoldRuleInput = z.output<typeof HoldRuleSchema>;
 
+/**
+ * What-ifs on how the army is placed, for a test or a watch (#416, lib/armata/tnn/policy.ts `PlayOptions`): `spread`,
+ * each unit to a spot of its own at an objective; `guard`, at most so many units at a quiet objective of ours.
+ */
+export const PlayOptionsSchema = z
+  .object({
+    spread: z.boolean().optional(),
+    guard: z.number().int().min(0).max(10).optional(),
+  })
+  .refine((play) => play.spread !== undefined || play.guard !== undefined, { error: "spread, guard, or both" });
+
 /** A test of a network: it plays each map once against the built-in AI, scored as the trainer's exam. */
 export const ExamCommandSchema = z.object({
   type: z.literal("exam"),
   networkId: UuidSchema,
   tweak: OutputTweakSchema.optional(),
   hold: HoldRuleSchema.optional(),
+  play: PlayOptionsSchema.optional(),
   // up to 40: a test on 30+ maps none of the trainings saw (#416)
   maps: z.array(MapSeedSchema).min(1, { error: "At least one map" }).max(40),
   difficulty: AiDifficultySchema.optional(),
@@ -85,6 +97,7 @@ export const WatchCommandSchema = z.object({
   networkId: UuidSchema,
   tweak: OutputTweakSchema.optional(),
   hold: HoldRuleSchema.optional(),
+  play: PlayOptionsSchema.optional(),
   map: MapSeedSchema,
   difficulty: AiDifficultySchema.optional(),
   decideEveryS: seconds("decideEveryS", 5, 120).optional(),

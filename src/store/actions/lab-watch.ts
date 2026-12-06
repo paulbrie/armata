@@ -1,4 +1,5 @@
 import type { HoldRule } from "@/lib/armata/tnn/hold";
+import type { PlayOptions } from "@/lib/armata/tnn/policy";
 import { mapKey } from "@/lib/armata/sim/maps";
 import type { WorkerLike } from "@/lib/armata/lab/pool";
 import type { FromWorker } from "@/lib/armata/lab/protocol";
@@ -36,6 +37,8 @@ export interface WatchRequest {
   version?: number;
   /** a what-if rule on top of the network (tnn/hold.ts) */
   hold?: HoldRule;
+  /** what-ifs on how the army is placed (tnn/policy.ts) */
+  play?: PlayOptions;
   /** seconds of battle between two frames (default 1) */
   frameEveryS?: number;
 }
@@ -83,6 +86,7 @@ export async function watchGame(request: WatchRequest): Promise<void> {
               difficulty: request.difficulty,
               version: request.version,
               hold: request.hold,
+              play: request.play,
             },
             map,
             mapKey: `${mapKey({ map: { seed: request.seed }, difficulty: request.difficulty })}-${map.side}`,

@@ -140,6 +140,71 @@ export function mixPick(target: readonly number[], have: readonly number[], affo
   return best;
 }
 
+/**
+ * What-ifs on how the army is placed (#416), for a test or a watch: trainings play without them. They change the
+ * *how*, not the network: the same outputs, other orders.
+ */
+export interface PlayOptions {
+  /** each unit goes to a spot of its own inside the objective, rather than all onto its centre (a bomb hits a pile) */
+  spread?: boolean;
+  /**
+   * at an objective of ours with no enemy or contact within `THREAT_M` (and nobody taking it), at most this many
+   * units; the rest of its share goes to the objectives that need them (absent: the share stays, as trained)
+   */
+  guard?: number;
+}
+
+/** "spread, guard 1": how a test's what-ifs are named */
+export const playLabel = (play: PlayOptions) =>
+  [play.spread ? "spread" : "", play.guard !== undefined ? `guard ${play.guard}` : ""].filter(Boolean).join(", ");
+
+/** an enemy this close to an objective of ours is a threat to it (for `guard`) */
+export const THREAT_M = 2 * NEAR_M;
+/** an objective's radius when the map doesn't say */
+const DEFAULT_RADIUS_M = 50;
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+
+/**
+ * A unit's own spot at an objective (`spread`): fixed by its id, so it stays put from one decision to the next, and
+ * consecutive ids 137° apart. Between a quarter and four fifths of the way out, so inside where it captures.
+ */
+export function spotOf(unitId: number, center: Point, radius: number): Point {
+  const r = (radius > 0 ? radius : DEFAULT_RADIUS_M) * (0.25 + 0.55 * ((unitId * 0.6180339887) % 1));
+  const angle = unitId * GOLDEN_ANGLE;
+  return [Math.round(center[0] + r * Math.cos(angle)), Math.round(center[1] + r * Math.sin(angle))];
+}
+
+/** An objective is quiet (`guard`) when it's ours, nobody is taking it, and no enemy or contact is within `THREAT_M`. */
+export function quiet(situation: Situation, objective: Situation["objectives"][number]): boolean {
+  if (objective.owner !== "us" || objective.capturing === "them" || objective.contested) return false;
+  const near = (at: readonly number[]) => distance(at, objective.at) <= THREAT_M;
+  return !situation.enemies.some((enemy) => near(enemy.at)) && !situation.contacts.some((contact) => near(contact.at));
+}
+
+/**
+ * The units each objective wants, `guard` applied: a quiet objective keeps at most `guard`, and what it gives up is
+ * shared among the others that aren't quiet, by their shares. If every objective is quiet, nothing moves.
+ */
+export function guarded(want: readonly number[], shares: readonly number[], isQuiet: readonly boolean[], guard: number): number[] {
+  const out = [...want];
+  const needy = shares.map((_, slot) => slot).filter((slot) => !isQuiet[slot]);
+  if (!needy.length) return out;
+  let spare = 0;
+  out.forEach((count, slot) => {
+    if (isQuiet[slot] && count > guard) {
+      spare += count - guard;
+      out[slot] = guard;
+    }
+  });
+  const total = needy.reduce((sum, slot) => sum + shares[slot]!, 0);
+  const extra = apportion(
+    needy.map((slot) => (total > 0 ? shares[slot]! / total : 1 / needy.length)),
+    spare,
+  );
+  needy.forEach((slot, index) => (out[slot]! += extra[index]!));
+  return out;
+}
+
 /** Turns the net's outputs into orders. `memory` is updated (who was sent where); `version`: the network's. */
 export function act(
   context: BattleContext,
@@ -147,6 +212,7 @@ export function act(
   out: readonly number[],
   memory: PolicyMemory,
   version: number = INPUT_VERSION,
+  play: PlayOptions = {},
 ): PolicyResult {
   if (situation.tick < memory.lastTick) memory.assigned.clear(); // another battle
   memory.lastTick = situation.tick;
@@ -229,7 +295,17 @@ export function act(
     const mobile = situation.own.filter((unit) => !unit.inside);
     const alive = new Set(mobile.map((unit) => unit.id));
     for (const id of [...memory.assigned.keys()]) if (!alive.has(id)) memory.assigned.delete(id);
-    const want = apportion(shares, mobile.length);
+    let want = apportion(shares, mobile.length);
+    if (play.guard !== undefined) {
+      const isQuiet = slots.map((objective) => quiet(situation, objective));
+      const before = want;
+      want = guarded(want, shares, isQuiet, play.guard);
+      const freed = before.reduce((sum, count, slot) => sum + Math.max(0, count - want[slot]!), 0);
+      if (freed) notes.push(`${freed} freed from quiet objectives (guard ${play.guard})`);
+    }
+    // where a unit stands at its objective: the centre, or (spread) a spot of its own
+    const radiusOf = (slot: number) => context.objectives.find((objective) => objective.id === slots[slot]!.id)?.radius ?? 0;
+    const goalOf = (unit: OwnSummary, slot: number): Point => (play.spread ? spotOf(unit.id, slots[slot]!.at, radiusOf(slot)) : slots[slot]!.at);
 
     // keep the units already there (nearest first), release the rest
     const kept = new Map<number, number>();
@@ -261,7 +337,7 @@ export function act(
     for (const unit of mobile) {
       const slot = kept.get(unit.id);
       if (slot === undefined || sent[slot]!.includes(unit.id)) continue;
-      if (unit.state === "idle" && !unit.order && distance(unit.at, slots[slot]!.at) > 60) sent[slot]!.push(unit.id);
+      if (unit.state === "idle" && !unit.order && distance(unit.at, goalOf(unit, slot)) > (play.spread ? 25 : 60)) sent[slot]!.push(unit.id);
     }
     memory.assigned = kept;
     sent.forEach((units, slot) => {
@@ -274,8 +350,11 @@ export function act(
           return;
         }
       }
-      orders.push({ kind: attack ? "attack_move" : "move", units, goal: slots[slot]!.at });
-      notes.push(`${units.length} to objective ${slot + 1} (${slots[slot]!.id})${attack ? " by attack-move" : ""}`);
+      if (play.spread) {
+        const byId = new Map(mobile.map((unit) => [unit.id, unit]));
+        for (const id of units) orders.push({ kind: attack ? "attack_move" : "move", units: [id], goal: goalOf(byId.get(id)!, slot) });
+      } else orders.push({ kind: attack ? "attack_move" : "move", units, goal: slots[slot]!.at });
+      notes.push(`${units.length} to objective ${slot + 1} (${slots[slot]!.id})${attack ? " by attack-move" : ""}${play.spread ? ", spread" : ""}`);
     });
   }
 

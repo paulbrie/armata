@@ -12,6 +12,8 @@
 //   (exam and watch) --tweak dear=2,group=1: the network's outputs' biases nudged, a quick what-if
 //   (exam and watch) --hold ratio=1.5,lead=100: the whole army holds one objective of ours once the enemies seen are
 //     1.5 times our units, or we lead by 100 points (either or both)
+//   (exam and watch) --spread: each unit to a spot of its own at an objective, not all onto its centre
+//   (exam and watch) --guard 1: at most 1 unit at an objective of ours with no enemy within 400 m; the rest go elsewhere
 //   npm run bridge -- reload [--now] [--wait]   (the tab leaves its training once the generation is saved, then reloads)
 //   npm run bridge -- cores <n> | leave | say "text for the person"
 //   npm run bridge -- events [--wait 25] [--follow] [--after N]
@@ -132,6 +134,11 @@ const tweak = (value) =>
   typeof value === "string" ? Object.fromEntries(value.split(",").filter(Boolean).map((pair) => [pair.split("=")[0], Number(pair.split("=")[1])])) : undefined;
 /** --hold ratio=1.5,lead=100: the hold rule (same form) */
 const hold = tweak;
+/** --spread and --guard n: how the army is placed (absent both: as trained) */
+const play = (options) => {
+  const out = { ...(options.spread ? { spread: true } : {}), ...(options.guard !== undefined ? { guard: Number(options.guard) } : {}) };
+  return Object.keys(out).length ? out : undefined;
+};
 
 switch (verb) {
   case "claim": {
@@ -201,6 +208,7 @@ switch (verb) {
       maps: String(rest[1] ?? "").split(",").filter(Boolean),
       tweak: tweak(options.tweak),
       hold: hold(options.hold),
+      play: play(options),
       difficulty: options.difficulty,
       maxS: number(options.maxS),
       decideEveryS: number(options.decideEveryS),
@@ -216,6 +224,7 @@ switch (verb) {
       map: rest[1],
       tweak: tweak(options.tweak),
       hold: hold(options.hold),
+      play: play(options),
       difficulty: options.difficulty,
       maxS: number(options.maxS),
       decideEveryS: number(options.decideEveryS),

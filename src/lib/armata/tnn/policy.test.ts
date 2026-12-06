@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { sampleContext, sampleView } from "@/lib/armata/fixtures";
 import { buildSituation, type Situation } from "@/lib/armata/situation";
 import { features, INPUTS, OBJECTIVE_SLOTS, objectiveSlots } from "@/lib/armata/tnn/features";
-import { act, apportion, CATEGORIES, emptyPolicyMemory, groupSize, mixPick, OUTPUTS, softmax } from "@/lib/armata/tnn/policy";
+import { act, apportion, CATEGORIES, emptyPolicyMemory, groupSize, guarded, mixPick, OUTPUTS, playLabel, quiet, softmax, spotOf, THREAT_M } from "@/lib/armata/tnn/policy";
+import { distance } from "@/lib/armata/situation";
 import { shapeOf, TnnCommander, TNN_REPLY, checkNetwork, NetworkMismatchError, widenState, widenWeights } from "@/lib/armata/tnn/commander";
 import { startState } from "@/lib/armata/tnn/es";
 import { INPUT_VERSION } from "@/lib/armata/tnn/features";
@@ -242,5 +243,57 @@ describe("version 3's focus and group", () => {
     slot.owner = "us";
     const holding = act(context, situation, [...outputs({ go: [10, 0, -10] }), 0, 1], emptyPolicyMemory(), 3);
     expect(holding.orders.find((order) => order.kind === "attack_move")).toMatchObject({ goal: [888, 900] });
+  });
+});
+
+describe("a test's what-ifs on how the army is placed", () => {
+  it("spread: each unit to a spot of its own inside the objective, the same one every time", () => {
+    const spots = Array.from({ length: 12 }, (_, id) => spotOf(id + 1, [1000, 1000], 100));
+    expect(spots.every((spot) => distance(spot, [1000, 1000]) >= 24 && distance(spot, [1000, 1000]) <= 81)).toBe(true);
+    for (let a = 0; a < spots.length; a++) for (let b = a + 1; b < spots.length; b++) expect(distance(spots[a]!, spots[b]!)).toBeGreaterThan(5);
+    expect(spotOf(7, [1000, 1000], 100)).toEqual(spots[6]);
+    // a map without radii: 50 m
+    expect(distance(spotOf(3, [0, 0], 0), [0, 0])).toBeLessThanOrEqual(41);
+
+    const situation = active();
+    const memory = emptyPolicyMemory();
+    const { orders, notes } = act(context, situation, outputs({ go: [10, 0, -10] }), memory, 4, { spread: true });
+    const moves = orders.filter((order) => order.kind === "attack_move");
+    expect(moves).toHaveLength(situation.own.length);
+    expect(moves.every((order) => order.kind === "attack_move" && order.units.length === 1)).toBe(true);
+    expect(new Set(moves.map((order) => order.kind === "attack_move" && order.goal.join())).size).toBe(situation.own.length);
+    expect(notes.join(" ")).toMatch(/spread/);
+    // standing idle on its spot, a unit isn't sent again
+    for (const order of moves) if (order.kind === "attack_move") situation.own.find((unit) => unit.id === order.units[0])!.at = order.goal;
+    for (const unit of situation.own) unit.state = "idle";
+    expect(act(context, situation, outputs({ go: [10, 0, -10] }), memory, 4, { spread: true }).orders.filter((order) => order.kind === "attack_move")).toEqual([]);
+  });
+
+  it("guard: a quiet objective of ours keeps so many, the rest go where they are needed", () => {
+    expect(guarded([6, 3, 1], [0.6, 0.3, 0.1], [true, false, false], 1)).toEqual([1, 7, 2]);
+    expect(guarded([6, 3, 1], [0.6, 0.3, 0.1], [true, true, true], 1)).toEqual([6, 3, 1]);
+    expect(guarded([2, 3, 1], [0.6, 0.3, 0.1], [true, false, false], 2)).toEqual([2, 3, 1]);
+
+    const situation = active();
+    const [first, second] = objectiveSlots(situation);
+    first!.owner = "us";
+    first!.capturing = null;
+    first!.contested = false;
+    situation.enemies = [];
+    situation.contacts = [];
+    expect(quiet(situation, first!)).toBe(true);
+    expect(quiet(situation, second!)).toBe(false);
+    situation.contacts = [{ id: 70, at: [first!.at[0] + THREAT_M - 10, first!.at[1]], radius: 60 } as (typeof situation.contacts)[number]];
+    expect(quiet(situation, first!)).toBe(false);
+    situation.contacts = [];
+
+    // everyone is wanted at the first objective, which is ours and quiet: one stays, the rest go to the second
+    const { orders, notes } = act(context, situation, outputs({ go: [10, 0, -10] }), emptyPolicyMemory(), 4, { guard: 1 });
+    const goals = orders.filter((order) => order.kind === "attack_move");
+    const to = (point: readonly number[]) => goals.find((order) => order.kind === "attack_move" && order.goal.join() === point.join());
+    expect(to(first!.at)!.kind === "attack_move" && to(first!.at)!.units.length).toBe(1);
+    expect(to(second!.at)!.kind === "attack_move" && to(second!.at)!.units.length).toBe(situation.own.length - 1);
+    expect(notes.join(" ")).toMatch(/freed from quiet objectives \(guard 1\)/);
+    expect(playLabel({ spread: true, guard: 1 })).toBe("spread, guard 1");
   });
 });

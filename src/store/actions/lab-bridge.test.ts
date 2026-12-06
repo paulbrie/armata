@@ -285,12 +285,20 @@ describe("lab-bridge actions (this tab, worked in by an agent)", () => {
     expect(server.answers[1]).toMatchObject({ ok: true, data: { network: "Scout gen 3 (hold +100)" } });
     expect(sentJobs.at(-1)!.hold).toEqual({ lead: 100 });
 
+    // the placing what-ifs, alone or with a hold rule
+    server.deliver("Claude", [{ command: { type: "exam", networkId: N, maps: ["101"], hold: { lead: 100 }, play: { spread: true, guard: 1 } }, notice: null }]);
+    await vi.waitFor(() => expect(server.answers).toHaveLength(3));
+    expect(server.answers[2]).toMatchObject({ ok: true, data: { network: "Scout gen 3 (hold +100, spread, guard 1)" } });
+    await vi.waitFor(() => expect(sentJobs.at(-1)!.play).toEqual({ spread: true, guard: 1 }));
+    await vi.waitFor(() => expect(server.events.filter((event) => event.kind === "exam")).toHaveLength(2));
+
     // without one, nothing changes
     sentJobs.length = 0;
     server.deliver("Claude", [{ command: { type: "exam", networkId: N, maps: ["101"] }, notice: null }]);
-    await vi.waitFor(() => expect(server.answers).toHaveLength(3));
+    await vi.waitFor(() => expect(server.answers).toHaveLength(4));
     await vi.waitFor(() => expect(sentJobs).toHaveLength(1));
     expect(sentJobs[0]!.hold).toBeUndefined();
+    expect(sentJobs[0]!.play).toBeUndefined();
   });
 
   it("reloads the page when asked (at once when idle), tells the agent first, and starts nothing new meanwhile", async () => {

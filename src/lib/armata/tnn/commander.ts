@@ -2,7 +2,7 @@ import type { CommanderDecision } from "@/schemas/armata/orders";
 import type { Commander, DecisionInput } from "@/lib/armata/commanders/types";
 import { features, INPUT_VERSION, INPUTS, NETWORK_VERSIONS } from "@/lib/armata/tnn/features";
 import { forward, outputBiasIndex, weightCount, type NetShape } from "@/lib/armata/tnn/net";
-import { act, emptyPolicyMemory, OUTPUTS, outputsFor, type PolicyMemory } from "@/lib/armata/tnn/policy";
+import { act, emptyPolicyMemory, OUTPUTS, outputsFor, type PlayOptions, type PolicyMemory } from "@/lib/armata/tnn/policy";
 import type { EsState } from "@/lib/armata/tnn/es";
 
 /** A trained network as the commander plays it: its weights and the shape they fit. */
@@ -107,7 +107,11 @@ export class TnnCommander implements Commander {
   private readonly shape: NetShape;
   private readonly memory: PolicyMemory = emptyPolicyMemory();
 
-  constructor(private readonly network: TnnNetwork) {
+  /** `play`: a test's what-ifs on how the army is placed (policy.ts); trainings and agents have none */
+  constructor(
+    private readonly network: TnnNetwork,
+    private readonly play: PlayOptions = {},
+  ) {
     this.shape = checkNetwork(network);
     this.model = network.name;
   }
@@ -115,7 +119,7 @@ export class TnnCommander implements Commander {
   async decide({ context, situation, instructions }: DecisionInput): Promise<CommanderDecision> {
     const x = features(context, situation);
     const out = forward(this.shape, this.network.weights, x);
-    const { orders, shares, notes } = act(context, situation, out, this.memory, this.network.inputVersion);
+    const { orders, shares, notes } = act(context, situation, out, this.memory, this.network.inputVersion, this.play);
     const outputs = OUTPUTS.slice(0, out.length)
       .map((info, index) => `${info.name} ${fixed(out[index]!)}`)
       .join(", ");

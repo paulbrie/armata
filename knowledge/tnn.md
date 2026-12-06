@@ -225,6 +225,15 @@ tests it asks for: modelled on carsim's agent bridge, cut to the lab.
   130 lost); +100 11 (121 won on points at 2391 s; 112 and 119 lost); ×1.5/+150 9. Still lost while ahead with
   the whole army on one objective (+100: 111 254–140, 118 224–96, 124 400–154): red takes that one too. Being
   outnumbered 3:1 is the problem, not where the army stands: buying and trading come first.
+- **Placing what-ifs** (#416, `tnn/policy.ts` `PlayOptions`): `exam` and `watch` take `play {spread?, guard?}` (CLI
+  `--spread`, `--guard 1`; put them after the maps). `spread`: each unit goes to a spot of its own inside the
+  objective (`spotOf`, fixed by its id, 25–80% of the radius) rather than onto its centre, so a Grad salvo or a
+  bomb (blast radii up to 30–80 m) doesn't hit a pile. `guard n`: at an objective of ours that is quiet (nobody
+  taking it, no enemy or contact within 400 m), at most n units; the rest of its share goes to the objectives that
+  aren't quiet, by their shares (all quiet: nothing moves). Why: the person saw units pile up on a captured objective
+  with no enemy about. The network already sees each objective's holder, ours near and theirs near; its outputs
+  (a share per objective) can't say "leave a guard". Not a fitness penalty: the exam's wins say whether it pays.
+  Trainings and agents never have them; if one pays, it can become how every network plays.
 - **After armata.game updates** its engine, the maps the server made with the last build are refused ("a different
   simulation build"): `npm run armata:fetch -- --sim` (the maps' cache moves to the new build's folder by itself),
   `npm run lab:build` if the decoder changed too. A failed training, test or watch makes the tab forget its maps and

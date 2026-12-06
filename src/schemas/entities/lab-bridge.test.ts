@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BridgeCommandSchema, HoldRuleSchema } from "@/schemas/entities/lab-bridge";
+import { BridgeCommandSchema, HoldRuleSchema, PlayOptionsSchema } from "@/schemas/entities/lab-bridge";
 
 const N = "7d1f8a3e-2b4c-4d5e-8f60-123456789abc";
 
@@ -12,5 +12,17 @@ describe("the hold rule's schema", () => {
     expect(HoldRuleSchema.safeParse({ ratio: 0 }).success).toBe(false);
     expect(BridgeCommandSchema.parse({ type: "exam", networkId: N, maps: ["101"], hold: { lead: 100 } })).toMatchObject({ hold: { lead: 100 } });
     expect(BridgeCommandSchema.parse({ type: "watch", networkId: N, map: "121", hold: { ratio: 1.5 } })).toMatchObject({ hold: { ratio: 1.5 } });
+  });
+});
+
+describe("the placing what-ifs' schema", () => {
+  it("takes spread, a guard or both, on a test or a watch", () => {
+    expect(PlayOptionsSchema.parse({ spread: true })).toEqual({ spread: true });
+    expect(PlayOptionsSchema.parse({ guard: 0 })).toEqual({ guard: 0 });
+    expect(PlayOptionsSchema.safeParse({}).success).toBe(false);
+    expect(PlayOptionsSchema.safeParse({ guard: 1.5 }).success).toBe(false);
+    expect(PlayOptionsSchema.safeParse({ guard: 11 }).success).toBe(false);
+    expect(BridgeCommandSchema.parse({ type: "exam", networkId: N, maps: ["101"], play: { guard: 1 } })).toMatchObject({ play: { guard: 1 } });
+    expect(BridgeCommandSchema.parse({ type: "watch", networkId: N, map: "121", play: { spread: true } })).toMatchObject({ play: { spread: true } });
   });
 });

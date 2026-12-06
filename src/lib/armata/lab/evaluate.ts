@@ -1,4 +1,5 @@
 import type { HoldRule } from "@/lib/armata/tnn/hold";
+import type { PlayOptions } from "@/lib/armata/tnn/policy";
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import { fitnessOf } from "@/lib/armata/tnn/evaluate";
@@ -70,6 +71,8 @@ export interface BrowserEvaluatorOptions {
   version?: number;
   /** a test's what-if (tnn/hold.ts; trainings have none) */
   hold?: HoldRule;
+  /** a test's what-ifs on how the army is placed (tnn/policy.ts; trainings have none) */
+  play?: PlayOptions;
   signal?: AbortSignal;
   onGame?: (game: Game, result: EpisodeResult, score: GameScore) => void;
 }
@@ -90,6 +93,7 @@ export function browserEvaluator(options: BrowserEvaluatorOptions): Evaluate {
           difficulty: options.difficulty,
           version: options.version,
           hold: options.hold,
+          play: options.play,
         },
         `${map.key}-${map.side}`,
         map,

@@ -15,7 +15,7 @@ import type { FromWorker, GameJob, ToWorker } from "@/lib/armata/lab/protocol";
 
 /** The job's network as our commander, with its what-if rule on top if it has one. */
 function commanderOf(job: GameJob, name: string) {
-  const network = new TnnCommander({ name, hidden: job.hidden, weights: job.weights, inputVersion: job.version ?? INPUT_VERSION });
+  const network = new TnnCommander({ name, hidden: job.hidden, weights: job.weights, inputVersion: job.version ?? INPUT_VERSION }, job.play);
   return job.hold ? withHold(network, job.hold) : network;
 }
 

@@ -1,4 +1,5 @@
 import type { HoldRule } from "@/lib/armata/tnn/hold";
+import type { PlayOptions } from "@/lib/armata/tnn/policy";
 import { $lab } from "@/store/subjects";
 import {
   handleCoresToUse,
@@ -386,6 +387,8 @@ export interface ExamRequest {
   version?: number;
   /** a what-if rule on top of the network (tnn/hold.ts) */
   hold?: HoldRule;
+  /** what-ifs on how the army is placed (tnn/policy.ts) */
+  play?: PlayOptions;
   /** the maps it plays, once each */
   maps: string[];
   difficulty?: string;
@@ -428,6 +431,7 @@ export async function examHere(request: ExamRequest): Promise<{ exam: Exam; game
       difficulty: request.difficulty,
       version: request.version,
       hold: request.hold,
+      play: request.play,
       signal: here.controller.signal,
       onGame: (game, result) => {
         const played: ExamGame = {

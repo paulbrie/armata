@@ -23,6 +23,7 @@ import type { PublicNetwork } from "@/schemas/entities/tnn";
 import type { DeliveredCommand, ExamCommand, OutputTweak, PageCommand, WatchCommand } from "@/schemas/entities/lab-bridge";
 import { tweakWeights } from "@/lib/armata/tnn/commander";
 import { holdLabel, type HoldRule } from "@/lib/armata/tnn/hold";
+import { playLabel, type PlayOptions } from "@/lib/armata/tnn/policy";
 
 /**
  * This /lab tab's side of the bridge (#415, knowledge/tnn.md "The bridge"): it makes a pairing and shows its code,
@@ -390,9 +391,11 @@ async function playableNetwork(networkId: string, tweak?: OutputTweak): Promise<
   }
 }
 
-/** A network played with a what-if rule on top is named so: "H.16 (hold ×1.5)". */
-const withRuleName = (network: PublicNetwork, hold?: HoldRule): PublicNetwork =>
-  hold ? { ...network, name: `${network.name} (${holdLabel(hold)})` } : network;
+/** A network played with what-ifs on top is named so: "H.16 (hold ×1.5)", "H.16 (spread, guard 1)". */
+function withRuleName(network: PublicNetwork, hold?: HoldRule, play?: PlayOptions): PublicNetwork {
+  const label = [hold ? holdLabel(hold) : "", play ? playLabel(play) : ""].filter(Boolean).join(", ");
+  return label ? { ...network, name: `${network.name} (${label})` } : network;
+}
 
 /**
  * Answers at once, then: leaves the training (once its generation is saved, or at once), cuts a test, and reloads
@@ -429,7 +432,7 @@ let watching: { network: string; map: string } | null = null;
 /** Starts the game and answers at once; its numbers go to the agent as a `watch` event (the person can watch it on /lab/watch). */
 async function startWatch(id: string, watchId: number, command: WatchCommand) {
   if (watching) throw new Error(`A game is being watched already (${watching.network} on map ${watching.map})`);
-  const network = withRuleName(await playableNetwork(command.networkId, command.tweak), command.hold);
+  const network = withRuleName(await playableNetwork(command.networkId, command.tweak), command.hold, command.play);
   const settings = {
     difficulty: command.difficulty ?? NEW_TRAINING_DIFFICULTY,
     decideEveryS: command.decideEveryS ?? 20,
@@ -445,6 +448,7 @@ async function startWatch(id: string, watchId: number, command: WatchCommand) {
     hidden: network.hidden,
     version: network.inputVersion,
     hold: command.hold,
+    play: command.play,
     frameEveryS: 2,
     ...settings,
   }).then(async () => {
@@ -471,7 +475,7 @@ async function startExam(id: string, examId: number, command: ExamCommand) {
   const busy = labBusy();
   if (busy.training) throw new Error("This tab is playing a training: leave it first (or wait for it to end)");
   if (busy.exam) throw new Error("A test is under way in this tab already");
-  const network = withRuleName(await playableNetwork(command.networkId, command.tweak), command.hold);
+  const network = withRuleName(await playableNetwork(command.networkId, command.tweak), command.hold, command.play);
   const settings = {
     difficulty: command.difficulty ?? NEW_TRAINING_DIFFICULTY,
     decideEveryS: command.decideEveryS ?? 20,
@@ -484,6 +488,7 @@ async function startExam(id: string, examId: number, command: ExamCommand) {
     hidden: network.hidden,
     version: network.inputVersion,
     hold: command.hold,
+    play: command.play,
     maps: command.maps,
     ...settings,
     onGame: () => handleBridgeExamGame(),
