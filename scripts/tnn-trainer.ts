@@ -75,6 +75,7 @@ async function main(): Promise<void> {
           decideEveryS: config.decideEveryS,
           maxS: config.maxS,
           difficulty: config.difficulty,
+          version: config.version,
           signal,
           onGame: (game, result) =>
             onGame({

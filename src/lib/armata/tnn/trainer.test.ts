@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import pino from "pino";
 import { runTraining, type TrainingStore } from "@/lib/armata/tnn/trainer";
 import { fitnessOf, inParallel, simEvaluator } from "@/lib/armata/tnn/evaluate";
@@ -7,7 +7,8 @@ import { TrainingConfigSchema, type TrainingProgress, type TrainingStatus } from
 import { sampleContext } from "@/lib/armata/fixtures";
 import type { SimBackend } from "@/lib/armata/sim/types";
 import { rawSampleViews } from "@/lib/armata/fixtures";
-import { shapeOf } from "@/lib/armata/tnn/commander";
+import { shapeOf, TnnCommander } from "@/lib/armata/tnn/commander";
+import { INPUT_VERSION } from "@/lib/armata/tnn/features";
 import { weightCount } from "@/lib/armata/tnn/net";
 
 const N = weightCount(shapeOf(2));
@@ -175,5 +176,34 @@ describe("the games", () => {
     expect(scores.every((score) => score.lost)).toBe(true);
     expect(new Set(slots)).toEqual(new Set([0, 1]));
     expect(prepared).toContainEqual({ map: { seed: "2" }, difficulty: "medium" });
+  });
+
+  it("play the network as the training's version when it has one (#416)", async () => {
+    const versions: number[] = [];
+    const spy = vi.spyOn(TnnCommander.prototype, "decide").mockImplementation(async function (this: TnnCommander) {
+      versions.push((this as unknown as { network: { inputVersion: number } }).network.inputVersion);
+      return { plan: "", rationale: "", reply: "", orders: [] };
+    });
+    const context = { ...sampleContext(), tickHz: 30 };
+    const backend: SimBackend = {
+      prepare: async () => ({ key: "m", context, player: "blue-1", side: "blue" }),
+      open: async () => {
+        // the clock runs on with each step (the episode ends at maxS)
+        let tick = 0;
+        const view = () => {
+          const observation = structuredClone(rawSampleViews[1]) as { tick: number; skirmish: { phase: string } };
+          observation.tick = tick;
+          observation.skirmish.phase = "active";
+          return { tick, digest: "d", finished: false, acks: [], observation };
+        };
+        return { look: async () => view(), step: async (_orders, ticks) => ((tick += ticks), view()) };
+      },
+    };
+    const game = { weights: new Array(N).fill(0), seed: "1" };
+    await simEvaluator({ backend, hidden: 2, parallel: 1, decideEveryS: 10, maxS: 20, version: 3 })([game]);
+    await simEvaluator({ backend, hidden: 2, parallel: 1, decideEveryS: 10, maxS: 20 })([game]);
+    spy.mockRestore();
+    expect(new Set(versions.slice(0, 2))).toEqual(new Set([3]));
+    expect(versions.at(-1)).toBe(INPUT_VERSION);
   });
 });

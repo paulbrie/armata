@@ -84,6 +84,12 @@ export const TrainingConfigSchema = z.object({
   examMaps: z.array(MapSeedSchema).min(1, { error: "At least one map" }).max(32).default(["101", "102"]),
   /** the training's dice */
   seed: whole("a number", 0, 2_147_483_647).default(1),
+  /**
+   * how its networks read their outputs (tnn/features.ts `INPUT_VERSION`; absent: the current one). A training from an
+   * older network keeps that network's reading this way, so it trains (and keeps) what was tested: version 4 reads
+   * `dear` otherwise than 3. Only a version with the current outputs (tnnService checks it).
+   */
+  version: whole("a version", 1, 99).optional(),
 });
 export type TrainingConfig = z.output<typeof TrainingConfigSchema>;
 export type TrainingConfigInput = z.input<typeof TrainingConfigSchema>;

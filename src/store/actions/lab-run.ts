@@ -337,6 +337,7 @@ export async function trainHere(id: string): Promise<void> {
           decideEveryS: run.config.decideEveryS,
           maxS: run.config.maxS,
           difficulty: run.config.difficulty,
+          version: run.config.version,
           signal,
           onGame: (game, result) => {
             handleRunGame(Math.round(result.ms / 100) / 10);

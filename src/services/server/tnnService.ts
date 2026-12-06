@@ -37,6 +37,7 @@ import {
 } from "@/schemas/entities/tnn";
 import type { EsState } from "@/lib/armata/tnn/es";
 import { INPUT_VERSION, NETWORK_VERSIONS } from "@/lib/armata/tnn/features";
+import { OUTPUTS, outputsFor } from "@/lib/armata/tnn/policy";
 import { shapeOf, tweakWeights } from "@/lib/armata/tnn/commander";
 import { weightCount } from "@/lib/armata/tnn/net";
 import { networkFile } from "@/lib/armata/tnn/network-file";
@@ -170,6 +171,11 @@ export const createTraining = withAuditLog(
   "tnn.training.create",
   async (viewer: Viewer, input: CreateTrainingInput): Promise<PublicTraining> => {
     const { name, config, fromNetworkId, runner } = CreateTrainingInputSchema.parse(input);
+    // a version its networks play as: one this code plays, with the current outputs (the weights are widened to them)
+    if (config.version !== undefined && (!NETWORK_VERSIONS.includes(config.version) || outputsFor(config.version) !== OUTPUTS.length)) {
+      const message = `Version ${config.version} can't be trained: ${NETWORK_VERSIONS.filter((version) => outputsFor(version) === OUTPUTS.length).join(" or ")}`;
+      throw new ValidationError(message, [{ path: "config.version", message }]);
+    }
     if (fromNetworkId) {
       const from = await getNetworkRowFor(viewer, fromNetworkId);
       // an older version plays the same inputs: its weights seed the new training (read the current way)
@@ -234,7 +240,7 @@ export const trainingAction = withAuditLog(
           ownerId: row.ownerId,
           name: action.name,
           hidden: config.hidden,
-          inputVersion: INPUT_VERSION,
+          inputVersion: config.version ?? INPUT_VERSION,
           weights: best.w,
           trainingId: row.id,
           generation: best.gen,

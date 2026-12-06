@@ -40,6 +40,8 @@ export interface EvaluatorOptions {
   maxS: number;
   /** the built-in AI's level (a room's `difficulty`; absent: a battle's own, easy) */
   difficulty?: string;
+  /** how the network reads its outputs (absent: the current version) */
+  version?: number;
   signal?: AbortSignal;
   /** after each game (for progress) */
   onGame?: (game: Game, result: EpisodeResult, score: GameScore) => void;
@@ -53,7 +55,7 @@ export function simEvaluator(options: EvaluatorOptions): Evaluate {
       const result = await playEpisode({
         game: await options.backend.open(map, slot),
         map,
-        commander: new TnnCommander({ name: "variation", hidden: options.hidden, weights: game.weights, inputVersion: INPUT_VERSION }),
+        commander: new TnnCommander({ name: "variation", hidden: options.hidden, weights: game.weights, inputVersion: options.version ?? INPUT_VERSION }),
         decideEveryS: options.decideEveryS,
         maxS: options.maxS,
         signal: options.signal,

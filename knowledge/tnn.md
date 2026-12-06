@@ -196,6 +196,10 @@ tests it asks for: modelled on carsim's agent bridge, cut to the lab.
   source's training and generation). Found this way: G.16 with `dear` +2 buys real units instead of HMMWVs and
   wins 101 and 102 outright. Judge with `--maxS` past 1860 too: a game cut at 1860 s scores neither win nor
   loss, and on 103 red took the last objective at 1910 s.
+- **A training's version** (#416): `config.version` (3 or 4: a version with the current outputs; absent: the current
+  one) is how its networks read their outputs, in its games (server and tab) and on the network it keeps. A training
+  from an older network keeps that network's reading so: H.16 with `buy.veh` +1 won 17/21 at hard on 109–130 as a
+  version 3 network, and version 4 reads `dear` otherwise (L, from H.16 as version 4, stayed at 11–14/30).
 - **Hold rule** (#416, `tnn/hold.ts`): `exam` and `watch` take `hold {ratio?, lead?}` (CLI `--hold ratio=1.5,lead=100`):
   once the enemies seen are `ratio` times our units, or we lead by `lead` points, and we hold an objective, the
   network's moves give way and the whole army goes to one held objective (kept while ours), purchases arriving there.

@@ -25,7 +25,7 @@ import type { EpisodeResult } from "@/lib/armata/sim/episode";
 
 const T1 = "11111111-1111-4111-8111-111111111111";
 const LEASE = "44444444-4444-4444-8444-444444444444";
-const config = TrainingConfigSchema.parse({ hidden: 0, pop: 2, maps: 1, generations: 1, mapPool: ["1"], examMaps: ["9"], parallel: 4, difficulty: "hard" });
+const config = TrainingConfigSchema.parse({ hidden: 0, pop: 2, maps: 1, generations: 1, mapPool: ["1"], examMaps: ["9"], parallel: 4, difficulty: "hard", version: 3 });
 
 const training = (overrides: Partial<PublicTraining> = {}): PublicTraining => ({
   id: T1,
@@ -171,7 +171,7 @@ describe("lab-run actions (training in this browser)", () => {
     expect(maps.mock.calls.map(([seed, difficulty]) => `${seed} ${difficulty}`).sort()).toEqual(["1 hard", "9 hard"]);
     const games = workers.flatMap((worker) => worker.received.filter((message) => message.type === "game"));
     expect(games).toHaveLength(3);
-    expect(games.every((game) => game.job.difficulty === "hard")).toBe(true);
+    expect(games.every((game) => game.job.difficulty === "hard" && game.job.version === 3)).toBe(true);
 
     const ops = reports.map((report) => report.op);
     expect(ops[0]).toBe("start");

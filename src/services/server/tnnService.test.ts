@@ -104,6 +104,21 @@ describe("tnnService", () => {
     expect((await tnn.getNetworkRow(networkId))!.name).toBe("Scout gen 1");
   });
 
+  it("trains and keeps a network as the version it was asked to play (#416), one with the current outputs only", async () => {
+    await expect(tnn.createTraining(ana, { name: "Old", config: { version: 2 } })).rejects.toThrow(/Version 2 can't be trained: 3 or 4/);
+    await expect(tnn.createTraining(ana, { name: "Odd", config: { version: 9 } })).rejects.toBeInstanceOf(ValidationError);
+    const training = await tnn.createTraining(ana, { name: "As tested", config: { generations: 1, version: 3 } });
+    expect(training.config.version).toBe(3);
+    const n = weightCount(shapeOf(6));
+    const state = startState(new Array(n).fill(0.1), 1);
+    await tnn.saveStartState(training.id, state);
+    await tnn.saveGeneration(training.id, { ...state, gen: 1, best: { w: new Array(n).fill(0.3), exam, gen: 1 } }, line(1));
+    const { network } = await tnn.trainingAction(ana, training.id, { action: "keep", name: "As tested.1" });
+    expect(network).toMatchObject({ inputVersion: 3, generation: 1 });
+    await tnn.deleteNetwork(ana, network!.id);
+    await tnn.deleteTraining(ana, training.id);
+  });
+
   it("derives a network with some outputs nudged (the bridge's what-if, #416): the owner's alone, known outputs only", async () => {
     const derived = await tnn.deriveNetwork(ana, { networkId, name: "Scout dear+2", tweak: { dear: 2 } });
     expect(derived).toMatchObject({ name: "Scout dear+2", hidden: 6, generation: 1, exam: null, trainingId });
