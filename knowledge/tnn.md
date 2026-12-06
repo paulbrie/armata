@@ -202,6 +202,10 @@ tests it asks for: modelled on carsim's agent bridge, cut to the lab.
   Why: at hard, H.16's losses while far ahead (121: 209–36, 111: 200–93) were red taking all three objectives at once
   from 3–7 units spread over two, against 12–23. A fixed rule in the game worker, named so ("H.16 (hold ×1.5)");
   trainings never have one. If it pays, a network output can learn it.
+  Result (2026-12-06, M1, H.16 at hard on 109–130 without 125, 21 maps): none 12 won; ×1.5 11; ×2 12 (124 won,
+  130 lost); +100 11 (121 won on points at 2391 s; 112 and 119 lost); ×1.5/+150 9. Still lost while ahead with
+  the whole army on one objective (+100: 111 254–140, 118 224–96, 124 400–154): red takes that one too. Being
+  outnumbered 3:1 is the problem, not where the army stands: buying and trading come first.
 - **After armata.game updates** its engine, the maps the server made with the last build are refused ("a different
   simulation build"): `npm run armata:fetch -- --sim` (the maps' cache moves to the new build's folder by itself),
   `npm run lab:build` if the decoder changed too. A failed training, test or watch makes the tab forget its maps and
