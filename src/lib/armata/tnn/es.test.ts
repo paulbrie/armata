@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { betterExam, DEFAULT_ES, generation, meanBattleS, startState, type Evaluate } from "@/lib/armata/tnn/es";
+import { betterExam, DEFAULT_ES, generation, meanBattleS, pickMaps, startState, type Evaluate } from "@/lib/armata/tnn/es";
+import { dice } from "@/lib/armata/tnn/net";
 
 // A stand-in for the games: the fitness is how near the weights are to a target (the same on every map).
 const target = [0.8, -0.5, 0.3, 0.1];
@@ -63,6 +64,17 @@ describe("evolution strategy", () => {
     expect(variations).toHaveLength(4 * 2);
     for (let v = 0; v < 4; v++) expect(variations!.slice(v * 2, v * 2 + 2)).toEqual(variations!.slice(0, 2));
     expect(exam).toEqual(["90", "91"]);
+  });
+
+  it("draws a generation's maps without replacement: as many as the pool plays each once", () => {
+    const pool = ["101", "102", "103", "104", "105", "106", "107", "108"];
+    for (const seed of [1, 2, 3]) expect(pickMaps(pool, 8, dice(seed)).sort()).toEqual(pool);
+    // more than the pool: a second pass
+    const twice = pickMaps(["1", "2"], 4, dice(9));
+    expect(twice.filter((map) => map === "1")).toHaveLength(2);
+    expect(pickMaps(["1", "2", "3"], 2, dice(4))).toHaveLength(2);
+    expect(new Set(pickMaps(["1", "2", "3"], 2, dice(4))).size).toBe(2);
+    expect(pickMaps([], 3, dice(1))).toEqual([]);
   });
 
   it("ranks exams by wins, then losses, then fitness", () => {

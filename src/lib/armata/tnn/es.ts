@@ -114,6 +114,21 @@ export async function examine(weights: number[], seeds: string[], evaluate: Eval
  * One generation, then the exam. `pool`: the maps a generation draws its `maps` from; `examSeeds`: the exam's.
  * Mutates and returns `state`; the line is for the chart.
  */
+/**
+ * A generation's maps: `count` of the pool's entries drawn without replacement (once the pool is used up, from a
+ * fresh pass), so `maps` as many as the pool's maps plays each of them once: with 101–108 and 8 maps, every
+ * variation plays exactly the exam's maps (#416). A map listed twice is twice as likely, as before.
+ */
+export function pickMaps(pool: string[], count: number, rnd: () => number): string[] {
+  const picked: string[] = [];
+  let left: string[] = [];
+  while (picked.length < count && pool.length) {
+    if (!left.length) left = [...pool];
+    picked.push(left.splice(Math.floor(rnd() * left.length), 1)[0]!);
+  }
+  return picked;
+}
+
 export async function generation(
   state: EsState,
   settings: EsSettings,
@@ -126,7 +141,7 @@ export async function generation(
   const n = state.w.length;
   const pairs = Math.max(1, Math.floor(settings.pop / 2));
   const pop = pairs * 2;
-  const seeds = Array.from({ length: settings.maps }, () => pool[Math.floor(rnd() * pool.length)]!);
+  const seeds = pickMaps(pool, settings.maps, rnd);
 
   const eps: number[][] = [];
   const games: Game[] = [];
