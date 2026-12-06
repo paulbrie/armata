@@ -17,7 +17,8 @@ export const MENU = [
   { id: "runner", name: "runner", hint: "the cheapest light vehicle: takes objectives nobody holds", pick: { role: "light_vehicle", pick: 0 } },
   { id: "aa", name: "air defence", hint: "the cheapest air-defence vehicle that needn't set up (at most 2)", pick: { role: "air_defense", vehicle: true, deploys: false, pick: 0, max: 2 } },
   { id: "arty", name: "artillery", hint: "the cheapest artillery reaching 1.5 km (at most 3): stands back, sets up, fires at what's seen", pick: { role: "artillery", reach: 1500, pick: 0, max: 3 } },
-  { id: "heli", name: "attack helicopter", hint: "the cheapest helicopter that carries nobody", pick: { role: "helicopter", seats: 0, pick: 0 } },
+  // the dearest (the Apache): in 40 games at hard it killed 1.6 units each, T-14s too (#416)
+  { id: "heli", name: "attack helicopter", hint: "the dearest helicopter that carries nobody", pick: { role: "helicopter", seats: 0, pick: 1 } },
   { id: "ifv", name: "troop carrier", hint: "the dearest light vehicle carrying 6 or more (empty)", pick: { role: "light_vehicle", seats: 6, pick: 1 } },
   { id: "inf", name: "infantry", hint: "the dearest infantry squad", pick: { role: "infantry", pick: 1 } },
 ] as const;
@@ -81,6 +82,7 @@ export function planFromOutputs(out: readonly number[], name: string): Plan {
       threat: 700,
       open: 2 * Math.exp(clamp(out[OPEN] ?? 0, -3, 3)),
       group: 1,
+      odds: 0,
       keep: Math.round(clamp(out[KEEP] ?? 0, 0, 3)),
       weigh: Math.exp(clamp(out[WEIGH] ?? 0, -3, 3)),
       bias: Array.from({ length: OBJECTIVE_SLOTS }, (_, slot) => out[slot] ?? 0),

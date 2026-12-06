@@ -252,6 +252,20 @@ tests it asks for: modelled on carsim's agent bridge, cut to the lab.
     attacking red's objectives only in groups of 3 or 5: 18, 14 (waiting lets red grow); 1 or 2 kept on each held
     objective 25, 24 (20/30); M1A2 SEP v2 instead of the M1E3 16.
   - Artillery fires (set up, `attack` on what's seen) but rarely kills; red's air contacts are refused (`air_contact`).
+- **Patterns from ~330 games** (2026-12-06, M1, hard; test games carry their match report, `sim/frames.ts reportOf`:
+  what each side fielded, lost, and who killed whom; `/tmp/armata-396-pb/analyze.py` reads them):
+  - Wins are fast (about 200 s: every objective held); losses are long, and mostly while ahead on points: red ends
+    them by taking all three at once. The side far behind gets up to +50% income (`catch_up`), so red outgrows us.
+  - Ours: HMMWVs are runners (197 fielded, 136 lost, 8 kills in 40 games); the M1E3 kills about one unit each
+    (mostly ZTQ-15s); the M-SHORAD 0.6–1.1 (Su-30s, Su-34s, Mi-8s); the **AH-64E Apache 1.6–2.2, T-14s too** (the
+    only thing that does), though red answers air with Pantsir, FN-6 and MiG-31s. HIMARS: 7 bought in 40 games
+    (games end before there's money), 0 kills; Stryker RV spotters 0 kills (they aren't meant to).
+  - Theirs: the T-14 Armata kills 2.5–3.7 each and is almost never lost; Tigr-M and BTR-82A (250 fielded per 40
+    games) are hardly ever lost: red's runners, which take our empty objectives.
+  - Totals on 98 maps (28 + 131–160 + 161–200): rush-am 75, with up to 2 Apaches 77, plus `odds` 1 (attack an
+    objective only with as many units as enemies seen there, else hold ours nearest it) 76: the same within noise.
+    Spotters + HIMARS, or spotters + Apaches: 32/40 on 161–200 (rush-am 29). Maps 133/134, 158/159, 184/185, 191/192
+    are the same games (duplicate maps).
 - **Version 5** (#416, `tnn/policy5.ts`): the outputs are the playbook's knobs, read each decision (`planFromOutputs`):
   go1–3 (each objective's pull), attack, spend, take (objectives we don't hold), keep, opening (tanks first),
   weigh (the enemies' pull), and a wish for each of 7 kinds (tank, runner, air defence, artillery, attack helicopter,

@@ -84,6 +84,12 @@ export const PlanSchema = z.object({
       open: z.number().min(0).default(2),
       /** spread: an objective they hold is attacked only by this many together; till then they wait at ours nearest it */
       group: z.number().int().min(1).default(1),
+      /**
+       * spread: an objective we don't hold is gone for only while the units sent there are at least `odds` times the
+       * enemies seen about it (0: always); till then they hold ours nearest it (#416: map 191, units fed one by one
+       * into red's own objective while ours stood empty)
+       */
+      odds: z.number().min(0).default(0),
       /** spread: at least so many stay on each objective of ours (after one for each objective we don't hold) */
       keep: z.number().int().min(0).default(0),
       /** spread: how much the enemies about an objective count (× their cost / 200) */
@@ -91,7 +97,7 @@ export const PlanSchema = z.object({
       /** spread: added to each objective's weight, nearest our entry first (a version 5 network's go1…) */
       bias: z.array(z.number()).default([]),
     })
-    .default({ gather: 0, defend: true, air: 0, attack: true, mode: "one", threat: 700, open: 2, group: 1, keep: 0, weigh: 1, bias: [] }),
+    .default({ gather: 0, defend: true, air: 0, attack: true, mode: "one", threat: 700, open: 2, group: 1, odds: 0, keep: 0, weigh: 1, bias: [] }),
 });
 export type Plan = z.output<typeof PlanSchema>;
 type ArmyPick = Plan["army"][number];
@@ -477,7 +483,17 @@ export class PlaybookCommander implements Commander {
     objectives.forEach((objective, index) => {
       let goal = objective.at;
       const assignedHere = [...kept.values()].filter((value) => value === index).length;
-      if (objective.owner === "them" && plan.group > 1 && assignedHere < plan.group) {
+      const enemiesNear =
+        situation.enemies.filter((enemy) => distance(enemy.at, objective.at) <= plan.threat).length +
+        situation.contacts.filter((contact) => distance(contact.at, objective.at) <= plan.threat).length;
+      const outnumbered = objective.owner !== "us" && plan.odds > 0 && assignedHere < plan.odds * enemiesNear;
+      if (outnumbered) {
+        const ours = objectives.filter((other) => other.owner === "us").sort((a, b) => distance(a.at, objective.at) - distance(b.at, objective.at))[0];
+        if (ours) {
+          goal = ours.at;
+          notes.push(`${assignedHere} vs ${enemiesNear} at ${objective.id}: hold ${ours.id}`);
+        }
+      } else if (objective.owner === "them" && plan.group > 1 && assignedHere < plan.group) {
         // too few to take it: they wait at ours nearest it (or at home)
         const ours = objectives.filter((other) => other.owner === "us").sort((a, b) => distance(a.at, objective.at) - distance(b.at, objective.at))[0];
         goal = ours?.at ?? situation.objectives[0]!.at;
