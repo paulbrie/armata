@@ -58,7 +58,8 @@ export const ExamCommandSchema = z.object({
   type: z.literal("exam"),
   networkId: UuidSchema,
   tweak: OutputTweakSchema.optional(),
-  maps: z.array(MapSeedSchema).min(1, { error: "At least one map" }).max(16),
+  // up to 40: a test on 30+ maps none of the trainings saw (#416)
+  maps: z.array(MapSeedSchema).min(1, { error: "At least one map" }).max(40),
   difficulty: AiDifficultySchema.optional(),
   decideEveryS: seconds("decideEveryS", 5, 120).optional(),
   maxS: seconds("maxS", 90, MAX_GAME_S).optional(),

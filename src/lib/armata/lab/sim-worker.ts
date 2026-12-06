@@ -38,6 +38,7 @@ const PROGRESS_MS = 400;
 async function play(id: number, message: Extract<ToWorker, { type: "game" }>): Promise<void> {
   if (!ready) throw new Error("the worker was not started");
   const { engine, decoders } = await ready;
+  for (const key of message.drop ?? []) maps.delete(key);
   if (message.map) maps.set(message.mapKey, message.map);
   const backend = new WasmBackend(engine, decoders, async (settings, side) => {
     const map = maps.get(`${mapKey(settings)}-${side}`);

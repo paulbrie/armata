@@ -65,8 +65,8 @@ export const TrainingConfigSchema = z.object({
     .default(8),
   sigma: decimal("the nudges' size", 0.01, 2).default(0.3),
   lr: decimal("a step", 0.001, 1).default(0.1),
-  /** maps each variation plays a generation */
-  maps: whole("a number", 1, 4).default(1),
+  /** maps each variation plays a generation (8: a pool of 8 played whole by every variation) */
+  maps: whole("a number", 1, 8).default(1),
   generations: whole("a number", 1, MAX_GENERATIONS).default(30),
   /** a game: decide every n seconds of battle, cut after maxS seconds (preparation included) */
   decideEveryS: whole("seconds", 5, 120).default(20),
@@ -76,9 +76,12 @@ export const TrainingConfigSchema = z.object({
   difficulty: AiDifficultySchema.default("easy"),
   /** games played at once (each a little over a core) */
   parallel: whole("a number", 1, 16).default(6),
-  /** the maps a generation draws from, and the exam's (fixed) maps */
-  mapPool: z.array(MapSeedSchema).min(1, { error: "At least one map" }).max(32).default(["1", "2", "3", "4", "5", "6"]),
-  examMaps: z.array(MapSeedSchema).min(1, { error: "At least one map" }).max(8).default(["101", "102"]),
+  /**
+   * the maps a generation draws from, and the exam's (fixed) maps. An exam picks the kept network, and a game's
+   * outcome flips with small changes in play, so 8 maps are too few to choose by (#416): up to 32.
+   */
+  mapPool: z.array(MapSeedSchema).min(1, { error: "At least one map" }).max(48).default(["1", "2", "3", "4", "5", "6"]),
+  examMaps: z.array(MapSeedSchema).min(1, { error: "At least one map" }).max(32).default(["101", "102"]),
   /** the training's dice */
   seed: whole("a number", 0, 2_147_483_647).default(1),
 });

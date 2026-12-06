@@ -42,10 +42,30 @@ export interface LaneStatus {
   games: number;
 }
 
+/**
+ * The maps a worker keeps. A map is a 2–3.5 MB scenario, held as a string in every worker it was sent to; with an
+ * exam and a pool of 30+ maps each, 16 workers keeping them all would take several GB. Past this, a worker
+ * forgets the map it played longest ago (the page sends it again if it comes back).
+ */
+export const MAPS_PER_WORKER = 12;
+
+/** Records `key` as just played on a lane; the keys it forgets, oldest first, to stay within `limit`. */
+export function touchMap(maps: Set<string>, key: string, limit: number = MAPS_PER_WORKER): string[] {
+  maps.delete(key);
+  maps.add(key);
+  const drop: string[] = [];
+  for (const old of maps) {
+    if (maps.size - drop.length <= limit) break;
+    drop.push(old);
+  }
+  for (const old of drop) maps.delete(old);
+  return drop;
+}
+
 interface Lane {
   worker: WorkerLike;
   ready: Promise<void>;
-  /** the maps this worker was sent (it keeps them) */
+  /** the maps this worker holds, least recently played first (at most MAPS_PER_WORKER) */
   maps: Set<string>;
   pending: { id: number; resolve: (result: EpisodeResult) => void; reject: (error: Error) => void } | null;
   status: LaneStatus;
@@ -188,8 +208,8 @@ export class LabPool {
       await Promise.race([lane.ready, result]);
       signal?.throwIfAborted();
       const send = !lane.maps.has(mapKey);
-      lane.worker.postMessage({ type: "game", id, job, mapKey, map: send ? map : null });
-      lane.maps.add(mapKey);
+      const drop = touchMap(lane.maps, mapKey);
+      lane.worker.postMessage({ type: "game", id, job, mapKey, map: send ? map : null, ...(drop.length ? { drop } : {}) });
       this.tell(slot, lane, { state: "playing", seed: job.seed, timeS: 0, maxS: job.maxS, us: 0, them: 0 });
       return await result;
     } finally {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LabPool, WorkerFailedError, type LaneStatus, type WorkerLike } from "@/lib/armata/lab/pool";
+import { LabPool, MAPS_PER_WORKER, touchMap, WorkerFailedError, type LaneStatus, type WorkerLike } from "@/lib/armata/lab/pool";
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import type { FromWorker, GameJob, ToWorker } from "@/lib/armata/lab/protocol";
@@ -68,6 +68,29 @@ describe("LabPool (the page's game workers)", () => {
     expect(games.map((message) => message.type === "game" && message.map !== null)).toEqual([true, false]);
     pool.close();
     expect(FakeWorker.all.every((worker) => worker.terminated)).toBe(true);
+  });
+
+  it("keeps at most MAPS_PER_WORKER maps in a worker, forgetting the one played longest ago, and sends it again", async () => {
+    FakeWorker.all = [];
+    const pool = new LabPool({ size: 1, spawn: () => new FakeWorker(), engine });
+    const play = async (key: string) => {
+      const game = pool.play(0, job, key, map);
+      await tick();
+      FakeWorker.all[0]!.respond(1);
+      await game;
+    };
+    for (let i = 0; i < MAPS_PER_WORKER; i++) await play(`k${i}`);
+    await play("k0"); // k0 played again: now the most recent, k1 the oldest
+    await play("new");
+    await play("k1");
+    const games = FakeWorker.all[0]!.received.filter((message) => message.type === "game");
+    const last = games.slice(-3).map((message) => (message.type === "game" ? [message.mapKey, message.map !== null, message.drop] : []));
+    expect(last).toEqual([
+      ["k0", false, undefined],
+      ["new", true, ["k1"]],
+      ["k1", true, ["k2"]],
+    ]);
+    pool.close();
   });
 
   it("cuts a game by terminating its worker; the lane's next game gets a fresh one (and the map again)", async () => {
@@ -156,5 +179,15 @@ describe("LabPool (the page's game workers)", () => {
       [1, "closed"],
     ]);
     pool.close();
+  });
+});
+
+describe("touchMap", () => {
+  it("moves a map to the most recent and returns the oldest ones past the limit", () => {
+    const maps = new Set(["a", "b", "c"]);
+    expect(touchMap(maps, "a", 3)).toEqual([]);
+    expect([...maps]).toEqual(["b", "c", "a"]);
+    expect(touchMap(maps, "d", 2)).toEqual(["b", "c"]);
+    expect([...maps]).toEqual(["a", "d"]);
   });
 });

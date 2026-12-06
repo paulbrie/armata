@@ -20,8 +20,11 @@ export interface GameJob {
 
 export type ToWorker =
   | { type: "init"; engine: EngineFiles }
-  /** `map`: sent once per worker and map, the worker keeps it */
-  | { type: "game"; id: number; job: GameJob; map: WasmMapSource | null; mapKey: string }
+  /**
+   * `map`: sent once per worker and map, the worker keeps it; `drop`: the maps it should forget (the page keeps
+   * at most MAPS_PER_WORKER in each worker, so a pool and an exam of 30+ maps don't fill the computer's memory)
+   */
+  | { type: "game"; id: number; job: GameJob; map: WasmMapSource | null; mapKey: string; drop?: string[] }
   /** one game to watch (#411): its scene, then its frames as they are played, then its result */
   | { type: "watch"; id: number; job: GameJob; map: WasmMapSource; mapKey: string; frameEveryS: number };
 
