@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { rawSampleViews, sampleContext } from "@/lib/armata/fixtures";
 import { PlainViewSchema } from "@/schemas/armata/view";
-import { frameOf, roundsOf, sceneOf, thin, killKey, killsOf } from "@/lib/armata/sim/frames";
+import { frameOf, roundsOf, sceneOf, thin, killKey, killsOf, reportOf } from "@/lib/armata/sim/frames";
 
 const scenario = JSON.stringify({
   map: {
@@ -161,5 +161,19 @@ describe("killsOf (who destroyed whom, from the match report)", () => {
     expect(killsOf({ tickHz: 30 }, { tick: 1, skirmish: { phase: "active", report: null } })).toEqual([]);
     expect(killsOf({ tickHz: 30 }, null)).toEqual([]);
     expect(killsOf({ tickHz: 30 }, { skirmish: { report: { events: "nope" } } })).toEqual([]);
+  });
+});
+
+describe("reportOf (a test game's match report in short)", () => {
+  const view = (events: unknown[]) => ({ tick: 900, skirmish: { phase: "active", report: { totals: [], events } } });
+  const spawn = { kind: "spawn", tick: 10, side: "blue", unitId: 4, unitKind: "us_hmmwv", owner: 1, amount: 50, victimCost: null, killer: null };
+  const kill = { kind: "kill", tick: 600, side: "blue", unitId: 4, unitKind: "us_hmmwv", owner: 1, amount: null, victimCost: 50, killer: { side: "red", unitId: 6, unitKind: "ztq15", owner: 2, cost: 300 } };
+  it("counts each kind of event by side and name, and who killed whom, each event once across the views", () => {
+    const units = { us_hmmwv: { name: "M1151 HMMWV" } } as unknown as Parameters<typeof reportOf>[0]["units"];
+    const report = reportOf({ units }, [view([spawn, kill]), view([kill]), null]);
+    expect(report).toEqual({
+      events: { spawn: { blue: { "M1151 HMMWV": 1 } }, kill: { blue: { "M1151 HMMWV": 1 } } },
+      kills: { "red ztq15 → blue M1151 HMMWV": 1 },
+    });
   });
 });

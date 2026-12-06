@@ -1,6 +1,7 @@
 import type { HoldRule } from "@/lib/armata/tnn/hold";
 import type { PlayOptions } from "@/lib/armata/tnn/policy";
 import { $lab } from "@/store/subjects";
+import type { GameReport } from "@/lib/armata/sim/frames";
 import {
   handleCoresToUse,
   handleLabCores,
@@ -409,6 +410,8 @@ export interface ExamGame {
   battleS: number;
   /** wall-clock seconds it took */
   seconds: number;
+  /** what was bought and who killed whom (#416, sim/frames.ts `reportOf`) */
+  report?: GameReport;
 }
 
 /**
@@ -445,6 +448,7 @@ export async function examHere(request: ExamRequest): Promise<{ exam: Exam; game
           finished: result.finished,
           battleS: Math.round(result.timeS),
           seconds: Math.round(result.ms / 1000),
+          ...(result.report ? { report: result.report } : {}),
         };
         games.push(played);
         request.onGame?.(played);

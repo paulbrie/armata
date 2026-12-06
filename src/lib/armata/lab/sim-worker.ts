@@ -4,7 +4,7 @@ import * as views from "armata-vendor/observation.ts";
 import { mapKey } from "@/lib/armata/sim/maps";
 import { playEpisode, type EpisodeDecision } from "@/lib/armata/sim/episode";
 import { WasmBackend, type GameEngine, type WasmGame, type WasmMapSource } from "@/lib/armata/sim/wasm";
-import { frameOf, killKey, killsOf, sceneOf, type BattleFrame, type BattleKill } from "@/lib/armata/sim/frames";
+import { frameOf, killKey, killsOf, reportOf, sceneOf, type BattleFrame, type BattleKill } from "@/lib/armata/sim/frames";
 import { PlainViewSchema } from "@/schemas/armata/view";
 import { decoderFactory, type ViewDecoder } from "@/lib/armata/view-decoder";
 import { TnnCommander } from "@/lib/armata/tnn/commander";
@@ -78,7 +78,9 @@ async function play(id: number, message: Extract<ToWorker, { type: "game" }>): P
         post({ type: "progress", id, timeS: Math.round(step.tick / map.context.tickHz), us: Math.round(us), them: Math.round(them) });
       },
     });
-    post({ type: "result", id, result });
+    // what was bought and who killed whom, from both sides' match report (#416: a test's games, for patterns)
+    const report = reportOf(map.context, [(game as WasmGame).view(map.side), (game as WasmGame).view(map.context.enemySide)]);
+    post({ type: "result", id, result: { ...result, report } });
   } finally {
     game.free();
   }

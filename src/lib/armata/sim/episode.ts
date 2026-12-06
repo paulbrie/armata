@@ -1,4 +1,5 @@
 import type { CommanderOrder } from "@/schemas/armata/orders";
+import type { GameReport } from "@/lib/armata/sim/frames";
 import { PlainViewSchema } from "@/schemas/armata/view";
 import type { OrderOutcome } from "@/schemas/entities/agent";
 import { emptyMemory, type Commander } from "@/lib/armata/commanders/types";
@@ -41,6 +42,8 @@ export interface EpisodeResult {
   ms: number;
   /** a watch's decision log (#416): a line per decision, what was ordered and what the game refused */
   log?: string[];
+  /** a test game's match report in short (#416, sim/frames.ts `reportOf`) */
+  report?: GameReport;
 }
 
 export interface EpisodeOptions {

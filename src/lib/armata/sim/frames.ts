@@ -116,6 +116,37 @@ export function killsOf(context: Pick<BattleContext, "tickHz">, view: unknown): 
     .sort((a, b) => a.tick - b.tick);
 }
 
+/**
+ * A game's match report in short (#416, a test's games): each kind of event (spawns, kills, refunds…) counted by side
+ * and unit name, and who killed whom ("blue M1E3 Abrams → red ZTQ-15"). From either side's view, each event once.
+ */
+export interface GameReport {
+  events: Record<string, Record<string, Record<string, number>>>;
+  kills: Record<string, number>;
+}
+
+export function reportOf(context: Pick<BattleContext, "units">, views: unknown[]): GameReport {
+  const name = (kind: string) => context.units[kind]?.name ?? kind;
+  const seen = new Set<string>();
+  const report: GameReport = { events: {}, kills: {} };
+  for (const view of views) {
+    const parsed = ReportSchema.safeParse(view);
+    for (const event of parsed.success ? (parsed.data.skirmish?.report?.events ?? []) : []) {
+      const key = `${event.kind}:${event.tick}:${event.side}:${event.unitId ?? event.unitKind}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const bySide = (report.events[event.kind] ??= {});
+      const byName = (bySide[event.side] ??= {});
+      byName[name(event.unitKind)] = (byName[name(event.unitKind)] ?? 0) + 1;
+      if (event.kind === "kill" && event.killer) {
+        const pair = `${event.killer.side} ${name(event.killer.unitKind)} → ${event.side} ${name(event.unitKind)}`;
+        report.kills[pair] = (report.kills[pair] ?? 0) + 1;
+      }
+    }
+  }
+  return report;
+}
+
 const round1 = (value: number) => Math.round(value * 10) / 10;
 const point = (value: unknown): Point | null =>
   Array.isArray(value) && typeof value[0] === "number" && typeof value[1] === "number" ? [round1(value[0]), round1(value[1])] : null;

@@ -53,6 +53,17 @@ export const PlanSchema = z.object({
       fire: z.boolean().default(true),
     })
     .default({ standoff: 0.6, fire: true }),
+  /**
+   * recon as spotters (absent: recon fights as the rest): each goes, by plain move, to a spot `ahead` metres past an
+   * objective toward the enemy (one objective each, round the objectives), and holds its fire there (it stays unseen,
+   * and the artillery fires at what it sees)
+   */
+  scout: z
+    .object({
+      ahead: z.number().min(0).max(2000).default(300),
+      hold: z.boolean().default(true),
+    })
+    .optional(),
   push: z
     .object({
       /** ground units gathered at home before the first push (0: each goes as it comes) */
@@ -85,13 +96,14 @@ export const PlanSchema = z.object({
 export type Plan = z.output<typeof PlanSchema>;
 type ArmyPick = Plan["army"][number];
 
-type Role = "arty" | "supply" | "air" | "ground";
+type Role = "arty" | "supply" | "air" | "scout" | "ground";
 
-function roleOf(info: UnitInfo | undefined): Role {
+function roleOf(info: UnitInfo | undefined, plan: Plan): Role {
   if (!info) return "ground";
   if (info.indirect) return "arty";
   if (info.roles.includes("logistics")) return "supply";
   if (info.category === "hel" || info.category === "air") return "air";
+  if (plan.scout && info.roles.includes("recon")) return "scout";
   return "ground";
 }
 
@@ -158,6 +170,8 @@ export class PlaybookCommander implements Commander {
   /** supply trucks set up */
   private readonly setUp = new Set<number>();
   private pushed = false;
+  /** spotters told to hold their fire */
+  private readonly holding = new Set<number>();
   /** spread: the objective each unit was given */
   private readonly assigned = new Map<number, string>();
   /** opening purchases made */
@@ -180,6 +194,7 @@ export class PlaybookCommander implements Commander {
       this.goals.clear();
       this.arty.clear();
       this.setUp.clear();
+      this.holding.clear();
       this.assigned.clear();
       this.opened = 0;
       this.pushed = false;
@@ -252,13 +267,15 @@ export class PlaybookCommander implements Commander {
           if (plan.save) break;
         }
         if (!chosen) break;
-        const role = roleOf(info(chosen.item.key));
+        const role = roleOf(info(chosen.item.key), plan);
         const destination =
           !front || (plan.push.gather && !this.pushed && role === "ground")
             ? context.home
             : role === "arty" || role === "supply"
               ? artySpot(context, front.at, info(chosen.item.key), plan.arty.standoff)
-              : front.at;
+              : role === "scout"
+                ? context.home
+                : front.at;
         orders.push({ kind: "confirm_purchase", variant: chosen.item.key, carrier: null, destination });
         have[chosen.index]! += 1;
         credits -= chosen.item.cost;
@@ -275,11 +292,12 @@ export class PlaybookCommander implements Commander {
 
     // --- moving ---
     const units = situation.own.filter((unit) => !unit.inside);
-    const byRole = (role: Role) => units.filter((unit) => roleOf(info(unit.kind)) === role);
+    const byRole = (role: Role) => units.filter((unit) => roleOf(info(unit.kind), plan) === role);
     const ground = byRole("ground");
     const air = byRole("air");
     const artillery = byRole("arty");
     const supply = byRole("supply");
+    const scouts = byRole("scout");
     for (const id of [...this.goals.keys()]) if (!units.some((unit) => unit.id === id)) this.goals.delete(id);
     for (const id of [...this.arty.keys()]) if (!artillery.some((unit) => unit.id === id)) this.arty.delete(id);
 
@@ -354,6 +372,30 @@ export class PlaybookCommander implements Commander {
       state.target = target;
     }
     if (deployedNote.length) notes.push(`arty: ${deployedNote.join("; ")}`);
+
+    // spotters: one objective each, a little past it toward the enemy, holding their fire
+    if (plan.scout && scouts.length) {
+      const objectives = [...situation.objectives].sort((a, b) => a.fromHome - b.fromHome || a.id.localeCompare(b.id));
+      const enemy = context.enemyHome ?? toward(front.at, context.home, -1, context.mapSize);
+      const placed: string[] = [];
+      [...scouts]
+        .sort((a, b) => a.id - b.id)
+        .forEach((unit, index) => {
+          const objective = objectives[index % objectives.length]!;
+          const spot = toward(objective.at, enemy, plan.scout!.ahead, context.mapSize);
+          const key = spot.join(",");
+          if (this.goals.get(unit.id) !== key || (unit.state === "idle" && !unit.order && distance(unit.at, spot) > 80)) {
+            this.goals.set(unit.id, key);
+            orders.push({ kind: "move", units: [unit.id], goal: spot });
+            placed.push(`${unit.id} → past ${objective.id}`);
+          }
+          if (plan.scout!.hold && !this.holding.has(unit.id)) {
+            orders.push({ kind: "set_engagement", units: [unit.id], policy: "return_fire_only" });
+            this.holding.add(unit.id);
+          }
+        });
+      if (placed.length) notes.push(`scouts: ${placed.join("; ")}`);
+    }
 
     // supply trucks: beside the first gun, set up
     const anchor = [...this.arty.values()][0]?.spot ?? toward(front.at, context.home, 600, context.mapSize);

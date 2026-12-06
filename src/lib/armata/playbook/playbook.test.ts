@@ -104,4 +104,19 @@ describe("the playbook", () => {
     // the same target: no new order
     expect(of((await decide(commander, situation)).orders, "attack")).toEqual([]);
   });
+
+  it("recon as spotters: each past an objective toward the enemy, by plain move, holding its fire (once)", async () => {
+    const commander = new PlaybookCommander({ army: [{ role: "mbt", share: 1 }], scout: { ahead: 300 } });
+    const situation = active(0);
+    const scout = situation.own.find((unit) => unit.kind === "us_force_recon_recon_patrol")!;
+    const first = await decide(commander, situation);
+    const move = of(first.orders, "move").find((order) => order.units.includes(scout.id))!;
+    const nearest = [...situation.objectives].sort((a, b) => a.fromHome - b.fromHome)[0]!;
+    expect(Math.round(distance(move.goal, nearest.at))).toBe(300);
+    expect(distance(move.goal, context.enemyHome!)).toBeLessThan(distance(nearest.at, context.enemyHome!));
+    expect(of(first.orders, "set_engagement")).toEqual([{ kind: "set_engagement", units: [scout.id], policy: "return_fire_only" }]);
+    // it isn't in the army's moves, and it's told to hold fire only once
+    expect(of(first.orders, "attack_move").some((order) => order.units.includes(scout.id))).toBe(false);
+    expect(of((await decide(commander, situation)).orders, "set_engagement")).toEqual([]);
+  });
 });
