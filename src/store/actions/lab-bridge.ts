@@ -397,6 +397,10 @@ function withRuleName(network: PublicNetwork, hold?: HoldRule, play?: PlayOption
   return label ? { ...network, name: `${network.name} (${label})` } : network;
 }
 
+/** A playbook plays instead of the network: the test is named after it ("Playbook arty-1"). */
+const withPlaybook = (network: PublicNetwork, playbook?: Record<string, unknown>): PublicNetwork =>
+  playbook ? { ...network, name: `Playbook ${typeof playbook.name === "string" ? playbook.name : "plan"}` } : network;
+
 /**
  * Answers at once, then: leaves the training (once its generation is saved, or at once), cuts a test, and reloads
  * the page. Nothing new starts meanwhile; after the reload the pairing carries on and the training is taken again.
@@ -432,7 +436,7 @@ let watching: { network: string; map: string } | null = null;
 /** Starts the game and answers at once; its numbers go to the agent as a `watch` event (the person can watch it on /lab/watch). */
 async function startWatch(id: string, watchId: number, command: WatchCommand) {
   if (watching) throw new Error(`A game is being watched already (${watching.network} on map ${watching.map})`);
-  const network = withRuleName(await playableNetwork(command.networkId, command.tweak), command.hold, command.play);
+  const network = withPlaybook(withRuleName(await playableNetwork(command.networkId, command.tweak), command.hold, command.play), command.playbook);
   const settings = {
     difficulty: command.difficulty ?? NEW_TRAINING_DIFFICULTY,
     decideEveryS: command.decideEveryS ?? 20,
@@ -449,6 +453,7 @@ async function startWatch(id: string, watchId: number, command: WatchCommand) {
     version: network.inputVersion,
     hold: command.hold,
     play: command.play,
+    playbook: command.playbook,
     frameEveryS: 2,
     ...settings,
   }).then(async () => {
@@ -465,7 +470,9 @@ async function startWatch(id: string, watchId: number, command: WatchCommand) {
     const [us, them] = summary.sides;
     const text = `“${network.name}” on map ${command.map}: ${summary.result ?? "no result"}, ${summary.scores[us] ?? 0}–${summary.scores[them] ?? 0} at ${summary.timeS}s`;
     handleBridgeLog({ who: "tab", text: `Watched: ${text}` });
-    await labBridgeApiClient.event(id, { kind: "watch", text, data: { ...base, summary } }).catch(() => {});
+    // the decisions, a line each (#416): what the commander did and what the game refused
+    const log = watched.result?.log;
+    await labBridgeApiClient.event(id, { kind: "watch", text, data: { ...base, summary, ...(log ? { log } : {}) } }).catch(() => {});
   });
   return { watchId, network: network.name, map: command.map, ...settings };
 }
@@ -475,7 +482,7 @@ async function startExam(id: string, examId: number, command: ExamCommand) {
   const busy = labBusy();
   if (busy.training) throw new Error("This tab is playing a training: leave it first (or wait for it to end)");
   if (busy.exam) throw new Error("A test is under way in this tab already");
-  const network = withRuleName(await playableNetwork(command.networkId, command.tweak), command.hold, command.play);
+  const network = withPlaybook(withRuleName(await playableNetwork(command.networkId, command.tweak), command.hold, command.play), command.playbook);
   const settings = {
     difficulty: command.difficulty ?? NEW_TRAINING_DIFFICULTY,
     decideEveryS: command.decideEveryS ?? 20,
@@ -489,6 +496,7 @@ async function startExam(id: string, examId: number, command: ExamCommand) {
     version: network.inputVersion,
     hold: command.hold,
     play: command.play,
+    playbook: command.playbook,
     maps: command.maps,
     ...settings,
     onGame: () => handleBridgeExamGame(),

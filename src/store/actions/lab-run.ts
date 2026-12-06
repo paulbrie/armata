@@ -389,6 +389,8 @@ export interface ExamRequest {
   hold?: HoldRule;
   /** what-ifs on how the army is placed (tnn/policy.ts) */
   play?: PlayOptions;
+  /** a hand-written strategy played instead (lib/armata/playbook) */
+  playbook?: Record<string, unknown>;
   /** the maps it plays, once each */
   maps: string[];
   difficulty?: string;
@@ -432,6 +434,7 @@ export async function examHere(request: ExamRequest): Promise<{ exam: Exam; game
       version: request.version,
       hold: request.hold,
       play: request.play,
+      playbook: request.playbook,
       signal: here.controller.signal,
       onGame: (game, result) => {
         const played: ExamGame = {

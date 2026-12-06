@@ -2,19 +2,22 @@
 import * as frames from "armata-vendor/frame_reader.js";
 import * as views from "armata-vendor/observation.ts";
 import { mapKey } from "@/lib/armata/sim/maps";
-import { playEpisode } from "@/lib/armata/sim/episode";
+import { playEpisode, type EpisodeDecision } from "@/lib/armata/sim/episode";
 import { WasmBackend, type GameEngine, type WasmGame, type WasmMapSource } from "@/lib/armata/sim/wasm";
 import { frameOf, killKey, killsOf, sceneOf, type BattleFrame, type BattleKill } from "@/lib/armata/sim/frames";
 import { PlainViewSchema } from "@/schemas/armata/view";
 import { decoderFactory, type ViewDecoder } from "@/lib/armata/view-decoder";
 import { TnnCommander } from "@/lib/armata/tnn/commander";
 import { withHold } from "@/lib/armata/tnn/hold";
+import { PlaybookCommander } from "@/lib/armata/playbook/playbook";
+import type { Commander } from "@/lib/armata/commanders/types";
 import { INPUT_VERSION } from "@/lib/armata/tnn/features";
 import { loadEngine } from "@/lib/armata/lab/engine";
 import type { FromWorker, GameJob, ToWorker } from "@/lib/armata/lab/protocol";
 
 /** The job's network as our commander, with its what-if rule on top if it has one. */
-function commanderOf(job: GameJob, name: string) {
+function commanderOf(job: GameJob, name: string): Commander {
+  if (job.playbook) return new PlaybookCommander(job.playbook);
   const network = new TnnCommander({ name, hidden: job.hidden, weights: job.weights, inputVersion: job.version ?? INPUT_VERSION }, job.play);
   return job.hold ? withHold(network, job.hold) : network;
 }
@@ -112,6 +115,7 @@ async function watch(id: number, message: Extract<ToWorker, { type: "watch" }>):
     }
     return fresh.sort((a, b) => a.tick - b.tick);
   };
+  const log: string[] = [];
   const flush = () => {
     if (batch.length) post({ type: "frames", id, frames: batch });
     batch = [];
@@ -125,6 +129,9 @@ async function watch(id: number, message: Extract<ToWorker, { type: "watch" }>):
       decideEveryS: job.decideEveryS,
       maxS: job.maxS,
       frameEveryS: message.frameEveryS,
+      onDecision: (decision) => {
+        if (log.length < MAX_LOG) log.push(logLine(decision));
+      },
       onFrame: (step) => {
         const enemyView = game.view(map.context.enemySide);
         const views = [
@@ -141,10 +148,20 @@ async function watch(id: number, message: Extract<ToWorker, { type: "watch" }>):
     // a finished match's report may only be whole now
     const lastKills = freshKills([game.view(map.side), game.view(map.context.enemySide)]);
     if (lastKills.length) post({ type: "kills", id, kills: lastKills });
-    post({ type: "result", id, result });
+    post({ type: "result", id, result: { ...result, log } });
   } finally {
     game.free();
   }
+}
+
+const MAX_LOG = 400;
+
+/** A decision in a line: when, what the commander said, and what the game refused. */
+function logLine(decision: EpisodeDecision): string {
+  const refused = decision.outcomes
+    .filter((outcome) => outcome.status !== "admitted" || outcome.refusedUnits.length)
+    .map((outcome) => `REFUSED ${outcome.label}: ${outcome.error ?? `units ${outcome.refusedUnits.join(",")}`}`);
+  return [`${decision.situation.timeS}s`, decision.rationale ?? "", ...refused].filter(Boolean).join(" | ").slice(0, 600);
 }
 
 self.onmessage = (event: MessageEvent<ToWorker>) => {

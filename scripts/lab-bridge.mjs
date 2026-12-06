@@ -12,6 +12,7 @@
 //   (exam and watch) --tweak dear=2,group=1: the network's outputs' biases nudged, a quick what-if
 //   (exam and watch) --hold ratio=1.5,lead=100: the whole army holds one objective of ours once the enemies seen are
 //     1.5 times our units, or we lead by 100 points (either or both)
+//   (exam and watch) --playbook '<json>' | @file.json: a hand-written strategy (lib/armata/playbook) plays instead
 //   (exam and watch) --spread: each unit to a spot of its own at an objective, not all onto its centre
 //   (exam and watch) --guard 1: at most 1 unit at an objective of ours with no enemy within 400 m; the rest go elsewhere
 //   npm run bridge -- reload [--now] [--wait]   (the tab leaves its training once the generation is saved, then reloads)
@@ -139,6 +140,9 @@ const tweak = (value) =>
   typeof value === "string" ? Object.fromEntries(value.split(",").filter(Boolean).map((pair) => [pair.split("=")[0], Number(pair.split("=")[1])])) : undefined;
 /** --hold ratio=1.5,lead=100: the hold rule (same form) */
 const hold = tweak;
+/** --playbook '{"name":…}' or --playbook @plan.json: a hand-written strategy played instead of the network */
+const playbook = (value) =>
+  typeof value !== "string" ? undefined : JSON.parse(value.startsWith("@") ? readFileSync(value.slice(1), "utf8") : value);
 /** --spread and --guard n: how the army is placed (absent both: as trained) */
 const play = (options) => {
   const out = { ...(options.spread ? { spread: true } : {}), ...(options.guard !== undefined ? { guard: Number(options.guard) } : {}) };
@@ -215,6 +219,7 @@ switch (verb) {
       tweak: tweak(options.tweak),
       hold: hold(options.hold),
       play: play(options),
+      playbook: playbook(options.playbook),
       difficulty: options.difficulty,
       maxS: number(options.maxS),
       decideEveryS: number(options.decideEveryS),
@@ -231,6 +236,7 @@ switch (verb) {
       tweak: tweak(options.tweak),
       hold: hold(options.hold),
       play: play(options),
+      playbook: playbook(options.playbook),
       difficulty: options.difficulty,
       maxS: number(options.maxS),
       decideEveryS: number(options.decideEveryS),

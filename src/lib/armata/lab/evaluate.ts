@@ -73,6 +73,8 @@ export interface BrowserEvaluatorOptions {
   hold?: HoldRule;
   /** a test's what-ifs on how the army is placed (tnn/policy.ts; trainings have none) */
   play?: PlayOptions;
+  /** a hand-written strategy played instead (lib/armata/playbook) */
+  playbook?: Record<string, unknown>;
   signal?: AbortSignal;
   onGame?: (game: Game, result: EpisodeResult, score: GameScore) => void;
 }
@@ -94,6 +96,7 @@ export function browserEvaluator(options: BrowserEvaluatorOptions): Evaluate {
           version: options.version,
           hold: options.hold,
           play: options.play,
+          playbook: options.playbook,
         },
         `${map.key}-${map.side}`,
         map,

@@ -39,6 +39,8 @@ export interface WatchRequest {
   hold?: HoldRule;
   /** what-ifs on how the army is placed (tnn/policy.ts) */
   play?: PlayOptions;
+  /** a hand-written strategy played instead (lib/armata/playbook) */
+  playbook?: Record<string, unknown>;
   /** seconds of battle between two frames (default 1) */
   frameEveryS?: number;
 }
@@ -87,6 +89,7 @@ export async function watchGame(request: WatchRequest): Promise<void> {
               version: request.version,
               hold: request.hold,
               play: request.play,
+              playbook: request.playbook,
             },
             map,
             mapKey: `${mapKey({ map: { seed: request.seed }, difficulty: request.difficulty })}-${map.side}`,

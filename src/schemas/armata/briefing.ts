@@ -40,6 +40,8 @@ export const UnitTypeSchema = z.object({
     .optional(),
   // how far it sees the ground (#418: the watch page draws it); the catalog also has air ranges and a sight shape
   sensors: z.object({ ground_m: z.number().optional() }).optional(),
+  // its weapons, by id in `rules.weapons` (#416: how far it reaches, and whether it fires from a standstill only)
+  mounts: z.array(z.object({ weapons: z.array(z.string()).default([]) })).optional(),
   capabilities: z
     .object({
       carriage: z.object({ seats: z.number() }).optional(),
@@ -60,6 +62,17 @@ export const BriefingSchema = z.object({
     tick_hz: z.coerce.number().positive(),
     commands: z.object({ orders_per_s: z.number().positive(), note_max_bytes: z.number().optional() }).optional(),
     catalog: z.array(z.object({ units: z.record(z.string(), UnitTypeSchema) })),
+    weapons: z
+      .record(
+        z.string(),
+        z.object({
+          range_m: z.number().nullable().optional(),
+          min_range_m: z.number().nullable().optional(),
+          trajectory: z.string().nullable().optional(),
+          stationary: z.boolean().nullable().optional(),
+        }),
+      )
+      .optional(),
   }),
   match_rules: z
     .object({

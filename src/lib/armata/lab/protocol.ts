@@ -22,6 +22,8 @@ export interface GameJob {
   hold?: HoldRule;
   /** a test's or a watch's what-ifs on how the army is placed (tnn/policy.ts): spread, guard */
   play?: PlayOptions;
+  /** a hand-written strategy played instead of the network (#416, lib/armata/playbook): its settings, checked there */
+  playbook?: Record<string, unknown>;
 }
 
 export type ToWorker =

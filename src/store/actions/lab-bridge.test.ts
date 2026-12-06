@@ -292,13 +292,21 @@ describe("lab-bridge actions (this tab, worked in by an agent)", () => {
     await vi.waitFor(() => expect(sentJobs.at(-1)!.play).toEqual({ spread: true, guard: 1 }));
     await vi.waitFor(() => expect(server.events.filter((event) => event.kind === "exam")).toHaveLength(2));
 
+    // a playbook plays instead of the network, and names the test
+    server.deliver("Claude", [{ command: { type: "exam", networkId: N, maps: ["101"], playbook: { name: "rush", army: [] } }, notice: null }]);
+    await vi.waitFor(() => expect(server.answers).toHaveLength(4));
+    expect(server.answers[3]).toMatchObject({ ok: true, data: { network: "Playbook rush" } });
+    await vi.waitFor(() => expect(sentJobs.at(-1)!.playbook).toEqual({ name: "rush", army: [] }));
+    await vi.waitFor(() => expect(server.events.filter((event) => event.kind === "exam")).toHaveLength(3));
+
     // without one, nothing changes
     sentJobs.length = 0;
     server.deliver("Claude", [{ command: { type: "exam", networkId: N, maps: ["101"] }, notice: null }]);
-    await vi.waitFor(() => expect(server.answers).toHaveLength(4));
+    await vi.waitFor(() => expect(server.answers).toHaveLength(5));
     await vi.waitFor(() => expect(sentJobs).toHaveLength(1));
     expect(sentJobs[0]!.hold).toBeUndefined();
     expect(sentJobs[0]!.play).toBeUndefined();
+    expect(sentJobs[0]!.playbook).toBeUndefined();
   });
 
   it("reloads the page when asked (at once when idle), tells the agent first, and starts nothing new meanwhile", async () => {

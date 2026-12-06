@@ -16,6 +16,8 @@ import type { SimTickResult } from "@/schemas/armata/sim";
 
 export interface EpisodeDecision {
   situation: Situation;
+  /** what the commander said of it (#416: a watch's decision log) */
+  rationale?: string;
   orders: CommanderOrder[];
   outcomes: OrderOutcome[];
 }
@@ -37,6 +39,8 @@ export interface EpisodeResult {
   refused: number;
   /** wall-clock milliseconds */
   ms: number;
+  /** a watch's decision log (#416): a line per decision, what was ordered and what the game refused */
+  log?: string[];
 }
 
 export interface EpisodeOptions {
@@ -143,7 +147,7 @@ export async function playEpisode(options: EpisodeOptions): Promise<EpisodeResul
         problems: outcomes.filter((outcome) => outcome.status !== "admitted").map((outcome) => `${outcome.label}: ${outcome.error}`),
       },
     ].slice(-3);
-    options.onDecision?.({ situation, orders, outcomes });
+    options.onDecision?.({ situation, rationale: decision.rationale, orders, outcomes });
   }
 
   return {

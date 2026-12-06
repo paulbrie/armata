@@ -76,6 +76,14 @@ export const PlayOptionsSchema = z
   })
   .refine((play) => play.spread !== undefined || play.guard !== undefined, { error: "spread, guard, or both" });
 
+/**
+ * A hand-written strategy played instead of the network (#416, lib/armata/playbook/playbook.ts `PlanSchema`, which
+ * the game worker checks): the agent's own play, to find what beats the built-in AI.
+ */
+export const PlaybookSettingsSchema = z.record(z.string(), z.unknown()).refine((plan) => JSON.stringify(plan).length <= 4000, {
+  error: "A playbook of at most 4000 characters",
+});
+
 /** A test of a network: it plays each map once against the built-in AI, scored as the trainer's exam. */
 export const ExamCommandSchema = z.object({
   type: z.literal("exam"),
@@ -83,6 +91,7 @@ export const ExamCommandSchema = z.object({
   tweak: OutputTweakSchema.optional(),
   hold: HoldRuleSchema.optional(),
   play: PlayOptionsSchema.optional(),
+  playbook: PlaybookSettingsSchema.optional(),
   // up to 40: a test on 30+ maps none of the trainings saw (#416)
   maps: z.array(MapSeedSchema).min(1, { error: "At least one map" }).max(40),
   difficulty: AiDifficultySchema.optional(),
@@ -98,6 +107,7 @@ export const WatchCommandSchema = z.object({
   tweak: OutputTweakSchema.optional(),
   hold: HoldRuleSchema.optional(),
   play: PlayOptionsSchema.optional(),
+  playbook: PlaybookSettingsSchema.optional(),
   map: MapSeedSchema,
   difficulty: AiDifficultySchema.optional(),
   decideEveryS: seconds("decideEveryS", 5, 120).optional(),

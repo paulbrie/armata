@@ -23,6 +23,13 @@ export interface UnitInfo {
   seats: number | null;
   /** how far it sees the ground, in metres (the catalog's `sensors.ground_m`; null: not said) */
   sightM: number | null;
+  /** its weapons' longest reach and the nearest it can fire at, in metres (null: unarmed or not said) */
+  rangeM?: number | null;
+  minRangeM?: number | null;
+  /** it fires over the hills (artillery): at what others see, from a standstill */
+  indirect?: boolean;
+  /** it must set up in place to work (`set_deployment`): artillery, some air defence, supply */
+  deploys?: boolean;
 }
 
 export interface ShopItem {
@@ -71,6 +78,16 @@ export interface BattleContext {
   };
 }
 
+/** A unit type's reach from its mounts' weapons (#416): the longest, the nearest it can fire at, and whether indirect. */
+function weaponsOf(unit: Briefing["rules"]["catalog"][number]["units"][string], weapons: NonNullable<Briefing["rules"]["weapons"]>) {
+  const its = (unit.mounts ?? []).flatMap((mount) => mount.weapons).flatMap((id) => (weapons[id] ? [weapons[id]] : []));
+  const ranges = its.map((weapon) => weapon.range_m ?? 0).filter((range) => range > 0);
+  if (!ranges.length) return { rangeM: null, minRangeM: null, indirect: false };
+  const indirect = its.some((weapon) => weapon.trajectory === "indirect");
+  const mins = its.filter((weapon) => !indirect || weapon.trajectory === "indirect").map((weapon) => weapon.min_range_m ?? 0);
+  return { rangeM: Math.max(...ranges), minRangeM: Math.max(0, ...mins), indirect };
+}
+
 export function buildBattleContext(briefing: Briefing): BattleContext {
   const player = briefing.players[briefing.you];
   if (!player) throw new Error(`briefing.you (${briefing.you}) is not a player`);
@@ -89,6 +106,8 @@ export function buildBattleContext(briefing: Briefing): BattleContext {
         squadSize: unit.body?.squad?.slots.length ?? null,
         seats: unit.capabilities?.carriage?.seats ?? null,
         sightM: unit.sensors?.ground_m ?? null,
+        ...weaponsOf(unit, briefing.rules.weapons ?? {}),
+        deploys: unit.capabilities?.deploy !== undefined,
       };
       units[key] = info;
       const buyable = unit.cost !== undefined && !unit.planned && faction !== null && unit.roster?.factions.includes(faction);
