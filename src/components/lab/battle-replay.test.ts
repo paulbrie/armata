@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { frameIndexAt, lifeClass, sightOf, trailsOf, unitTitle } from "@/components/lab/battle-replay";
+import { frameIndexAt, lifeClass, sightOf, stepIndex, targetLabel, trailsOf, unitTitle } from "@/components/lab/battle-replay";
 import type { BattleFrame } from "@/lib/armata/sim/frames";
 
 const frame = (timeS: number, units: [string, number, number][]): BattleFrame => ({
@@ -63,5 +63,27 @@ describe("unitTitle (a unit's tooltip, #425)", () => {
   });
   it("leaves out what the frame doesn't say", () => {
     expect(unitTitle(unit, "T-72", null, "blue")).toBe("Red · T-72 #7 · 80% life");
+  });
+});
+
+describe("step by step, and who aims at whom (#425)", () => {
+  it("steps a frame at a time, within the movie", () => {
+    expect(stepIndex(10, 4, 1)).toBe(5);
+    expect(stepIndex(10, 4, -1)).toBe(3);
+    expect(stepIndex(10, 0, -1)).toBe(0);
+    expect(stepIndex(10, 9, 1)).toBe(9);
+    // before the first frame: the first
+    expect(stepIndex(10, -1, 1)).toBe(0);
+  });
+
+  it("names a target: the unit, a contact, the ground", () => {
+    const frame = { units: [{ id: 11, side: "red", kind: "ztq_15", x: 0, y: 0, health: 100 }] };
+    const name = (kind: string) => (kind === "ztq_15" ? "ZTQ-15" : kind);
+    expect(targetLabel({ kind: "unit", side: "red", id: 11, x: 0, y: 0 }, frame, name)).toBe("Red ZTQ-15 #11");
+    expect(targetLabel({ kind: "unit", side: "red", id: 12, x: 0, y: 0 }, frame, name)).toBe("Red unit #12");
+    expect(targetLabel({ kind: "contact", x: 0, y: 0 }, frame, name)).toBe("an unidentified contact");
+    expect(targetLabel({ kind: "ground", x: 0, y: 0 }, frame, name)).toBe("a point on the ground");
+    const unit = { id: 0, side: "blue", kind: "abrams", x: 0, y: 0, health: 90 };
+    expect(unitTitle(unit, "M1E3 Abrams", null, "red", ["Red ZTQ-15 #11"])).toBe("Blue · M1E3 Abrams #0 · 90% life · targets Red ZTQ-15 #11");
   });
 });

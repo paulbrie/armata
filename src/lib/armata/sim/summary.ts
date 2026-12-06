@@ -23,7 +23,8 @@ export interface BattleSummary {
   kills: Record<string, number>;
   /**
    * every `everyS` seconds (and the last frame), by side: points, objectives held, units on the field, how many of
-   * them the other side sees, and how many are down to their last quarter of ammunition (#425)
+   * them the other side sees, how many are down to their last quarter of ammunition, and how many aim at an enemy
+   * unit (#425)
    */
   timeline: {
     timeS: number;
@@ -32,6 +33,7 @@ export interface BattleSummary {
     units: Record<string, number>;
     seen: Record<string, number>;
     lowAmmo: Record<string, number>;
+    aiming: Record<string, number>;
   }[];
   /** the first objective each side took, and when */
   firstHeld: Record<string, { objective: string; timeS: number } | null>;
@@ -82,13 +84,15 @@ export function summarizeBattle(
       const units = zero();
       const seenNow = zero();
       const lowAmmo = zero();
+      const aiming = zero();
       for (const unit of frame.units) {
         bump(units, unit.side);
         if (unit.seen) bump(seenNow, unit.side);
         if (unit.ammo !== undefined && unit.ammo <= LOW_AMMO) bump(lowAmmo, unit.side);
+        if (unit.targets?.some((target) => target.kind === "unit")) bump(aiming, unit.side);
       }
       const scores = Object.fromEntries(Object.entries(frame.scores).map(([side, points]) => [side, Math.round(points)]));
-      timeline.push({ timeS: Math.round(frame.timeS), scores, held, units, seen: seenNow, lowAmmo });
+      timeline.push({ timeS: Math.round(frame.timeS), scores, held, units, seen: seenNow, lowAmmo, aiming });
       while (nextAt <= frame.timeS) nextAt += everyS;
     }
   });

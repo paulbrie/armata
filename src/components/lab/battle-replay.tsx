@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pause, Play } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { BattleFrame, BattleKill, BattleScene, FrameUnit } from "@/lib/armata/sim/frames";
+import type { BattleFrame, BattleKill, BattleScene, FrameTarget, FrameUnit } from "@/lib/armata/sim/frames";
 
 /**
  * A simulated battle from above (#411): the map (ground, forests, roads, buildings), the objectives tinted by
@@ -119,13 +119,59 @@ function AmmoBar({ x, y, width, height, ammo }: { x: number; y: number; width: n
   );
 }
 
-/** A unit's tooltip: side, type, id, health, and what it has left, sees, and whether the other side sees it. */
-export function unitTitle(unit: FrameUnit, kind: string, sight: number | null, other: string): string {
+/** A unit's tooltip: side, type, id, health, and what it has left, sees, aims at, and whether the other side sees it. */
+export function unitTitle(unit: FrameUnit, kind: string, sight: number | null, other: string, targets: string[] = []): string {
   const parts = [`${capitalize(unit.side)} · ${kind} #${unit.id}`, `${unit.health}% life`];
   if (unit.ammo !== undefined) parts.push(`${unit.ammo}% ammunition`);
   if (sight) parts.push(`sees ${sight} m`);
+  if (targets.length > 0) parts.push(`targets ${targets.join(", ")}`);
   if (unit.seen) parts.push(`seen by ${capitalize(other)}`);
   return parts.join(" · ");
+}
+
+/** What a weapon aims at, in words: the unit (side, type, id), or an unidentified contact, or the ground (#425). */
+export function targetLabel(target: FrameTarget, frame: Pick<BattleFrame, "units">, name: (kind: string) => string): string {
+  if (target.kind !== "unit") return target.kind === "contact" ? "an unidentified contact" : "a point on the ground";
+  const unit = frame.units.find((item) => item.side === target.side && item.id === target.id);
+  return `${capitalize(target.side)} ${unit ? name(unit.kind) : "unit"} #${target.id}`;
+}
+
+/** The frame `delta` frames from `index`, kept within the movie (the step buttons and the ← → keys). */
+export const stepIndex = (count: number, index: number, delta: number) => Math.max(0, Math.min(count - 1, index + delta));
+
+/** A line from a unit to what it aims at, with an arrowhead at the target's edge (#425). */
+function TargetLine({ from, target, r, className }: { from: FrameUnit; target: FrameTarget; r: number; className: { stroke: string; fill: string } }) {
+  const dx = target.x - from.x;
+  const dy = target.y - from.y;
+  const length = Math.hypot(dx, dy);
+  if (length < r * 2) return null;
+  const [ux, uy] = [dx / length, dy / length];
+  // stop short of the target's mark, so the arrowhead points at it
+  const tipX = target.x - ux * r * 1.5;
+  const tipY = target.y - uy * r * 1.5;
+  const head = r * 1.1;
+  const baseX = tipX - ux * head;
+  const baseY = tipY - uy * head;
+  return (
+    <g aria-hidden>
+      <line
+        x1={from.x + ux * r * 1.2}
+        y1={from.y + uy * r * 1.2}
+        x2={baseX}
+        y2={baseY}
+        strokeWidth="1.5"
+        vectorEffect="non-scaling-stroke"
+        strokeDasharray={target.kind === "unit" ? undefined : "5 4"}
+        opacity="0.8"
+        className={className.stroke}
+      />
+      <polygon
+        points={`${tipX},${tipY} ${baseX - uy * head * 0.55},${baseY + ux * head * 0.55} ${baseX + uy * head * 0.55},${baseY - ux * head * 0.55}`}
+        opacity="0.8"
+        className={className.fill}
+      />
+    </g>
+  );
 }
 
 export interface BattleReplayProps {
@@ -145,6 +191,8 @@ export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayPr
   const [ranges, setRanges] = useState(true);
   // a ring, in the other side's colour, round each unit the other side has identified (#425)
   const [rings, setRings] = useState(true);
+  // a line from each unit to what its weapons aim at (#425)
+  const [aims, setAims] = useState(true);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(10);
   const lastS = frames.at(-1)?.timeS ?? 0;
@@ -172,6 +220,27 @@ export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayPr
 
   const index = frameIndexAt(frames, timeS);
   const frame = index >= 0 ? frames[index]! : null;
+  // step by step (#425): the frame before or after the one shown, paused
+  const step = (delta: number) => {
+    if (frames.length === 0) return;
+    setPlaying(false);
+    setTimeS(frames[stepIndex(frames.length, index, delta)]!.timeS);
+  };
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return;
+      // the time slider, the speed and any field keep their own arrows
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, select, textarea, [contenteditable='true']")) return;
+      event.preventDefault();
+      stepRef.current(event.key === "ArrowLeft" ? -1 : 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const trailFrom = index >= 0 ? frameIndexAt(frames, Math.max(0, frame!.timeS - TRAIL_S)) : 0;
   const trails = useMemo(() => (index >= 0 ? trailsOf(frames, trailFrom, index) : new Map<string, [number, number][]>()), [frames, trailFrom, index]);
 
@@ -180,6 +249,8 @@ export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayPr
   const [us, them] = scene.sides;
   const counts = (side: string) => frame?.units.filter((unit) => unit.side === side).length ?? 0;
   const kindName = (unit: FrameUnit) => scene.kinds[unit.kind]?.name ?? unit.kind.replaceAll("_", " ");
+  const nameOf = (kind: string) => scene.kinds[kind]?.name ?? kind.replaceAll("_", " ");
+  const targetsOf = (unit: FrameUnit) => (frame ? (unit.targets ?? []).map((target) => targetLabel(target, frame, nameOf)) : []);
   const seen = new Set(frames.flatMap((item) => item.units.map((unit) => scene.kinds[unit.kind]?.category ?? null)));
   const categories = [...Object.keys(SHAPES), null].filter((category) => seen.has(category));
   const atEnd = timeS >= lastS - 1e-6;
@@ -317,9 +388,18 @@ export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayPr
                 })}
               </g>
             )}
+            {aims && (
+              <g aria-hidden>
+                {frame?.units.flatMap((unit) =>
+                  (unit.targets ?? []).map((target, i) => (
+                    <TargetLine key={`${unit.side}:${unit.id}:${i}`} from={unit} target={target} r={r} className={sideClass(unit.side)} />
+                  )),
+                )}
+              </g>
+            )}
             {frame?.units.map((unit) => (
               <g key={`${unit.side}:${unit.id}`}>
-                <title>{unitTitle(unit, kindName(unit), sightOf(scene, unit), unit.side === us ? them : us)}</title>
+                <title>{unitTitle(unit, kindName(unit), sightOf(scene, unit), unit.side === us ? them : us, targetsOf(unit))}</title>
                 {rings && unit.seen && (
                   <circle
                     cx={unit.x}
@@ -357,15 +437,26 @@ export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayPr
             ))}
           </svg>
         </div>
-        <KillList
-          className="order-2 lg:order-1"
-          kills={kills}
-          upTo={atEnd && !live ? Infinity : (frame?.timeS ?? 0)}
-          name={(kind) => scene.kinds[kind]?.name ?? kind.replaceAll("_", " ")}
-        />
+        <div className="order-2 flex min-w-0 flex-col gap-4 lg:order-1">
+          <KillList kills={kills} upTo={atEnd && !live ? Infinity : (frame?.timeS ?? 0)} name={nameOf} />
+          <TargetList frame={frame} name={nameOf} />
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" size="icon-sm" variant="outline" onClick={() => step(-1)} disabled={index <= 0} aria-label="Previous frame (←)">
+          <ChevronLeft />
+        </Button>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="outline"
+          onClick={() => step(1)}
+          disabled={index < 0 || index >= frames.length - 1}
+          aria-label="Next frame (→)"
+        >
+          <ChevronRight />
+        </Button>
         <Button
           type="button"
           size="sm"
@@ -418,6 +509,10 @@ export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayPr
         <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
           <input type="checkbox" checked={rings} onChange={(event) => setRings(event.target.checked)} className="accent-[#2a78d6]" />
           Seen
+        </label>
+        <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <input type="checkbox" checked={aims} onChange={(event) => setAims(event.target.checked)} className="accent-[#2a78d6]" />
+          Targets
         </label>
       </div>
       <p className="text-sm text-muted-foreground">
@@ -481,6 +576,45 @@ function KillList({ kills, upTo, name, className }: { kills: BattleKill[]; upTo:
               </li>
             ))}
         </ol>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Who aims at whom in the frame shown (#425): every unit's weapons' targets, ours first. A contact is an enemy
+ * detected but not identified; a point on the ground is a place fired on (artillery, smoke).
+ */
+function TargetList({ frame, name }: { frame: BattleFrame | null; name: (kind: string) => string }) {
+  const aiming = (frame?.units ?? []).filter((unit) => (unit.targets ?? []).length > 0);
+  const unit = (who: { side: string; id: number; kind: string }) => (
+    <span className={sideText(who.side)}>
+      {capitalize(who.side)} {name(who.kind)}
+      <span className="text-muted-foreground"> #{who.id}</span>
+    </span>
+  );
+  return (
+    <section aria-label="Targeting now" className="flex min-w-0 flex-col gap-1.5">
+      <h3 className="text-sm font-medium">
+        Targeting now
+        {frame && <span className="font-normal text-muted-foreground"> · at {clock(frame.timeS)}</span>}
+      </h3>
+      {aiming.length === 0 ? (
+        <p className="text-xs text-muted-foreground">No weapon aims at anything in this frame.</p>
+      ) : (
+        <ul className="flex max-h-56 flex-col gap-0.5 overflow-y-auto rounded-md border p-2 text-xs lg:max-h-[40vh]">
+          {aiming.flatMap((shooter) =>
+            (shooter.targets ?? []).map((target, i) => {
+              const victim = target.kind === "unit" ? frame!.units.find((item) => item.side === target.side && item.id === target.id) : undefined;
+              return (
+                <li key={`${shooter.side}:${shooter.id}:${i}`} className="flex flex-wrap gap-x-1.5">
+                  {unit(shooter)} <span className="text-muted-foreground">→</span>{" "}
+                  {victim ? unit(victim) : <span className="text-muted-foreground">{targetLabel(target, frame!, name)}</span>}
+                </li>
+              );
+            }),
+          )}
+        </ul>
       )}
     </section>
   );

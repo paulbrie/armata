@@ -157,7 +157,13 @@ draws both sides from above while it plays (`components/lab/battle-replay.tsx`).
   `identified` ids are that side's own handles, not the unit's id (an Abrams #3 is red's #1), so each one is
   matched to the unit of the same kind where it stands (within 5 m; at the same tick it is 0 m). The watch rings it
   in the colour of the side that sees it (a "Seen" switch). The bridge's watch summary counts both per side, each
-  minute: `timeline[].seen` (that side's units the other sees) and `lowAmmo` (at 25 % or less).
+  minute: `timeline[].seen` (that side's units the other sees), `lowAmmo` (at 25 % or less) and `aiming` (units
+  aiming at an enemy unit).
+- **Who aims at whom, step by step** (#425): each mount's `target` in the raw view (`identified` or `contact` with
+  that side's handle, or a ground point) becomes `frame.units[].targets`: the enemy unit (through the same handle
+  match as `seen`), a contact's centre, or the point. The watch draws an arrow from the unit to each (dashed for a
+  contact or the ground; a "Targets" switch), names them in the tooltip, and lists them beside the kills ("Targeting
+  now", the frame shown). The ‹ › buttons, or ← → anywhere but a field, step one frame and pause.
 - **Cost**: a 240 s game recorded at 1 Hz takes ~8 s in headless Chrome, and a game the built-in AI won at 451 s
   took 13 s. A whole battle is up to ~1,900 frames, held in `$watch`, a plain `Subject` (not proxied).
 - **When armata.game deploys** (22:57 UTC on 2026-12-04; 15:04 UTC on 2026-12-05), the site's engine refuses every

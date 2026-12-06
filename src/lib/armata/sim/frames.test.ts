@@ -100,6 +100,42 @@ describe("frameOf: ammunition and who is seen (#425)", () => {
   });
 });
 
+describe("frameOf: who aims at whom (#425)", () => {
+  const context = sampleContext();
+  const unit = (id: number, kind: string, x: number, y: number) => ({ id, owner: 0, kind, position: [x, y, 0], hp: 100, state: "idle" });
+  it("finds each mount's target: an identified enemy by the view's handle, a contact's centre, a ground point, each once", () => {
+    const raw = {
+      tick: 10,
+      own: [
+        {
+          ...unit(1, "rifle_squad", 100, 100),
+          mounts: [
+            { ammo: [10], target: { kind: "identified", id: 3, point: null } },
+            { ammo: [5], target: { kind: "identified", id: 3, point: null } },
+            { ammo: [5], target: { kind: "contact", id: 8, point: null } },
+          ],
+        },
+        { ...unit(2, "rifle_squad", 200, 100), mounts: [{ ammo: [null], target: { kind: "ground", id: null, point: [640.04, 720, 0] } }] },
+        { ...unit(4, "rifle_squad", 300, 100), mounts: [{ ammo: [null], target: null }, { ammo: [null] }] },
+      ],
+      identified: [{ id: 3, kind: "rifle_squad", position: [500, 400, 0] }],
+      contacts: [{ id: 8, center: [900.04, 880, 0], radius: 60 }],
+    };
+    const red = PlainViewSchema.parse({ tick: 10, own: [unit(900, "rifle_squad", 500, 400)] });
+    const frame = frameOf(context, [
+      { side: "blue", view: PlainViewSchema.parse(raw), raw },
+      { side: "red", view: red },
+    ]);
+    const blue = (id: number) => frame.units.find((u) => u.side === "blue" && u.id === id);
+    expect(blue(1)?.targets).toEqual([
+      { kind: "unit", side: "red", id: 900, x: 500, y: 400 },
+      { kind: "contact", x: 900, y: 880 },
+    ]);
+    expect(blue(2)?.targets).toEqual([{ kind: "ground", x: 640, y: 720 }]);
+    expect(blue(4)?.targets).toBeUndefined();
+  });
+});
+
 describe("thin", () => {
   it("keeps the first and last points and those far enough apart", () => {
     expect(thin([[0, 0], [1, 0], [2, 0], [30, 0], [31, 0]], 10)).toEqual([[0, 0], [30, 0], [31, 0]]);

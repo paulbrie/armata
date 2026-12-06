@@ -33,7 +33,7 @@ describe("summarizeBattle", () => {
     const frames = [
       frame(0, [unit("blue", 1, "rifle"), unit("red", 1, "hmmwv")], { hill: null, bridge: null }, { blue: 0, red: 0 }),
       frame(30, [unit("blue", 1, "rifle"), unit("blue", 2, "hmmwv"), unit("red", 1, "hmmwv")], { hill: "red", bridge: null }, { blue: 0, red: 4.4 }),
-      frame(60, [{ ...unit("blue", 2, "hmmwv"), ammo: 20, seen: true }, { ...unit("red", 1, "hmmwv"), ammo: 26 }], { hill: "red", bridge: "blue" }, { blue: 3, red: 9 }),
+      frame(60, [{ ...unit("blue", 2, "hmmwv"), ammo: 20, seen: true, targets: [{ kind: "unit" as const, side: "red", id: 1, x: 0, y: 0 }] }, { ...unit("red", 1, "hmmwv"), ammo: 26 }], { hill: "red", bridge: "blue" }, { blue: 3, red: 9 }),
       frame(75, [unit("red", 1, "hmmwv"), unit("red", 2, "rifle")], { hill: "red", bridge: "red" }, { blue: 5, red: 20 }),
     ];
     const kills: BattleKill[] = [
@@ -50,10 +50,26 @@ describe("summarizeBattle", () => {
     expect(summary.lost).toEqual({ blue: { "Rifle Squad": 1, HMMWV: 1 }, red: { "Rifle Squad": 1 } });
     expect(summary.kills).toEqual({ "red HMMWV → blue Rifle Squad": 1, "red HMMWV → blue HMMWV": 1, "nobody → red Rifle Squad": 1 });
     expect(summary.timeline).toEqual([
-      { timeS: 0, scores: { blue: 0, red: 0 }, held: { blue: 0, red: 0 }, units: { blue: 1, red: 1 }, seen: { blue: 0, red: 0 }, lowAmmo: { blue: 0, red: 0 } },
-      // blue's HMMWV: seen by red, at 20 % of its rounds (red's, at 26 %, isn't low yet)
-      { timeS: 60, scores: { blue: 3, red: 9 }, held: { blue: 1, red: 1 }, units: { blue: 1, red: 1 }, seen: { blue: 1, red: 0 }, lowAmmo: { blue: 1, red: 0 } },
-      { timeS: 75, scores: { blue: 5, red: 20 }, held: { blue: 0, red: 2 }, units: { blue: 0, red: 2 }, seen: { blue: 0, red: 0 }, lowAmmo: { blue: 0, red: 0 } },
+      { timeS: 0, scores: { blue: 0, red: 0 }, held: { blue: 0, red: 0 }, units: { blue: 1, red: 1 }, seen: { blue: 0, red: 0 }, lowAmmo: { blue: 0, red: 0 }, aiming: { blue: 0, red: 0 } },
+      // blue's HMMWV: seen by red, at 20 % of its rounds (red's, at 26 %, isn't low yet), aiming at red's HMMWV
+      {
+        timeS: 60,
+        scores: { blue: 3, red: 9 },
+        held: { blue: 1, red: 1 },
+        units: { blue: 1, red: 1 },
+        seen: { blue: 1, red: 0 },
+        lowAmmo: { blue: 1, red: 0 },
+        aiming: { blue: 1, red: 0 },
+      },
+      {
+        timeS: 75,
+        scores: { blue: 5, red: 20 },
+        held: { blue: 0, red: 2 },
+        units: { blue: 0, red: 2 },
+        seen: { blue: 0, red: 0 },
+        lowAmmo: { blue: 0, red: 0 },
+        aiming: { blue: 0, red: 0 },
+      },
     ]);
     expect(summary.firstHeld).toEqual({ red: { objective: "hill", timeS: 30 }, blue: { objective: "bridge", timeS: 60 } });
   });

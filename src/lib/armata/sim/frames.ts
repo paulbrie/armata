@@ -39,7 +39,15 @@ export interface FrameUnit {
   ammo?: number;
   /** the other side has it identified at this moment (#425: its view lists it) */
   seen?: boolean;
+  /** what its weapons are aimed at now (#425), each target once */
+  targets?: FrameTarget[];
 }
+
+/**
+ * A weapon's aim (#425): a unit of the other side (`unit`: its side and id, where it stands), an enemy detected but
+ * not identified (`contact`: the detection's centre), or a place on the ground (`ground`).
+ */
+export type FrameTarget = { kind: "unit"; side: string; id: number; x: number; y: number } | { kind: "contact" | "ground"; x: number; y: number };
 
 export interface BattleFrame {
   tick: number;
@@ -172,25 +180,51 @@ function healthOf(unit: PlainView["own"][number], maxHp: number | null | undefin
   return Math.max(0, Math.min(100, Math.round(health)));
 }
 
-/** Own units' weapon mounts in a side's raw view (the decoder's `toPlain`; our schema drops them): rounds left per ammunition kind, null for unlimited. */
+/**
+ * Own units' weapon mounts in a side's raw view (the decoder's `toPlain`; our schema drops them): rounds left per
+ * ammunition kind (null: unlimited), and what the mount is aimed at (`identified` or `contact` with that side's
+ * handle, or a ground point).
+ */
 const MountsSchema = z.object({
   own: z
     .array(
       z.object({
         id: z.number().transform((value) => Math.round(value)),
-        mounts: z.array(z.object({ ammo: z.array(z.number().nullable()).default([]) })).default([]),
+        mounts: z
+          .array(
+            z.object({
+              ammo: z.array(z.number().nullable()).default([]),
+              target: z
+                .object({ kind: z.string(), id: z.number().nullable().optional(), point: z.array(z.number()).nullable().optional() })
+                .nullable()
+                .optional(),
+            }),
+          )
+          .default([]),
       }),
     )
     .default([]),
 });
+type RawMount = z.output<typeof MountsSchema>["own"][number]["mounts"][number];
+
+/** Each own unit's mounts, by its id (none from a view it can't read). */
+function mountsOf(raw: unknown): Map<number, RawMount[]> {
+  const parsed = MountsSchema.safeParse(raw);
+  return new Map(parsed.success ? parsed.data.own.map((unit) => [unit.id, unit.mounts]) : []);
+}
+
+/** Rounds left, all mounts and ammunition kinds together; null when its weapons never run out. */
+const roundsIn = (mounts: RawMount[]): number | null => {
+  const limited = mounts.flatMap((mount) => mount.ammo).filter((left): left is number => left !== null && Number.isFinite(left));
+  return limited.length > 0 ? limited.reduce((sum, left) => sum + left, 0) : null;
+};
 
 /** Each own unit's rounds left, all its mounts and ammunition kinds together; units whose weapons never run out are left out. */
 export function roundsOf(raw: unknown): Map<number, number> {
-  const parsed = MountsSchema.safeParse(raw);
   const rounds = new Map<number, number>();
-  for (const unit of parsed.success ? parsed.data.own : []) {
-    const limited = unit.mounts.flatMap((mount) => mount.ammo).filter((left): left is number => left !== null && Number.isFinite(left));
-    if (limited.length > 0) rounds.set(unit.id, limited.reduce((sum, left) => sum + left, 0));
+  for (const [id, mounts] of mountsOf(raw)) {
+    const left = roundsIn(mounts);
+    if (left !== null) rounds.set(id, left);
   }
   return rounds;
 }
@@ -211,8 +245,9 @@ export function frameOf(
   const first = views[0]?.view;
   const tick = first?.tick ?? 0;
   const units: FrameUnit[] = [];
-  for (const { side, view, raw } of views) {
-    const rounds = raw === undefined ? new Map<number, number>() : roundsOf(raw);
+  const mountsBySide = new Map(views.map(({ side, raw }) => [side, raw === undefined ? new Map<number, RawMount[]>() : mountsOf(raw)]));
+  for (const { side, view } of views) {
+    const mounts = mountsBySide.get(side)!;
     for (const unit of view.own) {
       const frameUnit: FrameUnit = {
         id: unit.id,
@@ -222,8 +257,8 @@ export function frameOf(
         y: round1(unit.position[1]),
         health: healthOf(unit, context.units[unit.kind]?.maxHp),
       };
-      const left = rounds.get(unit.id);
-      if (left !== undefined) {
+      const left = roundsIn(mounts.get(unit.id) ?? []);
+      if (left !== null) {
         const key = `${side}:${unit.id}`;
         const most = Math.max(mostRounds.get(key) ?? 0, left);
         mostRounds.set(key, most);
@@ -232,8 +267,11 @@ export function frameOf(
       units.push(frameUnit);
     }
   }
-  // who the other side sees: each view's identified enemies, matched to that side's units
+  // who the other side sees: each view's identified enemies, matched to that side's units (by the view's handle)
+  const identifiedBySide = new Map<string, Map<number, FrameUnit>>();
   for (const { side, view } of views) {
+    const identified = new Map<number, FrameUnit>();
+    identifiedBySide.set(side, identified);
     for (const enemy of view.identified) {
       let best: FrameUnit | null = null;
       let bestM = SEEN_WITHIN_M;
@@ -245,7 +283,42 @@ export function frameOf(
           bestM = distance;
         }
       }
-      if (best) best.seen = true;
+      if (best) {
+        best.seen = true;
+        identified.set(enemy.id, best);
+      }
+    }
+  }
+  // what each unit's weapons are aimed at: an identified enemy (that unit), a contact (its centre), a ground point
+  for (const { side, view } of views) {
+    const mounts = mountsBySide.get(side)!;
+    const identified = identifiedBySide.get(side)!;
+    const contacts = new Map(view.contacts.map((contact) => [contact.id, contact]));
+    for (const unit of units) {
+      if (unit.side !== side) continue;
+      const targets: FrameTarget[] = [];
+      const keys = new Set<string>();
+      for (const mount of mounts.get(unit.id) ?? []) {
+        const aim = mount.target;
+        if (!aim) continue;
+        const handle = aim.id === null || aim.id === undefined ? null : Math.round(aim.id);
+        const enemy = aim.kind === "identified" && handle !== null ? identified.get(handle) : undefined;
+        const contact = aim.kind === "contact" && handle !== null ? contacts.get(handle) : undefined;
+        const ground = aim.point && Number.isFinite(aim.point[0]) && Number.isFinite(aim.point[1]) ? aim.point : null;
+        const target: FrameTarget | null = enemy
+          ? { kind: "unit", side: enemy.side, id: enemy.id, x: enemy.x, y: enemy.y }
+          : contact
+            ? { kind: "contact", x: round1(contact.center[0]), y: round1(contact.center[1]) }
+            : ground
+              ? { kind: "ground", x: round1(ground[0]!), y: round1(ground[1]!) }
+              : null;
+        if (!target) continue;
+        const key = target.kind === "unit" ? `${target.side}:${target.id}` : `${target.kind}:${target.x}:${target.y}`;
+        if (keys.has(key)) continue;
+        keys.add(key);
+        targets.push(target);
+      }
+      if (targets.length > 0) unit.targets = targets;
     }
   }
   const skirmish = first?.skirmish ?? null;
