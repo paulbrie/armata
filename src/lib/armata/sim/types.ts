@@ -18,8 +18,11 @@ export interface MapInfo {
 
 /** One game being played: look at it, or give orders and run it on. */
 export interface SimGame {
-  /** run `ticks` ticks after admitting the orders (orders need at least 1), then the side's view */
-  step(orders: { player: string; order: WireOrder }[], ticks: number, signal?: AbortSignal): Promise<SimTickResult>;
+  /**
+   * run `ticks` ticks after admitting the orders (orders need at least 1), then the side's view; an order's `side`:
+   * another side's player's (a duel, #416: both sides commanded here), else the game's own side
+   */
+  step(orders: { player: string; order: WireOrder; side?: string }[], ticks: number, signal?: AbortSignal): Promise<SimTickResult>;
   /** the side's view as it stands, no tick run */
   look(signal?: AbortSignal): Promise<SimTickResult>;
 }

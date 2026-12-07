@@ -12,7 +12,7 @@ import {
   type SimTickResult,
 } from "@/schemas/armata/sim";
 import { buildBattleContext } from "@/lib/armata/situation";
-import { mapKey } from "@/lib/armata/sim/maps";
+import { duelMapKey, mapKey } from "@/lib/armata/sim/maps";
 import type { MapInfo, SimBackend, SimGame } from "@/lib/armata/sim/types";
 
 /**
@@ -128,13 +128,15 @@ export class ArmataSim {
 
 // --- the backend the episodes play on ------------------------------------------------------------------
 
-export { mapKey };
+export { mapKey, duelMapKey };
 
 export interface CliMap extends MapInfo {
   /** the tick-0 state file every game on this map starts from */
   state: string;
   /** our player's briefing, as the command line printed it (the browser's lab builds its context from it) */
   briefing: unknown;
+  /** a duel's map (#416): red's player and briefing (blue's are the map's own) */
+  rival?: { side: string; player: string; briefing: unknown };
 }
 
 /**
@@ -149,7 +151,15 @@ export class CliBackend implements SimBackend {
     private readonly dirs: { mapsDir: string; workDir: string },
   ) {}
 
-  prepare(settings: SimSettings, { side = "blue", signal }: { side?: string; signal?: AbortSignal } = {}): Promise<CliMap> {
+  /**
+   * `duel` (#416): a battle with no built-in AI, both sides commanded by us (the lab's duels): made as blue's, red's
+   * briefing beside it (no difficulty: nobody's AI plays)
+   */
+  prepare(
+    settings: SimSettings,
+    { side = "blue", duel = false, signal }: { side?: string; duel?: boolean; signal?: AbortSignal } = {},
+  ): Promise<CliMap> {
+    if (duel) return this.prepareDuel(settings, signal);
     const key = `${mapKey(settings)}-${side}`;
     let map = this.maps.get(key);
     if (!map) {
@@ -173,6 +183,37 @@ export class CliBackend implements SimBackend {
     const player = `${side}-1`;
     const briefing = await this.sim.briefing(state, player, signal);
     return { key, state, context: buildBattleContext(BriefingSchema.parse(briefing)), player, side, briefing };
+  }
+
+  private prepareDuel(settings: SimSettings, signal?: AbortSignal): Promise<CliMap> {
+    const plain: SimSettings = { ...settings, difficulty: undefined };
+    const key = duelMapKey(plain);
+    let map = this.maps.get(key);
+    if (!map) {
+      map = this.makeDuel(plain, key, signal);
+      map.catch(() => this.maps.delete(key));
+      this.maps.set(key, map);
+    }
+    return map;
+  }
+
+  private async makeDuel(settings: SimSettings, key: string, signal?: AbortSignal): Promise<CliMap> {
+    await mkdir(this.dirs.mapsDir, { recursive: true });
+    const state = join(this.dirs.mapsDir, `${key}.json`);
+    if (!existsSync(state)) {
+      await this.sim.newBattle(`${state}.part`, { settings, humans: ["blue", "red"], signal });
+      await rename(`${state}.part`, state);
+    }
+    const [blue, red] = await Promise.all([this.sim.briefing(state, "blue-1", signal), this.sim.briefing(state, "red-1", signal)]);
+    return {
+      key,
+      state,
+      context: buildBattleContext(BriefingSchema.parse(blue)),
+      player: "blue-1",
+      side: "blue",
+      briefing: blue,
+      rival: { side: "red", player: "red-1", briefing: red },
+    };
   }
 
   async open(map: MapInfo, slot: number): Promise<SimGame> {

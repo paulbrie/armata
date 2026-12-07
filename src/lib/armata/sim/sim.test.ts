@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { rawSampleViews, sampleBriefing, sampleContext } from "@/lib/armata/fixtures";
 import { ArmataSim, CliBackend, DEFAULT_SIM_BIN, mapKey, mapsDirFor, SimFailedError, type SimRunner } from "@/lib/armata/sim/cli";
-import { playEpisode } from "@/lib/armata/sim/episode";
+import { playDuel, playEpisode } from "@/lib/armata/sim/episode";
 import type { MapInfo, SimGame } from "@/lib/armata/sim/types";
 import { ScriptedCommander } from "@/lib/armata/commanders/scripted";
 import type { SimTickResult } from "@/schemas/armata/sim";
@@ -102,6 +102,28 @@ describe("CliBackend", () => {
     expect(await readFile(join(root, "work", "game-3.json"), "utf8")).toBe('{"tick":0}');
     await expect(game.look()).resolves.toMatchObject({ tick: 0 });
   });
+
+  it("makes a duel's map (#416): both sides human, no difficulty, red's briefing beside blue's", async () => {
+    const root = await scratch();
+    const calls: string[][] = [];
+    const run: SimRunner = async (args) => {
+      calls.push(args);
+      if (args[0] === "new") {
+        await writeFile(args[2]!, '{"tick":0}');
+        return '{"tick":0,"digest":"d","players":[]}';
+      }
+      return JSON.stringify(sampleBriefing);
+    };
+    const backend = new CliBackend(new ArmataSim(run), { mapsDir: join(root, "maps"), workDir: join(root, "work") });
+    const map = await backend.prepare({ map: { seed: "5" }, difficulty: "hard" }, { duel: true });
+    expect(await backend.prepare({ map: { seed: "5" } }, { duel: true })).toBe(map);
+    const made = calls.find((args) => args[0] === "new")!;
+    expect(made.slice(0, 3)).toEqual(["new", "--out", join(root, "maps", "seed-5-small-mixed-duel.json.part")]);
+    expect(made.join(" ")).toMatch(/--human blue --human red$/);
+    expect(made.join(" ")).not.toMatch(/hard/);
+    expect(calls.filter((args) => args[0] === "briefing").map((args) => args[2])).toEqual(["blue-1", "red-1"]);
+    expect(map).toMatchObject({ key: "seed-5-small-mixed-duel", side: "blue", player: "blue-1", rival: { side: "red", player: "red-1" } });
+  });
 });
 
 /** A simulation stand-in: the docs' sample view at every step, a clock running `ticks` on, a result at the end. */
@@ -177,6 +199,41 @@ describe("playEpisode", () => {
     const controller = new AbortController();
     controller.abort();
     await expect(playEpisode({ game: fakeGame(), map, commander: new ScriptedCommander(), signal: controller.signal })).rejects.toThrow();
+  });
+});
+
+describe("playDuel", () => {
+  const blue: MapInfo = { key: "m", context: { ...sampleContext(), tickHz: 30 }, player: "blue-1", side: "blue" };
+  const red: MapInfo = { key: "m", context: { ...sampleContext(), tickHz: 30 }, player: "red-1", side: "red" };
+  it("both commanders decide at the same ticks, their orders go in together, each its own side's; the result is ours", async () => {
+    const game = fakeGame(600);
+    const sides: string[][] = [];
+    const step = game.step;
+    game.step = (orders, ticks, signal) => {
+      sides.push(orders.map((order) => `${order.player}:${order.side ?? "own"}`));
+      return step(orders, ticks, signal);
+    };
+    const seen: string[] = [];
+    const decided: number[] = [];
+    const result = await playDuel({
+      game,
+      us: { map: blue, commander: new ScriptedCommander() },
+      them: { map: red, commander: new ScriptedCommander() },
+      view: (side) => {
+        seen.push(side);
+        return rawSampleViews[1];
+      },
+      decideEveryS: 10,
+      maxS: 600,
+      onDecision: (decision) => decided.push(decision.situation.tick),
+    });
+    expect(seen.every((side) => side === "red")).toBe(true);
+    // the first decision: both ready (red on its own side's seat), then each decides again every 300 ticks
+    expect(sides[0]).toContain("red-1:red");
+    expect(sides[0]!.some((entry) => entry.startsWith("blue-1:own"))).toBe(true);
+    expect(game.sent.map((entry) => entry.tick)).toEqual([0, 300]);
+    expect(decided).toHaveLength(2);
+    expect(result).toMatchObject({ finished: true, result: "won", decisions: 2 });
   });
 });
 

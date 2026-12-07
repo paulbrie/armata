@@ -74,9 +74,9 @@ export class LabMapsApiClient extends BaseApiClient {
     super("/api/lab/maps", fetcher, basePath);
   }
 
-  /** `difficulty`: the built-in AI's level (absent: easy) */
-  map(seed: string, difficulty?: string): Promise<LabMapResponse> {
-    const query = difficulty && difficulty !== "easy" ? `?difficulty=${encodeURIComponent(difficulty)}` : "";
+  /** `difficulty`: the built-in AI's level (absent: easy); `duel` (#416): no built-in AI, both sides' seats */
+  map(seed: string, difficulty?: string, duel = false): Promise<LabMapResponse> {
+    const query = duel ? "?duel=1" : difficulty && difficulty !== "easy" ? `?difficulty=${encodeURIComponent(difficulty)}` : "";
     return this.get(`/${encodeURIComponent(seed)}${query}`, LabMapResponseSchema);
   }
 }

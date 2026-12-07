@@ -16,7 +16,7 @@ import {
 } from "@/store/actions/lab-bridge";
 import { PLAYING_KEY, PLAYING_TTL_MS, setLabRunDeps } from "@/store/actions/lab-run";
 import { labBridgeApiClient } from "@/services/client/lab-bridge-api-client";
-import { mapKey } from "@/lib/armata/sim/maps";
+import { duelMapKey, mapKey } from "@/lib/armata/sim/maps";
 import { labMapsApiClient, networksApiClient, trainingsApiClient } from "@/services/client/tnn-api-client";
 import { ApiError } from "@/services/client/base-api-client";
 import { TrainingConfigSchema, type PublicNetwork, type PublicTraining } from "@/schemas/entities/tnn";
@@ -189,8 +189,17 @@ describe("lab-bridge actions (this tab, worked in by an agent)", () => {
     store = fakeStorage();
     setLabBridgeDeps({ storage: () => store.storage, sleep: async () => {}, browser: () => ({ userAgent: "Mac M5", visible: true, page: "/lab" }) });
     setLabRunDeps({ spawn: fakeWorkers(), cores: () => 10, storage: () => null, findEngine: async () => ({ glue: "g", wasm: "w/e.wasm" }) });
-    vi.spyOn(labMapsApiClient, "map").mockImplementation(async (seed, difficulty) => ({
-      map: { key: mapKey({ map: { seed }, difficulty }), side: "blue", player: "blue-1", scenario: "{}", replay: "{}", tick: 0, briefing: {} },
+    vi.spyOn(labMapsApiClient, "map").mockImplementation(async (seed, difficulty, duel) => ({
+      map: {
+        key: duel ? duelMapKey({ map: { seed } }) : mapKey({ map: { seed }, difficulty }),
+        side: "blue",
+        player: "blue-1",
+        scenario: "{}",
+        replay: "{}",
+        tick: 0,
+        briefing: {},
+        ...(duel ? { rival: { side: "red", player: "red-1", briefing: {} } } : {}),
+      },
     }));
     vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [] });
   });
@@ -299,10 +308,21 @@ describe("lab-bridge actions (this tab, worked in by an agent)", () => {
     await vi.waitFor(() => expect(sentJobs.at(-1)!.playbook).toEqual({ name: "rush", army: [] }));
     await vi.waitFor(() => expect(server.events.filter((event) => event.kind === "exam")).toHaveLength(3));
 
+    // a duel (#416): a kept network plays the other side, on a duel's map; the test plays red
+    server.deliver("Claude", [
+      { command: { type: "exam", networkId: N, maps: ["101"], playbook: { name: "rush", army: [] }, rival: { networkId: N }, side: "red" }, notice: null },
+    ]);
+    await vi.waitFor(() => expect(server.answers).toHaveLength(5));
+    expect(server.answers[4]).toMatchObject({ ok: true, data: { network: "Playbook rush", opponent: "Scout gen 3", side: "red" } });
+    await vi.waitFor(() => expect(sentJobs.at(-1)!.rival).toMatchObject({ hidden: expect.any(Number), weights: expect.any(Array) }));
+    expect(sentJobs.at(-1)!.side).toBe("red");
+    expect(labMapsApiClient.map).toHaveBeenLastCalledWith("101", expect.anything(), true);
+    await vi.waitFor(() => expect(server.events.filter((event) => event.kind === "exam")).toHaveLength(4));
+
     // without one, nothing changes
     sentJobs.length = 0;
     server.deliver("Claude", [{ command: { type: "exam", networkId: N, maps: ["101"] }, notice: null }]);
-    await vi.waitFor(() => expect(server.answers).toHaveLength(5));
+    await vi.waitFor(() => expect(server.answers).toHaveLength(6));
     await vi.waitFor(() => expect(sentJobs).toHaveLength(1));
     expect(sentJobs[0]!.hold).toBeUndefined();
     expect(sentJobs[0]!.play).toBeUndefined();

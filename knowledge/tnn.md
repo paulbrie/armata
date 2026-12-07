@@ -273,6 +273,18 @@ tests it asks for: modelled on carsim's agent bridge, cut to the lab.
   (`sameFamily`). The bridge's `seed <name> --version 5 --hidden 6 --biases …` makes a network of those biases (the
   hidden layer's input side small and random, its links to the outputs 0): with `SEED_V5` it plays rush-am exactly
   (R5.0: 26/28, the same games), and a training moves it from there.
+- **Duels** (#416, bridge `exam <net> <maps> --rival <networkId> [--rival-playbook @plan.json] [--side red]`): the
+  other side is a kept network (or a playbook), not the built-in AI. The map is a duel's (`GET /api/lab/maps/:seed?duel=1`,
+  the command line's `new --human blue --human red`, cached as `seed-…-duel.json`, red's briefing beside blue's: the
+  map's `rival` seat); the worker seats both (`playDuel` in sim/episode.ts: both decide at the same ticks, each side's
+  orders admitted for its own player), and the result is the tested side's. Found (2026-12-07, M1, maps 101–150,
+  each side once, against R5.1, the Apache plan as a network):
+  - The mirror (R5.1's plan as a playbook) 46–54: blue is the weaker side (18–32 as blue, 28–22 as red).
+  - **R5.1 has no air defence as red**: its pick wants a vehicle that needn't set up, and the Eastern faction has
+    none (Pantsir, Buk, S-300/350 set up; Igla-S and FN-6 are infantry). Two Apaches first, then M1E3 : LAV-25A2 :
+    M-SHORAD : Apache 3 : 2 : 1.5 : 2 (b7) won **48/50 as blue**; one Apache and one M1E3 first 44; two M1E3 first 20.
+  - As red the same trick doesn't work (R5.1's blue buys M-SHORADs: Ka-52s first 20–25/50). Red's Pantsir-SM
+    bought by the playbook made 0 kills: the playbook sets up only artillery.
 - **After armata.game updates** its engine, the maps the server made with the last build are refused ("a different
   simulation build"): `npm run armata:fetch -- --sim` (the maps' cache moves to the new build's folder by itself),
   `npm run lab:build` if the decoder changed too. A failed training, test or watch makes the tab forget its maps and

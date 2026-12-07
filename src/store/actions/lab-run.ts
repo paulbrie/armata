@@ -23,8 +23,9 @@ import { withBasePath } from "@/lib/base-path";
 import { findEngine, type EngineFiles } from "@/lib/armata/lab/engine";
 import { LabPool, MAX_LANES, type LaneStatus, type WorkerLike } from "@/lib/armata/lab/pool";
 import { browserEvaluator } from "@/lib/armata/lab/evaluate";
+import type { RivalJob } from "@/lib/armata/lab/protocol";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
-import { mapKey } from "@/lib/armata/sim/maps";
+import { duelMapKey, mapKey } from "@/lib/armata/sim/maps";
 import { runTraining, type TrainingStore } from "@/lib/armata/tnn/trainer";
 import { examine, type EsState, type Exam } from "@/lib/armata/tnn/es";
 import type { TrainingProgress, TrainingReport, TrainingStatus } from "@/schemas/entities/tnn";
@@ -177,15 +178,18 @@ export function spawnLabWorker(): WorkerLike {
   return deps.spawn();
 }
 
-/** A map's tick-0 state and briefing from the server, once per page, seed and built-in AI's level. */
-export function mapOf(seed: string, difficulty?: string): Promise<WasmMapSource> {
-  const key = difficulty && difficulty !== "easy" ? `${seed}-${difficulty}` : seed;
+/**
+ * A map's tick-0 state and briefing from the server, once per page, seed and built-in AI's level; `duel` (#416): the
+ * map with no built-in AI, both sides' seats (the difficulty doesn't count).
+ */
+export function mapOf(seed: string, difficulty?: string, duel = false): Promise<WasmMapSource> {
+  const key = duel ? `${seed}-duel` : difficulty && difficulty !== "easy" ? `${seed}-${difficulty}` : seed;
   let map = maps.get(key);
   if (!map) {
     // the map asked for, or a refusal: a server running older code once answered the easy map for a medium one
     // (its key without "-medium"), which a worker can only refuse mid-training
-    const wanted = mapKey({ map: { seed }, difficulty });
-    map = labMapsApiClient.map(seed, difficulty).then(({ map: answered }) => {
+    const wanted = duel ? duelMapKey({ map: { seed } }) : mapKey({ map: { seed }, difficulty });
+    map = labMapsApiClient.map(seed, difficulty, duel).then(({ map: answered }) => {
       if (answered.key !== wanted) {
         throw new Error(
           `The server sent the map ${answered.key} when asked for ${wanted}: it may be running older code. Restart it, then reload this page.`,
@@ -392,6 +396,10 @@ export interface ExamRequest {
   play?: PlayOptions;
   /** a hand-written strategy played instead (lib/armata/playbook) */
   playbook?: Record<string, unknown>;
+  /** a duel (#416): the other side is this commander, not the built-in AI */
+  rival?: RivalJob;
+  /** a duel's side of ours (absent: blue) */
+  side?: string;
   /** the maps it plays, once each */
   maps: string[];
   difficulty?: string;
@@ -438,6 +446,8 @@ export async function examHere(request: ExamRequest): Promise<{ exam: Exam; game
       hold: request.hold,
       play: request.play,
       playbook: request.playbook,
+      rival: request.rival,
+      side: request.side,
       signal: here.controller.signal,
       onGame: (game, result) => {
         const played: ExamGame = {

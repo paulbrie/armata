@@ -57,10 +57,16 @@ function cliBackend(): CliBackend {
   return backend.cli;
 }
 
-/** `difficulty`: the built-in AI's level, part of the battle (absent: easy, a battle's own). */
-export async function getLabMap(seed: string, { side = "blue", difficulty }: { side?: string; difficulty?: string } = {}): Promise<WasmMapSource> {
+/**
+ * `difficulty`: the built-in AI's level, part of the battle (absent: easy, a battle's own). `duel` (#416): no built-in
+ * AI, both sides played in the tab: blue's seat, and red's as `rival`.
+ */
+export async function getLabMap(
+  seed: string,
+  { side = "blue", difficulty, duel = false }: { side?: string; difficulty?: string; duel?: boolean } = {},
+): Promise<WasmMapSource> {
   try {
-    const map = await cliBackend().prepare({ map: { seed }, difficulty }, { side });
+    const map = await cliBackend().prepare({ map: { seed }, difficulty }, { side, duel });
     const state = StateFileSchema.parse(JSON.parse(await readFile(map.state, "utf8")));
     return {
       key: map.key,
@@ -70,6 +76,7 @@ export async function getLabMap(seed: string, { side = "blue", difficulty }: { s
       replay: state.replay,
       tick: state.tick,
       briefing: map.briefing,
+      ...(map.rival ? { rival: map.rival } : {}),
     };
   } catch (error) {
     if (error instanceof SimFailedError) throw new UnavailableError(`The server could not make the map: ${error.message}`);

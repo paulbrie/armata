@@ -84,7 +84,17 @@ export const PlaybookSettingsSchema = z.record(z.string(), z.unknown()).refine((
   error: "A playbook of at most 4000 characters",
 });
 
-/** A test of a network: it plays each map once against the built-in AI, scored as the trainer's exam. */
+/**
+ * A duel's other side (#416): a kept network (or a playbook played instead of it), not the built-in AI. The test's
+ * commander plays `side` (blue unless red), the rival the other.
+ */
+export const RivalSchema = z.object({
+  networkId: UuidSchema,
+  playbook: PlaybookSettingsSchema.optional(),
+});
+export type Rival = z.output<typeof RivalSchema>;
+
+/** A test of a network: it plays each map once against the built-in AI (or a rival: a duel), scored as the trainer's exam. */
 export const ExamCommandSchema = z.object({
   type: z.literal("exam"),
   networkId: UuidSchema,
@@ -92,6 +102,8 @@ export const ExamCommandSchema = z.object({
   hold: HoldRuleSchema.optional(),
   play: PlayOptionsSchema.optional(),
   playbook: PlaybookSettingsSchema.optional(),
+  rival: RivalSchema.optional(),
+  side: z.enum(["blue", "red"], { error: "blue or red" }).optional(),
   // up to 40: a test on 30+ maps none of the trainings saw (#416)
   maps: z.array(MapSeedSchema).min(1, { error: "At least one map" }).max(40),
   difficulty: AiDifficultySchema.optional(),

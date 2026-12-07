@@ -13,6 +13,8 @@
 //   (exam and watch) --hold ratio=1.5,lead=100: the whole army holds one objective of ours once the enemies seen are
 //     1.5 times our units, or we lead by 100 points (either or both)
 //   (exam and watch) --playbook '<json>' | @file.json: a hand-written strategy (lib/armata/playbook) plays instead
+//   (exam) --rival <networkId> [--rival-playbook @plan.json] [--side red]: a duel (#416): that network (or a playbook
+//     instead of it) plays the other side, not the built-in AI; the tested one plays blue (or --side red)
 //   (exam and watch) --spread: each unit to a spot of its own at an objective, not all onto its centre
 //   (exam and watch) --guard 1: at most 1 unit at an objective of ours with no enemy within 400 m; the rest go elsewhere
 //   npm run bridge -- seed <name> --version 5 --hidden 6 --biases attack=1,spend=1 [--seed n]: a new network playing
@@ -234,6 +236,8 @@ switch (verb) {
       hold: hold(options.hold),
       play: play(options),
       playbook: playbook(options.playbook),
+      ...(options.rival ? { rival: { networkId: options.rival, playbook: playbook(options["rival-playbook"]) } } : {}),
+      side: options.side,
       difficulty: options.difficulty,
       maxS: number(options.maxS),
       decideEveryS: number(options.decideEveryS),

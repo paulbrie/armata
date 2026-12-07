@@ -45,6 +45,15 @@ export interface WasmMapSource {
   replay: string;
   tick: number;
   briefing: unknown;
+  /** a duel's map (#416: no built-in AI, both sides commanded here): the other side's player and briefing */
+  rival?: WasmSeat;
+}
+
+/** A side's seat in a map: its player and briefing. */
+export interface WasmSeat {
+  side: string;
+  player: string;
+  briefing: unknown;
 }
 
 interface WasmMap extends MapInfo {
@@ -119,9 +128,9 @@ export class WasmGame implements SimGame {
 
   async step(orders: Parameters<SimGame["step"]>[0], ticks: number, signal?: AbortSignal): Promise<SimTickResult> {
     this.check();
-    const acks = orders.map(({ player, order }) => ({
+    const acks = orders.map(({ player, order, side }) => ({
       player,
-      ack: CommandAckSchema.parse(JSON.parse(this.battle.accept_order(this.side, player, JSON.stringify(order), false))),
+      ack: CommandAckSchema.parse(JSON.parse(this.battle.accept_order(side ?? this.side, player, JSON.stringify(order), false))),
     }));
     for (let n = 0; n < ticks && !this.battle.finished(); n++) {
       // a long run of ticks is still one call: look at the signal now and then
@@ -157,13 +166,17 @@ export class WasmBackend implements SimBackend {
     const key = `${mapKey(settings)}-${side}`;
     let map = this.maps.get(key);
     if (!map) {
-      map = this.loadMap(settings, side, signal).then((source) => ({
-        key: source.key,
-        side: source.side,
-        player: source.player,
-        context: buildBattleContext(BriefingSchema.parse(source.briefing)),
-        source,
-      }));
+      map = this.loadMap(settings, side, signal).then((source) => {
+        // a duel's map has both sides' seats: the side asked for's
+        const seat: WasmSeat = source.rival?.side === side ? source.rival : source;
+        return {
+          key: source.key,
+          side: seat.side,
+          player: seat.player,
+          context: buildBattleContext(BriefingSchema.parse(seat.briefing)),
+          source,
+        };
+      });
       map.catch(() => this.maps.delete(key));
       this.maps.set(key, map);
     }

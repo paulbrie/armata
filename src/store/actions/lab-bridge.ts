@@ -483,13 +483,18 @@ async function startExam(id: string, examId: number, command: ExamCommand) {
   if (busy.training) throw new Error("This tab is playing a training: leave it first (or wait for it to end)");
   if (busy.exam) throw new Error("A test is under way in this tab already");
   const network = withPlaybook(withRuleName(await playableNetwork(command.networkId, command.tweak), command.hold, command.play), command.playbook);
+  // a duel (#416): the other side is a kept network (or a playbook), not the built-in AI
+  const rival = command.rival ? withPlaybook(await playableNetwork(command.rival.networkId), command.rival.playbook) : null;
+  const side = command.side ?? "blue";
   const settings = {
     difficulty: command.difficulty ?? NEW_TRAINING_DIFFICULTY,
     decideEveryS: command.decideEveryS ?? 20,
     maxS: command.maxS ?? WHOLE_GAME_S,
+    ...(rival ? { opponent: rival.name, side } : {}),
   };
+  const against = rival ? `“${rival.name}” (we play ${side})` : settings.difficulty;
   handleBridgeExam({ network: network.name, played: 0, games: command.maps.length });
-  handleBridgeLog({ who: "tab", text: `Testing “${network.name}” on ${command.maps.length} map${command.maps.length > 1 ? "s" : ""} against ${settings.difficulty}` });
+  handleBridgeLog({ who: "tab", text: `Testing “${network.name}” on ${command.maps.length} map${command.maps.length > 1 ? "s" : ""} against ${against}` });
   const running = examHere({
     weights: network.weights,
     hidden: network.hidden,
@@ -497,6 +502,9 @@ async function startExam(id: string, examId: number, command: ExamCommand) {
     hold: command.hold,
     play: command.play,
     playbook: command.playbook,
+    ...(rival
+      ? { rival: { weights: rival.weights, hidden: rival.hidden, version: rival.inputVersion, playbook: command.rival!.playbook }, side }
+      : {}),
     maps: command.maps,
     ...settings,
     onGame: () => handleBridgeExamGame(),

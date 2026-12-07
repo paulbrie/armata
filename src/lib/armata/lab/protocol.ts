@@ -24,6 +24,21 @@ export interface GameJob {
   play?: PlayOptions;
   /** a hand-written strategy played instead of the network (#416, lib/armata/playbook): its settings, checked there */
   playbook?: Record<string, unknown>;
+  /**
+   * a duel (#416): the other side is this commander, not the built-in AI (the map is a duel's: no AI, both seats);
+   * the difficulty doesn't count
+   */
+  rival?: RivalJob;
+  /** the side this job's commander plays in a duel (absent: blue) */
+  side?: string;
+}
+
+/** A duel's other commander: a network, or a playbook played instead of it. */
+export interface RivalJob {
+  weights: number[];
+  hidden: number;
+  version?: number;
+  playbook?: Record<string, unknown>;
 }
 
 export type ToWorker =

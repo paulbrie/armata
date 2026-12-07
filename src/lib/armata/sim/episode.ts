@@ -1,4 +1,4 @@
-import type { CommanderOrder } from "@/schemas/armata/orders";
+import type { CommanderOrder, WireOrder } from "@/schemas/armata/orders";
 import type { GameReport } from "@/lib/armata/sim/frames";
 import { PlainViewSchema } from "@/schemas/armata/view";
 import type { OrderOutcome } from "@/schemas/entities/agent";
@@ -87,86 +87,172 @@ export function addReady(situation: Situation, orders: CommanderOrder[], state: 
   if (orders.some((order) => order.kind === "ready")) state.readySent = true;
 }
 
-export async function playEpisode(options: EpisodeOptions): Promise<EpisodeResult> {
-  const { game, map, commander, signal } = options;
-  const now = options.now ?? Date.now;
-  const started = now();
-  const hz = map.context.tickHz;
-  const every = Math.max(1, Math.round((options.decideEveryS ?? 10) * hz));
-  const maxTicks = Math.round((options.maxS ?? 600) * hz);
+/**
+ * One side at the table: its commander, memory and bookkeeping. It looks at its view, decides (with `ready` added as
+ * online), and reads back what the game made of its orders. A game has one (`playEpisode`), a duel two (`playDuel`).
+ */
+class Seat {
+  readonly memory = emptyMemory();
+  private gesture = 0;
+  private readonly preparation = startPreparation();
+  decisions = 0;
+  refused = 0;
+  situation!: Situation;
+  private last: { situation: Situation; rationale?: string; orders: CommanderOrder[] } | null = null;
 
-  const memory = emptyMemory();
-  let gesture = 0;
-  let decisions = 0;
-  let refused = 0;
-  const preparation = startPreparation();
-  let finished = false;
-  let situation: Situation;
+  constructor(
+    readonly map: MapInfo,
+    private readonly commander: Commander,
+    /** the order's side, given when the game's own side isn't this seat's (a duel's second side) */
+    private readonly side?: string,
+  ) {}
 
-  const frameTicks = options.onFrame && options.frameEveryS ? Math.max(1, Math.round(options.frameEveryS * hz)) : 0;
-  /** n ticks with these orders: in one call, or in runs of `frameTicks` with a frame after each */
-  const advance = async (orders: Parameters<SimGame["step"]>[0], ticks: number): Promise<SimTickResult> => {
-    if (!frameTicks) return game.step(orders, ticks, signal);
-    let left = ticks;
-    let first: SimTickResult | null = null;
-    let last: SimTickResult;
-    do {
-      last = await game.step(first ? [] : orders, Math.min(frameTicks, left), signal);
-      first ??= last;
-      left -= Math.min(frameTicks, left);
-      await options.onFrame!(last);
-    } while (left > 0 && !last.finished);
-    // the decision's acks came back with its first run
-    return { ...last, acks: first.acks };
-  };
+  see(observation: unknown, tick: number): Situation {
+    this.situation = buildSituation(this.map.context, PlainViewSchema.parse(observation ?? { tick }));
+    return this.situation;
+  }
 
-  let step = await game.look(signal);
-  if (frameTicks) await options.onFrame!(step);
-  for (;;) {
-    situation = buildSituation(map.context, PlainViewSchema.parse(step.observation ?? { tick: step.tick }));
-    finished = step.finished || situation.result !== null;
-    if (finished || step.tick >= maxTicks) break;
-    signal?.throwIfAborted();
-
-    const decision = await commander.decide({ context: map.context, situation, memory, instructions: [] }, signal);
+  async decide(signal?: AbortSignal): Promise<{ player: string; order: WireOrder; side?: string }[]> {
+    const situation = this.situation;
+    const decision = await this.commander.decide({ context: this.map.context, situation, memory: this.memory, instructions: [] }, signal);
     const orders: CommanderOrder[] = [...decision.orders];
-    addReady(situation, orders, preparation);
-    memory.plan = decision.plan;
-    decisions += 1;
+    addReady(situation, orders, this.preparation);
+    this.memory.plan = decision.plan;
+    this.decisions += 1;
+    this.last = { situation, rationale: decision.rationale, orders };
+    const player = this.map.player;
+    return toWireOrders(orders, ++this.gesture).map((order) => (this.side ? { player, order, side: this.side } : { player, order }));
+  }
 
-    const wire = toWireOrders(orders, ++gesture);
-    step = await advance(
-      wire.map((order) => ({ player: map.player, order })),
-      Math.min(every, maxTicks - step.tick),
-    );
-    const acks = step.acks.filter((entry) => entry.player === map.player).map((entry) => entry.ack);
-    const outcomes = orderOutcomes(orders, { acks, refused: [] }, map.context, unitNamesOf(situation));
-    refused += outcomes.filter((outcome) => outcome.status !== "admitted" || outcome.refusedUnits.length).length;
-    memory.recent = [
-      ...memory.recent,
+  /** What the game made of the last decision's orders (its acks among all the step's). */
+  settle(step: SimTickResult): EpisodeDecision {
+    const { situation, rationale, orders } = this.last!;
+    const acks = step.acks.filter((entry) => entry.player === this.map.player).map((entry) => entry.ack);
+    const outcomes = orderOutcomes(orders, { acks, refused: [] }, this.map.context, unitNamesOf(situation));
+    this.refused += outcomes.filter((outcome) => outcome.status !== "admitted" || outcome.refusedUnits.length).length;
+    this.memory.recent = [
+      ...this.memory.recent,
       {
         timeS: situation.timeS,
         orders: outcomes.map((outcome) => outcome.label),
         problems: outcomes.filter((outcome) => outcome.status !== "admitted").map((outcome) => `${outcome.label}: ${outcome.error}`),
       },
     ].slice(-3);
-    options.onDecision?.({ situation, rationale: decision.rationale, orders, outcomes });
+    return { situation, rationale, orders, outcomes };
   }
 
-  return {
-    ticks: situation.tick,
-    timeS: situation.timeS,
-    finished,
-    result: situation.result,
-    scores: situation.scores ?? { us: 0, them: 0 },
-    held: {
-      us: situation.objectives.filter((objective) => objective.owner === "us").length,
-      them: situation.objectives.filter((objective) => objective.owner === "them").length,
-    },
-    own: situation.own.length,
-    enemies: situation.enemies.length,
-    decisions,
-    refused,
-    ms: now() - started,
-  };
+  result(finished: boolean, ms: number): EpisodeResult {
+    const situation = this.situation;
+    return {
+      ticks: situation.tick,
+      timeS: situation.timeS,
+      finished,
+      result: situation.result,
+      scores: situation.scores ?? { us: 0, them: 0 },
+      held: {
+        us: situation.objectives.filter((objective) => objective.owner === "us").length,
+        them: situation.objectives.filter((objective) => objective.owner === "them").length,
+      },
+      own: situation.own.length,
+      enemies: situation.enemies.length,
+      decisions: this.decisions,
+      refused: this.refused,
+      ms,
+    };
+  }
+}
+
+/** n ticks with these orders: in one call, or in runs of `frameTicks` with a frame after each. */
+async function advance(
+  game: SimGame,
+  orders: Parameters<SimGame["step"]>[0],
+  ticks: number,
+  frameTicks: number,
+  onFrame: EpisodeOptions["onFrame"],
+  signal?: AbortSignal,
+): Promise<SimTickResult> {
+  if (!frameTicks) return game.step(orders, ticks, signal);
+  let left = ticks;
+  let first: SimTickResult | null = null;
+  let last: SimTickResult;
+  do {
+    last = await game.step(first ? [] : orders, Math.min(frameTicks, left), signal);
+    first ??= last;
+    left -= Math.min(frameTicks, left);
+    await onFrame!(last);
+  } while (left > 0 && !last.finished);
+  // the decision's acks came back with its first run
+  return { ...last, acks: first.acks };
+}
+
+export async function playEpisode(options: EpisodeOptions): Promise<EpisodeResult> {
+  const { game, map, signal } = options;
+  const now = options.now ?? Date.now;
+  const started = now();
+  const hz = map.context.tickHz;
+  const every = Math.max(1, Math.round((options.decideEveryS ?? 10) * hz));
+  const maxTicks = Math.round((options.maxS ?? 600) * hz);
+  const frameTicks = options.onFrame && options.frameEveryS ? Math.max(1, Math.round(options.frameEveryS * hz)) : 0;
+  const seat = new Seat(map, options.commander);
+  let finished = false;
+
+  let step = await game.look(signal);
+  if (frameTicks) await options.onFrame!(step);
+  for (;;) {
+    const situation = seat.see(step.observation, step.tick);
+    finished = step.finished || situation.result !== null;
+    if (finished || step.tick >= maxTicks) break;
+    signal?.throwIfAborted();
+    const orders = await seat.decide(signal);
+    step = await advance(game, orders, Math.min(every, maxTicks - step.tick), frameTicks, options.onFrame, signal);
+    options.onDecision?.(seat.settle(step));
+  }
+  return seat.result(finished, now() - started);
+}
+
+export interface DuelOptions {
+  /** the game, on a duel's map (no built-in AI): its own side is `us`'s */
+  game: SimGame;
+  /** the side the result is told for, and its commander */
+  us: { map: MapInfo; commander: Commander };
+  /** the other side: its map (its seat: player, context) and commander */
+  them: { map: MapInfo; commander: Commander };
+  /** a side's view now (the game's own side's comes with each step) */
+  view: (side: string) => unknown;
+  decideEveryS?: number;
+  maxS?: number;
+  signal?: AbortSignal;
+  /** after each of our decisions */
+  onDecision?: (decision: EpisodeDecision) => void;
+  now?: () => number;
+}
+
+/**
+ * A duel (#416): two commanders, one a side, on a map with no built-in AI, deciding at the same ticks (their orders
+ * go in together), as two players online. The result is `us`'s, as `playEpisode`'s.
+ */
+export async function playDuel(options: DuelOptions): Promise<EpisodeResult> {
+  const { game, signal } = options;
+  const now = options.now ?? Date.now;
+  const started = now();
+  const hz = options.us.map.context.tickHz;
+  const every = Math.max(1, Math.round((options.decideEveryS ?? 10) * hz));
+  const maxTicks = Math.round((options.maxS ?? 600) * hz);
+  const us = new Seat(options.us.map, options.us.commander);
+  const them = new Seat(options.them.map, options.them.commander, options.them.map.side);
+  let finished = false;
+
+  let step = await game.look(signal);
+  for (;;) {
+    const situation = us.see(step.observation, step.tick);
+    them.see(options.view(options.them.map.side), step.tick);
+    finished = step.finished || situation.result !== null;
+    if (finished || step.tick >= maxTicks) break;
+    signal?.throwIfAborted();
+    const [ours, theirs] = await Promise.all([us.decide(signal), them.decide(signal)]);
+    step = await game.step([...ours, ...theirs], Math.min(every, maxTicks - step.tick), signal);
+    options.onDecision?.(us.settle(step));
+    them.settle(step);
+  }
+  return us.result(finished, now() - started);
 }

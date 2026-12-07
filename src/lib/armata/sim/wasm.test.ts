@@ -110,6 +110,25 @@ describe("WasmBackend (Armata's engine in memory)", () => {
     await expect(game.look()).rejects.toBeInstanceOf(EngineError);
   });
 
+  it("a duel's map (#416): each side's seat (player, briefing), and orders admitted for the side they name", async () => {
+    const { engine, calls } = fakeEngine();
+    const duel = { ...source, key: "seed-7-small-mixed-duel", rival: { side: "red", player: "red-1", briefing: sampleBriefing } };
+    const backend = new WasmBackend(engine, () => fakeDecoder([]), async () => duel);
+    const blue = await backend.prepare({ map: { seed: "7" } }, { side: "blue" });
+    const red = await backend.prepare({ map: { seed: "7" } }, { side: "red" });
+    expect(blue).toMatchObject({ side: "blue", player: "blue-1" });
+    expect(red).toMatchObject({ side: "red", player: "red-1" });
+    const game = await backend.open(blue);
+    await game.step(
+      [
+        { player: "blue-1", order: { kind: "ready" } },
+        { player: "red-1", order: { kind: "ready" }, side: "red" },
+      ],
+      1,
+    );
+    expect(calls.orders.map(([side, player]) => `${side} ${player}`)).toEqual(["blue blue-1", "red red-1"]);
+  });
+
   it("stops at the battle's end, and plays a whole episode", async () => {
     const { engine } = fakeEngine({ endAt: 45 });
     const backend = new WasmBackend(engine, () => fakeDecoder([]), async () => source);

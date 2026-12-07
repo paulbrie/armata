@@ -1,8 +1,8 @@
 /// <reference lib="webworker" />
 import * as frames from "armata-vendor/frame_reader.js";
 import * as views from "armata-vendor/observation.ts";
-import { mapKey } from "@/lib/armata/sim/maps";
-import { playEpisode, type EpisodeDecision } from "@/lib/armata/sim/episode";
+import { duelMapKey, mapKey } from "@/lib/armata/sim/maps";
+import { playDuel, playEpisode, type EpisodeDecision } from "@/lib/armata/sim/episode";
 import { WasmBackend, type GameEngine, type WasmGame, type WasmMapSource } from "@/lib/armata/sim/wasm";
 import { frameOf, killKey, killsOf, reportOf, sceneOf, type BattleFrame, type BattleKill } from "@/lib/armata/sim/frames";
 import { PlainViewSchema } from "@/schemas/armata/view";
@@ -13,13 +13,19 @@ import { PlaybookCommander } from "@/lib/armata/playbook/playbook";
 import type { Commander } from "@/lib/armata/commanders/types";
 import { INPUT_VERSION } from "@/lib/armata/tnn/features";
 import { loadEngine } from "@/lib/armata/lab/engine";
-import type { FromWorker, GameJob, ToWorker } from "@/lib/armata/lab/protocol";
+import type { FromWorker, GameJob, RivalJob, ToWorker } from "@/lib/armata/lab/protocol";
 
 /** The job's network as our commander, with its what-if rule on top if it has one. */
 function commanderOf(job: GameJob, name: string): Commander {
   if (job.playbook) return new PlaybookCommander(job.playbook);
   const network = new TnnCommander({ name, hidden: job.hidden, weights: job.weights, inputVersion: job.version ?? INPUT_VERSION }, job.play);
   return job.hold ? withHold(network, job.hold) : network;
+}
+
+/** A duel's other commander (#416). */
+function rivalOf(rival: RivalJob): Commander {
+  if (rival.playbook) return new PlaybookCommander(rival.playbook);
+  return new TnnCommander({ name: "rival", hidden: rival.hidden, weights: rival.weights, inputVersion: rival.version ?? INPUT_VERSION });
 }
 
 /**
@@ -50,12 +56,15 @@ async function play(id: number, message: Extract<ToWorker, { type: "game" }>): P
   const { engine, decoders } = await ready;
   for (const key of message.drop ?? []) maps.delete(key);
   if (message.map) maps.set(message.mapKey, message.map);
+  const { job } = message;
   const backend = new WasmBackend(engine, decoders, async (settings, side) => {
-    const map = maps.get(`${mapKey(settings)}-${side}`);
-    if (!map) throw new Error(`the page did not send the map ${mapKey(settings)}`);
+    // a duel's map is one for both sides, sent as blue's (the page's key: the map's and its side)
+    const key = job.rival ? `${duelMapKey(settings)}-blue` : `${mapKey(settings)}-${side}`;
+    const map = maps.get(key);
+    if (!map) throw new Error(`the page did not send the map ${key}`);
     return map;
   });
-  const { job } = message;
+  if (job.rival) return duel(id, backend, job, job.rival);
   const map = await backend.prepare({ map: { seed: job.seed }, difficulty: job.difficulty });
   const game = await backend.open(map);
   let sent = 0;
@@ -80,6 +89,30 @@ async function play(id: number, message: Extract<ToWorker, { type: "game" }>): P
     });
     // what was bought and who killed whom, from both sides' match report (#416: a test's games, for patterns)
     const report = reportOf(map.context, [(game as WasmGame).view(map.side), (game as WasmGame).view(map.context.enemySide)]);
+    post({ type: "result", id, result: { ...result, report } });
+  } finally {
+    game.free();
+  }
+}
+
+/** A duel's game (#416): the job's commander on its side, the rival on the other, no built-in AI. */
+async function duel(id: number, backend: WasmBackend, job: GameJob, rival: RivalJob): Promise<void> {
+  const side = job.side ?? "blue";
+  const us = await backend.prepare({ map: { seed: job.seed } }, { side });
+  if (us.side !== side) throw new Error(`the map ${us.key} has no ${side} seat of ours: not a duel's map`);
+  const them = await backend.prepare({ map: { seed: job.seed } }, { side: us.context.enemySide });
+  if (them.side === us.side) throw new Error(`the map ${us.key} is not a duel's map (no seat for ${us.context.enemySide})`);
+  const game = (await backend.open(us)) as WasmGame;
+  try {
+    const result = await playDuel({
+      game,
+      us: { map: us, commander: commanderOf(job, "duel") },
+      them: { map: them, commander: rivalOf(rival) },
+      view: (seen) => game.view(seen),
+      decideEveryS: job.decideEveryS,
+      maxS: job.maxS,
+    });
+    const report = reportOf(us.context, [game.view(us.side), game.view(them.side)]);
     post({ type: "result", id, result: { ...result, report } });
   } finally {
     game.free();

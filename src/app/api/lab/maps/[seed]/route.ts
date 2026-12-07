@@ -13,7 +13,8 @@ export const GET = withRoute(async (request, ctx: RouteContext<"/api/lab/maps/[s
   // ?difficulty=: the built-in AI's level, made into the battle (absent: easy)
   const difficulty = AiDifficultySchema.optional().safeParse(new URL(request.url).searchParams.get("difficulty") ?? undefined);
   if (!difficulty.success) throw new ValidationError("Pick easy, medium or hard", [{ path: "difficulty", message: "Pick easy, medium or hard" }]);
-  const map = await getLabMap(seed.data, { difficulty: difficulty.data });
+  // ?duel=1 (#416): no built-in AI, both sides played in the tab (red's seat beside blue's)
+  const map = await getLabMap(seed.data, { difficulty: difficulty.data, duel: new URL(request.url).searchParams.get("duel") === "1" });
   // the tab keeps a map for its session; not the browser's cache: after armata.game updates, the map is remade
   return jsonResponse(LabMapResponseSchema, { map }, { headers: { "cache-control": "private, no-cache" } });
 });

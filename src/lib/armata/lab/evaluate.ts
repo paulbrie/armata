@@ -5,6 +5,7 @@ import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import { fitnessOf } from "@/lib/armata/tnn/evaluate";
 import type { Evaluate, Game, GameScore } from "@/lib/armata/tnn/es";
 import type { LabPool } from "@/lib/armata/lab/pool";
+import type { RivalJob } from "@/lib/armata/lab/protocol";
 
 /** Lanes whose number can change while they play (the lab's pool). */
 export interface ResizableLanes {
@@ -60,8 +61,8 @@ export function inLanes<T, R>(jobs: T[], lanes: ResizableLanes, run: (job: T, sl
  */
 export interface BrowserEvaluatorOptions {
   pool: LabPool;
-  /** a map's tick-0 state by seed and the built-in AI's level (fetched once, then kept) */
-  map: (seed: string, difficulty?: string) => Promise<WasmMapSource>;
+  /** a map's tick-0 state by seed and the built-in AI's level, or a duel's (fetched once, then kept) */
+  map: (seed: string, difficulty?: string, duel?: boolean) => Promise<WasmMapSource>;
   hidden: number;
   decideEveryS: number;
   maxS: number;
@@ -75,6 +76,10 @@ export interface BrowserEvaluatorOptions {
   play?: PlayOptions;
   /** a hand-written strategy played instead (lib/armata/playbook) */
   playbook?: Record<string, unknown>;
+  /** a duel (#416): the other side is this commander, not the built-in AI */
+  rival?: RivalJob;
+  /** a duel's side of ours (absent: blue) */
+  side?: string;
   signal?: AbortSignal;
   onGame?: (game: Game, result: EpisodeResult, score: GameScore) => void;
 }
@@ -83,7 +88,7 @@ export function browserEvaluator(options: BrowserEvaluatorOptions): Evaluate {
   return (games) =>
     inLanes(games, options.pool, async (game, slot) => {
       options.signal?.throwIfAborted();
-      const map = await options.map(game.seed, options.difficulty);
+      const map = await options.map(game.seed, options.difficulty, Boolean(options.rival));
       const result = await options.pool.play(
         slot,
         {
@@ -97,6 +102,7 @@ export function browserEvaluator(options: BrowserEvaluatorOptions): Evaluate {
           hold: options.hold,
           play: options.play,
           playbook: options.playbook,
+          ...(options.rival ? { rival: options.rival, side: options.side ?? "blue" } : {}),
         },
         `${map.key}-${map.side}`,
         map,

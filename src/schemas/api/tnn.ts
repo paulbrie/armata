@@ -73,6 +73,8 @@ export const LabMapResponseSchema = z.object({
     tick: z.number().int(),
     /** the player's briefing (BriefingSchema) */
     briefing: z.unknown(),
+    /** a duel's map (#416, ?duel=1): the other side's seat (no built-in AI plays it) */
+    rival: z.object({ side: z.string(), player: z.string(), briefing: z.unknown() }).optional(),
   }),
 });
 export type LabMapResponse = z.output<typeof LabMapResponseSchema>;
