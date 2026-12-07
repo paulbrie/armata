@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildSituation } from "@/lib/armata/situation";
 import { decisionJsonSchema, decisionMessage, systemPrompt } from "@/lib/armata/commanders/prompt";
 import { DOCTRINE, savedDoctrine } from "@/lib/armata/commanders/doctrine";
-import { ClaudeCliCommander, ClaudeCliError, claudeArgs, parseClaudeOutput } from "@/lib/armata/commanders/claude-cli";
+import { ClaudeCliCommander, ClaudeCliError, claudeArgs, failureText, parseClaudeOutput } from "@/lib/armata/commanders/claude-cli";
 import { SCRIPTED_REPLY, scriptedDecision, ScriptedCommander, targetObjective } from "@/lib/armata/commanders/scripted";
 import { emptyMemory } from "@/lib/armata/commanders/types";
 import { sampleContext, sampleView } from "@/lib/armata/fixtures";
@@ -215,6 +215,25 @@ describe("ClaudeCliCommander", () => {
     expect(doctrine).toHaveBeenCalledTimes(4);
   });
 
+  it("asks for a briefing about the battle, never for its own thinking: Claude's safeguards refuse that (#462)", () => {
+    const asked = `${systemPrompt(context, { decisionIntervalS: 15 })}\n${decisionJsonSchema()}`.toLowerCase();
+    for (const phrase of ["why you chose", "options you weighed", "your reasoning", "your thinking", "your thought", "chain of thought", "think step by step"]) {
+      expect(asked, phrase).not.toContain(phrase);
+    }
+  });
+
+  it("reports a refused call with the API's own message, from its start (#462)", async () => {
+    const message =
+      "API Error: Sonnet 5.5's safeguards flagged this message (https://www.anthropic.com/legal/aup).\n\nIt looked like a request for Claude's internal reasoning.\n\nDetails: `[reasoning_extraction]`\n\nRequest ID: req_1";
+    const { spawn } = fakeSpawn(JSON.stringify({ type: "result", subtype: "success", is_error: true, result: message }), 1);
+    const commander = new ClaudeCliCommander({ bin: "claude", model: "sonnet", decisionIntervalS: 15, spawn });
+    await expect(commander.decide({ context, situation, memory: emptyMemory(), instructions: [] })).rejects.toThrow(
+      "claude exited with 1: API Error: Sonnet 5.5's safeguards flagged this message (https://www.anthropic.com/legal/aup). It looked like a request for Claude's internal reasoning. Details: `[reasoning_extraction]` Request ID: req_1",
+    );
+    expect(failureText("", "boom")).toBe("boom");
+    expect(failureText("x".repeat(400), "")).toHaveLength(300);
+  });
+
   it("reports a failing CLI with its output", async () => {
     const { spawn } = fakeSpawn("Error: not logged in", 1);
     const commander = new ClaudeCliCommander({ bin: "claude", model: null, decisionIntervalS: 15, spawn });
@@ -229,7 +248,7 @@ describe("ClaudeCliCommander", () => {
     await expect(commander.decide({ context, situation, memory: emptyMemory(), instructions: [] })).resolves.toMatchObject({ explanation: "Scouts first: nothing is seen yet." });
     const args = ok.calls[0]!.args;
     expect(commander.lastPayload).toEqual({ model: "sonnet", system: args[args.indexOf("--system-prompt") + 1], message: ok.calls[0]!.stdin });
-    expect(commander.lastPayload!.system).toContain("explanation: why you chose what you chose");
+    expect(commander.lastPayload!.system).toContain("explanation: an order-by-order briefing for the people watching");
 
     const failing = new ClaudeCliCommander({ bin: "claude", model: null, decisionIntervalS: 15, spawn: fakeSpawn("Error: not logged in", 1).spawn });
     await expect(failing.decide({ context, situation, memory: emptyMemory(), instructions: [] })).rejects.toThrow();

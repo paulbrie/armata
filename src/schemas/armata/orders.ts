@@ -78,15 +78,18 @@ export const CommanderDecisionSchema = z.object({
   plan: z.string().max(DECISION_TEXT_MAX.plan).describe("your standing plan, handed back to you next time: keep it short"),
   rationale: z.string().max(DECISION_TEXT_MAX.rationale).describe("why these orders now, for the people watching"),
   /**
-   * #454: why each choice, in full: what in the situation led to it, what it should achieve, what was weighed and left
-   * out. Claude's commander must give it (decisionJsonSchema makes it required); the others needn't.
+   * #454: an order-by-order briefing for the people watching: what each order is for, which facts on the battlefield
+   * call for it, what the side holds back and the tactical reason. Claude's commander must give it (decisionJsonSchema
+   * makes it required); the others needn't. #462: worded as a briefing about the battle, never as a request for the
+   * model's own thinking ("why you chose", "the options you weighed"): Claude's safeguards refuse that as reasoning
+   * extraction, and the whole decision failed.
    */
   explanation: z
     .string()
     .max(DECISION_TEXT_MAX.explanation)
     .optional()
     .describe(
-      "why you chose what you chose: for each order or group of orders, what in the situation led to it and what it should achieve; the options you weighed and why you left them out",
+      "a briefing for the people watching: for each order or group of orders, its purpose and the facts on the battlefield that call for it; then what the side holds back for now and the tactical reason",
     ),
   orders: z.array(CommanderOrderSchema).max(30),
   reply: z

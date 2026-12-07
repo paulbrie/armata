@@ -94,6 +94,21 @@ export function parseClaudeOutput(stdout: string): { decision: CommanderDecision
   return { decision: decision.data, costUsd: result.data.total_cost_usd ?? null, model: models[0] ?? null };
 }
 
+/**
+ * What a failed run says (#462): the CLI prints its JSON result even when it fails, and the API's message is that
+ * result's `result`, from its start (the error's name, its details, the request id). Else stderr, else stdout.
+ */
+export function failureText(stdout: string, stderr: string): string {
+  try {
+    const parsed = JSON.parse(stdout.trim()) as { result?: unknown; subtype?: unknown };
+    const text = typeof parsed.result === "string" && parsed.result.trim() ? parsed.result : typeof parsed.subtype === "string" ? parsed.subtype : null;
+    if (text) return text.trim().replace(/\s*\n\s*/g, " ").slice(0, 600);
+  } catch {
+    // not the CLI's JSON: show the raw output
+  }
+  return (stderr || stdout).trim().slice(-300);
+}
+
 export class ClaudeCliCommander implements Commander {
   readonly kind = "claude" as const;
   private readonly schema = decisionJsonSchema();
@@ -159,7 +174,7 @@ export class ClaudeCliCommander implements Commander {
       child.on("error", (error) => finish(new ClaudeCliError(`could not run ${this.options.bin}: ${error.message}`)));
       child.on("close", (code) => {
         if (code === 0) finish(null, stdout);
-        else finish(new ClaudeCliError(`claude exited with ${code}: ${(stderr || stdout).trim().slice(-300)}`));
+        else finish(new ClaudeCliError(`claude exited with ${code}: ${failureText(stdout, stderr)}`));
       });
       child.stdin?.on("error", () => {});
       child.stdin?.end(stdin);

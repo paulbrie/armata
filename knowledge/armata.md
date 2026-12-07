@@ -78,6 +78,13 @@ purchase is retried as two plain purchases). Sonnet answers in ~2–5 s; decisio
 interval counts from the end of the last one. The agent sends `ready` itself in preparation after the first
 purchases (or on its second look), so a room never waits on the model.
 
+The answer's `explanation` (#454) is an order-by-order briefing for the people watching. Word it, and anything else
+in the prompt, as a question about the battle (what each order is for, what the battlefield calls for), never as a
+request for the model's own thinking ("why you chose", "the options you weighed", "your reasoning"): Claude's
+safeguards refuse that as `reasoning_extraction`, the CLI exits 1 and the whole decision fails (#462, every Sonnet
+call in production). A test in `commanders.test.ts` keeps such phrases out; `npm run agent:try -- --model sonnet`
+checks a prompt change live. A failed call shows the API's own message (`failureText`).
+
 The brief ends with a default DOCTRINE (#427, `commanders/doctrine.ts`): the user's own commander prompt (from
 their armata-llm-ai project), from "How the game is won" to "Priorities": scout first, then fire, then assault;
 buy answers to what the enemy fielded; give orders once; keep the entry road clear; reverse out of a losing

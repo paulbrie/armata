@@ -60,7 +60,9 @@ async function main(): Promise<void> {
   const decision = await commander.decide({ context, situation, memory, instructions, general: values.general });
   console.log(`${commander.kind}${commander.model ? ` (${commander.model})` : ""}, ${((Date.now() - started) / 1000).toFixed(1)} s`);
   if (decision.reply) console.log(`\nREPLY: ${decision.reply}`);
-  console.log(`\nRATIONALE: ${decision.rationale}\n\nPLAN: ${decision.plan}\n\nORDERS:`);
+  console.log(`\nRATIONALE: ${decision.rationale}\n\nPLAN: ${decision.plan}`);
+  if (decision.explanation) console.log(`\nEXPLANATION (#454):\n${decision.explanation}`);
+  console.log("\nORDERS:");
   for (const order of decision.orders) console.log(`- ${labelOrder(order, context, unitNamesOf(situation))}   ${JSON.stringify(order)}`);
 }
 

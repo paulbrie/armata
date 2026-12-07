@@ -84,7 +84,7 @@ At most ${rules.ordersPerS} orders a second: larger batches go out over several 
 ANSWER with:
 - plan: your standing plan, in a few lines. You get it back next time, so use it to keep a course.
 - rationale: 1–3 sentences for the people watching: what you see and why these orders.
-- explanation: why you chose what you chose, in full: for each order (or group of orders), what in the situation led to it and what it should achieve; the options you weighed and why you left them out (a purchase you didn't make, a target you didn't take, a move you held back). Plain sentences, a short paragraph per choice, ${DECISION_TEXT_MAX.explanation} characters at most (group similar orders). When you give no orders, why holding is right.
+- explanation: an order-by-order briefing for the people watching: what each order (or group of orders) is for and which facts on the battlefield call for it; then what the side holds back for now and the tactical reason (credits kept for a counter-attack, an objective not worth the losses, a target out of reach). Plain sentences, a short paragraph per order or group, ${DECISION_TEXT_MAX.explanation} characters at most. With no orders: why holding is the right move on this battlefield.
 - orders: the orders to send now.
 - reply: only when an instruction is new: a sentence or two back to your human commander. Empty otherwise.
 
