@@ -1,6 +1,12 @@
 import { jsonResponse, parseJsonBody, withRoute } from "@/lib/api/route";
 import { requireSession } from "@/lib/auth/current-session";
-import { NetworksExportSchema, NetworksImportResponseSchema } from "@/schemas/api/admin-networks";
+import { ValidationError } from "@/lib/errors";
+import {
+  IMPORT_BODY_MAX_BYTES,
+  NetworksExportSchema,
+  NetworksImportRequestSchema,
+  NetworksImportResponseSchema,
+} from "@/schemas/api/admin-networks";
 import { exportNetworks, importNetworks } from "@/services/server/networksTransferService";
 
 /** Super admins (#441): every kept network, as a file to take to another server. */
@@ -13,9 +19,15 @@ export const GET = withRoute(async () => {
   });
 });
 
-/** Such a file from another server: the networks not here yet. */
+/**
+ * Such a file from another server, or a part of it (the page sends a large one in parts, #446): the networks not here
+ * yet. A body over the proxy's buffer would arrive cut, so it's refused for what it is, not as "not JSON".
+ */
 export const POST = withRoute(async (request) => {
   const session = await requireSession();
-  const file = await parseJsonBody(request, NetworksExportSchema);
+  if (Number(request.headers.get("content-length") ?? 0) > IMPORT_BODY_MAX_BYTES) {
+    throw new ValidationError(`An import part may be ${IMPORT_BODY_MAX_BYTES / 1024 / 1024} MB at most: import the file from the Users page, which sends it in parts`);
+  }
+  const file = await parseJsonBody(request, NetworksImportRequestSchema);
   return jsonResponse(NetworksImportResponseSchema, await importNetworks(session, file));
 });

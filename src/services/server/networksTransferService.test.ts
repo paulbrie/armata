@@ -28,18 +28,25 @@ describe("networksTransferService: every network from one server to another (#44
     await expect(importNetworks({ sub: ana, email: "ana@example.com", impersonator: root }, file)).rejects.toThrow(/super admins/);
   });
 
+  const network = (ownerEmail: string, name: string, createdAt: string) => ({
+    ownerEmail,
+    name,
+    hidden: 6,
+    inputVersion: 6,
+    weights: [0.5, -1, 2],
+    generation: 12,
+    exam: { games: 8, wins: 5, losses: 3, lead: 0.2, fitness: 1.5 },
+    exposedAt: name === "R5.1" ? "2026-12-06T10:00:00.000Z" : null,
+    createdAt,
+  });
+  const fileWith = (networks: ReturnType<typeof network>[]) => ({
+    format: "armata-tnn-networks" as const,
+    formatVersion: 1 as const,
+    exportedAt: new Date().toISOString(),
+    networks,
+  });
+
   it("imports a file: owners by email (else the importer), and skips what is already here", async () => {
-    const network = (ownerEmail: string, name: string, createdAt: string) => ({
-      ownerEmail,
-      name,
-      hidden: 6,
-      inputVersion: 6,
-      weights: [0.5, -1, 2],
-      generation: 12,
-      exam: { games: 8, wins: 5, losses: 3, lead: 0.2, fitness: 1.5 },
-      exposedAt: name === "R5.1" ? "2026-12-06T10:00:00.000Z" : null,
-      createdAt,
-    });
     const file = {
       format: "armata-tnn-networks" as const,
       formatVersion: 1 as const,
@@ -58,5 +65,22 @@ describe("networksTransferService: every network from one server to another (#44
     // and back out as the same file, oldest first
     const out = await exportNetworks(root);
     expect(out.networks).toEqual([file.networks[0], { ...file.networks[1], ownerEmail: "root@example.com" }]);
+  });
+
+  it("skips what went to the importer once its owner has an account here (#445)", async () => {
+    const file = fileWith([network("late@example.com", "L1.3", "2026-12-07T11:00:00.000Z")]);
+    expect(await importNetworks(root, file)).toEqual({ imported: 1, skipped: 0, toImporter: 1 });
+    await createUser({ email: "late@example.com" });
+    expect(await importNetworks(root, file)).toEqual({ imported: 0, skipped: 1, toImporter: 0 });
+    const copies = await db.select().from(tnnNetworks).where(eq(tnnNetworks.name, "L1.3"));
+    expect(copies.map((row) => row.ownerId)).toEqual([root.sub]);
+  });
+
+  it("inserts more networks than one statement could bind (#446: 10 parameters a row, 65,535 at most)", async () => {
+    const many = Array.from({ length: 7_000 }, (_, k) => ({ ...network("ana@example.com", `M${k}`, "2026-12-07T12:00:00.000Z"), weights: [k] }));
+    expect(await importNetworks(root, fileWith(many))).toEqual({ imported: 7_000, skipped: 0, toImporter: 0 });
+    expect(await importNetworks(root, fileWith(many.slice(0, 10)))).toEqual({ imported: 0, skipped: 10, toImporter: 0 });
+    const [last] = await db.select().from(tnnNetworks).where(eq(tnnNetworks.name, "M6999"));
+    expect(last).toMatchObject({ ownerId: ana, weights: [6999] });
   });
 });

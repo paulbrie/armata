@@ -10,6 +10,7 @@ import {
   NETWORKS_EXPORT_FORMAT,
   NetworksExportSchema,
   type NetworksExport,
+  type NetworksImportRequest,
   type NetworksImportResponse,
 } from "@/schemas/api/admin-networks";
 import type { SessionClaims } from "@/schemas/common/auth";
@@ -17,7 +18,8 @@ import type { SessionClaims } from "@/schemas/common/auth";
 /**
  * Super admins (#441): every kept network out of one server and into another (this box's to production), as a file.
  * An owner goes by email: on import, the account with that email here, else the super admin importing. A network
- * already here (same owner, name and creation time) is skipped, so an import can run again.
+ * already here (same owner, name and creation time) is skipped, so an import can run again; so is one the importer
+ * holds, from an import made before its owner had an account here (#445). A large file comes in parts (#446).
  */
 
 type Actor = Pick<SessionClaims, "sub" | "email" | "impersonator">;
@@ -53,9 +55,12 @@ export async function exportNetworks(actor: Actor): Promise<NetworksExport> {
 
 const keyOf = (ownerId: string, name: string, createdAt: Date) => `${ownerId}\u0000${name}\u0000${createdAt.getTime()}`;
 
+/** Rows per INSERT: 10 parameters each, well under Postgres' 65,535 bind parameters (#446). */
+const INSERT_CHUNK = 500;
+
 export const importNetworks = withAuditLog(
   "tnn.network.import",
-  async (actor: Actor, file: NetworksExport): Promise<NetworksImportResponse> => {
+  async (actor: Actor, file: NetworksImportRequest): Promise<NetworksImportResponse> => {
     requireSuperAdmin(actor);
     const emails = [...new Set(file.networks.map((network) => network.ownerEmail))];
     const owners = new Map<string, string>();
@@ -75,7 +80,8 @@ export const importNetworks = withAuditLog(
       const ownerId = owners.get(network.ownerEmail) ?? actor.sub;
       const createdAt = new Date(network.createdAt);
       const key = keyOf(ownerId, network.name, createdAt);
-      if (here.has(key)) {
+      // #445: imported before its owner had an account here, it went to the importer, and stays there
+      if (here.has(key) || here.has(keyOf(actor.sub, network.name, createdAt))) {
         skipped++;
         continue;
       }
@@ -94,7 +100,11 @@ export const importNetworks = withAuditLog(
         createdAt,
       });
     }
-    if (values.length) await db.insert(tnnNetworks).values(values);
+    if (values.length) {
+      await db.transaction(async (tx) => {
+        for (let start = 0; start < values.length; start += INSERT_CHUNK) await tx.insert(tnnNetworks).values(values.slice(start, start + INSERT_CHUNK));
+      });
+    }
     return { imported: values.length, skipped, toImporter };
   },
   { describe: ([actor, file], result) => ({ userId: actor.sub, networks: file.networks.length, ...result }) },

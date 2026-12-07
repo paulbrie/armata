@@ -30,11 +30,25 @@ export const NetworksExportSchema = z.object({
 });
 export type NetworksExport = z.output<typeof NetworksExportSchema>;
 
+/**
+ * POST /api/admin/networks: a file, or one part of it (#446). Request bodies pass through the proxy, which Next buffers
+ * up to 10 MB (`proxyClientMaxBodySize`) and cuts beyond it, so the page sends a large file in parts (`importParts`):
+ * at most this many networks and about this many bytes each. A network is at most ~1.6 MB of JSON, so any part fits.
+ */
+export const IMPORT_PART_MAX_NETWORKS = 500;
+export const IMPORT_PART_MAX_BYTES = 4_000_000;
+/** What the server takes at most (the proxy's buffer): a larger body would arrive cut. */
+export const IMPORT_BODY_MAX_BYTES = 10 * 1024 * 1024;
+export const NetworksImportRequestSchema = NetworksExportSchema.extend({
+  networks: z.array(TransferredNetworkSchema).max(IMPORT_PART_MAX_NETWORKS),
+});
+export type NetworksImportRequest = z.output<typeof NetworksImportRequestSchema>;
+
 /** POST /api/admin/networks: what the import did */
 export const NetworksImportResponseSchema = z.object({
   /** new here */
   imported: z.number().int().nonnegative(),
-  /** already here (same owner, name and creation time): an import can run twice */
+  /** already here (same owner, name and creation time; or the importer's, from an import before its owner had an account): an import can run twice */
   skipped: z.number().int().nonnegative(),
   /** of the imported, the ones whose owner has no account here: given to the super admin who imported them */
   toImporter: z.number().int().nonnegative(),

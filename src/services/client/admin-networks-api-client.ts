@@ -1,5 +1,36 @@
 import { BaseApiClient, type Fetcher } from "@/services/client/base-api-client";
-import { NetworksExportSchema, NetworksImportResponseSchema, type NetworksImportResponse } from "@/schemas/api/admin-networks";
+import {
+  IMPORT_PART_MAX_BYTES,
+  IMPORT_PART_MAX_NETWORKS,
+  NetworksExportSchema,
+  NetworksImportResponseSchema,
+  type NetworksExport,
+  type NetworksImportRequest,
+  type NetworksImportResponse,
+} from "@/schemas/api/admin-networks";
+
+/**
+ * An export file in parts small enough to post (#446: the proxy cuts request bodies beyond 10 MB): at most
+ * IMPORT_PART_MAX_NETWORKS networks and about IMPORT_PART_MAX_BYTES of JSON each, in the file's order. Always one
+ * part at least (an empty file too). A network larger than a part on its own goes alone.
+ */
+export function importParts(file: NetworksExport): NetworksImportRequest[] {
+  const parts: NetworksImportRequest[] = [];
+  let current: NetworksExport["networks"] = [];
+  let bytes = 0;
+  for (const network of file.networks) {
+    const size = JSON.stringify(network).length + 1;
+    if (current.length && (current.length >= IMPORT_PART_MAX_NETWORKS || bytes + size > IMPORT_PART_MAX_BYTES)) {
+      parts.push({ ...file, networks: current });
+      current = [];
+      bytes = 0;
+    }
+    current.push(network);
+    bytes += size;
+  }
+  parts.push({ ...file, networks: current });
+  return parts;
+}
 
 /** #441: every network from one server to another (super admins). The export is a plain download (`exportPath`). */
 export class AdminNetworksApiClient extends BaseApiClient {
@@ -7,9 +38,20 @@ export class AdminNetworksApiClient extends BaseApiClient {
     super("/api/admin/networks", fetcher, basePath);
   }
 
-  /** An export file's contents (parsed JSON): checked here first, so a wrong file says so before it's sent. */
-  import(file: unknown): Promise<NetworksImportResponse> {
-    return this.post("", NetworksImportResponseSchema, NetworksExportSchema.parse(file));
+  /**
+   * An export file's contents (parsed JSON): checked here first, so a wrong file says so before it's sent. A large one
+   * goes in parts, one after the other; the answer adds them up. Each part is an import of its own: if one fails, the
+   * ones before stay, and importing the file again skips them.
+   */
+  async import(file: unknown): Promise<NetworksImportResponse> {
+    const total: NetworksImportResponse = { imported: 0, skipped: 0, toImporter: 0 };
+    for (const part of importParts(NetworksExportSchema.parse(file))) {
+      const done = await this.post("", NetworksImportResponseSchema, part);
+      total.imported += done.imported;
+      total.skipped += done.skipped;
+      total.toImporter += done.toImporter;
+    }
+    return total;
   }
 }
 
