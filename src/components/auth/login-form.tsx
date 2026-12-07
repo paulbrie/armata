@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { useDeepSubject } from "subjecto/react";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -15,7 +15,6 @@ import { $auth } from "@/store/subjects";
 import { login } from "@/store/actions/auth";
 
 export function LoginForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const next = searchParams.get("next");
   const [submitting] = useDeepSubject($auth, "submitting");
@@ -35,7 +34,9 @@ export function LoginForm() {
     defaultValues: { email: "", password: "" },
   });
 
-  const onSubmit = handleSubmit((values) => login(values, { navigate: (href) => router.replace(href), next }));
+  // a full load, not router.replace: while signed out, the header's links were prefetched and their redirect to
+  // /login cached; a client navigation would reuse it and stay on /login (production builds prefetch, dev doesn't)
+  const onSubmit = handleSubmit((values) => login(values, { navigate: (href) => window.location.replace(withBasePath(href)), next }));
 
   return (
     <div className="flex flex-col gap-4">

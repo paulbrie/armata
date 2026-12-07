@@ -35,6 +35,6 @@ describe("withAuditLog", () => {
       throw error;
     }, { logger });
     await expect(fail()).rejects.toBe(error);
-    expect(lines[0]).toMatchObject({ outcome: "failure", errorCode: "conflict", level: 40 });
+    expect(lines[0]).toMatchObject({ outcome: "failure", errorCode: "conflict", level: "warn" });
   });
 });
