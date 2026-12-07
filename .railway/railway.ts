@@ -30,8 +30,6 @@ export default defineRailway((_ctx, project) => {
     volumeMounts: { "/data": data },
     env: {
       DATABASE_URL: db.env.DATABASE_URL,
-      // the standalone server listens on $HOSTNAME: every interface, not the container's name
-      HOSTNAME: "0.0.0.0",
       APP_URL: "https://armata.paulbrie.com",
       // the admins' web terminal, to log Claude Code in; its login and settings on the volume
       ADMIN_TERMINAL: "on",

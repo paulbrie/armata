@@ -14,9 +14,12 @@ import { delimiter, join } from "node:path";
 const root = join(import.meta.dirname, "..");
 const claudeBin = join(root, "vendor", "claude-code", "node_modules", ".bin");
 const env = { ...process.env, PATH: `${claudeBin}${delimiter}${process.env.PATH ?? ""}` };
+// the standalone server listens on $HOSTNAME, which a container sets to its own name (Railway: "rep-…"): it would
+// answer on that address only, and Railway's proxy gets "Application failed to respond". Every interface instead.
+const serverEnv = { ...env, HOSTNAME: process.env.LISTEN_HOST || "0.0.0.0" };
 let stopping = false;
 
-const server = spawn(process.execPath, [join(root, ".next", "standalone", "server.js")], { cwd: root, env, stdio: "inherit" });
+const server = spawn(process.execPath, [join(root, ".next", "standalone", "server.js")], { cwd: root, env: serverEnv, stdio: "inherit" });
 server.on("exit", (code, signal) => {
   stopping = true;
   worker?.kill("SIGTERM");

@@ -12,7 +12,7 @@
     "postbuild": "node scripts/copy-standalone-assets.mjs",
     "build:railway": "npm run armata:fetch -- --sim && npm run claude:fetch && SKIP_MIGRATIONS=1 npm run build",
     "claude:fetch": "npm install --no-save --no-package-lock --no-audit --no-fund --prefix vendor/claude-code @anthropic-ai/claude-code@latest && node vendor/claude-code/node_modules/@anthropic-ai/claude-code/install.cjs",
-    "start": "npm run migrate && PORT=${PORT:-3022} node --env-file-if-exists=.env .next/standalone/server.js",
+    "start": "npm run migrate && HOSTNAME=${LISTEN_HOST:-0.0.0.0} PORT=${PORT:-3022} node --env-file-if-exists=.env .next/standalone/server.js",
     "migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
     "db:up": "docker compose up -d --wait postgres",
     "db:down": "docker compose down",
