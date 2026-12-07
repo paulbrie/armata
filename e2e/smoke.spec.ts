@@ -5,7 +5,9 @@ import { e2eUser } from "./user";
 
 test("home loads", async ({ page }) => {
   await page.goto("./");
-  await expect(page.getByRole("heading", { name: "Armata", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "How small can a commander be?", level: 1 })).toBeVisible();
+  // the board: the networks their owners show (#429)
+  await expect(page.getByTestId("arena-board")).toBeVisible();
   await expect(page.getByRole("link", { name: "Sign in" }).first()).toBeVisible();
 });
 
