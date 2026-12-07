@@ -285,6 +285,18 @@ tests it asks for: modelled on carsim's agent bridge, cut to the lab.
     M-SHORAD : Apache 3 : 2 : 1.5 : 2 (b7) won **48/50 as blue**; one Apache and one M1E3 first 44; two M1E3 first 20.
   - As red the same trick doesn't work (R5.1's blue buys M-SHORADs: Ka-52s first 20–25/50). Red's Pantsir-SM
     bought by the playbook made 0 kills: the playbook sets up only artillery.
+- **Version 6** (#416, `tnn/policy5.ts` `OUTPUTS_V6`, features.ts `ARMY_INPUTS`): version 5's knobs plus
+  `opening.heli` (attack helicopters bought before the opening's tanks, 0–2), and inputs that see the armies: our
+  faction, what each army is made of (ours whole, theirs as seen: air defence, artillery, aircraft, tanks, light
+  vehicles, infantry, a fifth each) and what each is worth. Its menu's air defence may be one that sets up: the
+  playbook now sets such air defence up behind the front (role `shield`), so red gets the Pantsir (version 5 never
+  bought red any). Its own family. Why: R5.1 is a network in name only (its links to the outputs are 0, so it plays
+  its biases whatever it sees, the Apache plan exactly); `seed … --links 0.3` gives a version 6 seed small random
+  links to the outputs, so its knobs move with what it sees from the start, and the discrete knobs (rounded, or by
+  sign) sit near enough their thresholds for a training's nudges to change what it does (`opening.heli` 0.3).
+- **A training's rival** (#416, `config.rival`: a kept network; browser trainings only): every map of the pool and
+  the exam is three games, against the built-in AI and a duel against the rival on each side ("101", "101@blue",
+  "101@red": `sim/maps.ts withDuels`, the lab's evaluator plays them), all in one fitness and one exam.
 - **After armata.game updates** its engine, the maps the server made with the last build are refused ("a different
   simulation build"): `npm run armata:fetch -- --sim` (the maps' cache moves to the new build's folder by itself),
   `npm run lab:build` if the decoder changed too. A failed training, test or watch makes the tab forget its maps and

@@ -221,7 +221,7 @@ async function serverCommand(viewer: Viewer, command: ServerCommand): Promise<{ 
       return { data: { network: networkSummary(network) }, notice: noticeOf(command) };
     }
     case "seed": {
-      const network = await seedNetwork(viewer, { name: command.name, version: command.version, hidden: command.hidden, biases: command.biases, seed: command.seed });
+      const network = await seedNetwork(viewer, { name: command.name, version: command.version, hidden: command.hidden, biases: command.biases, seed: command.seed, links: command.links });
       return { data: { network: networkSummary(network) }, notice: noticeOf(command) };
     }
     case "stop":

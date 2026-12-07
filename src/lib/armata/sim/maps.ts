@@ -10,3 +10,16 @@ export const mapKey = (settings: SimSettings) =>
 
 /** A duel's map (#416: no built-in AI, both sides ours): the map's name and "-duel" (no difficulty: no AI plays). */
 export const duelMapKey = (settings: SimSettings) => `${mapKey({ ...settings, difficulty: undefined })}-duel`;
+
+/**
+ * A training's game against a rival network (#416): the map's seed and the side we play, "101@blue"; a plain seed is a
+ * game against the built-in AI.
+ */
+export const DUEL_SIDES = ["blue", "red"] as const;
+export const duelGame = (seed: string, side: (typeof DUEL_SIDES)[number]) => `${seed}@${side}`;
+export function gameOf(seed: string): { seed: string; side: string | null } {
+  const at = seed.indexOf("@");
+  return at < 0 ? { seed, side: null } : { seed: seed.slice(0, at), side: seed.slice(at + 1) };
+}
+/** A training's maps with a rival: each map against the built-in AI and a duel on each side. */
+export const withDuels = (seeds: readonly string[]) => seeds.flatMap((seed) => [seed, ...DUEL_SIDES.map((side) => duelGame(seed, side))]);

@@ -1,6 +1,6 @@
 import type { CommanderDecision } from "@/schemas/armata/orders";
 import type { Commander, DecisionInput } from "@/lib/armata/commanders/types";
-import { features, INPUT_VERSION, INPUTS, NETWORK_VERSIONS, sameFamily } from "@/lib/armata/tnn/features";
+import { features, INPUT_VERSION, inputsOf, NETWORK_VERSIONS, sameFamily } from "@/lib/armata/tnn/features";
 import { forward, outputBiasIndex, weightCount, type NetShape } from "@/lib/armata/tnn/net";
 import { act, emptyPolicyMemory, outputsFor, outputsOf, type PlayOptions, type PolicyMemory } from "@/lib/armata/tnn/policy";
 import { planFromOutputs } from "@/lib/armata/tnn/policy5";
@@ -17,7 +17,11 @@ export interface TnnNetwork {
 }
 
 /** A network's shape: its hidden layer, and the outputs of its version (the current one: what trainings make). */
-export const shapeOf = (hidden: number, version: number = INPUT_VERSION): NetShape => ({ inputs: INPUTS.length, hidden, outputs: outputsFor(version) });
+export const shapeOf = (hidden: number, version: number = INPUT_VERSION): NetShape => ({
+  inputs: inputsOf(version).length,
+  hidden,
+  outputs: outputsFor(version),
+});
 
 /**
  * A network of an older version as the current shape: the outputs it lacks (they go at the end) get zero weights
@@ -124,15 +128,15 @@ export class TnnCommander implements Commander {
   }
 
   async decide({ context, situation, instructions }: DecisionInput): Promise<CommanderDecision> {
-    const x = features(context, situation);
+    const x = features(context, situation, this.network.inputVersion);
     const out = forward(this.shape, this.network.weights, x);
     const outputs = outputsOf(this.network.inputVersion)
       .slice(0, out.length)
       .map((info, index) => `${info.name} ${fixed(out[index]!)}`)
       .join(", ");
     if (this.playbook) {
-      // version 5: the outputs are the playbook's knobs (policy5.ts)
-      const decision = this.playbook.play({ context, situation }, planFromOutputs(out, this.network.name));
+      // version 5 and 6: the outputs are the playbook's knobs (policy5.ts)
+      const decision = this.playbook.play({ context, situation }, planFromOutputs(out, this.network.name, this.network.inputVersion));
       return {
         plan: `Tiny net “${this.network.name}” (${this.shape.inputs} inputs, ${this.shape.hidden || "no"} hidden, ${this.shape.outputs} outputs) setting a playbook.`,
         rationale: `${decision.rationale} Outputs: ${outputs}.`.slice(0, 1200),

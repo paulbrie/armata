@@ -5,9 +5,9 @@ import { emptyMemory } from "@/lib/armata/commanders/types";
 import { PlaybookCommander } from "@/lib/armata/playbook/playbook";
 import { checkNetwork, shapeOf, TnnCommander, tweakWeights, widenWeights } from "@/lib/armata/tnn/commander";
 import { forward, weightCount } from "@/lib/armata/tnn/net";
-import { features, INPUTS } from "@/lib/armata/tnn/features";
+import { ARMY_INPUTS, features, INPUTS, inputsOf } from "@/lib/armata/tnn/features";
 import { outputsFor, outputsOf } from "@/lib/armata/tnn/policy";
-import { MENU, OUTPUTS_V5, planFromOutputs, SEED_V5 } from "@/lib/armata/tnn/policy5";
+import { MENU, OUTPUTS_V5, OUTPUTS_V6, planFromOutputs, SEED_V5, SEED_V6 } from "@/lib/armata/tnn/policy5";
 
 const context = sampleContext();
 function active(credits = 1000): Situation {
@@ -66,5 +66,38 @@ describe("version 5: a network setting the playbook's knobs", () => {
     // within version 1–4 it still widens
     const v2 = new Array<number>(weightCount(shapeOf(6, 2))).fill(0.1);
     expect(widenWeights(v2, 6, 4)).toHaveLength(weightCount(shapeOf(6, 4)));
+  });
+});
+
+describe("version 6: the playbook's knobs, and inputs that see the armies (#416)", () => {
+  it("sees version 5's inputs, then which faction we are and what each army is made of", () => {
+    expect(inputsOf(6)).toEqual([...INPUTS, ...ARMY_INPUTS]);
+    expect(inputsOf(5)).toBe(INPUTS);
+    const situation = active();
+    const x = features(context, situation, 6);
+    expect(x.slice(0, INPUTS.length)).toEqual(features(context, situation));
+    const at = (id: string) => x[inputsOf(6).findIndex((input) => input.id === id)]!;
+    expect(at("faction")).toBe(context.me.faction === "us" ? 1 : context.me.faction === "eastern" ? -1 : 0);
+    // the sample's own: rifle squads, a Bradley, a supply truck, a Growler (air), recon, an MLRS (artillery)
+    expect(at("us.air")).toBeCloseTo(0.2);
+    expect(at("us.arty")).toBeCloseTo(0.2);
+    expect(at("us.value")).toBeGreaterThan(0);
+    situation.enemies = [{ id: 90, kind: "ah_64e_guardian", name: "AH-64E Apache", category: "hel", cost: 410, at: [0, 0] }];
+    const seen = features(context, situation, 6);
+    expect(seen[inputsOf(6).findIndex((input) => input.id === "them.air")]).toBeCloseTo(0.2);
+    expect(seen[inputsOf(6).findIndex((input) => input.id === "them.value")]).toBeCloseTo(0.41);
+  });
+
+  it("reads version 5's outputs alike, its air defence may set up, and it can open with helicopters", () => {
+    expect(OUTPUTS_V6.slice(0, OUTPUTS_V5.length).map((output) => output.id)).toEqual(OUTPUTS_V5.map((output) => output.id));
+    const out = OUTPUTS_V6.map((output) => SEED_V6[output.id] ?? 0);
+    const seed = planFromOutputs(out, "six", 6);
+    expect(seed.open).toEqual([0, 0]);
+    expect(seed.army.find((pick) => pick.role === "air_defense")).not.toHaveProperty("deploys");
+    out[OUTPUTS_V6.findIndex((output) => output.id === "opening.heli")] = 1.4;
+    const heli = MENU.findIndex((item) => item.id === "heli");
+    expect(planFromOutputs(out, "six", 6).open).toEqual([heli, 0, 0]);
+    // version 5 has no such output: the same numbers open as before
+    expect(planFromOutputs(out, "five", 5).open).toEqual([0, 0]);
   });
 });

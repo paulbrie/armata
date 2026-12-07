@@ -105,6 +105,39 @@ describe("the playbook", () => {
     expect(of((await decide(commander, situation)).orders, "attack")).toEqual([]);
   });
 
+  it("air defence that must set up stands behind the front, sets up there, and packs up to follow a far move", async () => {
+    // the Bradley as a Pantsir: air defence, set up to fire, 1.5 km
+    const briefing = structuredClone(sampleBriefing) as unknown as {
+      rules: { weapons?: Record<string, unknown>; catalog: { units: Record<string, Record<string, unknown>> }[] };
+    };
+    briefing.rules.weapons = { sam: { range_m: 1500, min_range_m: 50, trajectory: "direct", stationary: true } };
+    const bradley = briefing.rules.catalog[0]!.units.us_m2_bradley_ifv_m2a4!;
+    bradley.mounts = [{ weapons: ["sam"] }];
+    bradley.capabilities = { ...(bradley.capabilities as object), deploy: { seconds: 5 } };
+    bradley.roles = ["air_defense"];
+    const shielded = buildBattleContext(BriefingSchema.parse(briefing));
+    const commander = new PlaybookCommander({ army: [{ role: "mbt", share: 1 }], push: { mode: "spread" } });
+    const situation = buildSituation(shielded, sampleView(1));
+    Object.assign(situation, { phase: "active", offered: null });
+    situation.wallet!.credits = 0;
+    situation.wallet!.pending = [];
+    situation.own = situation.own.filter((unit) => !unit.inside);
+    const sam = situation.own.find((unit) => unit.kind === "us_m2_bradley_ifv_m2a4")!;
+    const play = () => commander.decide({ context: shielded, situation, memory: emptyMemory(), instructions: [] });
+
+    const first = await play();
+    const move = of(first.orders, "move").find((order) => order.units.includes(sam.id))!;
+    const front = frontOf(situation, true)!;
+    expect(Math.round(distance(move.goal, front.at))).toBe(500);
+    expect(distance(move.goal, shielded.home)).toBeLessThan(distance(front.at, shielded.home));
+    // not sent with the army
+    expect(of(first.orders, "attack_move").some((order) => order.units.includes(sam.id))).toBe(false);
+
+    sam.at = move.goal;
+    expect(of((await play()).orders, "set_deployment")).toEqual([{ kind: "set_deployment", units: [sam.id], deployed: true }]);
+    expect(of((await play()).orders, "set_deployment")).toEqual([]);
+  });
+
   it("recon as spotters: each past an objective toward the enemy, by plain move, holding its fire (once)", async () => {
     const commander = new PlaybookCommander({ army: [{ role: "mbt", share: 1 }], scout: { ahead: 300 } });
     const situation = active(0);

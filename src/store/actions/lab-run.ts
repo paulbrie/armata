@@ -17,7 +17,7 @@ import {
   labErrorMessage,
 } from "@/store/handlers/lab";
 import { refreshTrainings } from "@/store/actions/lab";
-import { labMapsApiClient, trainingsApiClient } from "@/services/client/tnn-api-client";
+import { labMapsApiClient, networksApiClient, trainingsApiClient } from "@/services/client/tnn-api-client";
 import { ApiError } from "@/services/client/base-api-client";
 import { withBasePath } from "@/lib/base-path";
 import { findEngine, type EngineFiles } from "@/lib/armata/lab/engine";
@@ -332,6 +332,8 @@ export async function trainHere(id: string): Promise<void> {
       },
     };
 
+    // a rival (#416): the kept network its duels are against
+    const rival = run.config.rival ? await rivalOf(run.config.rival) : null;
     const end = await runTraining({
       job: { config: run.config, state: run.state as EsState | null, from: run.from },
       store,
@@ -344,6 +346,7 @@ export async function trainHere(id: string): Promise<void> {
           maxS: run.config.maxS,
           difficulty: run.config.difficulty,
           version: run.config.version,
+          ...(rival ? { rival, mixed: true } : {}),
           signal,
           onGame: (game, result) => {
             handleRunGame(Math.round(result.ms / 100) / 10);
@@ -473,6 +476,14 @@ export async function examHere(request: ExamRequest): Promise<{ exam: Exam; game
     here.pool?.close();
     if (examining === here) examining = null;
   }
+}
+
+/** A kept network as a duel's other side (#416). */
+async function rivalOf(networkId: string): Promise<RivalJob> {
+  const { networks } = await networksApiClient.list();
+  const network = networks.find((item) => item.id === networkId);
+  if (!network) throw new Error("The training's rival is no kept network of yours (deleted?)");
+  return { weights: network.weights, hidden: network.hidden, version: network.inputVersion };
 }
 
 /** Cuts the test under way (it fails with the abort). */

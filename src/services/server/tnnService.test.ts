@@ -141,6 +141,29 @@ describe("tnnService", () => {
     await tnn.deleteNetwork(ana, seeded.id);
   });
 
+  it("seeds a version 6 network that moves with what it sees, and trains it against a rival in a browser only (#416)", async () => {
+    const seeded = await tnn.seedNetwork(ana, { name: "Six", version: 6, hidden: 6, biases: { attack: 1 }, links: 0.2 });
+    const shape = shapeOf(6, 6);
+    expect(shape.inputs).toBeGreaterThan(shapeOf(6, 5).inputs);
+    expect(seeded.weights).toHaveLength(weightCount(shape));
+    // `links`: the hidden layer's links to the outputs random, so the outputs aren't just the biases
+    const firstLayer = shape.inputs * 6 + 6;
+    expect(seeded.weights.slice(firstLayer, firstLayer + 6 * shape.outputs).filter((weight) => weight !== 0).length).toBeGreaterThan(50);
+    expect(seeded.weights[outputBiasIndex(shape, outputsOf(6).findIndex((output) => output.id === "attack"))]).toBe(1);
+    // its own family: not trained from (or as) version 5
+    await expect(tnn.createTraining(ana, { name: "Mixed", config: { version: 5 }, fromNetworkId: seeded.id })).rejects.toThrow(/outputs mean other things/);
+    // a rival: browser trainings only, and a kept network of the person's
+    const rival = { name: "Duels", config: { version: 6, rival: seeded.id }, fromNetworkId: seeded.id };
+    await expect(tnn.createTraining(ana, { ...rival, runner: "server" })).rejects.toThrow(/browser/);
+    await expect(tnn.createTraining(ana, { ...rival, runner: "browser", config: { version: 6, rival: "00000000-0000-4000-8000-000000000000" } })).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+    const training = await tnn.createTraining(ana, { ...rival, runner: "browser" });
+    expect(training.config.rival).toBe(seeded.id);
+    await tnn.deleteTraining(ana, training.id);
+    await tnn.deleteNetwork(ana, seeded.id);
+  });
+
   it("derives a network with some outputs nudged (the bridge's what-if, #416): the owner's alone, known outputs only", async () => {
     const derived = await tnn.deriveNetwork(ana, { networkId, name: "Scout dear+2", tweak: { dear: 2 } });
     expect(derived).toMatchObject({ name: "Scout dear+2", hidden: 6, generation: 1, exam: null, trainingId });

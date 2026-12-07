@@ -1,4 +1,4 @@
-import { distance, type BattleContext, type Holder, type Situation } from "@/lib/armata/situation";
+import { distance, type BattleContext, type Holder, type Situation, type UnitInfo } from "@/lib/armata/situation";
 
 /**
  * What a tiny net sees: the commander's `Situation` boiled down to a fixed list of numbers, each about −1 … 1.
@@ -22,13 +22,16 @@ export const NEAR_M = 200;
 export const INPUT_VERSION = 4;
 /**
  * The versions this code can still play (same inputs; they read the outputs differently, 3 and 4 have two more). 5
- * (#416, policy5.ts) has outputs of its own: the playbook's knobs. A training is of 3, 4 or 5 (`TRAINABLE_VERSIONS`).
+ * (#416, policy5.ts) has outputs of its own: the playbook's knobs. 6 (#416, policy6.ts): the playbook's knobs and the
+ * helicopters it opens with, and inputs of its own: these and what each army is made of (`ARMY_INPUTS`). A training is
+ * of 3, 4, 5 or 6 (`TRAINABLE_VERSIONS`).
  */
-export const NETWORK_VERSIONS: readonly number[] = [1, 2, 3, 4, 5];
-/** The versions a training can play and keep: each family's latest (the shares' 3 and 4, the playbook's 5). */
-export const TRAINABLE_VERSIONS: readonly number[] = [3, 4, 5];
-/** Two versions whose outputs mean the same (1–4: the army's shares; 5: the playbook's knobs): weights carry over. */
-export const sameFamily = (a: number, b: number) => (a >= 5) === (b >= 5);
+export const NETWORK_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6];
+/** The versions a training can play and keep: each family's latest (the shares' 3 and 4, the playbook's 5 and 6). */
+export const TRAINABLE_VERSIONS: readonly number[] = [3, 4, 5, 6];
+/** A version's family: versions whose inputs and outputs mean the same (1–4; 5; 6), whose weights carry over. */
+const familyOf = (version: number) => (version >= 6 ? 6 : version >= 5 ? 5 : 1);
+export const sameFamily = (a: number, b: number) => familyOf(a) === familyOf(b);
 
 export interface InputInfo {
   id: string;
@@ -62,6 +65,32 @@ const SLOT_INPUTS = (slot: number): InputInfo[] => {
 
 export const INPUTS: InputInfo[] = [...GLOBAL_INPUTS, ...Array.from({ length: OBJECTIVE_SLOTS }, (_, slot) => SLOT_INPUTS(slot)).flat()];
 
+/** The kinds of unit version 6 counts in each army, in order: a unit is the first kind it fits. */
+const KINDS: { id: string; name: string; is: (info: UnitInfo) => boolean }[] = [
+  { id: "aa", name: "air defence", is: (info) => info.roles.includes("air_defense") },
+  { id: "arty", name: "artillery", is: (info) => info.indirect || info.roles.includes("artillery") },
+  { id: "air", name: "aircraft", is: (info) => info.category === "hel" || info.category === "air" },
+  { id: "armor", name: "tanks", is: (info) => info.roles.includes("mbt") || info.roles.includes("light_tank") },
+  { id: "light", name: "light vehicles", is: (info) => info.maxHp !== null },
+  { id: "foot", name: "infantry", is: () => true },
+];
+
+/**
+ * Version 6's inputs after `INPUTS` (#416): which faction we are, what each army is made of (ours: all of it;
+ * theirs: what we see now), and what each is worth. So a network can answer what it meets (air defence for their
+ * helicopters, say), which version 5 couldn't see.
+ */
+export const ARMY_INPUTS: InputInfo[] = [
+  { id: "faction", name: "faction", hint: "1 when we are the US, −1 the Eastern side (0 another)" },
+  ...KINDS.map((kind) => ({ id: `us.${kind.id}`, name: `our ${kind.name}`, hint: `our ${kind.name}, a fifth each` })),
+  ...KINDS.map((kind) => ({ id: `them.${kind.id}`, name: `their ${kind.name}`, hint: `their ${kind.name} we see now, a fifth each` })),
+  { id: "us.value", name: "our worth", hint: "what our units cost, in thousands" },
+  { id: "them.value", name: "their worth seen", hint: "what the enemies we see cost, in thousands" },
+];
+
+/** The inputs a version's networks see, in the weights' order. */
+export const inputsOf = (version: number): InputInfo[] => (version >= 6 ? [...INPUTS, ...ARMY_INPUTS] : INPUTS);
+
 const clamp = (value: number, low = -1, high = 1) => Math.max(low, Math.min(high, value));
 const sign = (holder: Holder) => (holder === "us" ? 1 : holder === "them" ? -1 : 0);
 
@@ -70,7 +99,34 @@ export function objectiveSlots(situation: Situation) {
   return [...situation.objectives].sort((a, b) => a.fromHome - b.fromHome || a.id.localeCompare(b.id)).slice(0, OBJECTIVE_SLOTS);
 }
 
-export function features(context: BattleContext, situation: Situation): number[] {
+/** What each army is made of (`ARMY_INPUTS`, version 6). */
+function armyFeatures(context: BattleContext, situation: Situation): number[] {
+  const count = (kinds: string[]) =>
+    KINDS.map((kind) => clamp(kinds.filter((each) => each === kind.id).length / 5, 0, 2));
+  const kindOf = (key: string, category?: string | null) => {
+    const info = context.units[key];
+    if (info) return KINDS.find((kind) => kind.is(info))!.id;
+    // a kind the briefing doesn't list: by its category alone
+    return category === "hel" || category === "air" ? "air" : category === "veh" ? "light" : "foot";
+  };
+  const costOf = (key: string) => context.units[key]?.cost ?? 0;
+  const faction = context.me.faction === "us" ? 1 : context.me.faction === "eastern" ? -1 : 0;
+  return [
+    faction,
+    ...count(situation.own.map((unit) => kindOf(unit.kind, unit.category))),
+    ...count(situation.enemies.map((enemy) => kindOf(enemy.kind, enemy.category))),
+    clamp(situation.own.reduce((sum, unit) => sum + costOf(unit.kind), 0) / 1000, 0, 5),
+    clamp(situation.enemies.reduce((sum, enemy) => sum + (enemy.cost ?? costOf(enemy.kind)), 0) / 1000, 0, 5),
+  ];
+}
+
+/** A version's inputs now (`inputsOf(version)`): version 6 sees the armies too. */
+export function features(context: BattleContext, situation: Situation, version: number = INPUT_VERSION): number[] {
+  const base = baseFeatures(context, situation);
+  return version >= 6 ? [...base, ...armyFeatures(context, situation)] : base;
+}
+
+function baseFeatures(context: BattleContext, situation: Situation): number[] {
   const wallet = situation.wallet;
   const cap = wallet?.cap ?? context.rules.maxUnits ?? 30;
   const own = situation.own;

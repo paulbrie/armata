@@ -175,6 +175,18 @@ export const createTraining = withAuditLog(
       const message = `Version ${config.version} can't be trained: ${TRAINABLE_VERSIONS.join(", ")}`;
       throw new ValidationError(message, [{ path: "config.version", message }]);
     }
+    // a rival (#416): a duel is played in a browser tab only, against a kept network of the person's
+    if (config.rival) {
+      if (runner !== "browser") {
+        const message = "Duels against a rival are played in a browser tab: pick the browser";
+        throw new ValidationError(message, [{ path: "runner", message }]);
+      }
+      const rival = await getNetworkRowFor(viewer, config.rival);
+      if (!NETWORK_VERSIONS.includes(rival.inputVersion)) {
+        const message = "The rival was trained on other inputs: it can't play any more";
+        throw new ValidationError(message, [{ path: "config.rival", message }]);
+      }
+    }
     if (fromNetworkId) {
       const from = await getNetworkRowFor(viewer, fromNetworkId);
       // an older version plays the same inputs: its weights seed the new training (read the current way)
@@ -315,7 +327,10 @@ export const deriveNetwork = withAuditLog(
  */
 export const seedNetwork = withAuditLog(
   "tnn.network.seed",
-  async (viewer: Viewer, input: { name: string; version: number; hidden: number; biases: Record<string, number>; seed?: number }): Promise<PublicNetwork> => {
+  async (
+    viewer: Viewer,
+    input: { name: string; version: number; hidden: number; biases: Record<string, number>; seed?: number; links?: number },
+  ): Promise<PublicNetwork> => {
     if (!TRAINABLE_VERSIONS.includes(input.version)) {
       const message = `Version ${input.version} can't be trained: ${TRAINABLE_VERSIONS.join(", ")}`;
       throw new ValidationError(message, [{ path: "version", message }]);
@@ -325,6 +340,9 @@ export const seedNetwork = withAuditLog(
     const firstLayer = shape.inputs * shape.hidden + shape.hidden;
     const rnd = dice(input.seed ?? 5);
     for (let index = 0; index < firstLayer; index++) weights[index] = 0.3 * rnd.gauss();
+    // `links` (#416): the hidden layer's links to the outputs small and random, so the outputs move with what the
+    // network sees from the start (0: they are its biases, whatever it sees)
+    for (let index = firstLayer; index < firstLayer + shape.hidden * shape.outputs; index++) weights[index] = (input.links ?? 0) * rnd.gauss();
     let seeded: number[];
     try {
       seeded = tweakWeights({ hidden: input.hidden, weights, inputVersion: input.version }, input.biases).weights;

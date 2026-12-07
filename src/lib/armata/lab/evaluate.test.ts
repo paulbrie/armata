@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { inLanes, type ResizableLanes } from "@/lib/armata/lab/evaluate";
+import { browserEvaluator, inLanes, type ResizableLanes } from "@/lib/armata/lab/evaluate";
+import type { LabPool } from "@/lib/armata/lab/pool";
+import type { GameJob } from "@/lib/armata/lab/protocol";
+import type { EpisodeResult } from "@/lib/armata/sim/episode";
 
 /** Lanes whose size the test sets. */
 function lanes(size: number) {
@@ -73,5 +76,61 @@ describe("inLanes (the lab's games, as many at once as the pool's size now)", ()
       }),
     ).rejects.toThrow("worker gone");
     expect(listeners.size).toBe(0);
+  });
+});
+
+describe("browserEvaluator's duels (#416)", () => {
+  const result: EpisodeResult = {
+    ticks: 1,
+    timeS: 1,
+    finished: true,
+    result: "won",
+    scores: { us: 10, them: 0 },
+    held: { us: 3, them: 0 },
+    own: 1,
+    enemies: 0,
+    decisions: 1,
+    refused: 0,
+    ms: 1,
+  };
+  function setup(options: { mixed?: boolean; side?: string }) {
+    const jobs: GameJob[] = [];
+    const maps: [string, boolean][] = [];
+    const pool = { size: 2, onResize: () => () => {}, play: async (_slot: number, job: GameJob) => (jobs.push(job), result) } as unknown as LabPool;
+    const evaluate = browserEvaluator({
+      pool,
+      map: async (seed, _difficulty, duel) => {
+        maps.push([seed, Boolean(duel)]);
+        return { key: seed, side: "blue", player: "blue-1", scenario: "", replay: "", tick: 0, briefing: {} };
+      },
+      hidden: 2,
+      decideEveryS: 20,
+      maxS: 600,
+      difficulty: "hard",
+      rival: { weights: [1], hidden: 0 },
+      ...options,
+    });
+    return { evaluate, jobs, maps };
+  }
+
+  it("a training's: “101@red” is a duel on 101 as red; a plain map is against the built-in AI", async () => {
+    const { evaluate, jobs, maps } = setup({ mixed: true });
+    await evaluate([
+      { weights: [0], seed: "101" },
+      { weights: [0], seed: "101@red" },
+    ]);
+    expect(maps).toEqual([
+      ["101", false],
+      ["101", true],
+    ]);
+    expect(jobs[0]).toMatchObject({ seed: "101" });
+    expect(jobs[0]!.rival).toBeUndefined();
+    expect(jobs[1]).toMatchObject({ seed: "101", side: "red", rival: { weights: [1] } });
+  });
+
+  it("a test's: every game is a duel, on its side", async () => {
+    const { evaluate, jobs } = setup({ side: "red" });
+    await evaluate([{ weights: [0], seed: "7" }]);
+    expect(jobs[0]).toMatchObject({ seed: "7", side: "red", rival: { hidden: 0 } });
   });
 });

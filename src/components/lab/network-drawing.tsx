@@ -1,6 +1,6 @@
 "use client";
 
-import { INPUTS } from "@/lib/armata/tnn/features";
+import { inputsOf } from "@/lib/armata/tnn/features";
 import { outputsOf } from "@/lib/armata/tnn/policy";
 import { shapeOf } from "@/lib/armata/tnn/commander";
 import { netLinks, type NetShape } from "@/lib/armata/tnn/net";
@@ -67,7 +67,7 @@ export function NetworkDrawing({ hidden, weights, version }: { hidden: number; w
             : links.io!.flatMap((row, o) => row.map((weight, i) => link(`io-${o}-${i}`, LEFT, yOf(i, shape.inputs), RIGHT, yOf(o, shape.outputs), weight)))}
           {links.ho?.flatMap((row, j) => row.map((weight, o) => link(`ho-${j}-${o}`, middle, yOf(j, hidden), RIGHT, yOf(o, shape.outputs), weight)))}
         </g>
-        {INPUTS.map((input, i) => (
+        {inputsOf(version).map((input, i) => (
           <g key={input.id}>
             <title>{input.hint}</title>
             <circle cx={LEFT} cy={yOf(i, shape.inputs)} r="3" className="fill-muted-foreground" />

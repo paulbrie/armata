@@ -1,7 +1,7 @@
 import type { CommanderOrder, Point } from "@/schemas/armata/orders";
 import { distance, type BattleContext, type OwnSummary, type Situation } from "@/lib/armata/situation";
 import { INPUT_VERSION, NEAR_M, OBJECTIVE_SLOTS, objectiveSlots } from "@/lib/armata/tnn/features";
-import { OUTPUTS_V5 } from "@/lib/armata/tnn/policy5";
+import { OUTPUTS_V5, OUTPUTS_V6 } from "@/lib/armata/tnn/policy5";
 
 /**
  * What a tiny net's outputs mean, and the few lines that turn them into orders. The net decides *what*
@@ -52,6 +52,7 @@ export const outputsFor = (version: number) => outputsOf(version).length;
 
 /** A version's outputs, in the weights' order. */
 export function outputsOf(version: number): OutputInfo[] {
+  if (version >= 6) return OUTPUTS_V6;
   if (version >= 5) return OUTPUTS_V5;
   return version >= 3 ? OUTPUTS : OUTPUTS.slice(0, OUTPUTS.length - 2);
 }

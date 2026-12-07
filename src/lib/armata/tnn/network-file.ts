@@ -1,6 +1,6 @@
 import { NETWORK_FILE_FORMAT, NetworkFileSchema, type NetworkFile } from "@/schemas/entities/tnn";
 import type { Exam } from "@/lib/armata/tnn/es";
-import { INPUTS } from "@/lib/armata/tnn/features";
+import { inputsOf } from "@/lib/armata/tnn/features";
 import { outputsOf } from "@/lib/armata/tnn/policy";
 
 /**
@@ -34,7 +34,7 @@ export function networkFile(network: NetworkFileSource): NetworkFile {
     name: network.name,
     inputVersion: network.inputVersion,
     hidden: network.hidden,
-    inputs: INPUTS.map(({ id, name, hint }) => ({ id, name, hint })),
+    inputs: inputsOf(network.inputVersion).map(({ id, name, hint }) => ({ id, name, hint })),
     outputs: outputsOf(network.inputVersion).map(({ id, name, hint }) => ({ id, name, hint })),
     layout: WEIGHTS_LAYOUT,
     weights: network.weights,

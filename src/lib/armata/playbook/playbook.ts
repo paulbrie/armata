@@ -102,11 +102,13 @@ export const PlanSchema = z.object({
 export type Plan = z.output<typeof PlanSchema>;
 type ArmyPick = Plan["army"][number];
 
-type Role = "arty" | "supply" | "air" | "scout" | "ground";
+type Role = "arty" | "shield" | "supply" | "air" | "scout" | "ground";
 
 function roleOf(info: UnitInfo | undefined, plan: Plan): Role {
   if (!info) return "ground";
   if (info.indirect) return "arty";
+  // air defence that fires only set up (Pantsir, NASAMS…: #416, red's only air-defence vehicles)
+  if (info.deploys && info.roles.includes("air_defense")) return "shield";
   if (info.roles.includes("logistics")) return "supply";
   if (info.category === "hel" || info.category === "air") return "air";
   if (plan.scout && info.roles.includes("recon")) return "scout";
@@ -160,6 +162,12 @@ function artySpot(context: BattleContext, front: Point, info: UnitInfo | undefin
   return toward(front, context.home, Math.max(least, Math.min(reach - 100, standoff * reach)), context.mapSize);
 }
 
+/** Where air defence that sets up stands for this objective: behind it, within a third of its reach (#416). */
+function shieldSpot(context: BattleContext, front: Point, info: UnitInfo | undefined): Point {
+  const reach = info?.rangeM ?? 1000;
+  return toward(front, context.home, Math.min(500, reach / 3), context.mapSize);
+}
+
 interface ArtyState {
   spot: Point;
   deployed: boolean;
@@ -175,6 +183,8 @@ export class PlaybookCommander implements Commander {
   private readonly arty = new Map<number, ArtyState>();
   /** supply trucks set up */
   private readonly setUp = new Set<number>();
+  /** air defence that sets up: where each stands, and whether it is set up */
+  private readonly shields = new Map<number, { spot: Point; deployed: boolean }>();
   private pushed = false;
   /** spotters told to hold their fire */
   private readonly holding = new Set<number>();
@@ -200,6 +210,7 @@ export class PlaybookCommander implements Commander {
       this.goals.clear();
       this.arty.clear();
       this.setUp.clear();
+      this.shields.clear();
       this.holding.clear();
       this.assigned.clear();
       this.opened = 0;
@@ -303,6 +314,7 @@ export class PlaybookCommander implements Commander {
     const air = byRole("air");
     const artillery = byRole("arty");
     const supply = byRole("supply");
+    const shields = byRole("shield");
     const scouts = byRole("scout");
     for (const id of [...this.goals.keys()]) if (!units.some((unit) => unit.id === id)) this.goals.delete(id);
     for (const id of [...this.arty.keys()]) if (!artillery.some((unit) => unit.id === id)) this.arty.delete(id);
@@ -378,6 +390,26 @@ export class PlaybookCommander implements Commander {
       state.target = target;
     }
     if (deployedNote.length) notes.push(`arty: ${deployedNote.join("; ")}`);
+
+    // air defence that sets up: behind the front, set up; moved (packed first) when the front moves far
+    const shieldNote: string[] = [];
+    for (const id of [...this.shields.keys()]) if (!shields.some((unit) => unit.id === id)) this.shields.delete(id);
+    for (const unit of shields) {
+      const unitInfo = info(unit.kind);
+      const spot = shieldSpot(context, front.at, unitInfo);
+      const state = this.shields.get(unit.id);
+      if (!state || distance(state.spot, spot) > 400) {
+        if (state?.deployed) orders.push({ kind: "set_deployment", units: [unit.id], deployed: false });
+        orders.push({ kind: "move", units: [unit.id], goal: spot });
+        this.shields.set(unit.id, { spot, deployed: false });
+        shieldNote.push(`${unit.id} to ${spot.join(",")}`);
+      } else if (!state.deployed && (distance(unit.at, state.spot) <= 60 || (unit.state === "idle" && !unit.order))) {
+        orders.push({ kind: "set_deployment", units: [unit.id], deployed: true });
+        state.deployed = true;
+        shieldNote.push(`${unit.id} sets up`);
+      }
+    }
+    if (shieldNote.length) notes.push(`air defence: ${shieldNote.join("; ")}`);
 
     // spotters: one objective each, a little past it toward the enemy, holding their fire
     if (plan.scout && scouts.length) {

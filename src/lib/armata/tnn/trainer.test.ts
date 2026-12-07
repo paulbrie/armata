@@ -82,6 +82,25 @@ describe("runTraining", () => {
     expect(saved.lines.map((line) => line.exam.wins)).toEqual([0, 0]);
   });
 
+  it("with a rival (#416): each map is also a duel on each side, in the generations and the exam", async () => {
+    const { store } = memoryStore();
+    const seen: string[][] = [];
+    const end = await runTraining({
+      job: { config: { ...config, generations: 1, maps: 3, rival: "00000000-0000-4000-8000-000000000000" }, state: null, from: null },
+      store,
+      evaluator: () => async (games) => {
+        seen.push(games.map((game) => game.seed));
+        return fair(games);
+      },
+      log,
+      signal: new AbortController().signal,
+    });
+    expect(end).toBe("finished");
+    // the generation: 3 of "1", "1@blue", "1@red" for every variation; the exam: "9" in all three
+    expect(new Set(seen[0])).toEqual(new Set(["1", "1@blue", "1@red"]));
+    expect(seen[1]).toEqual(["9", "9@blue", "9@red"]);
+  });
+
   it("carries on from a saved state, and stops when asked (keeping the last whole generation)", async () => {
     const { store, saved } = memoryStore(() => "stopping");
     const start: EsState = { w: new Array(N).fill(0), m: new Array(N).fill(0), v: new Array(N).fill(0), k: 1, gen: 1, rnd: 5, best: null, since: 0 };

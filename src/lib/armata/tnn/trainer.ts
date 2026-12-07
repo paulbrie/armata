@@ -4,6 +4,7 @@ import { DEFAULT_ES, examine, generation, startState, type EsState, type Evaluat
 import { dice, randomWeights } from "@/lib/armata/tnn/net";
 import { shapeOf, widenState, widenWeights } from "@/lib/armata/tnn/commander";
 import { INPUT_VERSION } from "@/lib/armata/tnn/features";
+import { withDuels } from "@/lib/armata/sim/maps";
 
 /**
  * One training, generation after generation, until its limit, a stop, or a failure. Where it is kept and
@@ -76,7 +77,10 @@ export async function runTraining({ job, store, evaluator, log, signal, statusPo
       .catch(() => {});
   }, statusPollMs);
 
-  const perGeneration = Math.floor(settings.pop / 2) * 2 * settings.maps + config.examMaps.length;
+  // a rival (#416): each map is also a duel against it on each side ("101@blue"; the evaluator plays them)
+  const mapPool = config.rival ? withDuels(config.mapPool) : config.mapPool;
+  const examMaps = config.rival ? withDuels(config.examMaps) : config.examMaps;
+  const perGeneration = Math.floor(settings.pop / 2) * 2 * settings.maps + examMaps.length;
   let progress: TrainingProgress = { gen: state.gen + 1, played: 0, games: perGeneration, last: null };
   const evaluate = evaluator(games.signal, (game) => {
     progress = { ...progress, played: progress.played + 1, last: game };
@@ -87,9 +91,9 @@ export async function runTraining({ job, store, evaluator, log, signal, statusPo
     // a training from a network first sits that network's exam (#416), as generation 0's best: what it gives back is
     // never worse than what it started from (before, the first generation's exam was the best, worse or not)
     if (job.from && !job.state && !state.best) {
-      progress = { gen: 1, played: 0, games: config.examMaps.length, last: null };
+      progress = { gen: 1, played: 0, games: examMaps.length, last: null };
       await store.progress(progress);
-      const exam = await examine(state.w, config.examMaps, evaluate);
+      const exam = await examine(state.w, examMaps, evaluate);
       state.best = { w: [...state.w], exam, gen: 0 };
       await store.saveStart(state);
       log.info({ exam }, "start examined");
@@ -99,7 +103,7 @@ export async function runTraining({ job, store, evaluator, log, signal, statusPo
       await store.progress(progress);
       // a generation is all or nothing: a stop half-way keeps the last whole one
       const working: EsState = structuredClone(state);
-      const line = await generation(working, settings, config.mapPool, config.examMaps, evaluate);
+      const line = await generation(working, settings, mapPool, examMaps, evaluate);
       state = working;
       await store.saveGeneration(state, line);
       log.info({ gen: line.gen, exam: line.exam, mean: line.mean, top: line.top, seconds: line.seconds }, "generation");

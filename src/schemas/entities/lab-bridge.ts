@@ -150,6 +150,8 @@ export const ServerCommandSchema = z.discriminatedUnion("type", [
     hidden: z.number().int().min(0).max(32),
     biases: OutputTweakSchema,
     seed: z.number().int().min(0).max(2 ** 31 - 1).optional(),
+    /** the hidden layer's links to the outputs: random of this spread (absent: 0, the outputs are the biases) */
+    links: z.number().min(0).max(2).optional(),
   }),
 ]);
 export type ServerCommand = z.output<typeof ServerCommandSchema>;

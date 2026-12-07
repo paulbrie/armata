@@ -38,6 +38,22 @@ export const OUTPUTS_V5: OutputInfo[] = [
   ...MENU.map((item) => ({ id: `want.${item.id}`, name: `want ${item.name}`, hint: `the wish for ${item.hint} (a softmax: the army's share)` })),
 ];
 
+/**
+ * Version 6 (#416): version 5's knobs read the same, its menu's air defence may be one that sets up (the playbook sets
+ * it up: the Eastern side has no other vehicle), and one more output, the attack helicopters bought first (before the
+ * opening's tanks). Its inputs see what each army is made of (features.ts `ARMY_INPUTS`).
+ */
+export const MENU_V6 = MENU.map((item) =>
+  item.id === "aa"
+    ? { ...item, hint: "the cheapest air-defence vehicle (at most 2; one that must set up stands behind the front)", pick: { role: "air_defense", vehicle: true, pick: 0, max: 2 } }
+    : item,
+);
+
+export const OUTPUTS_V6: OutputInfo[] = [
+  ...OUTPUTS_V5.map((output) => (output.id === "want.aa" ? { ...output, hint: `the wish for ${MENU_V6.find((item) => item.id === "aa")!.hint} (a softmax: the army's share)` } : output)),
+  { id: "opening.heli", name: "opening helicopters", hint: "attack helicopters bought first, before the opening's tanks: this, rounded (0 … 2)" },
+];
+
 const ATTACK = OBJECTIVE_SLOTS;
 const SPEND = ATTACK + 1;
 const OPEN = SPEND + 1;
@@ -45,6 +61,7 @@ const KEEP = OPEN + 1;
 const OPENING = KEEP + 1;
 const WEIGH = OPENING + 1;
 const WANTS = WEIGH + 1;
+const OPENING_HELI = WANTS + MENU.length;
 
 /** The output biases of a network that plays rush-am (all its weights 0). */
 export const SEED_V5: Record<string, number> = {
@@ -61,15 +78,21 @@ export const SEED_V5: Record<string, number> = {
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
-/** The plan a version 5 network's outputs ask for. */
-export function planFromOutputs(out: readonly number[], name: string): Plan {
-  const shares = softmax(MENU.map((_, index) => out[WANTS + index] ?? 0));
+/** Version 6's seed: version 5's (the Apache plan), no helicopter first. */
+export const SEED_V6: Record<string, number> = { ...SEED_V5, "opening.heli": 0 };
+
+/** The plan a version 5 (or 6) network's outputs ask for. */
+export function planFromOutputs(out: readonly number[], name: string, version = 5): Plan {
+  const menu = version >= 6 ? MENU_V6 : MENU;
+  const shares = softmax(menu.map((_, index) => out[WANTS + index] ?? 0));
   const opening = Math.round(clamp(2 + (out[OPENING] ?? 0), 0, 4));
+  const helicopters = version >= 6 ? Math.round(clamp(out[OPENING_HELI] ?? 0, 0, 2)) : 0;
+  const heli = menu.findIndex((item) => item.id === "heli");
   return {
     name,
-    army: MENU.map((item, index) => ({ ...item.pick, share: shares[index]! })),
-    // the opening: the tank entry's unit, so many times
-    open: Array.from({ length: opening }, () => 0),
+    army: menu.map((item, index) => ({ ...item.pick, share: shares[index]! })),
+    // the opening: the helicopter entry's unit (version 6), then the tank entry's, so many times
+    open: [...Array.from({ length: helicopters }, () => heli), ...Array.from({ length: opening }, () => 0)],
     save: true,
     spend: (out[SPEND] ?? 0) > 0,
     arty: { standoff: 0.6, fire: true },

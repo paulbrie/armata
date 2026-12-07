@@ -6,6 +6,7 @@ import { fitnessOf } from "@/lib/armata/tnn/evaluate";
 import type { Evaluate, Game, GameScore } from "@/lib/armata/tnn/es";
 import type { LabPool } from "@/lib/armata/lab/pool";
 import type { RivalJob } from "@/lib/armata/lab/protocol";
+import { gameOf } from "@/lib/armata/sim/maps";
 
 /** Lanes whose number can change while they play (the lab's pool). */
 export interface ResizableLanes {
@@ -80,6 +81,11 @@ export interface BrowserEvaluatorOptions {
   rival?: RivalJob;
   /** a duel's side of ours (absent: blue) */
   side?: string;
+  /**
+   * a training's rival (#416): only its games named "101@blue"/"101@red" are duels, the plain ones are against the
+   * built-in AI (a test's rival plays every game)
+   */
+  mixed?: boolean;
   signal?: AbortSignal;
   onGame?: (game: Game, result: EpisodeResult, score: GameScore) => void;
 }
@@ -88,11 +94,16 @@ export function browserEvaluator(options: BrowserEvaluatorOptions): Evaluate {
   return (games) =>
     inLanes(games, options.pool, async (game, slot) => {
       options.signal?.throwIfAborted();
-      const map = await options.map(game.seed, options.difficulty, Boolean(options.rival));
+      // "101@red" (#416, a training with a rival): a duel on map 101, we play red; a test's duels have `side`
+      const played = gameOf(game.seed);
+      const side = played.side ?? options.side;
+      const duel = Boolean(options.rival) && (played.side !== null || options.side !== undefined || !options.mixed);
+      if (played.side && !options.rival) throw new Error(`The game ${game.seed} is a duel, but there is no rival to play`);
+      const map = await options.map(played.seed, options.difficulty, duel);
       const result = await options.pool.play(
         slot,
         {
-          seed: game.seed,
+          seed: played.seed,
           weights: game.weights,
           hidden: options.hidden,
           decideEveryS: options.decideEveryS,
@@ -102,7 +113,7 @@ export function browserEvaluator(options: BrowserEvaluatorOptions): Evaluate {
           hold: options.hold,
           play: options.play,
           playbook: options.playbook,
-          ...(options.rival ? { rival: options.rival, side: options.side ?? "blue" } : {}),
+          ...(duel ? { rival: options.rival, side: side ?? "blue" } : {}),
         },
         `${map.key}-${map.side}`,
         map,

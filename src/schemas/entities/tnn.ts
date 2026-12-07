@@ -91,6 +91,12 @@ export const TrainingConfigSchema = z.object({
    * `dear` otherwise than 3. Only a version with the current outputs (tnnService checks it).
    */
   version: whole("a version", 1, 99).optional(),
+  /**
+   * a kept network every map is also played against (#416): each map of the pool and the exam is then three games,
+   * against the built-in AI and a duel against this network on each side ("101", "101@blue", "101@red"). A browser
+   * training only (a duel is played in the tab).
+   */
+  rival: UuidSchema.optional(),
 });
 export type TrainingConfig = z.output<typeof TrainingConfigSchema>;
 export type TrainingConfigInput = z.input<typeof TrainingConfigSchema>;

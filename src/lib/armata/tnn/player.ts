@@ -51,7 +51,7 @@ export function createTnnPlayer(options: TnnPlayerOptions): TnnPlayer {
     decide(view) {
       const situation = buildSituation(context, PlainViewSchema.parse(view));
       if (situation.result !== null) return [];
-      const out = forward(shape, network.weights, features(context, situation));
+      const out = forward(shape, network.weights, features(context, situation, network.inputVersion));
       const orders: CommanderOrder[] = [...act(context, situation, out, memory, network.inputVersion).orders];
       addReady(situation, orders, preparation);
       return toWireOrders(orders, ++gesture);

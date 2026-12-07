@@ -203,7 +203,7 @@ switch (verb) {
     await command({ type: "derive", networkId: rest[0], name: rest.slice(1).join(" "), tweak: tweak(options.tweak) ?? {} });
     break;
   case "seed":
-    // seed <name> --version 5 --hidden 6 --biases attack=1,spend=1,… [--seed n]
+    // seed <name> --version 5 --hidden 6 --biases attack=1,spend=1,… [--seed n] [--links 0.2]
     needToken();
     await command({
       type: "seed",
@@ -212,6 +212,7 @@ switch (verb) {
       hidden: number(options.hidden) ?? 6,
       biases: tweak(options.biases) ?? {},
       seed: number(options.seed),
+      links: number(options.links),
     });
     break;
   case "train":
