@@ -1,0 +1,2 @@
+ALTER TABLE "agents" DROP CONSTRAINT "agents_general_instructions_length";--> statement-breakpoint
+ALTER TABLE "agents" ADD CONSTRAINT "agents_general_instructions_length" CHECK (char_length("agents"."general_instructions") <= 10000);

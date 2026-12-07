@@ -71,7 +71,11 @@ describe("agentsService and battlesService", () => {
     expect(saved.generalInstructions).toBe("Prefer helicopters to move troops quickly");
     expect(saved.updatedAt).toBe(before!.updatedAt.toISOString());
     expect(await agentsService.agentGeneralInstructions(agentId)).toBe("Prefer helicopters to move troops quickly");
-    await expect(agentsService.updateAgent(ana, agentId, { generalInstructions: "x".repeat(1001) })).rejects.toThrow(/under 1000/);
+    // #464: up to 10,000 characters, the database's limit too
+    const long = await agentsService.updateAgent(ana, agentId, { generalInstructions: "x".repeat(10_000) });
+    expect(long.generalInstructions).toHaveLength(10_000);
+    await expect(agentsService.updateAgent(ana, agentId, { generalInstructions: "x".repeat(10_001) })).rejects.toThrow(/under 10,000/);
+    await agentsService.updateAgent(ana, agentId, { generalInstructions: "Prefer helicopters to move troops quickly" });
     await expect(agentsService.updateAgent(bob, agentId, { generalInstructions: "mine now" })).rejects.toBeInstanceOf(NotFoundError);
 
     // with a setting, it is a settings change (the worker restarts the agent)

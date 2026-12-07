@@ -454,7 +454,7 @@ function GeneralForm({ agent }: { agent: PublicAgent }) {
           {saving ? "Saving…" : "Save"}
         </button>
         <span className="count">
-          {draft.length}/{GENERAL_INSTRUCTIONS_MAX_CHARS}
+          {draft.length.toLocaleString("en")}/{GENERAL_INSTRUCTIONS_MAX_CHARS.toLocaleString("en")}
         </span>
       </div>
       {error ? (

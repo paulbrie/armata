@@ -121,7 +121,7 @@ browser extension: a panel over the game on armata.game.
   the same situation with different instructions should give different orders); the fresh lines get its
   `decision_id` ("seen ✓" in the panel); a non-empty reply becomes an agent line. A failed decision marks
   nothing read and isn't retried on every tick (it waits for the interval).
-- **General instructions** (#403, `agents.general_instructions`, ≤ 1000 chars): the agent's standing orders for
+- **General instructions** (#403, `agents.general_instructions`, ≤ 10,000 chars since #464): the agent's standing orders for
   every battle ("prefer helicopters to move troops quickly"), set on /agents or in the extension's General tab
   (`PUT /api/ext/agents/:id/instructions`). The commander gets them with every decision (`DecisionInput.general`,
   under GENERAL INSTRUCTIONS before the battle's lines; a chat line overrides them where they conflict); each

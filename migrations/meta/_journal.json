@@ -106,6 +106,13 @@
       "when": 1796673632480,
       "tag": "0014_decision_explanation_payload",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796677163927,
+      "tag": "0015_general_instructions_10000",
+      "breakpoints": true
     }
   ]
 }

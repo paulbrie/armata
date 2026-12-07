@@ -151,7 +151,8 @@ export const agents = pgTable(
     index("agents_owner_idx").on(table.ownerId),
     check("agents_credential_hex", sql`${table.credential} ~ '^[0-9a-f]{32}$'`),
     check("agents_decision_interval", sql`${table.decisionIntervalS} between 5 and 300`),
-    check("agents_general_instructions_length", sql`char_length(${table.generalInstructions}) <= 1000`),
+    // #464: 10,000 (was 1000); GENERAL_INSTRUCTIONS_MAX_CHARS
+    check("agents_general_instructions_length", sql`char_length(${table.generalInstructions}) <= 10000`),
     check("agents_doctrine_length", sql`char_length(${table.doctrine}) between 1 and 20000`),
   ],
 );

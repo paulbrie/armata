@@ -41,13 +41,16 @@ export const DecisionIntervalSchema = z.coerce
   .min(5, { error: "At least 5 seconds" })
   .max(300, { error: "At most 300 seconds" });
 
-/** Standing orders for every battle ("prefer helicopters to move troops quickly"): the commander reads them with each decision. */
-export const GENERAL_INSTRUCTIONS_MAX_CHARS = 1000;
+/**
+ * Standing orders for every battle ("prefer helicopters to move troops quickly"): the commander reads them with each
+ * decision. Up to 10,000 characters (#464: 1000 was too short for a person's whole playbook).
+ */
+export const GENERAL_INSTRUCTIONS_MAX_CHARS = 10_000;
 
 export const GeneralInstructionsSchema = z
   .string()
   .trim()
-  .max(GENERAL_INSTRUCTIONS_MAX_CHARS, { error: `Keep them under ${GENERAL_INSTRUCTIONS_MAX_CHARS} characters` });
+  .max(GENERAL_INSTRUCTIONS_MAX_CHARS, { error: `Keep them under ${GENERAL_INSTRUCTIONS_MAX_CHARS.toLocaleString("en")} characters` });
 
 /** #442: a Claude commander's doctrine (how it fights: the editable part of its prompt), when its owner writes their own. */
 export const DOCTRINE_MAX_CHARS = 20_000;
