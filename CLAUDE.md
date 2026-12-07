@@ -116,6 +116,9 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
 - The worker shells out to `claude -p` per decision (no tools, no MCP, no settings, no session); keep the
   decision schema free of `z.tuple` (the CLI's JSON Schema has no `prefixItems`).
 - Every decision row (situation → orders → outcomes) is training data: change `Situation` deliberately.
+- A Claude decision also keeps its `explanation` (why each choice; the JSON Schema requires it) and its `payload`
+  (exactly what was sent: system prompt + message, #454). The feed leaves the payload out (`DECISION_FEED_COLUMNS`):
+  `GET /api/agents/:id/decisions/:decisionId/payload` has it.
 - An agent's log lines (the runner's `log`, bound to the agent) also go to `agent_logs` for its page, `/agents/[id]`
   (#448: `src/lib/agent-logs/sink.ts` on the worker's logger; a day kept). Don't log secrets there either.
 - A person's instructions (the chat, `agent_messages`) reach the commander as `DecisionInput.instructions` and
