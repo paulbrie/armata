@@ -6,13 +6,16 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { format, formatDistanceToNow, parseISO } from "date-fns";
 import { useDeepSubject } from "subjecto/react";
-import { Check, RefreshCw, Trash2, UserMinus, UserPlus, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Check, Download, Eye, RefreshCw, Trash2, Upload, UserMinus, UserPlus, X } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { $adminUsers, $auth } from "@/store/subjects";
-import { authorizeEmail, deleteUser, loadAdminUsers, setUserAccess } from "@/store/actions/admin-users";
+import { $adminUsers, $auth, $networksTransfer } from "@/store/subjects";
+import { importNetworksFile } from "@/store/actions/networks-transfer";
+import { authorizeEmail, deleteUser, loadAdminUsers, setUserAccess, viewAs } from "@/store/actions/admin-users";
+import { withBasePath } from "@/lib/base-path";
+import { cn } from "@/lib/utils";
 import { loadCurrentUser } from "@/store/actions/auth";
 import { AuthorizeEmailRequestSchema } from "@/schemas/api/admin-users";
 import type { AdminUser } from "@/schemas/entities/admin-user";
@@ -28,6 +31,7 @@ export function UsersView() {
   const [status] = useDeepSubject($adminUsers, "status");
   const [error] = useDeepSubject($adminUsers, "error");
   const [me] = useDeepSubject($auth, "user");
+  const [superAdmin] = useDeepSubject($auth, "superAdmin");
 
   useEffect(() => {
     // the header's user (its admin links)
@@ -110,7 +114,64 @@ export function UsersView() {
           )}
         </>
       )}
+
+      {superAdmin && <NetworksTransferCard />}
     </section>
+  );
+}
+
+/**
+ * #441, super admins: every kept network as one file, and such a file from another server back in (this box's to
+ * production). Owners go by email; the ones without an account here become the importer's.
+ */
+function NetworksTransferCard() {
+  const [importing] = useDeepSubject($networksTransfer, "importing");
+  const [result] = useDeepSubject($networksTransfer, "result");
+  const [error] = useDeepSubject($networksTransfer, "error");
+  return (
+    <Card data-testid="networks-transfer">
+      <CardHeader>
+        <CardTitle>Networks between servers</CardTitle>
+        <CardDescription>
+          Every kept network as one file, to import on another server: each goes to the account with its owner&apos;s email
+          there, else to you. Networks already there are skipped, so importing twice is harmless.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex flex-wrap gap-2">
+          <a href={withBasePath("/api/admin/networks")} download className={buttonVariants({ variant: "outline", size: "sm" })}>
+            <Download aria-hidden />
+            Download every network
+          </a>
+          <label className={cn(buttonVariants({ variant: "outline", size: "sm" }), importing ? "pointer-events-none opacity-50" : "cursor-pointer")}>
+            <Upload aria-hidden />
+            {importing ? "Importing…" : "Import a file"}
+            <input
+              type="file"
+              accept="application/json,.json"
+              className="sr-only"
+              disabled={importing}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) void file.text().then(importNetworksFile);
+              }}
+            />
+          </label>
+        </div>
+        {result && (
+          <p className="text-sm" role="status">
+            {result.imported} imported{result.toImporter > 0 && ` (${result.toImporter} of them yours: no account with their owner's email here)`}, {result.skipped}{" "}
+            already here.
+          </p>
+        )}
+        {error && (
+          <p className="text-sm text-destructive" role="alert">
+            {error}
+          </p>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -179,8 +240,12 @@ function When({ iso, prefix }: { iso: string; prefix: string }) {
   );
 }
 
+/** #441: a full page load (every store holds the super admin's things until then). */
+const loadAfresh = (href: string) => window.location.assign(withBasePath(href));
+
 function UserRow({ user, isMe }: { user: AdminUser; isMe: boolean }) {
   const [busyIds] = useDeepSubject($adminUsers, "busyIds");
+  const [superAdmin] = useDeepSubject($auth, "superAdmin");
   // a two-step confirmation for what locks someone out or deletes their things
   const [confirming, setConfirming] = useState<"remove" | "delete" | null>(null);
   const busy = busyIds.includes(user.id);
@@ -238,6 +303,19 @@ function UserRow({ user, isMe }: { user: AdminUser; isMe: boolean }) {
                 Decline
               </Button>
             </>
+          )}
+          {user.status === "approved" && superAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => void viewAs(user.id, { navigate: loadAfresh })}
+              aria-label={`View the app as ${user.email}`}
+              title="Use the app as this account sees it, until you stop (super admins)"
+            >
+              <Eye aria-hidden />
+              View as
+            </Button>
           )}
           {user.status === "approved" && (
             <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirming("remove")} aria-label={`Remove access for ${user.email}`}>

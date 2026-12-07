@@ -1,6 +1,7 @@
 import { $auth } from "@/store/subjects";
 import {
   handleAuthFailed,
+  handleLeaving,
   handleSessionLoading,
   handleSignedIn,
   handleSignedOut,
@@ -20,8 +21,8 @@ export async function loadCurrentUser(options: { navigate?: Navigate; returnTo?:
   if ($auth.getValue().status === "loading") return;
   handleSessionLoading();
   try {
-    const { user } = await authApiClient.me();
-    handleSignedIn(user);
+    const { user, superAdmin, impersonator } = await authApiClient.me();
+    handleSignedIn(user, { superAdmin, impersonator });
   } catch (error) {
     handleSignedOut();
     if (error instanceof ApiError && error.status === 401) {
@@ -42,4 +43,20 @@ export async function logout(options: { navigate: Navigate }): Promise<void> {
   }
   handleSignedOut();
   options.navigate("/login");
+}
+
+/**
+ * #441: a super admin stops viewing the app as someone else. Every store holds that account's things, so `navigate`
+ * should load the page afresh (the component passes a full navigation), back to the Users page.
+ */
+export async function stopViewingAs(options: { navigate: Navigate }): Promise<void> {
+  if ($auth.getValue().leaving) return;
+  handleLeaving(true);
+  try {
+    await authApiClient.stopImpersonating();
+  } catch (error) {
+    handleLeaving(false, error);
+    return;
+  }
+  options.navigate("/admin/users");
 }

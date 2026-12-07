@@ -35,6 +35,11 @@ export class AdminUsersApiClient extends BaseApiClient {
     return this.patch(`/${encodeURIComponent(id)}`, AdminUserResponseSchema, SetUserAccessRequestSchema.parse(input));
   }
 
+  /** #441: this session views the app as the account (super admins) */
+  impersonate(id: string): Promise<OkResponse> {
+    return this.post(`/${encodeURIComponent(id)}/impersonation`, OkResponseSchema);
+  }
+
   remove(id: string): Promise<OkResponse> {
     return this.delete(`/${encodeURIComponent(id)}`, OkResponseSchema);
   }

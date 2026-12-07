@@ -68,6 +68,9 @@ export const sessions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    // #441: a super admin viewing the app as this account (impersonation): the session then acts as it. Honoured
+    // only while the session's own account is a super admin (sessionsService.resolveSession); it ends with the account.
+    actingAsUserId: uuid("acting_as_user_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
   },
   (table) => [
     uniqueIndex("sessions_token_hash_unique").on(table.tokenHash),

@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { users, type NewUserRow, type UserRow } from "@/lib/db/schema";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { withAuditLog } from "@/lib/audit";
-import { env } from "@/lib/env";
+import { isSuperAdmin } from "@/lib/auth/super-admin";
 import { ConflictError, ForbiddenError, NotFoundError, SignInFlowError } from "@/lib/errors";
 import { CreateUserInputSchema, PublicUserSchema, type CreateUserInput, type PublicUser } from "@/schemas/entities/user";
 import { EmailSchema } from "@/schemas/common/primitives";
@@ -186,8 +186,6 @@ export const upsertGoogleUser = withAuditLog(
 // --- the admins' Users page (#430) ------------------------------------------------------------------------
 
 type Actor = Pick<SessionClaims, "sub" | "role">;
-
-const isSuperAdmin = (email: string) => env.SUPER_ADMIN_EMAILS.includes(email);
 
 export function toAdminUser(row: UserRow): AdminUser {
   return AdminUserSchema.parse({

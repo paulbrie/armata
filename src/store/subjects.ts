@@ -7,6 +7,7 @@ import type {
   LabBridgeState,
   LabState,
   NetworksPageState,
+  NetworksTransferState,
   PlayState,
   TerminalState,
   TokensState,
@@ -19,6 +20,9 @@ import type {
 export const initialAuthState = (): AuthState => ({
   status: "unknown",
   user: null,
+  superAdmin: false,
+  impersonator: null,
+  leaving: false,
   error: null,
 });
 
@@ -144,3 +148,7 @@ export const initialAdminUsersState = (): AdminUsersState => ({
 });
 
 export const $adminUsers = new DeepSubject<AdminUsersState>(initialAdminUsersState(), { name: "adminUsers" });
+
+export const initialNetworksTransferState = (): NetworksTransferState => ({ importing: false, result: null, error: null });
+
+export const $networksTransfer = new DeepSubject<NetworksTransferState>(initialNetworksTransferState(), { name: "networksTransfer" });

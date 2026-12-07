@@ -2,6 +2,7 @@ import { batch } from "subjecto";
 import { $auth } from "@/store/subjects";
 import { ApiError } from "@/services/client/base-api-client";
 import type { PublicUser } from "@/schemas/entities/user";
+import type { Impersonator } from "@/schemas/api/auth";
 
 // Handlers apply an outcome to the store: no I/O, no decisions beyond the mapping itself.
 
@@ -13,10 +14,12 @@ export function handleSessionLoading(): void {
   });
 }
 
-export function handleSignedIn(user: PublicUser): void {
+export function handleSignedIn(user: PublicUser, session: { superAdmin?: boolean; impersonator?: Impersonator | null } = {}): void {
   batch(() => {
     const auth = $auth.getValue();
     auth.user = user;
+    auth.superAdmin = session.superAdmin ?? false;
+    auth.impersonator = session.impersonator ?? null;
     auth.status = "authenticated";
     auth.error = null;
   });
@@ -26,7 +29,18 @@ export function handleSignedOut(): void {
   batch(() => {
     const auth = $auth.getValue();
     auth.user = null;
+    auth.superAdmin = false;
+    auth.impersonator = null;
     auth.status = "anonymous";
+  });
+}
+
+/** #441: stopping to view as someone else is under way, or failed (`error`). */
+export function handleLeaving(leaving: boolean, error: unknown = null): void {
+  batch(() => {
+    const auth = $auth.getValue();
+    auth.leaving = leaving;
+    if (error) auth.error = authErrorMessage(error);
   });
 }
 

@@ -11,6 +11,11 @@ export class AuthApiClient extends BaseApiClient {
     return this.post("/logout", OkResponseSchema);
   }
 
+  /** #441: the super admin's session is theirs again */
+  stopImpersonating(): Promise<OkResponse> {
+    return this.delete("/impersonation", OkResponseSchema);
+  }
+
   me(): Promise<MeResponse> {
     return this.get("/me", MeResponseSchema);
   }

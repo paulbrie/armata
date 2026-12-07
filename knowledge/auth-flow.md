@@ -109,3 +109,25 @@ sign-in; without `SMTP_URL`, or when the server refuses, it is only logged.
 Taking access away works at once: every session lookup joins the account and requires `approved` (the proxy and
 `requireSession()`), extension tokens and lab bridge tokens join on `status = approved` too, and the agent worker
 (`listRunnableAgents`) and the trainer (`claimNextTraining`) skip its AIs and trainings.
+
+## Super admins: viewing the app as someone else (#441)
+
+`SUPER_ADMIN_EMAILS` are admins that nobody can demote or lock out (#430), and the only ones with the server's terminal
+(`/admin/terminal`), "View as" and the networks' export / import (routes-control's `superAdminOnly` validator, and
+the services check again: `isSuperAdmin()` in `src/lib/auth/super-admin.ts`). It is decided on the email the
+request acts as, so a super admin viewing as someone else isn't one meanwhile.
+
+**View as** (`/admin/users`, an authorised account that isn't the super admin's own or another super admin's):
+`POST /api/admin/users/:id/impersonation` sets `sessions.acting_as_user_id` on the super admin's *own* session row
+(no second session, no second cookie). `resolveSession` then answers with the viewed account (`sub`, `email`, `role`)
+and `impersonator` (the super admin), so the proxy, every handler and every service see that account; `/api/auth/me`
+says `impersonator`, and the header shows a strip on every page ("Viewing the app as …", **Stop viewing as**:
+`DELETE /api/auth/impersonation`, open to any signed-in session since it acts as the viewed account). The super
+admin's other sessions (another browser) stay theirs. It ends by itself when the viewed account loses its access
+(the super admin is themselves again) or the session's owner leaves `SUPER_ADMIN_EMAILS`; signing out ends the
+session altogether. Start and stop leave audit lines (`session.impersonation.start` / `.stop`); what is done
+meanwhile is audited as the viewed account.
+
+**Networks between servers** (the Users page, super admins): `GET /api/admin/networks` downloads every kept network
+as one file (`armata-tnn-networks`: owner by email, no training), `POST` imports such a file: each to the account
+with that email here, else to the importer; one already here (same owner, name, creation time) is skipped.

@@ -4,11 +4,23 @@ import { CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE } from "@/lib/auth/constants";
 
 const user = { sub: "6f1c2b3a-6a4e-4a8e-9d3b-0b2a4c5d6e7f", email: "ana@example.com", role: "user" as const };
 const TOKEN = "a".repeat(43);
+// #441: an admin, and a super admin (SUPER_ADMIN_EMAILS)
+const ADMIN_TOKEN = "b".repeat(43);
+const ROOT_TOKEN = "c".repeat(43);
+const sessionsByToken: Record<string, unknown> = {
+  [TOKEN]: user,
+  [ADMIN_TOKEN]: { sub: "6f1c2b3a-6a4e-4a8e-9d3b-0b2a4c5d6e80", email: "boss@example.com", role: "admin" },
+  [ROOT_TOKEN]: { sub: "6f1c2b3a-6a4e-4a8e-9d3b-0b2a4c5d6e81", email: "root@example.com", role: "admin" },
+};
 
 // sessions live in the database (#434): the proxy asks sessionsService, which has its own tests
 vi.mock("@/services/server/sessionsService", () => ({
-  resolveSession: async (token: string | undefined) => (token === TOKEN ? user : null),
+  resolveSession: async (token: string | undefined) => (token ? (sessionsByToken[token] ?? null) : null),
 }));
+vi.mock("@/lib/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/env")>();
+  return { ...actual, env: actual.parseEnv({ ...process.env, SUPER_ADMIN_EMAILS: "root@example.com" }) };
+});
 
 const { proxy } = await import("@/proxy");
 
@@ -65,6 +77,29 @@ describe("proxy", () => {
 
   it("keeps admin routes from a user's session", async () => {
     expect((await proxy(request("/api/admin/users", { cookies: { [SESSION_COOKIE]: TOKEN } }))).status).toBe(403);
+  });
+
+  it("keeps the terminal, viewing as someone and moving networks to super admins, not every admin (#441)", async () => {
+    const id = "6f1c2b3a-6a4e-4a8e-9d3b-0b2a4c5d6e7f";
+    for (const path of ["/admin/terminal", "/api/admin/terminal", `/api/admin/terminal/${id}/output`, "/api/admin/networks"]) {
+      expect((await proxy(request(path, { cookies: { [SESSION_COOKIE]: ADMIN_TOKEN } }))).status).toBe(403);
+      expect(passedThrough(await proxy(request(path, { cookies: { [SESSION_COOKIE]: ROOT_TOKEN } })))).toBe(true);
+    }
+    const viewAs = (token: string) =>
+      proxy(
+        request(`/api/admin/users/${id}/impersonation`, {
+          method: "POST",
+          cookies: { [SESSION_COOKIE]: token, [CSRF_COOKIE]: "abc" },
+          headers: { [CSRF_HEADER]: "abc" },
+        }),
+      );
+    expect((await viewAs(ADMIN_TOKEN)).status).toBe(403);
+    expect(passedThrough(await viewAs(ROOT_TOKEN))).toBe(true);
+    // the way back is any signed-in session's: it acts as the viewed account meanwhile
+    const stop = await proxy(
+      request("/api/auth/impersonation", { method: "DELETE", cookies: { [SESSION_COOKIE]: TOKEN, [CSRF_COOKIE]: "abc" }, headers: { [CSRF_HEADER]: "abc" } }),
+    );
+    expect(passedThrough(stop)).toBe(true);
   });
 
   it("requires the CSRF header to match the cookie on mutating requests", async () => {

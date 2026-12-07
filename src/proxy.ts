@@ -116,6 +116,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 }
 
 export const config = {
-  // everything but Next's own assets and dev endpoints; public/ files would need a rule in the table
-  matcher: ["/((?!_next/|__nextjs|favicon\\.ico$).*)"],
+  // everything but Next's own assets and dev endpoints, and the app's icons (src/app: favicon.ico, icon.svg,
+  // apple-icon.png, #441); public/ files would need a rule in the table
+  matcher: ["/((?!_next/|__nextjs|favicon\\.ico$|icon\\.svg$|apple-icon\\.png$).*)"],
 };

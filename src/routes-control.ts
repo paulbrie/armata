@@ -1,6 +1,7 @@
 import type { Role } from "@/schemas/common/roles";
 import type { SessionClaims } from "@/schemas/common/auth";
 import type { RateLimitRule } from "@/lib/security/rate-limit";
+import { isSuperAdmin } from "@/lib/auth/super-admin";
 
 /**
  * The access table: every page and API route the app serves, once. src/proxy.ts enforces it on every
@@ -54,11 +55,20 @@ const tokenIdShape = agentIdShape;
 /** Training and network routes: the same uuid shape; tnnService checks ownership (owner or admin). */
 const tnnIdShape = agentIdShape;
 
-/** The admins' terminals (#428): the same uuid shape; terminalService keeps each shell to the admin who opened it. */
-const terminalIdShape = agentIdShape;
+/** Super admins only (SUPER_ADMIN_EMAILS, #441), on top of the admin role: the request's account, as it acts now. */
+const superAdminOnly: ResourceValidator = ({ user }) => isSuperAdmin(user.email);
+
+/**
+ * The server's terminals (#428; super admins only since #441): the same uuid shape; terminalService keeps each shell
+ * to the super admin who opened it.
+ */
+const terminalIdShape: ResourceValidator = (context) => superAdminOnly(context) && agentIdShape(context) === true;
 
 /** The admins' Users page (#430): the same uuid shape; usersService checks the account may be changed. */
 const userIdShape = agentIdShape;
+
+/** #441: viewing the app as an account is the super admins' (sessionsService checks which accounts may be). */
+const superAdminOnUserId: ResourceValidator = (context) => superAdminOnly(context) && userIdShape(context) === true;
 
 /** A map's seed: a whole number (MapSeedSchema). */
 const mapSeedShape: ResourceValidator = ({ params }) => /^\d{1,19}$/.test(params.seed ?? "");
@@ -79,7 +89,8 @@ export const routesTable: readonly RouteRule[] = [
     route: "/admin/terminal",
     methods: ["GET"],
     roles: ADMIN,
-    description: "A shell on the server in the browser, for admins (#428: log the Claude Code CLI in once deployed)",
+    resourceValidator: superAdminOnly,
+    description: "A shell on the server in the browser, for super admins (#428, #441: log the Claude Code CLI in once deployed)",
   },
   { route: "/admin/users", methods: ["GET"], roles: ADMIN, description: "Who may sign in: accept or decline requests, authorise emails (#430)" },
   { route: "/networks", methods: ["GET"], public: true, description: "Tiny nets their owners expose, to download and run (#416); owners pick theirs" },
@@ -118,6 +129,12 @@ export const routesTable: readonly RouteRule[] = [
     description: "Sign out: delete the session and clear its cookie (public so an expired session can still sign out)",
   },
   { route: "/api/auth/me", methods: ["GET"], roles: SIGNED_IN, description: "The current user" },
+  {
+    route: "/api/auth/impersonation",
+    methods: ["DELETE"],
+    roles: SIGNED_IN,
+    description: "Stop viewing the app as another account (#441: a super admin's session, whoever it acts as meanwhile)",
+  },
   {
     route: "/api/auth/google",
     methods: ["GET"],
@@ -286,10 +303,25 @@ export const routesTable: readonly RouteRule[] = [
     description: "Let an account in or keep it out; delete one that isn't authorised (usersService: not yourself, not a super admin)",
   },
   {
+    route: "/api/admin/users/:id/impersonation",
+    methods: ["POST"],
+    roles: ADMIN,
+    resourceValidator: superAdminOnUserId,
+    description: "Super admins (#441): view the app as this account, to try what its owner sees (sessionsService: an authorised one, not a super admin)",
+  },
+  {
+    route: "/api/admin/networks",
+    methods: ["GET", "POST"],
+    roles: ADMIN,
+    resourceValidator: superAdminOnly,
+    description: "Super admins (#441): every kept network as a file (with their owners' emails); import such a file (another server's)",
+  },
+  {
     route: "/api/admin/terminal",
     methods: ["GET", "POST"],
     roles: ADMIN,
-    description: "Whether the server's terminal is on (ADMIN_TERMINAL), the admin's shells; open one",
+    resourceValidator: superAdminOnly,
+    description: "Whether the server's terminal is on (ADMIN_TERMINAL), the super admin's shells; open one",
   },
   {
     route: "/api/admin/terminal/:id",

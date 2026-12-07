@@ -75,3 +75,20 @@ export async function deleteUser(id: string): Promise<void> {
     handleAdminUserBusy(id, false);
   }
 }
+
+/**
+ * #441: the super admin views the app as this account, to try what its owner sees. Every store holds the super
+ * admin's things, so `navigate` should load the page afresh (the component passes a full navigation).
+ */
+export async function viewAs(id: string, options: { navigate: (href: string) => void }): Promise<void> {
+  if ($adminUsers.getValue().busyIds.includes(id)) return;
+  handleAdminUserBusy(id, true);
+  try {
+    await adminUsersApiClient.impersonate(id);
+  } catch (error) {
+    handleAdminUsersFailed(error);
+    handleAdminUserBusy(id, false);
+    return;
+  }
+  options.navigate("/dashboard");
+}

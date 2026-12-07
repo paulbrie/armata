@@ -54,7 +54,7 @@ describe("networks page actions", () => {
 
   it("signed in: your networks too, to pick from", async () => {
     vi.spyOn(exposedNetworksApiClient, "list").mockResolvedValue({ networks: [] });
-    vi.spyOn(authApiClient, "me").mockResolvedValue({ user });
+    vi.spyOn(authApiClient, "me").mockResolvedValue({ user, superAdmin: false, impersonator: null });
     vi.spyOn(networksApiClient, "list").mockResolvedValue({ networks: [mine()] });
     await openNetworksPage();
     expect($networks.getValue()).toMatchObject({ exposed: [], mine: [{ name: "G.8", exposedAt: null }], mineStatus: "ready" });

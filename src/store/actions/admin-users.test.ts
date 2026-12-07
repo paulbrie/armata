@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { $adminUsers, initialAdminUsersState } from "@/store/subjects";
-import { authorizeEmail, deleteUser, loadAdminUsers, loadPendingCount, setUserAccess } from "@/store/actions/admin-users";
+import { authorizeEmail, deleteUser, loadAdminUsers, loadPendingCount, setUserAccess, viewAs } from "@/store/actions/admin-users";
 import { adminUsersApiClient } from "@/services/client/admin-users-api-client";
 import { ApiError } from "@/services/client/base-api-client";
 import type { AdminUser } from "@/schemas/entities/admin-user";
@@ -64,5 +64,18 @@ describe("admin users actions (#430)", () => {
     vi.spyOn(adminUsersApiClient, "remove").mockResolvedValue({ ok: true });
     await deleteUser(user().id);
     expect($adminUsers.getValue().list.map((row) => row.email)).toEqual(["ana@example.com"]);
+  });
+
+  it("views the app as an account (#441): the dashboard, afresh; a refusal stays on the page", async () => {
+    const call = vi.spyOn(adminUsersApiClient, "impersonate").mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(new ApiError("A super admin can't be viewed as", 403, "forbidden"));
+    const navigate = vi.fn();
+    await viewAs(other.id, { navigate });
+    expect(call).toHaveBeenCalledWith(other.id);
+    expect(navigate).toHaveBeenCalledWith("/dashboard");
+    navigate.mockClear();
+    $adminUsers.next(initialAdminUsersState());
+    await viewAs(other.id, { navigate });
+    expect(navigate).not.toHaveBeenCalled();
+    expect($adminUsers.getValue()).toMatchObject({ busyIds: [], error: "A super admin can't be viewed as" });
   });
 });

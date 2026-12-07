@@ -3,12 +3,13 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bot, Boxes, FlaskConical, Gamepad2, LayoutDashboard, LogIn, LogOut, SquareTerminal, Users } from "lucide-react";
+import { Bot, Boxes, Eye, FlaskConical, Gamepad2, LayoutDashboard, LogIn, LogOut, SquareTerminal, Users } from "lucide-react";
 import { useDeepSubject } from "subjecto/react";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { $adminUsers, $auth } from "@/store/subjects";
-import { logout } from "@/store/actions/auth";
+import { logout, stopViewingAs } from "@/store/actions/auth";
+import { withBasePath } from "@/lib/base-path";
 import { loadPendingCount } from "@/store/actions/admin-users";
 
 export type HeaderVariant = "desktop" | "mobile";
@@ -39,6 +40,7 @@ export function AppHeader() {
 
   return (
     <header className="border-b">
+      <ImpersonationBanner />
       <HeaderBar variant="desktop" className="hidden md:flex" />
       <HeaderBar variant="mobile" className="flex md:hidden" />
     </header>
@@ -50,6 +52,7 @@ export function HeaderBar({ variant, className }: { variant: HeaderVariant; clas
   const router = useRouter();
   const [status] = useDeepSubject($auth, "status");
   const [user] = useDeepSubject($auth, "user");
+  const [superAdmin] = useDeepSubject($auth, "superAdmin");
   const compact = variant === "mobile";
   const signedIn = status === "authenticated" && user !== null;
 
@@ -92,11 +95,11 @@ export function HeaderBar({ variant, className }: { variant: HeaderVariant; clas
           {!compact && "Networks"}
         </Link>
         {signedIn && user.role === "admin" && <UsersLink compact={compact} />}
-        {signedIn && user.role === "admin" && (
+        {signedIn && superAdmin && (
           <Link
             href="/admin/terminal"
             aria-label={compact ? "Terminal" : undefined}
-            title="A shell on the server (admins)"
+            title="A shell on the server (super admins)"
             className={buttonVariants({ variant: "ghost", size: compact ? "icon" : "default" })}
           >
             <SquareTerminal aria-hidden />
@@ -137,6 +140,41 @@ export function HeaderBar({ variant, className }: { variant: HeaderVariant; clas
           </Link>
         )}
       </nav>
+    </div>
+  );
+}
+
+/**
+ * #441: while a super admin views the app as someone else, a strip above the bar says so on every page (one strip
+ * for both layouts: it wraps), with the way back.
+ */
+function ImpersonationBanner() {
+  const [user] = useDeepSubject($auth, "user");
+  const [impersonator] = useDeepSubject($auth, "impersonator");
+  const [leaving] = useDeepSubject($auth, "leaving");
+  const [error] = useDeepSubject($auth, "error");
+  if (!user || !impersonator) return null;
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-primary px-3 py-1.5 text-center text-sm text-primary-foreground"
+      data-testid="impersonation-banner"
+    >
+      <Eye aria-hidden className="size-4 shrink-0" />
+      <span className="min-w-0 break-all">
+        Viewing the app as <strong>{user.email}</strong>
+        <span className="hidden sm:inline"> (you are {impersonator.email})</span>
+      </span>
+      {error && <span className="font-medium">{error}</span>}
+      {/* a plain button: the outline variant's dark-theme fill would win over these colours */}
+      <button
+        type="button"
+        className="h-7 rounded-md bg-primary-foreground px-2.5 text-xs font-medium text-primary outline-none hover:bg-primary-foreground/85 focus-visible:ring-2 focus-visible:ring-primary-foreground/50 disabled:opacity-50"
+        disabled={leaving}
+        onClick={() => void stopViewingAs({ navigate: (href) => window.location.assign(withBasePath(href)) })}
+      >
+        Stop viewing as
+      </button>
     </div>
   );
 }

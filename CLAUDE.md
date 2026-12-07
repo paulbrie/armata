@@ -22,7 +22,7 @@ version: `node_modules/next/dist/docs/` (see AGENTS.md; APIs differ from older N
 | `npm run agent:host -- --agent <id>` · `npm run agent:try` | host a room vs the built-in AI · one decision on a fixture (`-- --say "…"`: with an instruction) |
 | `npm run lab:build` | the lab's game worker → `public/lab/` (Armata's decoder from vendor/ bundled in; a stub without it; part of `build`), and the public player module → `public/tnn/armata-tnn.mjs` (`/networks`) |
 | `npm run bridge -- claim <code>` · `… state` / `train '<json>'` / `exam <net> <maps> [--wait]` / `watch <net> <map>` / `reload` / `events --follow` | work in a person's /lab tab over the bridge (their computer plays; `reload` waits for the generation's end) |
-| Railway | `.railway/railway.ts` (web + agent worker + Postgres + a volume on armata.paulbrie.com; `npm run build:railway`, migrations pre-deploy; admins' web terminal `/admin/terminal` where `ADMIN_TERMINAL=on`): `knowledge/railway.md` |
+| Railway | `.railway/railway.ts` (web + agent worker + Postgres + a volume on armata.paulbrie.com; `npm run build:railway`, migrations pre-deploy; super admins' web terminal `/admin/terminal` where `ADMIN_TERMINAL=on`): `knowledge/railway.md` |
 | `npm run extension:build [-- --test]` | the Commander browser extension → `extension/dist/` + `public/extension/armata-commander.zip` (APP_URL baked in) |
 
 Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lint).
@@ -91,6 +91,9 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
   Any verified Google account may ask to join (role `user`, status `pending`): an admin accepts or declines it on
   `/admin/users` (#430; the header's Users badge counts the waiting, and each request is mailed through `SMTP_URL`
   to `ACCESS_REQUEST_EMAILS` / `SUPER_ADMIN_EMAILS`); same email links to the existing account.
+- Super admins (`SUPER_ADMIN_EMAILS`, `isSuperAdmin()`, #441) above the admins: the server's terminal, "View as" an
+  account (impersonation: their session acts as it, `sessions.acting_as_user_id`, a banner to stop) and moving every
+  network to another server (`/api/admin/networks`, a file). Routes say so with the `superAdminOnly` validator.
 - Emails stored lower-cased (Zod normalizes; a CHECK constraint enforces it).
 - Audit trail goes to the pino log (`audit: true` lines), not a table.
 - shadcn/ui `base-nova` style (Base UI primitives) with the `cn` package for class merging (current

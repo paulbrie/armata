@@ -44,10 +44,10 @@ named `web`):
   service.
 - A volume on `/data`, health check `/api/health`, one replica, the custom domain.
 
-## The admins' web terminal (`/admin/terminal`)
+## The super admins' web terminal (`/admin/terminal`)
 
 A shell on the server in the browser (xterm.js; `src/lib/terminal/hub.ts`: util-linux's `script` gives each shell
-a pseudo-terminal, `stty -F` resizes it; output is long-polled, keys are posted). For admins only, and only where
+a pseudo-terminal, `stty -F` resizes it; output is long-polled, keys are posted). For super admins only (`SUPER_ADMIN_EMAILS`, #441: not every admin), and only where
 `ADMIN_TERMINAL=on` (Railway; off everywhere else: it runs anything typed, as the app's user). Opening and closing
 a shell is audited, what's typed isn't, and the terminal's calls stay out of the API console (secrets pass there).
 At most 4 shells; one idle for 30 minutes ends; a reload reconnects to the running one; a deploy ends them all.

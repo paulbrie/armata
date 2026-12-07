@@ -15,8 +15,14 @@ describe("AuthApiClient", () => {
   it("reads /api/auth/me and posts /api/auth/logout", async () => {
     const fetcher = vi.fn<Fetcher>(async (url) => json(url.endsWith("/me") ? { user } : { ok: true }));
     const client = new AuthApiClient(fetcher, "");
-    await expect(client.me()).resolves.toEqual({ user });
+    // an older server's answer (no superAdmin, no impersonator) reads as neither
+    await expect(client.me()).resolves.toEqual({ user, superAdmin: false, impersonator: null });
     await expect(client.logout()).resolves.toEqual({ ok: true });
-    expect(fetcher.mock.calls.map(([url, init]) => `${init.method} ${url}`)).toEqual(["GET /api/auth/me", "POST /api/auth/logout"]);
+    await expect(client.stopImpersonating()).resolves.toEqual({ ok: true });
+    expect(fetcher.mock.calls.map(([url, init]) => `${init.method} ${url}`)).toEqual([
+      "GET /api/auth/me",
+      "POST /api/auth/logout",
+      "DELETE /api/auth/impersonation",
+    ]);
   });
 });

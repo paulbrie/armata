@@ -1,6 +1,7 @@
 import "server-only";
 import { childEnvironment, env } from "@/lib/env";
 import { withAuditLog } from "@/lib/audit";
+import { isSuperAdmin } from "@/lib/auth/super-admin";
 import { ForbiddenError, UnavailableError } from "@/lib/errors";
 import { terminalHub, type TerminalHub } from "@/lib/terminal/hub";
 import { projectPath } from "@/services/server/labMapsService";
@@ -9,7 +10,7 @@ import type { TerminalInfo, TerminalOutputResponse, TerminalSize, TerminalsRespo
 
 /**
  * The admins' web terminal (#428): a shell on this server, in the browser (to log the Claude Code CLI in where the
- * app is deployed). Admins only, and only where ADMIN_TERMINAL=on. The shells are `terminalHub`'s; opening and
+ * app is deployed). Super admins only (SUPER_ADMIN_EMAILS, #441: not every admin), and only where ADMIN_TERMINAL=on. The shells are `terminalHub`'s; opening and
  * closing one is audited, what's typed is not (it may be a secret).
  */
 
@@ -23,7 +24,7 @@ export function setTerminalDeps(deps: { hub?: TerminalHub; enabled?: boolean } |
 }
 
 function requireAdmin(session: SessionClaims): void {
-  if (session.role !== "admin") throw new ForbiddenError("The terminal is for admins");
+  if (session.role !== "admin" || !isSuperAdmin(session.email)) throw new ForbiddenError("The terminal is for super admins");
 }
 
 function requireTerminal(session: SessionClaims): void {

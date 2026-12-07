@@ -2,6 +2,8 @@ import type { BattleFrame, BattleScene, BattleKill } from "@/lib/armata/sim/fram
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { LaneStatus } from "@/lib/armata/lab/pool";
 import type { PublicUser } from "@/schemas/entities/user";
+import type { Impersonator } from "@/schemas/api/auth";
+import type { NetworksImportResponse } from "@/schemas/api/admin-networks";
 import type { DecisionEntry, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
 import type { PublicApiToken } from "@/schemas/entities/api-token";
 import type { AdminUser } from "@/schemas/entities/admin-user";
@@ -13,6 +15,12 @@ export type AuthStatus = "unknown" | "loading" | "authenticated" | "anonymous";
 export interface AuthState {
   status: AuthStatus;
   user: PublicUser | null;
+  /** #441: listed in SUPER_ADMIN_EMAILS (the terminal, viewing as another account, moving networks) */
+  superAdmin: boolean;
+  /** #441: the super admin viewing the app as `user` (null: the user's own session) */
+  impersonator: Impersonator | null;
+  /** stopping to view as `user` is under way */
+  leaving: boolean;
   /** a message to show (the current user didn't load), cleared by the next attempt */
   error: string | null;
 }
@@ -225,6 +233,14 @@ export interface TerminalState {
 }
 
 /** The admins' Users page and the header's badge (#430). */
+/** #441: the super admins' card moving every network to another server (a file out, a file in). */
+export interface NetworksTransferState {
+  importing: boolean;
+  /** what the last import did */
+  result: NetworksImportResponse | null;
+  error: string | null;
+}
+
 export interface AdminUsersState {
   list: AdminUser[];
   status: LoadStatus;
