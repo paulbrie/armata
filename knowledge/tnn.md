@@ -336,6 +336,14 @@ download it, for Armata's developer to seat it beside the built-in AI.
   with `sim/episode.ts`). Played through the bundled module on Armata's engine, H.16 gives the same games as the
   trainer (101, 103, 106: same results, scores and times).
 
+## Experiments by script (#416)
+
+`scripts/tnn-node-sim.ts` plays tiny nets with Armata's engine (the WebAssembly a /lab tab loads) in Node worker
+threads, on the trainer's cached maps: `npm run tnn:sim -- exam <networkIds> <seeds> [--difficulty hard]`. Its
+`playOn` / `simPool` serve two experiments: `scripts/tnn-experiment-roles.ts` (fixed rules moving each unit by its
+role around the net's goal) and `scripts/tnn-experiment-squads.ts` (a frozen "general" net plus one small net per role,
+evolved). They play real games, ~300 MB per thread: run them on a person's own machine, never on the shared server.
+
 ## Next
 
 - Supervised warm start from the `decisions` table (Claude's games: situation → orders).
