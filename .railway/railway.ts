@@ -44,6 +44,10 @@ export default defineRailway((_ctx, project) => {
       AUTH_GOOGLE_ID: preserve(),
       AUTH_GOOGLE_SECRET: preserve(),
       SUPER_ADMIN_EMAILS: preserve(),
+      // access requests by email (#430): the SMTP server, the sender, who gets them (default SUPER_ADMIN_EMAILS)
+      SMTP_URL: preserve(),
+      MAIL_FROM: preserve(),
+      ACCESS_REQUEST_EMAILS: preserve(),
     },
   });
 

@@ -92,16 +92,21 @@ describe("googleAuthService", () => {
   });
 
   it("keeps anyone else out until an admin accepts them (#430), then signs them in as a user", async () => {
+    const notify = vi.fn(async () => true);
     const signIn = async () => {
       const { flow } = await start();
       return completeGoogleSignIn({
         requestOrigin: "http://localhost:3022",
         query: { code: "auth-code", state: flow.state },
         flow,
-        deps: { fetchImpl: googleAnswering("player@gmail.com", "sub-player", flow.nonce), keys },
+        deps: { fetchImpl: googleAnswering("player@gmail.com", "sub-player", flow.nonce), keys, notify },
       });
     };
     await expect(signIn()).rejects.toMatchObject({ reason: "access_pending", status: 403 });
+    // the admins get one mail for the request; trying again at once doesn't send another
+    expect(notify).toHaveBeenCalledExactlyOnceWith({ email: "player@gmail.com", name: null, again: false });
+    await expect(signIn()).rejects.toMatchObject({ reason: "access_pending" });
+    expect(notify).toHaveBeenCalledTimes(1);
     const row = await findUserByEmail("player@gmail.com");
     expect(row).toMatchObject({ status: "pending", googleSub: "sub-player" });
     expect(row!.accessRequestedAt).toBeInstanceOf(Date);

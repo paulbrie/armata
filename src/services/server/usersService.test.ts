@@ -66,9 +66,11 @@ describe("usersService", () => {
       expect(row).toMatchObject({ id: first.user.id, status: "pending", name: "New Person" });
       expect(row!.accessRequestedAt).toBeInstanceOf(Date);
 
-      // #430: it waits for an admin; each try is recorded
+      expect(first.request).toEqual({ again: false });
+
+      // #430: it waits for an admin; each try is recorded, but a try within a day isn't news for the admins
       const again = await upsertGoogleUser({ sub: "g-new", email: "new@example.com" }, { admin: false });
-      expect(again).toMatchObject({ created: false, status: "pending", user: { id: first.user.id } });
+      expect(again).toMatchObject({ created: false, status: "pending", user: { id: first.user.id }, request: null });
       expect((await findUserByGoogleSub("g-new"))!.accessRequestedAt!.getTime()).toBeGreaterThanOrEqual(row!.accessRequestedAt!.getTime());
     });
 
@@ -97,6 +99,16 @@ describe("usersService", () => {
       const stillAdmin = await upsertGoogleUser({ sub: "g-new", email: "new@example.com" }, { admin: false });
       expect(stillAdmin.user.role).toBe("admin");
     });
+  });
+
+  it("tells the admins again of a request still waiting a day later, never of a declined or authorised account", async () => {
+    const { user } = await upsertGoogleUser({ sub: "g-slow", email: "slow@example.com" }, { admin: false });
+    await db.update(users).set({ accessRequestedAt: new Date(Date.now() - 25 * 3600 * 1000) }).where(eq(users.id, user.id));
+    expect((await upsertGoogleUser({ sub: "g-slow", email: "slow@example.com" }, { admin: false })).request).toEqual({ again: true });
+    await db.update(users).set({ status: "denied", accessRequestedAt: new Date(0) }).where(eq(users.id, user.id));
+    expect((await upsertGoogleUser({ sub: "g-slow", email: "slow@example.com" }, { admin: false })).request).toBeNull();
+    await db.update(users).set({ status: "approved" }).where(eq(users.id, user.id));
+    expect((await upsertGoogleUser({ sub: "g-slow", email: "slow@example.com" }, { admin: false })).request).toBeNull();
   });
 
   describe("who may sign in (#430)", () => {

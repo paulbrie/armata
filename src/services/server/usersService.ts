@@ -90,7 +90,15 @@ export interface GoogleUserResult {
   created: boolean;
   /** whether it may sign in (#430): only `approved` gets a session */
   status: UserStatus;
+  /**
+   * The admins should hear of this sign-in (#430): a new account waiting, or one still waiting that last asked a day
+   * ago or more (`again`). Null otherwise (authorised, declined, or asked again within a day).
+   */
+  request: { again: boolean } | null;
 }
+
+/** A waiting account asking again sooner than this isn't mailed again. */
+export const REQUEST_REMINDER_MS = 24 * 60 * 60 * 1000;
 
 /**
  * The user for a verified Google account: the one already linked to it, else the one with the same email
@@ -115,14 +123,19 @@ export const upsertGoogleUser = withAuditLog(
       if (!options.admin && row.status !== "approved") changes.accessRequestedAt = new Date();
       return changes;
     };
-    const result = (row: UserRow, created: boolean): GoogleUserResult => ({ user: toPublicUser(row), created, status: row.status });
+    /** `before`: the row as it was (null for a new one), to tell whether this request is news for the admins. */
+    const result = (row: UserRow, created: boolean, before: UserRow | null): GoogleUserResult => {
+      const asked = before?.accessRequestedAt?.getTime();
+      const news = row.status === "pending" && (created || asked === undefined || Date.now() - asked >= REQUEST_REMINDER_MS);
+      return { user: toPublicUser(row), created, status: row.status, request: news ? { again: !created && asked !== undefined } : null };
+    };
 
     const linked = await findUserByGoogleSub(account.sub);
     if (linked) {
       const changes = changesFor(linked);
-      if (Object.keys(changes).length === 0) return result(linked, false);
+      if (Object.keys(changes).length === 0) return result(linked, false, linked);
       const [row] = await db.update(users).set(changes).where(eq(users.id, linked.id)).returning();
-      return result(row, false);
+      return result(row, false, linked);
     }
 
     const existing = await findUserByEmail(email);
@@ -134,7 +147,7 @@ export const upsertGoogleUser = withAuditLog(
         .set({ googleSub: account.sub, ...changesFor(existing) })
         .where(eq(users.id, existing.id))
         .returning();
-      return result(row, false);
+      return result(row, false, existing);
     }
 
     try {
@@ -151,7 +164,7 @@ export const upsertGoogleUser = withAuditLog(
           ...(options.admin ? { accessRequestedAt: null } : {}),
         })
         .returning();
-      return result(row, true);
+      return result(row, true, null);
     } catch (error) {
       // a concurrent first sign-in of the same account won the race: signing in again finds it
       if (isUniqueViolation(error)) throw new SignInFlowError("google_failed", "Concurrent first Google sign-in");
@@ -165,6 +178,7 @@ export const upsertGoogleUser = withAuditLog(
       userId: result?.user.id,
       created: result?.created,
       status: result?.status,
+      request: result?.request ? (result.request.again ? "again" : "new") : undefined,
     }),
   },
 );

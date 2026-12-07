@@ -39,8 +39,9 @@ named `web`):
   `npm run migrate`, start command `node scripts/railway-start.mjs` (the agent worker beside the server).
 - Variables `HOSTNAME=0.0.0.0` (Railway sets it to the container's name, which the standalone server would bind),
   `APP_URL`, `ADMIN_TERMINAL=on`, `CLAUDE_CONFIG_DIR=/data/claude`, `TNN_DIR=/data/tnn`, `DISABLE_AUTOUPDATER=1`,
-  and the Google sign-in (`AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `SUPER_ADMIN_EMAILS`); `DATABASE_URL` from the
-  Postgres service.
+  and the Google sign-in (`AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `SUPER_ADMIN_EMAILS`); `SMTP_URL` (and
+  optionally `MAIL_FROM`, `ACCESS_REQUEST_EMAILS`) for the access-request emails; `DATABASE_URL` from the Postgres
+  service.
 - A volume on `/data`, health check `/api/health`, one replica, the custom domain.
 
 ## The admins' web terminal (`/admin/terminal`)

@@ -71,7 +71,7 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
 9. **Tests next to the code.** `*.test.ts` beside each action, handler, service and lib. Services run their
    real SQL against in-memory PGlite with the real migrations (`src/test/pglite.ts`). `e2e/` holds the
    Playwright smoke; use relative paths (`page.goto("login")`) so the base path is kept.
-10. **One library per job.** `jose` (Google's ID token), `date-fns`, `zod`, `pino`, `subjecto`, Drizzle + `pg`.
+10. **One library per job.** `jose` (Google's ID token), `nodemailer` (email), `date-fns`, `zod`, `pino`, `subjecto`, Drizzle + `pg`.
     For AI features use the `ai` SDK (not `openai` directly). No duplicates, no demo pages, no dumps in git.
 
 ## Defaults chosen (the recipe left these open)
@@ -89,7 +89,8 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
   `GET /api/auth/google` → `GET /api/auth/callback/google`. Env: `AUTH_GOOGLE_ID`/`AUTH_GOOGLE_SECRET`,
   `APP_URL` (public origin for the redirect URI), `SUPER_ADMIN_EMAILS` (get admin on Google sign-in).
   Any verified Google account may ask to join (role `user`, status `pending`): an admin accepts or declines it on
-  `/admin/users` (#430; the header's Users badge counts the waiting); same email links to the existing account.
+  `/admin/users` (#430; the header's Users badge counts the waiting, and each request is mailed through `SMTP_URL`
+  to `ACCESS_REQUEST_EMAILS` / `SUPER_ADMIN_EMAILS`); same email links to the existing account.
 - Emails stored lower-cased (Zod normalizes; a CHECK constraint enforces it).
 - Audit trail goes to the pino log (`audit: true` lines), not a table.
 - shadcn/ui `base-nova` style (Base UI primitives) with the `cn` package for class merging (current

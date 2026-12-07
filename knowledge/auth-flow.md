@@ -101,6 +101,11 @@ Google sign-in links by email), delete an account that isn't authorised (with ev
 changes their own access or a super admin's. The header's Users link shows how many wait (polled every minute
 while an admin's tab is visible, `GET /api/admin/users/pending`), and the dashboard says it too.
 
+Each request is also mailed (`notificationsService`, nodemailer over `SMTP_URL`) to `ACCESS_REQUEST_EMAILS`, else
+`SUPER_ADMIN_EMAILS`, with a link to the Users page: a new waiting account, and one still waiting that asks again a
+day or more after its last try ("again"); a declined account is never mailed about. Sent in the background of the
+sign-in; without `SMTP_URL`, or when the server refuses, it is only logged.
+
 Taking access away works at once: every session lookup joins the account and requires `approved` (the proxy and
 `requireSession()`), extension tokens and lab bridge tokens join on `status = approved` too, and the agent worker
 (`listRunnableAgents`) and the trainer (`claimNextTraining`) skip its AIs and trainings.

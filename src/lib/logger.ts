@@ -15,6 +15,7 @@ const SENSITIVE_KEYS = [
   "JWT_SECRET",
   "CRON_SECRET",
   "DATABASE_URL",
+  "SMTP_URL",
 ];
 
 /** The keys redacted at the top level and up to two levels deep, plus the usual header spots. */

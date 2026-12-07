@@ -52,6 +52,26 @@ export const EnvSchema = z.object({
    * CLI in where the app is deployed. Off unless "on": it runs anything an admin types, as the app's user.
    */
   ADMIN_TERMINAL: z.enum(["on", "off"]).default("off"),
+  /**
+   * Email (#430: each access request is mailed to the admins). An SMTP server as a URL,
+   * "smtps://user:password@smtp.example.com:465" (or smtp:// with STARTTLS on 587); unset, nothing is sent.
+   */
+  SMTP_URL: z.url({ protocol: /^smtps?$/, error: "SMTP_URL must be an smtp:// or smtps:// URL" }).optional(),
+  /** The sender, "Armata <armata@example.com>"; default armata@ the APP_URL's host. */
+  MAIL_FROM: z.string().min(3).optional(),
+  /** Who gets the access requests, comma-separated; default SUPER_ADMIN_EMAILS. */
+  ACCESS_REQUEST_EMAILS: z
+    .string()
+    .optional()
+    .transform((value) =>
+      value === undefined
+        ? undefined
+        : value
+            .split(",")
+            .map((email) => email.trim().toLowerCase())
+            .filter(Boolean),
+    )
+    .pipe(z.array(z.email({ error: "ACCESS_REQUEST_EMAILS must be a comma-separated list of emails" })).optional()),
 });
 
 export type Env = z.output<typeof EnvSchema>;

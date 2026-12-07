@@ -18,6 +18,7 @@ import type { GoogleCallbackQuery, OAuthFlow } from "@/schemas/api/google-auth";
 import { safeRedirectPath } from "@/schemas/validators/redirect";
 import { upsertGoogleUser } from "@/services/server/usersService";
 import { createSession } from "@/services/server/sessionsService";
+import { notifyAccessRequest } from "@/services/server/notificationsService";
 import type { PublicUser } from "@/schemas/entities/user";
 
 /** Google sign-in: start (redirect to Google) and complete (the callback). Protocol details: src/lib/auth/google.ts. */
@@ -70,7 +71,7 @@ export interface CompleteGoogleSignInInput {
   flow: OAuthFlow | null;
   /** tests inject Google's token endpoint and keys */
   deps?: Pick<Parameters<typeof exchangeAuthorizationCode>[0], "fetchImpl"> &
-    Pick<Parameters<typeof verifyGoogleIdToken>[1], "keys">;
+    Pick<Parameters<typeof verifyGoogleIdToken>[1], "keys"> & { notify?: typeof notifyAccessRequest };
 }
 
 /** Validates Google's answer against the flow we started, then signs the account in (creating it on first use). */
@@ -98,10 +99,13 @@ export const completeGoogleSignIn = withAuditLog(
       keys: deps?.keys,
     });
 
-    const { user, status } = await upsertGoogleUser(
+    const { user, status, request } = await upsertGoogleUser(
       { sub: identity.sub, email: identity.email, name: identity.name },
       { admin: env.SUPER_ADMIN_EMAILS.includes(identity.email) },
     );
+    // #430: each access request is mailed to the admins (in the background: the person isn't kept waiting, and a
+    // mail that can't go out is only logged)
+    if (request) void (deps?.notify ?? notifyAccessRequest)({ email: user.email, name: identity.name ?? null, again: request.again });
     // #430: only an authorised account gets a session; the admins see the request on their Users page
     if (status === "pending") throw new SignInFlowError("access_pending", "The account waits for an admin");
     if (status === "denied") throw new SignInFlowError("access_denied", "The account isn't authorised");
