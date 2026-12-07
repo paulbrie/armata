@@ -489,9 +489,9 @@ function TokenForm() {
       <p>
         Sign in with an extension token: create one on the{" "}
         <a href={`${__APP_URL__}/agents`} target="_blank" rel="noreferrer">
-          Agents page
+          Agents page of {APP_HOST}
         </a>{" "}
-        (Browser extension) and paste it here.
+        (Browser extension) and paste it here. This extension shows that server&apos;s AIs only.
       </p>
       <label htmlFor={id} className="sr-only">
         Extension token
@@ -525,11 +525,16 @@ function TokenForm() {
   );
 }
 
+/** The app this build talks to (baked in at build time, one per server: #452). */
+const APP_HOST = new URL(__APP_URL__).host;
+
 function Footer() {
   const [email] = useDeepSubject($commander, "email");
   return (
     <div className="footer">
-      <span>{email}</span>
+      <span title={`Signed in on ${__APP_URL__}`}>
+        {email} · {APP_HOST}
+      </span>
       <button type="button" onClick={() => void signOut()}>
         Sign out
       </button>

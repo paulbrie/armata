@@ -54,6 +54,10 @@ export function ExtensionCard() {
           </li>
           <li>Create a token here, open the game on armata.game, and paste the token in the Commander panel.</li>
           <li>Click the extension&apos;s toolbar icon to show or hide the panel.</li>
+          <li className="text-muted-foreground">
+            The extension downloaded here works with this server only: its name and its panel&apos;s footer say which (&ldquo;Armata
+            Commander (host)&rdquo;). One from another server shows that server&apos;s AIs: remove it in <code>chrome://extensions</code>.
+          </li>
         </ol>
 
         <div className="flex flex-col gap-3">
