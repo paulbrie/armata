@@ -97,6 +97,12 @@ export const TrainingConfigSchema = z.object({
    * training only (a duel is played in the tab).
    */
   rival: UuidSchema.optional(),
+  /**
+   * with a rival: how many of a pool map's games are against the built-in AI for its two duels (absent: 1). T6 (#416),
+   * a third against the AI, beat its rival 71/100 but fell to 64/98 against the hard AI (the rival: 77): 2 is half.
+   * The exam stays one of each.
+   */
+  aiWeight: whole("a number", 1, 4).optional(),
 });
 export type TrainingConfig = z.output<typeof TrainingConfigSchema>;
 export type TrainingConfigInput = z.input<typeof TrainingConfigSchema>;

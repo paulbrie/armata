@@ -21,5 +21,9 @@ export function gameOf(seed: string): { seed: string; side: string | null } {
   const at = seed.indexOf("@");
   return at < 0 ? { seed, side: null } : { seed: seed.slice(0, at), side: seed.slice(at + 1) };
 }
-/** A training's maps with a rival: each map against the built-in AI and a duel on each side. */
-export const withDuels = (seeds: readonly string[]) => seeds.flatMap((seed) => [seed, ...DUEL_SIDES.map((side) => duelGame(seed, side))]);
+/**
+ * A training's maps with a rival: each map against the built-in AI (`aiWeight` times: that much likelier to be drawn)
+ * and a duel on each side.
+ */
+export const withDuels = (seeds: readonly string[], aiWeight = 1) =>
+  seeds.flatMap((seed) => [...Array.from({ length: aiWeight }, () => seed), ...DUEL_SIDES.map((side) => duelGame(seed, side))]);

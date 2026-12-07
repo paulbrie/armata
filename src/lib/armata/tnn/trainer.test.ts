@@ -101,6 +101,25 @@ describe("runTraining", () => {
     expect(seen[1]).toEqual(["9", "9@blue", "9@red"]);
   });
 
+  it("with a rival and aiWeight 2: a generation's draws are half against the built-in AI; the exam stays one of each", async () => {
+    const { store } = memoryStore();
+    const seen: string[][] = [];
+    await runTraining({
+      job: { config: { ...config, generations: 1, maps: 4, aiWeight: 2, rival: "00000000-0000-4000-8000-000000000000" }, state: null, from: null },
+      store,
+      evaluator: () => async (games) => {
+        seen.push(games.map((game) => game.seed));
+        return fair(games);
+      },
+      log,
+      signal: new AbortController().signal,
+    });
+    // 4 draws of "1", "1", "1@blue", "1@red": each once, "1" twice
+    const variation = seen[0]!.slice(0, 4);
+    expect(variation.filter((seed) => seed === "1")).toHaveLength(2);
+    expect(seen[1]).toEqual(["9", "9@blue", "9@red"]);
+  });
+
   it("carries on from a saved state, and stops when asked (keeping the last whole generation)", async () => {
     const { store, saved } = memoryStore(() => "stopping");
     const start: EsState = { w: new Array(N).fill(0), m: new Array(N).fill(0), v: new Array(N).fill(0), k: 1, gen: 1, rnd: 5, best: null, since: 0 };

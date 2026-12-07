@@ -78,7 +78,7 @@ export async function runTraining({ job, store, evaluator, log, signal, statusPo
   }, statusPollMs);
 
   // a rival (#416): each map is also a duel against it on each side ("101@blue"; the evaluator plays them)
-  const mapPool = config.rival ? withDuels(config.mapPool) : config.mapPool;
+  const mapPool = config.rival ? withDuels(config.mapPool, config.aiWeight) : config.mapPool;
   const examMaps = config.rival ? withDuels(config.examMaps) : config.examMaps;
   const perGeneration = Math.floor(settings.pop / 2) * 2 * settings.maps + examMaps.length;
   let progress: TrainingProgress = { gen: state.gen + 1, played: 0, games: perGeneration, last: null };
