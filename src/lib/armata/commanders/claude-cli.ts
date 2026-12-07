@@ -1,7 +1,7 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { z } from "zod";
-import { CommanderDecisionSchema, type CommanderDecision } from "@/schemas/armata/orders";
+import { clampDecisionText, CommanderDecisionSchema, type CommanderDecision } from "@/schemas/armata/orders";
 import type { Commander, CommanderPayload, DecisionInput } from "@/lib/armata/commanders/types";
 import { decisionJsonSchema, decisionMessage, systemPrompt } from "@/lib/armata/commanders/prompt";
 
@@ -84,7 +84,8 @@ export function parseClaudeOutput(stdout: string): { decision: CommanderDecision
       throw new ClaudeCliError("claude answered without a structured decision");
     }
   }
-  const decision = CommanderDecisionSchema.safeParse(output);
+  // a text over its length is cut, not a failed decision: its orders still go (#460)
+  const decision = CommanderDecisionSchema.safeParse(clampDecisionText(output));
   if (!decision.success) {
     const issue = decision.error.issues[0];
     throw new ClaudeCliError(`claude's decision is invalid: ${issue ? `${issue.path.join(".")}: ${issue.message}` : "?"}`);

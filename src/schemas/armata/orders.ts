@@ -67,17 +67,23 @@ export const CommanderOrderSchema = z.discriminatedUnion("kind", [
 export type CommanderOrder = z.output<typeof CommanderOrderSchema>;
 export type CommanderOrderKind = CommanderOrder["kind"];
 
+/**
+ * The longest each text of a decision may be. The JSON Schema Claude gets says so (`maxLength`); a longer one is cut
+ * to fit before the decision is read (`clampDecisionText`), never a reason to drop its orders (#460).
+ */
+export const DECISION_TEXT_MAX = { plan: 1200, rationale: 1200, explanation: 4000, reply: 500 } as const;
+
 /** What a commander answers each time it is asked. */
 export const CommanderDecisionSchema = z.object({
-  plan: z.string().max(1200).describe("your standing plan, handed back to you next time: keep it short"),
-  rationale: z.string().max(1200).describe("why these orders now, for the people watching"),
+  plan: z.string().max(DECISION_TEXT_MAX.plan).describe("your standing plan, handed back to you next time: keep it short"),
+  rationale: z.string().max(DECISION_TEXT_MAX.rationale).describe("why these orders now, for the people watching"),
   /**
    * #454: why each choice, in full: what in the situation led to it, what it should achieve, what was weighed and left
    * out. Claude's commander must give it (decisionJsonSchema makes it required); the others needn't.
    */
   explanation: z
     .string()
-    .max(4000)
+    .max(DECISION_TEXT_MAX.explanation)
     .optional()
     .describe(
       "why you chose what you chose: for each order or group of orders, what in the situation led to it and what it should achieve; the options you weighed and why you left them out",
@@ -85,11 +91,25 @@ export const CommanderDecisionSchema = z.object({
   orders: z.array(CommanderOrderSchema).max(30),
   reply: z
     .string()
-    .max(500)
+    .max(DECISION_TEXT_MAX.reply)
     .default("")
     .describe("one or two sentences back to your human commander when they sent you something new; empty otherwise"),
 });
 export type CommanderDecision = z.output<typeof CommanderDecisionSchema>;
+
+/**
+ * #460: a decision as a model answered it, with each text too long for DECISION_TEXT_MAX cut to fit (ending in "…"),
+ * so the schema reads it and its orders are sent. Anything else is left as it is, for the schema to judge.
+ */
+export function clampDecisionText(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const out: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
+  for (const [key, max] of Object.entries(DECISION_TEXT_MAX)) {
+    const value = out[key];
+    if (typeof value === "string" && value.length > max) out[key] = `${value.slice(0, max - 1).trimEnd()}…`;
+  }
+  return out;
+}
 
 /** An order as sent: the commander's, with the gesture token and defaults the wire wants. */
 export type WireOrder = Record<string, unknown> & { kind: CommanderOrderKind };

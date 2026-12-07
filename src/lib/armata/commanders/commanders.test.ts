@@ -9,6 +9,7 @@ import { ClaudeCliCommander, ClaudeCliError, claudeArgs, parseClaudeOutput } fro
 import { SCRIPTED_REPLY, scriptedDecision, ScriptedCommander, targetObjective } from "@/lib/armata/commanders/scripted";
 import { emptyMemory } from "@/lib/armata/commanders/types";
 import { sampleContext, sampleView } from "@/lib/armata/fixtures";
+import { DECISION_TEXT_MAX } from "@/schemas/armata/orders";
 
 const context = sampleContext();
 const situation = buildSituation(context, sampleView(1));
@@ -108,6 +109,28 @@ describe("parseClaudeOutput", () => {
       modelUsage: { "claude-sonnet-5-5": {} },
     });
     expect(parseClaudeOutput(stdout)).toEqual({ decision, costUsd: 0.01, model: "claude-sonnet-5-5" });
+  });
+
+  it("cuts a text too long to fit instead of failing the decision: its orders still go (#460)", () => {
+    const long = { ...decision, plan: "p".repeat(5000), rationale: "r".repeat(1300), explanation: "e".repeat(9000), reply: "y".repeat(800) };
+    const read = parseClaudeOutput(JSON.stringify({ type: "result", structured_output: long })).decision;
+    expect(read.orders).toEqual(decision.orders);
+    expect([read.plan.length, read.rationale.length, read.explanation!.length, read.reply.length]).toEqual([
+      DECISION_TEXT_MAX.plan,
+      DECISION_TEXT_MAX.rationale,
+      DECISION_TEXT_MAX.explanation,
+      DECISION_TEXT_MAX.reply,
+    ]);
+    expect(read.explanation!.endsWith("…")).toBe(true);
+    // what fits is left alone; a bad order still fails the decision
+    expect(parseClaudeOutput(JSON.stringify({ type: "result", structured_output: { ...decision, explanation: "Short." } })).decision.explanation).toBe("Short.");
+    expect(() => parseClaudeOutput(JSON.stringify({ type: "result", structured_output: { ...long, orders: [{ kind: "teleport" }] } }))).toThrow(/invalid: orders/);
+  });
+
+  it("still tells Claude each text's limit", () => {
+    const { properties } = JSON.parse(decisionJsonSchema()) as { properties: Record<string, { maxLength?: number }> };
+    expect(properties.explanation!.maxLength).toBe(DECISION_TEXT_MAX.explanation);
+    expect(properties.plan!.maxLength).toBe(DECISION_TEXT_MAX.plan);
   });
 
   it("reads a decision without a reply as an empty reply", () => {

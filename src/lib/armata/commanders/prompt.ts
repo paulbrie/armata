@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CommanderDecisionSchema } from "@/schemas/armata/orders";
+import { CommanderDecisionSchema, DECISION_TEXT_MAX } from "@/schemas/armata/orders";
 import type { BattleContext, Situation } from "@/lib/armata/situation";
 import type { CommanderMemory, Instruction } from "@/lib/armata/commanders/types";
 import { DOCTRINE } from "@/lib/armata/commanders/doctrine";
@@ -84,7 +84,7 @@ At most ${rules.ordersPerS} orders a second: larger batches go out over several 
 ANSWER with:
 - plan: your standing plan, in a few lines. You get it back next time, so use it to keep a course.
 - rationale: 1–3 sentences for the people watching: what you see and why these orders.
-- explanation: why you chose what you chose, in full: for each order (or group of orders), what in the situation led to it and what it should achieve; the options you weighed and why you left them out (a purchase you didn't make, a target you didn't take, a move you held back). Plain sentences, a short paragraph per choice. When you give no orders, why holding is right.
+- explanation: why you chose what you chose, in full: for each order (or group of orders), what in the situation led to it and what it should achieve; the options you weighed and why you left them out (a purchase you didn't make, a target you didn't take, a move you held back). Plain sentences, a short paragraph per choice, ${DECISION_TEXT_MAX.explanation} characters at most (group similar orders). When you give no orders, why holding is right.
 - orders: the orders to send now.
 - reply: only when an instruction is new: a sentence or two back to your human commander. Empty otherwise.
 
