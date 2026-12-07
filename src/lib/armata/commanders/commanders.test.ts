@@ -92,7 +92,7 @@ describe("prompt", () => {
     const schema = decisionJsonSchema();
     expect(schema).not.toContain("prefixItems");
     expect(schema).not.toContain("$schema");
-    expect(JSON.parse(schema)).toMatchObject({ type: "object", required: ["plan", "rationale", "orders"] });
+    expect(JSON.parse(schema)).toMatchObject({ type: "object", required: ["plan", "rationale", "orders", "explanation"] });
   });
 });
 
@@ -196,6 +196,21 @@ describe("ClaudeCliCommander", () => {
     const { spawn } = fakeSpawn("Error: not logged in", 1);
     const commander = new ClaudeCliCommander({ bin: "claude", model: null, decisionIntervalS: 15, spawn });
     await expect(commander.decide({ context, situation, memory: emptyMemory(), instructions: [] })).rejects.toThrow(/exited with 1: Error: not logged in/);
+  });
+
+  it("keeps exactly what it sent, for the decision's record: the system prompt and the message, a failed call's too (#454)", async () => {
+    const answer = { ...decision, explanation: "Scouts first: nothing is seen yet." };
+    const ok = fakeSpawn(JSON.stringify({ type: "result", structured_output: answer }));
+    const commander = new ClaudeCliCommander({ bin: "claude", model: "sonnet", decisionIntervalS: 15, spawn: ok.spawn });
+    expect(commander.lastPayload).toBeNull();
+    await expect(commander.decide({ context, situation, memory: emptyMemory(), instructions: [] })).resolves.toMatchObject({ explanation: "Scouts first: nothing is seen yet." });
+    const args = ok.calls[0]!.args;
+    expect(commander.lastPayload).toEqual({ model: "sonnet", system: args[args.indexOf("--system-prompt") + 1], message: ok.calls[0]!.stdin });
+    expect(commander.lastPayload!.system).toContain("explanation: why you chose what you chose");
+
+    const failing = new ClaudeCliCommander({ bin: "claude", model: null, decisionIntervalS: 15, spawn: fakeSpawn("Error: not logged in", 1).spawn });
+    await expect(failing.decide({ context, situation, memory: emptyMemory(), instructions: [] })).rejects.toThrow();
+    expect(failing.lastPayload).toMatchObject({ model: null, message: expect.stringContaining("SITUATION (JSON)") });
   });
 });
 

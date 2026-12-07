@@ -45,6 +45,8 @@ export const decision = (id: number, battleId: string): DecisionEntry => ({
   model: "claude-sonnet-5-5",
   plan: "",
   rationale: `decision ${id}`,
+  explanation: "",
+  hasPayload: false,
   outcomes: [],
   instructions: [],
   generalInstructions: "",

@@ -1,11 +1,13 @@
 import "server-only";
 import { z } from "zod";
-import { and, asc, desc, eq, gt, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gt, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { agentMessages, agents, battles, decisions, type BattleRow, type DecisionRow } from "@/lib/db/schema";
 import { withAuditLog } from "@/lib/audit";
+import { NotFoundError } from "@/lib/errors";
 import type { SessionClaims } from "@/schemas/common/auth";
 import {
+  CommanderPayloadSchema,
   DecisionEntrySchema,
   DecisionSnapshotSchema,
   OrderOutcomeSchema,
@@ -15,7 +17,7 @@ import {
   type PublicAgent,
   type PublicBattle,
 } from "@/schemas/entities/agent";
-import type { AgentFeedQuery } from "@/schemas/api/agents";
+import type { AgentFeedQuery, DecisionPayloadResponse } from "@/schemas/api/agents";
 import { getAgentRow, toPublicAgent } from "@/services/server/agentsService";
 import type { BattleContext } from "@/lib/armata/situation";
 import type { DecisionRecord } from "@/lib/armata/runner";
@@ -39,7 +41,16 @@ export function toPublicBattle(row: BattleRow): PublicBattle {
   });
 }
 
-export function toDecisionEntry(row: DecisionRow): DecisionEntry {
+/**
+ * A decision as the feed reads it: everything but what the commander was sent (#454: a few KB each, polled every
+ * 2 s), and whether there is one (GET /api/agents/:id/decisions/:decisionId/payload has it).
+ */
+const { payload, ...decisionColumns } = getTableColumns(decisions);
+void payload; // left out on purpose
+export const DECISION_FEED_COLUMNS = { ...decisionColumns, hasPayload: sql<boolean>`${decisions.payload} is not null` };
+export type DecisionFeedRow = Omit<DecisionRow, "payload"> & { hasPayload: boolean };
+
+export function toDecisionEntry(row: DecisionFeedRow): DecisionEntry {
   const snapshot = DecisionSnapshotSchema.safeParse(row.snapshot);
   const outcomes = OrderOutcomeSchema.array().safeParse(row.outcomes);
   const instructions = z.array(z.string()).safeParse(row.instructions);
@@ -51,6 +62,8 @@ export function toDecisionEntry(row: DecisionRow): DecisionEntry {
     model: row.model,
     plan: row.plan,
     rationale: row.rationale,
+    explanation: row.explanation,
+    hasPayload: row.hasPayload,
     outcomes: outcomes.success ? outcomes.data : [],
     instructions: instructions.success ? instructions.data : [],
     generalInstructions: row.generalInstructions,
@@ -136,12 +149,14 @@ export async function recordDecision(battleId: string, record: DecisionRecord): 
         snapshot: record.snapshot,
         plan: record.plan,
         rationale: record.rationale,
+        explanation: record.explanation,
         orders: record.orders,
         outcomes: record.outcomes,
         instructions: record.instructions,
         generalInstructions: record.generalInstructions,
         error: record.error,
         durationMs: record.durationMs,
+        payload: record.payload,
       })
       .returning({ id: decisions.id });
     if (record.seenInstructionIds.length) {
@@ -183,15 +198,33 @@ export async function getAgentFeed(viewer: Pick<SessionClaims, "sub" | "role">, 
   const rows =
     query.after !== undefined
       ? await db
-          .select()
+          .select(DECISION_FEED_COLUMNS)
           .from(decisions)
           .where(and(eq(decisions.battleId, battle.id), gt(decisions.id, query.after)))
           .orderBy(asc(decisions.id))
           .limit(FEED_LIMIT)
       : (
-          await db.select().from(decisions).where(eq(decisions.battleId, battle.id)).orderBy(desc(decisions.id)).limit(FEED_LIMIT)
+          await db.select(DECISION_FEED_COLUMNS).from(decisions).where(eq(decisions.battleId, battle.id)).orderBy(desc(decisions.id)).limit(FEED_LIMIT)
         ).reverse();
   return { agent, battle: toPublicBattle(battle), decisions: rows.map(toDecisionEntry) };
+}
+
+/** #454: exactly what the commander was sent for one of the agent's decisions (owner or admin); null when nothing was. */
+export async function getDecisionPayload(
+  viewer: Pick<SessionClaims, "sub" | "role">,
+  agentId: string,
+  decisionId: number,
+): Promise<DecisionPayloadResponse> {
+  await getAgentRow(viewer, agentId);
+  const [row] = await db
+    .select({ payload: decisions.payload })
+    .from(decisions)
+    .innerJoin(battles, eq(battles.id, decisions.battleId))
+    .where(and(eq(decisions.id, decisionId), eq(battles.agentId, agentId)))
+    .limit(1);
+  if (!row) throw new NotFoundError("Decision not found");
+  const payload = CommanderPayloadSchema.safeParse(row.payload);
+  return { payload: payload.success ? payload.data : null };
 }
 
 // --- the operators' check (#449: `npm run agent:doctor`) --------------------------------------------

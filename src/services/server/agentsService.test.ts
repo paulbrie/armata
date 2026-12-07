@@ -148,6 +148,7 @@ describe("agentsService and battlesService", () => {
     },
     plan: "Hold.",
     rationale: `At ${tick}.`,
+    explanation: tick === 20 ? "Ready now: the opening army is bought." : "",
     orders: [{ kind: "ready" }],
     outcomes: [{ kind: "ready", label: "Ready: end preparation", status: "admitted", error: null, refusedUnits: [] }],
     instructions: [],
@@ -156,6 +157,7 @@ describe("agentsService and battlesService", () => {
     reply: "",
     error: null,
     durationMs: 1234,
+    payload: tick === 20 ? { model: "sonnet", system: "BRIEF", message: `Battle time ${tick / 10} s` } : null,
   });
 
   it("records battles and decisions, and feeds them oldest first, then only what's new", async () => {
@@ -178,6 +180,17 @@ describe("agentsService and battlesService", () => {
     expect(feed.decisions.map((decision) => decision.tick)).toEqual([10, 20]);
     expect(feed.decisions[0]).toMatchObject({ rationale: "At 10.", plan: "Hold.", durationMs: 1234, outcomes: [{ status: "admitted" }], generalInstructions: "" });
     expect(feed.decisions[1]!.generalInstructions).toBe("Prefer helicopters");
+
+    // #454: the explanation is in the feed; what the commander was sent only says it's there, and comes on its own
+    expect(feed.decisions.map(({ explanation, hasPayload }) => ({ explanation, hasPayload }))).toEqual([
+      { explanation: "", hasPayload: false },
+      { explanation: "Ready now: the opening army is bought.", hasPayload: true },
+    ]);
+    expect(feed.decisions[1]).not.toHaveProperty("payload");
+    expect(await battlesService.getDecisionPayload(ana, agentId, ids[1]!)).toEqual({ payload: { model: "sonnet", system: "BRIEF", message: "Battle time 2 s" } });
+    expect(await battlesService.getDecisionPayload(admin, agentId, ids[0]!)).toEqual({ payload: null });
+    await expect(battlesService.getDecisionPayload(bob, agentId, ids[1]!)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(battlesService.getDecisionPayload(ana, agentId, 999_999)).rejects.toBeInstanceOf(NotFoundError);
 
     const newer = await battlesService.recordDecision(first, record(30));
     expect((await battlesService.getAgentFeed(ana, agentId, { after: ids[1] })).decisions.map((decision) => decision.id)).toEqual([newer]);

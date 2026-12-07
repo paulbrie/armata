@@ -22,6 +22,7 @@ const record = (patch: Partial<DecisionRecord>): DecisionRecord => ({
   snapshot: null as unknown as DecisionRecord["snapshot"],
   plan: "",
   rationale: "",
+  explanation: "",
   orders: [],
   outcomes: [],
   instructions: [],
@@ -30,6 +31,7 @@ const record = (patch: Partial<DecisionRecord>): DecisionRecord => ({
   reply: "",
   error: null,
   durationMs: 10,
+  payload: null,
   ...patch,
 });
 

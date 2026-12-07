@@ -7,6 +7,7 @@ import { ExternalLink } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { setDrawerOpen, startPlay, stopFeed } from "@/store/actions/play";
 import { DecisionDrawer } from "@/components/play/decision-drawer";
+import { PayloadDialog } from "@/components/play/payload-dialog";
 
 /**
  * /play: how to start a game on armata.game itself (#451: no iframe any more, the game runs in its own tab), and the
@@ -75,6 +76,7 @@ export function PlayView({ siteUrl }: { siteUrl: string }) {
       </section>
       <DecisionDrawer variant="desktop" className="hidden md:flex" />
       <DecisionDrawer variant="mobile" className="md:hidden" />
+      <PayloadDialog />
     </div>
   );
 }

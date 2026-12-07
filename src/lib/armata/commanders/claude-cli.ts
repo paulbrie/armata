@@ -2,7 +2,7 @@ import { spawn as nodeSpawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { z } from "zod";
 import { CommanderDecisionSchema, type CommanderDecision } from "@/schemas/armata/orders";
-import type { Commander, DecisionInput } from "@/lib/armata/commanders/types";
+import type { Commander, CommanderPayload, DecisionInput } from "@/lib/armata/commanders/types";
 import { decisionJsonSchema, decisionMessage, systemPrompt } from "@/lib/armata/commanders/prompt";
 
 /**
@@ -100,6 +100,8 @@ export class ClaudeCliCommander implements Commander {
   /** the model the CLI reported for the last decision (resolves aliases) */
   lastModel: string | null = null;
   lastCostUsd: number | null = null;
+  /** #454: what the last decision sent (the system prompt and the message on stdin) */
+  lastPayload: CommanderPayload | null = null;
 
   constructor(private readonly options: ClaudeCliOptions) {}
 
@@ -108,6 +110,7 @@ export class ClaudeCliCommander implements Commander {
   }
 
   async decide(input: DecisionInput, signal?: AbortSignal): Promise<CommanderDecision> {
+    this.lastPayload = null;
     // a doctrine that can't be read keeps the one in use (the built-in one at first)
     const doctrine = this.options.doctrine ? await this.options.doctrine().catch(() => this.system?.doctrine ?? null) : null;
     if (this.system?.context !== input.context || this.system.doctrine !== doctrine) {
@@ -115,7 +118,9 @@ export class ClaudeCliCommander implements Commander {
       this.system = { context: input.context, doctrine, text };
     }
     const args = claudeArgs({ model: this.options.model, system: this.system.text, schema: this.schema });
-    const stdout = await this.run(args, decisionMessage(input.situation, input.memory, input.instructions, input.general), signal);
+    const message = decisionMessage(input.situation, input.memory, input.instructions, input.general);
+    this.lastPayload = { model: this.options.model, system: this.system.text, message };
+    const stdout = await this.run(args, message, signal);
     const { decision, costUsd, model } = parseClaudeOutput(stdout);
     this.lastModel = model ?? this.options.model;
     this.lastCostUsd = costUsd;

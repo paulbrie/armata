@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   AgentLogLineSchema,
+  CommanderPayloadSchema,
   CreateAgentInputSchema,
   DecisionEntrySchema,
   DoctrineSchema,
@@ -45,6 +46,10 @@ export const AgentLogsResponseSchema = z.object({
   lines: z.array(AgentLogLineSchema),
 });
 export type AgentLogsResponse = z.output<typeof AgentLogsResponseSchema>;
+
+/** #454, GET /api/agents/:id/decisions/:decisionId/payload: what the commander was sent for that decision */
+export const DecisionPayloadResponseSchema = z.object({ payload: CommanderPayloadSchema.nullable() });
+export type DecisionPayloadResponse = z.output<typeof DecisionPayloadResponseSchema>;
 
 /** #442, GET /api/agents/:id/doctrine: the agent's own doctrine, null when it fights by the built-in one */
 export const AgentDoctrineResponseSchema = z.object({ doctrine: z.string().nullable() });

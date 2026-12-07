@@ -2,7 +2,7 @@ import { batch } from "subjecto";
 import { $agents, $play } from "@/store/subjects";
 import { ApiError } from "@/services/client/base-api-client";
 import type { AgentFeedResponse } from "@/schemas/api/agents";
-import type { PublicAgent } from "@/schemas/entities/agent";
+import type { CommanderPayload, PublicAgent } from "@/schemas/entities/agent";
 import type { DrawerView } from "@/store/types";
 
 // Handlers apply an outcome to the store: no I/O, no decisions beyond the mapping itself.
@@ -149,6 +149,7 @@ export function handleAgentSelected(agentId: string | null): void {
     play.decisions = [];
     play.feedStatus = agentId ? "loading" : "idle";
     play.feedError = null;
+    play.payload = null;
   });
 }
 
@@ -189,6 +190,34 @@ export function handleFeedFailed(error: unknown): void {
 
 export function handleDrawerToggled(open: boolean): void {
   $play.getValue().drawerOpen = open;
+}
+
+/** #454: a decision's payload asked for: shown as loading (another one open is replaced) */
+export function handlePayloadOpened(decisionId: number): void {
+  $play.getValue().payload = { decisionId, status: "loading", data: null, error: null };
+}
+
+/** A late answer for a payload no longer open is dropped. */
+export function handlePayloadLoaded(decisionId: number, data: CommanderPayload | null): void {
+  batch(() => {
+    const payload = $play.getValue().payload;
+    if (payload?.decisionId !== decisionId) return;
+    payload.status = "ready";
+    payload.data = data;
+  });
+}
+
+export function handlePayloadFailed(decisionId: number, error: unknown): void {
+  batch(() => {
+    const payload = $play.getValue().payload;
+    if (payload?.decisionId !== decisionId) return;
+    payload.status = "error";
+    payload.error = agentsErrorMessage(error);
+  });
+}
+
+export function handlePayloadClosed(): void {
+  $play.getValue().payload = null;
 }
 
 export function handleDrawerView(view: DrawerView): void {

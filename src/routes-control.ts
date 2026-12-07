@@ -187,6 +187,13 @@ export const routesTable: readonly RouteRule[] = [
     rateLimit: { limit: 240, windowMs: 60 * 1000 },
     description: "An AI's own log lines, as the agent worker writes them, for its page (#448; owner or admin: agentLogsService checks)",
   },
+  {
+    route: "/api/agents/:id/decisions/:decisionId/payload",
+    methods: ["GET"],
+    roles: SIGNED_IN,
+    resourceValidator: agentIdShape,
+    description: "Exactly what an AI's commander was sent for one decision: Claude's prompt (#454; owner or admin: battlesService checks)",
+  },
   { route: "/api/trainings", methods: ["GET", "POST"], roles: SIGNED_IN, description: "The user's tiny-net trainings; start one" },
   {
     route: "/api/trainings/:id",

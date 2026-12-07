@@ -149,6 +149,14 @@ export const OrderOutcomeSchema = z.object({
 });
 export type OrderOutcome = z.output<typeof OrderOutcomeSchema>;
 
+/** #454: exactly what a commander was sent for a decision (Claude's system prompt and the decision's message). */
+export const CommanderPayloadSchema = z.object({
+  model: z.string().nullable(),
+  system: z.string(),
+  message: z.string(),
+});
+export type CommanderPayload = z.output<typeof CommanderPayloadSchema>;
+
 export const DecisionEntrySchema = z.object({
   id: z.number().int(),
   battleId: UuidSchema,
@@ -157,6 +165,10 @@ export const DecisionEntrySchema = z.object({
   model: z.string().nullable(),
   plan: z.string(),
   rationale: z.string(),
+  /** #454: why each choice, in full ("" when the commander gave none) */
+  explanation: z.string().default(""),
+  /** #454: whether what the commander was sent is kept (GET …/decisions/:decisionId/payload) */
+  hasPayload: z.boolean().default(false),
   outcomes: z.array(OrderOutcomeSchema),
   /** the person's instructions the commander had (oldest first) */
   instructions: z.array(z.string()),

@@ -71,6 +71,17 @@ export type CommanderOrderKind = CommanderOrder["kind"];
 export const CommanderDecisionSchema = z.object({
   plan: z.string().max(1200).describe("your standing plan, handed back to you next time: keep it short"),
   rationale: z.string().max(1200).describe("why these orders now, for the people watching"),
+  /**
+   * #454: why each choice, in full: what in the situation led to it, what it should achieve, what was weighed and left
+   * out. Claude's commander must give it (decisionJsonSchema makes it required); the others needn't.
+   */
+  explanation: z
+    .string()
+    .max(4000)
+    .optional()
+    .describe(
+      "why you chose what you chose: for each order or group of orders, what in the situation led to it and what it should achieve; the options you weighed and why you left them out",
+    ),
   orders: z.array(CommanderOrderSchema).max(30),
   reply: z
     .string()

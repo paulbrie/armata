@@ -4,6 +4,7 @@ import {
   AgentFeedResponseSchema,
   AgentLogsResponseSchema,
   AgentResponseSchema,
+  DecisionPayloadResponseSchema,
   AgentsResponseSchema,
   CreateAgentRequestSchema,
   SetAgentDoctrineRequestSchema,
@@ -12,6 +13,7 @@ import {
   type AgentFeedResponse,
   type AgentLogsResponse,
   type AgentResponse,
+  type DecisionPayloadResponse,
   type AgentsResponse,
   type CreateAgentRequest,
   type UpdateAgentRequest,
@@ -53,6 +55,11 @@ export class AgentsApiClient extends BaseApiClient {
   feed(id: string, after?: number | null): Promise<AgentFeedResponse> {
     const query = after == null ? "" : `?after=${after}`;
     return this.get(`/${encodeURIComponent(id)}/feed${query}`, AgentFeedResponseSchema);
+  }
+
+  /** #454: exactly what the commander was sent for one decision */
+  decisionPayload(id: string, decisionId: number): Promise<DecisionPayloadResponse> {
+    return this.get(`/${encodeURIComponent(id)}/decisions/${decisionId}/payload`, DecisionPayloadResponseSchema);
   }
 
   /** #448: the agent as it is now and its log lines (the latest, or those after `after`) */

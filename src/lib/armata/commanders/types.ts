@@ -26,6 +26,14 @@ export interface DecisionInput {
   general?: string;
 }
 
+/** #454: exactly what a commander was sent for a decision (Claude's: its system prompt and the decision's message). */
+export interface CommanderPayload {
+  /** the model asked for ("sonnet"…; null: the CLI's default) */
+  model: string | null;
+  system: string;
+  message: string;
+}
+
 /**
  * Decides a side's orders from its situation, a few times a minute. Claude CLI, the scripted baseline, and
  * (next) a tiny net all fit here: the agent runner neither knows nor cares which one plays.
@@ -34,6 +42,8 @@ export interface Commander {
   readonly kind: CommanderKind;
   readonly model: string | null;
   decide(input: DecisionInput, signal?: AbortSignal): Promise<CommanderDecision>;
+  /** what the last `decide` sent, set before it asks (so a failed decision has it too); none for local commanders */
+  readonly lastPayload?: CommanderPayload | null;
 }
 
 export const emptyMemory = (): CommanderMemory => ({ plan: null, recent: [] });

@@ -165,6 +165,23 @@ describe("runAgent", () => {
     expect(run.details).toContain("Playing blue in room ABC123 · the last decision failed: claude exited with 1: not logged in");
   });
 
+  it("records the commander's explanation and exactly what it was sent (#454); nothing for a local commander", async () => {
+    const payload = { model: "sonnet", system: "BRIEF", message: "Battle time 11.4 s" };
+    const explaining: Commander = {
+      kind: "claude",
+      model: "sonnet",
+      lastPayload: payload,
+      decide: async () => ({ plan: "p", rationale: "r", explanation: "  Holding: nothing to buy yet.  ", orders: [], reply: "" }),
+    };
+    const run = session({ commander: explaining });
+    await run.done;
+    expect(run.decisions[0]).toMatchObject({ explanation: "Holding: nothing to buy yet.", payload });
+
+    const scripted = session();
+    await scripted.done;
+    expect(scripted.decisions[0]).toMatchObject({ explanation: "", payload: null });
+  });
+
   it("says on the status line when the battle's view doesn't read, instead of playing silently (#449)", async () => {
     const run = session({
       decoder: () => ({ open: () => {}, decode: () => true, plainView: () => ({ tick: "soon", own: [] }) }),

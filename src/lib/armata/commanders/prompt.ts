@@ -84,6 +84,7 @@ At most ${rules.ordersPerS} orders a second: larger batches go out over several 
 ANSWER with:
 - plan: your standing plan, in a few lines. You get it back next time, so use it to keep a course.
 - rationale: 1–3 sentences for the people watching: what you see and why these orders.
+- explanation: why you chose what you chose, in full: for each order (or group of orders), what in the situation led to it and what it should achieve; the options you weighed and why you left them out (a purchase you didn't make, a target you didn't take, a move you held back). Plain sentences, a short paragraph per choice. When you give no orders, why holding is right.
 - orders: the orders to send now.
 - reply: only when an instruction is new: a sentence or two back to your human commander. Empty otherwise.
 
@@ -125,9 +126,10 @@ SITUATION (JSON):
 ${JSON.stringify(state)}`;
 }
 
-/** The decision's JSON Schema, for `claude -p --json-schema`. */
+/** The decision's JSON Schema, for `claude -p --json-schema`: Claude must explain its choices (#454). */
 export function decisionJsonSchema(): string {
-  const schema = z.toJSONSchema(CommanderDecisionSchema, { io: "input" }) as Record<string, unknown>;
+  const schema = z.toJSONSchema(CommanderDecisionSchema, { io: "input" }) as Record<string, unknown> & { required?: string[] };
   delete schema.$schema;
+  schema.required = [...new Set([...(schema.required ?? []), "explanation"])];
   return JSON.stringify(schema);
 }

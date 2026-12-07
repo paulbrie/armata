@@ -99,6 +99,13 @@
       "when": 1796669888851,
       "tag": "0013_agent_logs",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796673632480,
+      "tag": "0014_decision_explanation_payload",
+      "breakpoints": true
     }
   ]
 }

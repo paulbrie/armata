@@ -10,7 +10,7 @@ import { seatUpdates, takeSeat } from "@/lib/armata/lobby";
 import { orderOutcomes, toWireOrders, unitNamesOf } from "@/lib/armata/orders";
 import { buildBattleContext, buildSituation, snapshotOf, type BattleContext, type Situation } from "@/lib/armata/situation";
 import { ArmataHttpError, publicationTick, publicationWords, recordJson, type Fetcher } from "@/lib/armata/stream";
-import { emptyMemory, type Commander, type CommanderMemory, type Instruction } from "@/lib/armata/commanders/types";
+import { emptyMemory, type Commander, type CommanderMemory, type CommanderPayload, type Instruction } from "@/lib/armata/commanders/types";
 
 /**
  * One AI seat, played end to end (developer docs, "A whole session"): wait on the seat stream, take the seat
@@ -32,6 +32,8 @@ export interface DecisionRecord {
   snapshot: DecisionSnapshot;
   plan: string;
   rationale: string;
+  /** #454: why each choice, in full ("" when the commander gives none) */
+  explanation: string;
   orders: WireOrder[];
   outcomes: OrderOutcome[];
   /** the instructions the commander had, oldest first */
@@ -44,6 +46,8 @@ export interface DecisionRecord {
   reply: string;
   error: string | null;
   durationMs: number;
+  /** #454: exactly what the commander was sent (Claude's prompt); null for local commanders */
+  payload: CommanderPayload | null;
 }
 
 export interface BattleOutcome {
@@ -292,6 +296,7 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
       snapshot: snapshotOf(situation),
       plan: decision?.plan ?? memory.plan ?? "",
       rationale: decision?.rationale ?? "",
+      explanation: decision?.explanation?.trim() ?? "",
       orders: wire,
       outcomes,
       instructions: given.map((item) => item.text),
@@ -300,6 +305,7 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
       reply: seen.length ? (decision?.reply.trim() ?? "") : "",
       error,
       durationMs: Date.now() - started,
+      payload: play.commander.lastPayload ?? null,
     };
     await play.recorder.decision(play.battleId, record).catch((failure) => log.error({ err: message(failure) }, "could not record a decision"));
     log.info(

@@ -5,6 +5,10 @@ import {
   handleDrawerView,
   handleFeedFailed,
   handleFeedLoaded,
+  handlePayloadClosed,
+  handlePayloadFailed,
+  handlePayloadLoaded,
+  handlePayloadOpened,
 } from "@/store/handlers/agents";
 import { loadAgents } from "@/store/actions/agents";
 import { agentsApiClient } from "@/services/client/agents-api-client";
@@ -91,4 +95,21 @@ export function setDrawerOpen(open: boolean): void {
 
 export function showDrawerView(view: DrawerView): void {
   if ($play.getValue().drawerView !== view) handleDrawerView(view);
+}
+
+/** #454: opens one decision's payload (exactly what its commander was sent), loading it from the server. */
+export async function showDecisionPayload(decisionId: number): Promise<void> {
+  const agentId = $play.getValue().agentId;
+  if (!agentId) return;
+  handlePayloadOpened(decisionId);
+  try {
+    const { payload } = await agentsApiClient.decisionPayload(agentId, decisionId);
+    handlePayloadLoaded(decisionId, payload);
+  } catch (error) {
+    handlePayloadFailed(decisionId, error);
+  }
+}
+
+export function closeDecisionPayload(): void {
+  if ($play.getValue().payload) handlePayloadClosed();
 }

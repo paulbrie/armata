@@ -6,7 +6,7 @@ import { useDeepSubject } from "subjecto/react";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { $agents, $play } from "@/store/subjects";
-import { refreshFeed, selectAgent, showDrawerView } from "@/store/actions/play";
+import { refreshFeed, selectAgent, showDecisionPayload, showDrawerView } from "@/store/actions/play";
 import type { DrawerView } from "@/store/types";
 import type { AgentStatus, DecisionEntry, OrderOutcome, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
 
@@ -268,6 +268,12 @@ function DecisionCard({ decision }: { decision: DecisionEntry }) {
       </div>
 
       {decision.rationale && <p className="mt-2 leading-snug">{decision.rationale}</p>}
+      {decision.explanation && (
+        <details className="mt-2 text-xs" data-testid="decision-explanation">
+          <summary className="cursor-pointer text-muted-foreground">Why these choices</summary>
+          <p className="mt-1 leading-relaxed whitespace-pre-line">{decision.explanation}</p>
+        </details>
+      )}
       {decision.error && (
         <p className="mt-2 flex items-start gap-1.5 text-destructive">
           <CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
@@ -293,6 +299,15 @@ function DecisionCard({ decision }: { decision: DecisionEntry }) {
           <summary className="cursor-pointer text-muted-foreground">Plan</summary>
           <p className="mt-1 whitespace-pre-line">{decision.plan}</p>
         </details>
+      )}
+      {decision.hasPayload && (
+        <button
+          type="button"
+          onClick={() => void showDecisionPayload(decision.id)}
+          className="mt-2 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+        >
+          What it was sent
+        </button>
       )}
 
       {snapshot && (

@@ -214,6 +214,10 @@ export const decisions = pgTable(
     generalInstructions: text("general_instructions").notNull().default(""),
     error: text("error"),
     durationMs: integer("duration_ms").notNull(),
+    // #454: why each choice, in the commander's words ("" when it gives none), and exactly what it was sent
+    // (Claude's system prompt and the decision's message, `{ model, system, message }`; null for local commanders)
+    explanation: text("explanation").notNull().default(""),
+    payload: jsonb("payload"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index("decisions_battle_idx").on(table.battleId, table.id)],

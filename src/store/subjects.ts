@@ -61,6 +61,7 @@ export const initialPlayState = (): PlayState => ({
   feedError: null,
   drawerOpen: true,
   drawerView: "decisions",
+  payload: null,
 });
 
 export const $play = new DeepSubject<PlayState>(initialPlayState(), { name: "play" });
