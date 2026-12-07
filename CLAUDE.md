@@ -68,7 +68,7 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
    args). Cron routes: `public: true, csrfExempt: true` in the table + `verifyCronRequest(request)` in the
    handler. `GET /api/health` checks the DB (200 / 503).
 8. **Deploy-aware config.** `output: "standalone"`, `basePath` from `NEXT_BASE_PATH`, `allowedDevOrigins`
-   from `PUBLIC_HOST`. `<Link>`/`router` add the base path themselves; for `fetch`/`<a href>` use
+   from `PUBLIC_HOST` and `APP_URL`'s host (without it the pages don't hydrate behind the box's proxy, #455). `<Link>`/`router` add the base path themselves; for `fetch`/`<a href>` use
    `withBasePath()` (BaseApiClient does). Cookies are prefixed `armata_` and scoped to the base path
    (other apps share the host).
 9. **Tests next to the code.** `*.test.ts` beside each action, handler, service and lib. Services run their

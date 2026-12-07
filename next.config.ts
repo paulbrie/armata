@@ -13,12 +13,20 @@ function normalizeBasePath(raw: string | undefined): string {
   return value;
 }
 
-/** PUBLIC_HOST may be a comma-separated list, with or without a scheme. */
-function devOrigins(raw: string | undefined): string[] {
-  return (raw ?? "")
-    .split(",")
-    .map((host) => host.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, ""))
-    .filter(Boolean);
+/**
+ * The hosts the dev server is reached through: PUBLIC_HOST (a comma-separated list, with or without a scheme, which
+ * the box's admin passes), and APP_URL's host (.env: the app's public address). Without its host there, the dev
+ * server refuses its own pages' scripts from that host: the pages never hydrate, and sign-in seems to do nothing
+ * (#455: a dev server started without PUBLIC_HOST).
+ */
+function devOrigins(publicHost: string | undefined, appUrl: string | undefined): string[] {
+  const hosts = (publicHost ?? "").split(",").map((host) => host.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, ""));
+  try {
+    if (appUrl) hosts.push(new URL(appUrl).host);
+  } catch {
+    // not a URL: src/lib/env.ts says so when the app starts
+  }
+  return [...new Set(hosts.filter(Boolean))];
 }
 
 const basePath = normalizeBasePath(process.env.NEXT_BASE_PATH);
@@ -29,7 +37,7 @@ const nextConfig: NextConfig = {
   // inlined into server and client bundles; read through src/lib/public-env.ts
   env: { APP_BASE_PATH: basePath },
   // the public hosts the dev server is reached through (behind nginx), so HMR and /_next/* work
-  allowedDevOrigins: devOrigins(process.env.PUBLIC_HOST),
+  allowedDevOrigins: devOrigins(process.env.PUBLIC_HOST, process.env.APP_URL),
   poweredByHeader: false,
   cacheComponents: true,
   partialPrefetching: true,
