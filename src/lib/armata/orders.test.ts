@@ -33,6 +33,13 @@ describe("toWireOrders", () => {
       { kind: "ready" },
     ]);
   });
+
+  it("backs a vehicle out when the move says reverse (#427)", () => {
+    expect(toWireOrders([{ kind: "move", units: [4], goal: [1, 2], direction: "reverse", facing: 1.57 }], 3)).toEqual([
+      { kind: "move", units: [4], goal: [1, 2], gesture: 3, route: "fastest", direction: "reverse", facing: 1.57 },
+    ]);
+    expect(labelOrder({ kind: "move", units: [4], goal: [1, 2], direction: "reverse" }, null)).toBe("Reverse #4 → (1, 2)");
+  });
 });
 
 describe("CommanderOrderSchema", () => {

@@ -16,7 +16,7 @@ export function toWireOrders(orders: CommanderOrder[], gesture: number): WireOrd
     if (GESTURED.has(order.kind)) wire.gesture = gesture;
     if (order.kind === "move") {
       wire.route = order.route ?? "fastest";
-      wire.direction = "forward";
+      wire.direction = order.direction ?? "forward";
       wire.facing = order.facing ?? null;
     }
     if (order.kind === "unload") {
@@ -80,7 +80,7 @@ export function labelOrder(order: CommanderOrder, context: Pick<BattleContext, "
     case "ready":
       return "Ready: end preparation";
     case "move":
-      return `Move ${units} → ${at(order.goal)}${order.route === "shortest" ? " (shortest)" : ""}`;
+      return `${order.direction === "reverse" ? "Reverse" : "Move"} ${units} → ${at(order.goal)}${order.route === "shortest" ? " (shortest)" : ""}`;
     case "attack_move":
       return `Attack-move ${units} → ${at(order.goal)}`;
     case "patrol":

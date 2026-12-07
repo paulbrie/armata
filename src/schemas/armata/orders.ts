@@ -46,6 +46,7 @@ export const CommanderOrderSchema = z.discriminatedUnion("kind", [
     units: UnitsSchema,
     goal: PointSchema,
     route: RoutePolicySchema.optional().describe("fastest (roads, default) or shortest"),
+    direction: z.enum(["forward", "reverse"]).optional().describe("reverse: back a vehicle out, its front kept toward the threat"),
     facing: z.number().finite().nullable().optional().describe("bearing in radians once there"),
   }),
   z.object({ kind: z.literal("attack_move"), units: UnitsSchema, goal: PointSchema }),

@@ -76,6 +76,13 @@ purchase is retried as two plain purchases). Sonnet answers in ~2–5 s; decisio
 interval counts from the end of the last one. The agent sends `ready` itself in preparation after the first
 purchases (or on its second look), so a room never waits on the model.
 
+The brief ends with a default DOCTRINE (#427, `commanders/doctrine.ts`): the user's own commander prompt (from
+their armata-llm-ai project), from "How the game is won" to "Priorities": scout first, then fire, then assault;
+buy answers to what the enemy fielded; give orders once; keep the entry road clear; reverse out of a losing
+exchange (`move` with `direction: "reverse"`). Its turn and output format are left out (its memo is our `plan`),
+and its lines about what our situation doesn't report yet (ammunition, shotAt, missileInbound, sound cues) are
+reworded. An agent's general instructions and a person's chat override it where they conflict.
+
 Gotchas: the CLI's JSON Schema has no `prefixItems`, so points are fixed-length arrays, not `z.tuple`. The
 worker inherits the shell's Claude login (`CLAUDE_BIN`, default `claude`).
 

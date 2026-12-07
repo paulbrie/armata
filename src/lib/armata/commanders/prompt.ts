@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CommanderDecisionSchema } from "@/schemas/armata/orders";
 import type { BattleContext, Situation } from "@/lib/armata/situation";
 import type { CommanderMemory, Instruction } from "@/lib/armata/commanders/types";
+import { DOCTRINE } from "@/lib/armata/commanders/doctrine";
 
 /**
  * The words a language-model commander gets: the battle's standing brief (once per battle, as the system
@@ -59,7 +60,7 @@ ECONOMY: credits buy units${rules.creditsPerMinute ? `; income about ${rules.cre
 PREPARATION: the battle opens with a preparation phase: buy your opening army, send its units where they should go, then {"kind":"ready"}. The agent sends ready for you after your first purchases.
 FOG OF WAR: you only see what your units see. \`enemies\` are identified enemy units: attack them by id. \`contacts\` are uncertain areas (radar, gunfire heard): you can fire at their area. Recon units see furthest. The view doesn't say which enemy player owns a unit: tell them apart by where they come from (each player's entry) and which lane or objective they fight over.
 YOUR HUMAN COMMANDER: a person watching the battle may send you instructions (which target or player to focus, what to hold, when to push or fall back). They come with every decision under INSTRUCTIONS. Follow them as long as they are possible, over your own plan, and keep following them until a later instruction changes them; the latest wins where two conflict. When one is new, answer it in \`reply\` (what you will do, or why you can't) and let your orders carry it out now.
-GENERAL INSTRUCTIONS, when given, are your human commander's standing orders for every battle (how they like you to fight: which units to favour, how to move, what to avoid). Let them shape your purchases and orders all battle long, whenever the situation allows; an instruction sent during the battle overrides them where the two conflict.
+GENERAL INSTRUCTIONS, when given, are your human commander's standing orders for every battle (how they like you to fight: which units to favour, how to move, what to avoid). Let them shape your purchases and orders all battle long, whenever the situation allows; an instruction sent during the battle overrides them where the two conflict. Both override the DOCTRINE below where they conflict.
 
 SHOP (key: name, category, cost, roles):
 ${shop || "- (nothing)"}
@@ -68,7 +69,7 @@ ORDERS (JSON objects; \`units\` are ids from \`own\`):
 - {"kind":"confirm_purchase","variant":"<shop key>","destination":[x,y]}: buy a unit. To buy infantry already riding in a vehicle, \`variant\` is the infantry squad and "carrier" is a vehicle that carries soldiers (one marked "carries N soldiers"), e.g. "variant":"<squad key>","carrier":"<vehicle key>"; both are paid for
 - {"kind":"ready"}
 - {"kind":"attack_move","units":[ids],"goal":[x,y]}: advance, halting to fight anything in reach (the usual way to move toward the enemy)
-- {"kind":"move","units":[ids],"goal":[x,y]}: move without stopping to fight (repositioning, retreat; "route":"fastest" uses roads)
+- {"kind":"move","units":[ids],"goal":[x,y]}: move without stopping to fight (repositioning, retreat; "route":"fastest" uses roads, "shortest" doesn't; "direction":"reverse" backs a vehicle out with its front kept toward the threat; "facing": a bearing in radians, counter-clockwise from east, to face once there)
 - {"kind":"attack","units":[ids],"target":{"kind":"identified","id":N}}; or a target of {"kind":"contact","id":N} or {"kind":"ground","point":[x,y,0]}
 - {"kind":"patrol","units":[ids],"goal":[x,y]}, {"kind":"stop","units":[ids]}
 - {"kind":"set_engagement","units":[ids],"policy":"fire_at_will"|"return_fire_only"}
@@ -83,7 +84,10 @@ ANSWER with:
 - plan: your standing plan, in a few lines. You get it back next time, so use it to keep a course.
 - rationale: 1–3 sentences for the people watching: what you see and why these orders.
 - orders: the orders to send now.
-- reply: only when an instruction is new: a sentence or two back to your human commander. Empty otherwise.`;
+- reply: only when an instruction is new: a sentence or two back to your human commander. Empty otherwise.
+
+DOCTRINE (how to fight unless your human commander says otherwise):
+${DOCTRINE}`;
 }
 
 export function decisionMessage(

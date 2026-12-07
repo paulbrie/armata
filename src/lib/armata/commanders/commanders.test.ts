@@ -62,6 +62,16 @@ describe("prompt", () => {
     expect(systemPrompt(context, { decisionIntervalS: 20 })).toContain("GENERAL INSTRUCTIONS, when given");
   });
 
+  it("fights by the default doctrine, which the person's instructions override (#427)", () => {
+    const text = systemPrompt(context, { decisionIntervalS: 20 });
+    expect(text).toContain("Both override the DOCTRINE below where they conflict.");
+    expect(text).toContain("DOCTRINE (how to fight unless your human commander says otherwise):\nHow the game is won");
+    expect(text).toContain("Opening: buy eyes (a scout team) and supply first.");
+    expect(text).toContain('"direction":"reverse"');
+    // our answer's format, not the doctrine's source's
+    expect(text).not.toContain("memo");
+  });
+
   it("gives the CLI a JSON Schema it accepts (no tuples' prefixItems)", () => {
     const schema = decisionJsonSchema();
     expect(schema).not.toContain("prefixItems");
