@@ -150,7 +150,8 @@ function Latest() {
       {feedError && <p className="notice">{feedError}</p>}
       <div className="latest" data-testid="commander-latest">
         <div className="meta">
-          {playing ? `Playing ${battle.side} in room ${battle.room}` : agent.statusDetail ?? STATUS_LABEL[agent.status]}
+          {/* the agent's own line while it plays: it says what keeps it from deciding, when something does (#449) */}
+          {playing ? (agent.status === "playing" && agent.statusDetail) || `Playing ${battle.side} in room ${battle.room}` : agent.statusDetail ?? STATUS_LABEL[agent.status]}
           {playing && latest?.snapshot && ` · ${clock(latest.snapshot.timeS)}`}
           {playing && latest && ` · ${admitted}/${latest.outcomes.length} orders`}
         </div>

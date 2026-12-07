@@ -24,6 +24,7 @@
     "session:create": "tsx --conditions=react-server --env-file-if-exists=.env scripts/create-session.ts",
     "agent": "tsx --conditions=react-server --env-file-if-exists=.env scripts/agent-worker.ts",
     "agent:try": "tsx --conditions=react-server --env-file-if-exists=.env scripts/agent-try.ts",
+    "agent:doctor": "tsx --conditions=react-server --env-file-if-exists=.env scripts/agent-doctor.ts",
     "agent:host": "tsx --conditions=react-server --env-file-if-exists=.env scripts/armata-host.ts",
     "trainer": "tsx --conditions=react-server --env-file-if-exists=.env scripts/tnn-trainer.ts",
     "tnn:sim": "tsx --conditions=react-server --env-file-if-exists=.env scripts/tnn-node-sim.ts",

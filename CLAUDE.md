@@ -20,6 +20,7 @@ version: `node_modules/next/dist/docs/` (see AGENTS.md; APIs differ from older N
 | `npm run trainer` | the tiny nets' trainer: plays queued trainings (the Lab) on Armata's simulation |
 | `npm run agent [-- --agent <id>]` | the agent worker: plays enabled Armata AIs with their commander, records decisions |
 | `npm run agent:host -- --agent <id>` · `npm run agent:try` | host a room vs the built-in AI · one decision on a fixture (`-- --say "…"`: with an instruction) |
+| `npm run agent:doctor [-- --no-claude]` | where agents don't play (production: the web terminal): worker running, decoder, Claude CLI + one decision (its login), lobby, each agent's latest battle and errors (#449) |
 | `npm run lab:build` | the lab's game worker → `public/lab/` (Armata's decoder from vendor/ bundled in; a stub without it; part of `build`), and the public player module → `public/tnn/armata-tnn.mjs` (`/networks`) |
 | `npm run bridge -- claim <code>` · `… state` / `train '<json>'` / `exam <net> <maps> [--wait]` / `watch <net> <map>` / `reload` / `events --follow` | work in a person's /lab tab over the bridge (their computer plays; `reload` waits for the generation's end) |
 | Railway | `.railway/railway.ts` (web + agent worker + Postgres + a volume on armata.paulbrie.com; `npm run build:railway`, migrations pre-deploy; super admins' web terminal `/admin/terminal` where `ADMIN_TERMINAL=on`): `knowledge/railway.md` |

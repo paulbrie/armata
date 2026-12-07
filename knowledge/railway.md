@@ -64,6 +64,15 @@ At most 4 shells; one idle for 30 minutes ends; a reload reconnects to the runni
 To connect Claude Code once deployed: Terminal → `claude` → `/login` → open the link, sign in, paste the code back.
 The login lands in `/data/claude`, where the agent worker's `claude -p` finds it.
 
+## An agent in its seat that sends no orders (#449)
+
+In the web terminal: `npm run agent:doctor`. It checks, on the server, what the worker needs: the worker process
+running (one), Armata's decoder loading, the Claude Code CLI on the PATH and one real decision through it (its login
+in `CLAUDE_CONFIG_DIR`; `-- --no-claude` skips that call), the lobby answering, then each agent: its status, its
+latest battle, how many decisions it made, failed and sent orders, and the last error. It changes nothing.
+While an agent plays, its status line (/agents, /play, the extension) also says what keeps it from deciding: the
+last decision failed (and why), the battle's view doesn't read, or the stream doesn't decode.
+
 ## In the app
 
 - `NEXT_BASE_PATH` unset: served at the root (it's build time: changing it needs a rebuild).

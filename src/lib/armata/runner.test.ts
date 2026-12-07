@@ -37,6 +37,8 @@ function session(
     instructions?: { id: number; text: string }[];
     /** the agent's general instructions (the test may change `text`) */
     general?: { text: string };
+    /** another decoder than the sample's (#449) */
+    decoder?: () => ViewDecoder;
   } = {},
 ) {
   let seatCalls = 0;
@@ -75,12 +77,16 @@ function session(
 
   const controller = new AbortController();
   const statuses: string[] = [];
+  const details: (string | null)[] = [];
   const decisions: DecisionRecord[] = [];
   const outcomes: BattleOutcome[] = [];
   const started: string[] = [];
   const decoderLog: string[] = [];
   const recorder: AgentRecorder = {
-    status: async (update) => void statuses.push(update.status),
+    status: async (update) => {
+      statuses.push(update.status);
+      details.push(update.detail);
+    },
     battleStarted: async ({ room, context }) => {
       started.push(`${room} ${context.me.id}`);
       return "battle-row";
@@ -101,7 +107,7 @@ function session(
     credential: CREDENTIAL,
     commander: options.commander ?? new ScriptedCommander(),
     recorder,
-    decoderFactory: fakeDecoder(decoderLog),
+    decoderFactory: options.decoder ?? fakeDecoder(decoderLog),
     decisionIntervalMs: 60_000,
     log: pino({ level: "silent" }),
     signal: controller.signal,
@@ -109,7 +115,7 @@ function session(
     retryDelayMs: 10,
     ...options.timing,
   });
-  return { done, controller, server, statuses, decisions, outcomes, started, decoderLog };
+  return { done, controller, server, statuses, details, decisions, outcomes, started, decoderLog };
 }
 
 describe("runAgent", () => {
@@ -155,6 +161,36 @@ describe("runAgent", () => {
     await run.done;
     expect(calls).toBe(1);
     expect(run.decisions[0]).toMatchObject({ error: "The commander failed: claude exited with 1: not logged in", orders: [], model: "haiku" });
+    // #449: and says so on the agent's status line, not only in the feed
+    expect(run.details).toContain("Playing blue in room ABC123 · the last decision failed: claude exited with 1: not logged in");
+  });
+
+  it("says on the status line when the battle's view doesn't read, instead of playing silently (#449)", async () => {
+    const run = session({
+      decoder: () => ({ open: () => {}, decode: () => true, plainView: () => ({ tick: "soon", own: [] }) }),
+    });
+    await run.done;
+    expect(run.decisions).toEqual([]);
+    expect(run.details).toContain("Playing blue in room ABC123 · no decision: the battle's view doesn't read (tick: Invalid input: expected number, received string)");
+  });
+
+  it("says on the status line when the battle stream keeps failing to decode (#449)", async () => {
+    const run = session({
+      decoder: () => ({
+        open: () => {},
+        decode: () => {
+          throw new Error("frame 114 doesn't follow 0");
+        },
+        plainView: () => null,
+      }),
+    });
+    const timer = setInterval(() => {
+      if (run.details.some((detail) => detail?.includes("doesn't decode"))) run.controller.abort();
+    }, 5);
+    await run.done;
+    clearInterval(timer);
+    expect(run.decisions).toEqual([]);
+    expect(run.details).toContain("Playing blue in room ABC123 · no decision: the battle stream doesn't decode (frame 114 doesn't follow 0)");
   });
 
   it("refuses a battle speaking another api version, and waits again", async () => {

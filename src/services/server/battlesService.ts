@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { and, asc, desc, eq, gt, inArray, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { agentMessages, battles, decisions, type BattleRow, type DecisionRow } from "@/lib/db/schema";
+import { agentMessages, agents, battles, decisions, type BattleRow, type DecisionRow } from "@/lib/db/schema";
 import { withAuditLog } from "@/lib/audit";
 import type { SessionClaims } from "@/schemas/common/auth";
 import {
@@ -192,4 +192,65 @@ export async function getAgentFeed(viewer: Pick<SessionClaims, "sub" | "role">, 
           await db.select().from(decisions).where(eq(decisions.battleId, battle.id)).orderBy(desc(decisions.id)).limit(FEED_LIMIT)
         ).reverse();
   return { agent, battle: toPublicBattle(battle), decisions: rows.map(toDecisionEntry) };
+}
+
+// --- the operators' check (#449: `npm run agent:doctor`) --------------------------------------------
+
+/** One agent as the doctor reports it: its settings and status, and how its latest battle went. */
+export interface AgentHealth {
+  id: string;
+  name: string;
+  commander: string;
+  model: string | null;
+  enabled: boolean;
+  status: string;
+  statusDetail: string | null;
+  lastSeenAt: Date | null;
+  battle: { room: string; side: string; status: string; startedAt: Date; endedAt: Date | null } | null;
+  /** the latest battle's decisions (at most the last 200) */
+  decisions: number;
+  failed: number;
+  ordersSent: number;
+  ordersAdmitted: number;
+  lastDecisionAt: Date | null;
+  lastError: string | null;
+}
+
+/** Every agent, with its latest battle's decisions summed up: read only, for the command line. */
+export async function agentsHealth(): Promise<AgentHealth[]> {
+  const rows = await db.select().from(agents).orderBy(asc(agents.createdAt));
+  const health: AgentHealth[] = [];
+  for (const agent of rows) {
+    const [battle] = await db.select().from(battles).where(eq(battles.agentId, agent.id)).orderBy(desc(battles.startedAt)).limit(1);
+    const recent = battle
+      ? await db
+          .select({ error: decisions.error, outcomes: decisions.outcomes, createdAt: decisions.createdAt })
+          .from(decisions)
+          .where(eq(decisions.battleId, battle.id))
+          .orderBy(desc(decisions.id))
+          .limit(200)
+      : [];
+    const outcomes = recent.flatMap((row) => {
+      const parsed = z.array(OrderOutcomeSchema).safeParse(row.outcomes);
+      return parsed.success ? parsed.data : [];
+    });
+    health.push({
+      id: agent.id,
+      name: agent.name,
+      commander: agent.commander,
+      model: agent.model,
+      enabled: agent.enabled,
+      status: agent.status,
+      statusDetail: agent.statusDetail,
+      lastSeenAt: agent.lastSeenAt,
+      battle: battle ? { room: battle.room, side: battle.side, status: battle.status, startedAt: battle.startedAt, endedAt: battle.endedAt } : null,
+      decisions: recent.length,
+      failed: recent.filter((row) => row.error).length,
+      ordersSent: outcomes.filter((outcome) => outcome.status !== "unsent").length,
+      ordersAdmitted: outcomes.filter((outcome) => outcome.status === "admitted").length,
+      lastDecisionAt: recent[0]?.createdAt ?? null,
+      lastError: recent.find((row) => row.error)?.error ?? null,
+    });
+  }
+  return health;
 }

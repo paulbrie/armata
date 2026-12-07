@@ -144,13 +144,19 @@ async function playRoom(options: AgentRunnerOptions & { room: string }): Promise
   const context = buildBattleContext(briefing);
   const battleId = await recorder.battleStarted({ room: options.room, ticket, briefing, context });
   log.info({ room: options.room, battle: ticket.battle, player: ticket.player }, "battle started");
-  await recorder.status({ status: "playing", detail: `Playing ${context.me.side} in room ${options.room}`, room: options.room });
+  await recorder.status({ status: "playing", detail: playingDetail(context, options.room, null), room: options.room });
   const outcome = await playBattle({ ...options, battle, context, battleId });
   await recorder.battleEnded(battleId, outcome);
   log.info({ room: options.room, ...outcome }, "battle over");
 }
 
+/** The agent's status line while it plays, with what keeps it from deciding when something does (#449). */
+function playingDetail(context: BattleContext, room: string, trouble: string | null): string {
+  return `Playing ${context.me.side} in room ${room}${trouble ? ` · ${trouble}` : ""}`;
+}
+
 interface BattlePlay extends AgentRunnerOptions {
+  room: string;
   battle: BattleConnection;
   context: BattleContext;
   battleId: string;
@@ -170,6 +176,18 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
   let lastPhase: string | null = null;
   let gesture = 0;
   const preparation = { decisions: 0, readySent: false };
+
+  // #449: what keeps the agent from deciding (a view that doesn't read, a stream that doesn't decode, a failed
+  // decision) goes on its status line, not only in the log: "Playing" alone hid it. A good decision clears it.
+  let trouble: string | null = null;
+  const reportTrouble = (next: string | null): void => {
+    if (next === trouble) return;
+    trouble = next;
+    void play.recorder
+      .status({ status: "playing", detail: playingDetail(context, play.room, next), room: play.room })
+      .catch((failure) => log.warn({ err: message(failure) }, "could not report the agent's status"));
+  };
+  let undecodable = 0;
 
   // the person's instructions: fetched in the background; `seenUpTo` = the last one a decision read,
   // `triedUpTo` = the last one a decision was started with (a failed decision doesn't retry on every tick)
@@ -203,7 +221,9 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
   const readView = (): PlainView | null => {
     const parsed = PlainViewSchema.safeParse(decoder.plainView());
     if (!parsed.success) {
-      log.warn({ issue: parsed.error.issues[0] }, "the view doesn't read as expected");
+      const issue = parsed.error.issues[0];
+      log.warn({ issue }, "the view doesn't read as expected");
+      reportTrouble(`no decision: the battle's view doesn't read (${issue ? `${issue.path.join(".") || "view"}: ${issue.message}` : "?"})`);
       return null;
     }
     return parsed.data;
@@ -225,6 +245,7 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
     } catch (failure) {
       error = `The commander failed: ${message(failure)}`;
     }
+    reportTrouble(error ? `the last decision failed: ${error.replace(/^The commander failed: /, "").slice(0, 200)}` : null);
     const orders: CommanderOrder[] = [...(decision?.orders ?? [])];
     // the agent readies after the first purchases (or on its second look), so preparation never stalls on it
     if (situation.phase === "preparation" && !preparation.readySent) {
@@ -332,8 +353,12 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
           let fresh: boolean;
           try {
             fresh = decoder.decode(publicationWords(record));
-          } catch {
+            undecodable = 0;
+          } catch (failure) {
             // a record that doesn't follow the last (one was lost): start again from a keyframe
+            undecodable += 1;
+            log.warn({ err: message(failure), times: undecodable }, "a battle record doesn't decode; starting again from a keyframe");
+            if (undecodable >= 3) reportTrouble(`no decision: the battle stream doesn't decode (${message(failure).slice(0, 120)})`);
             after = null;
             opened = false;
             break;
