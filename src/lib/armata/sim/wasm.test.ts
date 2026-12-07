@@ -51,6 +51,7 @@ function fakeDecoder(log: string[]): ViewDecoder {
       return true;
     },
     plainView: () => (tick === null ? null : { ...(rawSampleViews[1] as object), tick }),
+    free: () => void log.push("free"),
   };
 }
 
@@ -104,9 +105,12 @@ describe("WasmBackend (Armata's engine in memory)", () => {
     expect(next.observation).toMatchObject({ tick: 30 });
     expect(calls.published.every((side) => side === "blue")).toBe(true);
 
+    // the other side's view: a decoder of its own, freed with the game as ours is (#416: a leak killed lab tabs)
+    game.view("red");
     game.free();
     game.free();
     expect(calls.freed).toBe(1);
+    expect(log.filter((line) => line === "free")).toHaveLength(2);
     await expect(game.look()).rejects.toBeInstanceOf(EngineError);
   });
 

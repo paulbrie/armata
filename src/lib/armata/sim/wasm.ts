@@ -140,11 +140,17 @@ export class WasmGame implements SimGame {
     return this.result(acks);
   }
 
-  /** The engine's memory back (a game is a few hundred MB while it fights). */
+  /**
+   * The engine's memory back (a game is a few hundred MB while it fights), and the decoders' (#416: never freed, a
+   * lab worker's decoder memory grew with every game it played until the browser killed the tab: code 5).
+   */
   free(): void {
     if (this.freed) return;
     this.freed = true;
     this.battle.free();
+    this.decoder.free?.();
+    for (const decoder of this.others.values()) decoder.free?.();
+    this.others.clear();
   }
 
   private check(): void {

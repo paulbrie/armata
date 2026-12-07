@@ -11,6 +11,8 @@ export interface ViewDecoder {
   decode(words: Uint32Array): boolean;
   /** the side's current view as plain objects (copied out: safe to keep), or null before the first record */
   plainView(): unknown;
+  /** its decoded state back to the module's memory (a game's end): a reader not freed stays there for good */
+  free?(): void;
 }
 
 // The shapes of the vendored modules used here (frame_reader.d.ts, observation.ts).
@@ -48,6 +50,11 @@ export function decoderFactory(frames: FrameReaderModule, views: ObservationModu
         const header = reader?.observation();
         if (!reader || header === undefined) return null;
         return views.toPlain(views.decodedViews(source, header));
+      },
+      free() {
+        reader?.free();
+        reader = null;
+        source = null;
       },
     };
   };
