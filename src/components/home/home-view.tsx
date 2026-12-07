@@ -97,9 +97,9 @@ const SCORING: { step: string; title: string; body: string }[] = [
   },
 ];
 
-export function HomeView({ fontClassName }: { fontClassName: string }) {
+export function HomeView() {
   return (
-    <div className={`${fontClassName} flex-1 bg-[#050f17] font-mono text-[#c9ced6]`}>
+    <div className="flex-1 bg-[#050f17] font-mono text-[#c9ced6]">
       {/* hero */}
       <section className="relative overflow-hidden border-b border-[#73dbff]/15">
         <div

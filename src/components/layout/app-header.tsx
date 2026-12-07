@@ -40,7 +40,7 @@ export function AppHeader() {
   return (
     <header className="border-b">
       <HeaderBar variant="desktop" className="hidden md:flex" />
-      <HeaderBar variant="mobile" className="md:hidden" />
+      <HeaderBar variant="mobile" className="flex md:hidden" />
     </header>
   );
 }
@@ -54,8 +54,8 @@ export function HeaderBar({ variant, className }: { variant: HeaderVariant; clas
   const signedIn = status === "authenticated" && user !== null;
 
   return (
-    <div className={cn("mx-auto w-full max-w-5xl items-center gap-3", compact ? "h-12 px-3" : "h-14 px-6", className)}>
-      <Link href="/" className={cn("font-semibold tracking-tight", compact ? "text-base" : "text-lg")}>
+    <div className={cn("mx-auto w-full max-w-5xl items-center gap-3", compact ? "h-12 gap-2 px-3" : "h-14 px-6", className)}>
+      <Link href="/" className={cn("shrink-0 font-display font-semibold text-primary uppercase", compact ? "text-base tracking-[0.1em]" : "text-xl tracking-[0.2em]")}>
         Armata
       </Link>
       <nav aria-label="Main" className="ml-auto flex min-w-0 items-center gap-2">
@@ -113,7 +113,7 @@ export function HeaderBar({ variant, className }: { variant: HeaderVariant; clas
         </Link>
         {signedIn ? (
           <>
-            <span className={cn("truncate text-muted-foreground", compact ? "max-w-[9rem] text-xs" : "text-sm")} title={user.email}>
+            <span className={cn("min-w-0 truncate text-muted-foreground", compact ? "max-w-[9rem] text-xs" : "text-sm")} title={user.email}>
               {user.email}
             </span>
             <Button
