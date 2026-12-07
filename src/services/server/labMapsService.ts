@@ -6,6 +6,7 @@ import { env } from "@/lib/env";
 import { UnavailableError } from "@/lib/errors";
 import { ArmataSim, CliBackend, mapsDirFor, SimFailedError, SimMissingError } from "@/lib/armata/sim/cli";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
+import { BriefingSchema, type Briefing } from "@/schemas/armata/briefing";
 
 /**
  * The maps a browser trains on (the lab page's engine, lib/armata/sim/wasm.ts): made by the documented `armata`
@@ -58,6 +59,14 @@ function cliBackend(): CliBackend {
 }
 
 /**
+ * Only what the tab reads of a briefing (BriefingSchema): the whole is ~2.6 MB of JSON (the map's buildings, props…),
+ * ~35× this, and a tab keeping a test's maps (a duel's has two briefings) ran out of memory (#416: Chrome's code 5).
+ */
+export function tabBriefing(briefing: unknown): Briefing {
+  return BriefingSchema.parse(briefing);
+}
+
+/**
  * `difficulty`: the built-in AI's level, part of the battle (absent: easy, a battle's own). `duel` (#416): no built-in
  * AI, both sides played in the tab: blue's seat, and red's as `rival`.
  */
@@ -75,8 +84,8 @@ export async function getLabMap(
       scenario: state.battle.scenario,
       replay: state.replay,
       tick: state.tick,
-      briefing: map.briefing,
-      ...(map.rival ? { rival: map.rival } : {}),
+      briefing: tabBriefing(map.briefing),
+      ...(map.rival ? { rival: { ...map.rival, briefing: tabBriefing(map.rival.briefing) } } : {}),
     };
   } catch (error) {
     if (error instanceof SimFailedError) throw new UnavailableError(`The server could not make the map: ${error.message}`);
