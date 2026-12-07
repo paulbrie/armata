@@ -11,6 +11,15 @@ test("home loads", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Sign in" }).first()).toBeVisible();
 });
 
+test("the browser extension downloads from home, without signing in (#447)", async ({ page }) => {
+  await page.goto("./");
+  const link = page.getByRole("link", { name: "Download the extension" });
+  await expect(link).toBeVisible();
+  const response = await page.request.get((await link.getAttribute("href"))!);
+  expect(response.status()).toBe(200);
+  expect((await response.body()).subarray(0, 2).toString()).toBe("PK"); // a zip
+});
+
 test("the dashboard is protected: anonymous visits go to login", async ({ page }) => {
   await page.goto("dashboard");
   await expect(page).toHaveURL(/\/login\?next=%2Fdashboard$/);

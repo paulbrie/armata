@@ -142,7 +142,8 @@ say; a page without the game gets the game in a new tab. The content script moun
 and replaces a panel the previous extension left. Gotcha: subjecto's `useDeepSubject` misses a change made
 between a component's first render and its subscription, so the content script boots and applies the icon's
 messages only after `Overlay`'s `onReady`. `npm run extension:build` bakes `APP_URL` + `NEXT_BASE_PATH` in (its host permission must name the
-app) and writes `public/extension/armata-commander.zip`, linked from the Agents page with install steps.
+app) and writes `public/extension/armata-commander.zip`, linked with install steps from the home page (public: anyone may
+download it, #447; it does nothing without a token) and from the Agents page, where the tokens are made.
 
 ## Data (the training set for step 2)
 

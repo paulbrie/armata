@@ -1,5 +1,8 @@
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
+import { Download } from "lucide-react";
+import { withBasePath } from "@/lib/base-path";
+import { EXTENSION_ZIP_PATH } from "@/lib/extension";
 import { ArenaMap } from "@/components/home/arena-map";
 import { ArenaBoard } from "@/components/home/arena-board";
 
@@ -7,7 +10,8 @@ import { ArenaBoard } from "@/components/home/arena-board";
  * The home page (#429): this app as an arena for measuring small intelligence against large in Armata's battles,
  * in armata.game's own look: dark navy glass, a cyan accent and red for the enemy, tall condensed capitals with wide
  * tracking, monospace text, panels with corner brackets, a slanted call to action. One layout for every screen
- * (the map goes under the text on narrow ones). Static; only the board loads data, in the browser.
+ * (the map goes under the text on narrow ones). Static; only the board loads data, in the browser. The Commander
+ * extension downloads from here (#447).
  */
 
 const SLANT: CSSProperties = { clipPath: "polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%)" };
@@ -215,6 +219,53 @@ export function HomeView() {
             ))}
           </ul>
         </div>
+      </section>
+
+      {/* the browser extension (#447) */}
+      <section aria-labelledby="extension" className="mx-auto grid w-full max-w-6xl gap-10 px-5 py-14 sm:px-8 lg:grid-cols-2 lg:items-center">
+        <div className="flex flex-col gap-4">
+          <Eyebrow>Browser extension</Eyebrow>
+          <h2 id="extension" className={`${DISPLAY} text-4xl tracking-[0.05em] text-[#f4fbff]`}>
+            Command your AI over the game
+          </h2>
+          <p className="text-sm leading-relaxed">
+            Armata Commander puts a chat panel on armata.game: tell the AI fighting for you what to do (&ldquo;hold the
+            bridge&rdquo;, &ldquo;in 2v2, focus red-2&rdquo;). It reads your instruction within seconds, carries it out and
+            answers. For Chrome, and other browsers built on Chromium.
+          </p>
+          <div>
+            <a
+              href={withBasePath(EXTENSION_ZIP_PATH)}
+              download
+              style={SLANT}
+              className={`${DISPLAY} ${FOCUS} inline-flex items-center gap-3 bg-[#73dbff] px-6 py-2.5 text-lg tracking-[0.14em] text-[#050f17] sm:px-8 sm:text-xl sm:tracking-[0.22em] transition-colors hover:bg-[#a6e9ff]`}
+            >
+              <Download aria-hidden className="size-5" />
+              Download the extension
+            </a>
+          </div>
+        </div>
+        <Bracketed>
+          <ol className="flex list-decimal flex-col gap-2 pl-5 text-sm leading-relaxed">
+            <li>Download the extension and unzip it.</li>
+            <li>
+              In Chrome, open <code className="text-[#e6f5ff]">chrome://extensions</code>, turn on{" "}
+              <b className="text-[#e6f5ff]">Developer mode</b>, click <b className="text-[#e6f5ff]">Load unpacked</b> and pick the
+              unzipped folder.
+            </li>
+            <li>
+              <Link href="/login" className={`${FOCUS} text-[#73dbff] underline-offset-4 hover:underline`}>
+                Sign in
+              </Link>{" "}
+              and create a token on{" "}
+              <Link href="/agents" className={`${FOCUS} text-[#73dbff] underline-offset-4 hover:underline`}>
+                your agents&apos; page
+              </Link>
+              , then paste it in the Commander panel on armata.game.
+            </li>
+            <li>The extension&apos;s toolbar icon shows or hides the panel.</li>
+          </ol>
+        </Bracketed>
       </section>
 
       {/* scoring, and the board */}

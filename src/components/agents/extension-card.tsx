@@ -7,6 +7,7 @@ import { useDeepSubject } from "subjecto/react";
 import { formatDistanceToNow, parseISO } from "date-fns";
 import { Check, Copy, Download } from "lucide-react";
 import { withBasePath } from "@/lib/base-path";
+import { EXTENSION_ZIP_PATH } from "@/lib/extension";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -14,9 +15,6 @@ import { Label } from "@/components/ui/label";
 import { CreateApiTokenRequestSchema } from "@/schemas/api/tokens";
 import { $tokens } from "@/store/subjects";
 import { createToken, dismissTokenSecret, loadTokens, revokeToken } from "@/store/actions/tokens";
-
-/** Where `npm run extension:build` puts the packed extension (public/, served to signed-in users). */
-export const EXTENSION_ZIP_PATH = "/extension/armata-commander.zip";
 
 /**
  * The browser extension: the chat over the game (instructions to your AI, its answers) on armata.game.

@@ -103,8 +103,9 @@ export const routesTable: readonly RouteRule[] = [
   {
     route: "/extension/armata-commander.zip",
     methods: ["GET"],
-    roles: SIGNED_IN,
-    description: "The packed browser extension (public/, built by npm run extension:build)",
+    public: true,
+    rateLimit: { limit: 30, windowMs: 60 * 1000 },
+    description: "The packed browser extension, linked from the home page (#447; public/, built by npm run extension:build); useless without a token",
   },
   {
     route: "/lab/sim-worker.js",
