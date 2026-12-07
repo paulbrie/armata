@@ -158,6 +158,13 @@ export const routesTable: readonly RouteRule[] = [
     description: "Change or disconnect an AI (owner or admin: agentsService checks)",
   },
   {
+    route: "/api/agents/:id/doctrine",
+    methods: ["GET", "PUT"],
+    roles: SIGNED_IN,
+    resourceValidator: agentIdShape,
+    description: "A Claude AI's own doctrine (how it fights, #442); save it, or go back to the built-in one (owner or admin: agentsService checks)",
+  },
+  {
     route: "/api/agents/:id/feed",
     methods: ["GET"],
     roles: SIGNED_IN,

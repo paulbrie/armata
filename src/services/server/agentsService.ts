@@ -6,6 +6,7 @@ import { isUniqueViolation } from "@/lib/db/errors";
 import { withAuditLog } from "@/lib/audit";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import type { SessionClaims } from "@/schemas/common/auth";
+import { savedDoctrine } from "@/lib/armata/commanders/doctrine";
 import {
   CreateAgentInputSchema,
   PublicAgentSchema,
@@ -32,6 +33,7 @@ export function toPublicAgent(row: AgentRow): PublicAgent {
     decisionIntervalS: row.decisionIntervalS,
     networkId: row.networkId,
     generalInstructions: row.generalInstructions,
+    customDoctrine: row.doctrine !== null,
     enabled: row.enabled,
     status: row.status,
     statusDetail: row.statusDetail,
@@ -129,7 +131,37 @@ export const deleteAgent = withAuditLog(
   { describe: ([viewer, id]) => ({ userId: viewer.sub, agentId: id }) },
 );
 
+/** #442: the agent's own doctrine (null: it fights by the built-in one), if the viewer may see the agent. */
+export async function getAgentDoctrine(viewer: Viewer, id: string): Promise<string | null> {
+  return (await getAgentRow(viewer, id)).doctrine;
+}
+
+/**
+ * #442: saves the agent's own doctrine; null, "" or the built-in text itself go back to the built-in one. Like the
+ * general instructions it doesn't restart a battle under way: the commander reads it before each decision.
+ */
+export const setAgentDoctrine = withAuditLog(
+  "agent.doctrine",
+  async (viewer: Viewer, id: string, text: string | null): Promise<{ agent: PublicAgent; doctrine: string | null }> => {
+    await getAgentRow(viewer, id);
+    const doctrine = savedDoctrine(text);
+    const [row] = await db
+      .update(agents)
+      .set({ doctrine, updatedAt: sql`${agents.updatedAt}` })
+      .where(eq(agents.id, id))
+      .returning();
+    return { agent: toPublicAgent(row), doctrine };
+  },
+  { describe: ([viewer, id], result) => ({ userId: viewer.sub, agentId: id, custom: result ? result.doctrine !== null : undefined, chars: result?.doctrine?.length }) },
+);
+
 // --- for the agent worker (scripts/agent-worker.ts) ------------------------------------------------
+
+/** #442: the agent's own doctrine as it is now (null: the built-in one, or the agent is gone). */
+export async function agentDoctrine(agentId: string): Promise<string | null> {
+  const [row] = await db.select({ doctrine: agents.doctrine }).from(agents).where(eq(agents.id, agentId)).limit(1);
+  return row?.doctrine ?? null;
+}
 
 /** The agent's general instructions as they are now ("" when it has none, or is gone). */
 export async function agentGeneralInstructions(agentId: string): Promise<string> {

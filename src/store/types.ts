@@ -37,6 +37,18 @@ export interface AgentsState {
   formError: string | null;
   /** agents with a change in flight (enable, disable, remove) */
   busyIds: string[];
+  /** #442: the doctrine editor, open on one agent at a time (null: closed) */
+  doctrine: DoctrineEditorState | null;
+}
+
+/** #442: a Claude agent's doctrine being read or edited. */
+export interface DoctrineEditorState {
+  agentId: string;
+  status: LoadStatus;
+  /** the agent's own doctrine as saved (null: the built-in one) */
+  saved: string | null;
+  saving: boolean;
+  error: string | null;
 }
 
 /** The user's browser-extension tokens (the Agents page). */

@@ -85,6 +85,13 @@
       "when": 1796664526744,
       "tag": "0011_impersonation",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796667671125,
+      "tag": "0012_agent_doctrine",
+      "breakpoints": true
     }
   ]
 }

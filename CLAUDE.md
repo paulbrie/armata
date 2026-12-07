@@ -116,7 +116,9 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
 - A person's instructions (the chat, `agent_messages`) reach the commander as `DecisionInput.instructions` and
   are recorded on the decision; the commander answers in `reply`. An agent's general instructions (standing orders,
   `agents.general_instructions`) reach it as `DecisionInput.general`; saving only them must not bump
-  `updatedAt` (that restarts the agent mid-battle): the runner polls them. They come from the browser extension
+  `updatedAt` (that restarts the agent mid-battle): the runner polls them. An agent's own doctrine (#442,
+  `agents.doctrine`, the DOCTRINE section of a Claude commander's prompt; null = the built-in one) is saved the same
+  way and read before each decision. General instructions come from the browser extension
   (`extension/`), which calls only `/api/ext/*` with a bearer extension token (`api_tokens`): public +
   csrfExempt rows, `requireApiToken()` first thing in every handler.
 

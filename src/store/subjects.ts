@@ -35,6 +35,7 @@ export const initialAgentsState = (): AgentsState => ({
   saving: false,
   formError: null,
   busyIds: [],
+  doctrine: null,
 });
 
 export const $agents = new DeepSubject<AgentsState>(initialAgentsState(), { name: "agents" });

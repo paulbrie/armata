@@ -20,7 +20,8 @@ const CATEGORY_NAMES: Record<string, string> = {
 
 const point = (p: readonly number[]) => `[${p.map((value) => Math.round(value)).join(", ")}]`;
 
-export function systemPrompt(context: BattleContext, options: { decisionIntervalS: number }): string {
+/** `doctrine`: the agent's own (#442), else the built-in DOCTRINE. */
+export function systemPrompt(context: BattleContext, options: { decisionIntervalS: number; doctrine?: string | null }): string {
   const { me, rules } = context;
   const objectives = context.objectives
     .map(
@@ -87,7 +88,7 @@ ANSWER with:
 - reply: only when an instruction is new: a sentence or two back to your human commander. Empty otherwise.
 
 DOCTRINE (how to fight unless your human commander says otherwise):
-${DOCTRINE}`;
+${options.doctrine?.trim() || DOCTRINE}`;
 }
 
 export function decisionMessage(

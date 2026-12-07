@@ -49,6 +49,14 @@ export const GeneralInstructionsSchema = z
   .trim()
   .max(GENERAL_INSTRUCTIONS_MAX_CHARS, { error: `Keep them under ${GENERAL_INSTRUCTIONS_MAX_CHARS} characters` });
 
+/** #442: a Claude commander's doctrine (how it fights: the editable part of its prompt), when its owner writes their own. */
+export const DOCTRINE_MAX_CHARS = 20_000;
+
+export const DoctrineSchema = z
+  .string()
+  .trim()
+  .max(DOCTRINE_MAX_CHARS, { error: `Keep it under ${DOCTRINE_MAX_CHARS.toLocaleString("en")} characters` });
+
 export const PublicAgentSchema = z.object({
   id: UuidSchema,
   name: z.string(),
@@ -59,6 +67,8 @@ export const PublicAgentSchema = z.object({
   networkId: UuidSchema.nullable(),
   /** standing orders for every battle ("" = none) */
   generalInstructions: z.string(),
+  /** #442: its own doctrine (GET /api/agents/:id/doctrine has the text), not the built-in one */
+  customDoctrine: z.boolean().default(false),
   enabled: z.boolean(),
   status: AgentStatusSchema,
   statusDetail: z.string().nullable(),

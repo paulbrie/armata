@@ -9,8 +9,14 @@ import {
   handleAgentsFailed,
   handleAgentsLoaded,
   handleAgentsLoading,
+  handleDoctrineClosed,
+  handleDoctrineFailed,
+  handleDoctrineLoaded,
+  handleDoctrineOpening,
+  handleDoctrineSaving,
 } from "@/store/handlers/agents";
 import { agentsApiClient } from "@/services/client/agents-api-client";
+import { savedDoctrine } from "@/lib/armata/commanders/doctrine";
 import type { CreateAgentRequest, UpdateAgentRequest } from "@/schemas/api/agents";
 
 /** Loads the user's agents into $agents (once at a time). */
@@ -71,4 +77,38 @@ export function removeAgent(id: string): Promise<boolean> {
     await agentsApiClient.remove(id);
     handleAgentRemoved(id);
   });
+}
+
+/** #442: opens the doctrine editor on a Claude agent (one at a time), with its doctrine as saved. */
+export async function openDoctrine(agentId: string): Promise<void> {
+  handleDoctrineOpening(agentId);
+  try {
+    const { doctrine } = await agentsApiClient.doctrine(agentId);
+    handleDoctrineLoaded(agentId, doctrine);
+  } catch (error) {
+    handleDoctrineFailed(agentId, error);
+  }
+}
+
+/**
+ * #442: saves the agent's own doctrine (null: back to the built-in one). It applies from the agent's next decision,
+ * without a restart. Resolves to whether it was saved.
+ */
+export async function saveDoctrine(agentId: string, doctrine: string | null): Promise<boolean> {
+  const editor = $agents.getValue().doctrine;
+  if (editor?.agentId !== agentId || editor.saving) return false;
+  handleDoctrineSaving(agentId);
+  try {
+    const { agent } = await agentsApiClient.setDoctrine(agentId, doctrine);
+    handleAgentSaved(agent);
+    handleDoctrineLoaded(agentId, savedDoctrine(doctrine));
+    return true;
+  } catch (error) {
+    handleDoctrineFailed(agentId, error);
+    return false;
+  }
+}
+
+export function closeDoctrine(): void {
+  handleDoctrineClosed();
 }

@@ -83,6 +83,15 @@ exchange (`move` with `direction: "reverse"`). Its turn and output format are le
 and its lines about what our situation doesn't report yet (ammunition, shotAt, missileInbound, sound cues) are
 reworded. An agent's general instructions and a person's chat override it where they conflict.
 
+Each Claude agent can keep its own doctrine instead (#442, `agents.doctrine`, ≤ 20,000 chars, null = the built-in
+one): /agents → the agent's card → Edit doctrine, prefilled with the built-in text (`GET`/`PUT
+/api/agents/:id/doctrine`). Saving the built-in text unchanged, or nothing, stores null, so that agent follows later
+changes to the built-in one (`savedDoctrine`). Only the DOCTRINE section is theirs: the battle's facts, the orders'
+syntax and the answer's format stay the app's (they must match the game and `CommanderDecisionSchema`). Saving it
+keeps `updatedAt` (no restart): `ClaudeCliCommander` reads it (`options.doctrine`, the worker's `agentDoctrine`)
+before each decision and rebuilds the system prompt when it changed. The decision rows don't record which doctrine
+was in use. `npm run agent:try -- --prompt --doctrine file.txt` shows the prompt with one.
+
 Gotchas: the CLI's JSON Schema has no `prefixItems`, so points are fixed-length arrays, not `z.tuple`. The
 worker inherits the shell's Claude login (`CLAUDE_BIN`, default `claude`).
 

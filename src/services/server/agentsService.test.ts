@@ -83,6 +83,29 @@ describe("agentsService and battlesService", () => {
     expect(await agentsService.agentGeneralInstructions("00000000-0000-4000-8000-000000000000")).toBe("");
   });
 
+  it("keeps an agent's own doctrine without restarting it, and gives it to the worker; the built-in text is no doctrine (#442)", async () => {
+    const { DOCTRINE } = await import("@/lib/armata/commanders/doctrine");
+    const [before] = await agentsService.listRunnableAgents();
+    expect(await agentsService.getAgentDoctrine(ana, agentId)).toBeNull();
+
+    const { agent, doctrine } = await agentsService.setAgentDoctrine(ana, agentId, "Rush the nearest flag.\r\nNever retreat.");
+    expect(doctrine).toBe("Rush the nearest flag.\nNever retreat.");
+    expect(agent).toMatchObject({ customDoctrine: true, updatedAt: before!.updatedAt.toISOString() });
+    expect(await agentsService.getAgentDoctrine(ana, agentId)).toBe("Rush the nearest flag.\nNever retreat.");
+    expect(await agentsService.agentDoctrine(agentId)).toBe("Rush the nearest flag.\nNever retreat.");
+
+    // someone else's agent: not found, either way
+    await expect(agentsService.getAgentDoctrine(bob, agentId)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(agentsService.setAgentDoctrine(bob, agentId, "mine now")).rejects.toBeInstanceOf(NotFoundError);
+
+    // a copy of the built-in one, or nothing: back to the built-in one
+    expect((await agentsService.setAgentDoctrine(ana, agentId, DOCTRINE)).agent.customDoctrine).toBe(false);
+    await agentsService.setAgentDoctrine(ana, agentId, "Hold.");
+    expect((await agentsService.setAgentDoctrine(ana, agentId, null)).doctrine).toBeNull();
+    expect(await agentsService.agentDoctrine(agentId)).toBeNull();
+    expect(await agentsService.agentDoctrine("00000000-0000-4000-8000-000000000000")).toBeNull();
+  });
+
   it("lets the worker report status without looking like a settings change", async () => {
     const [before] = await agentsService.listRunnableAgents();
     await agentsService.setAgentStatus(agentId, { status: "playing", detail: "Playing blue", room: "ABC123" });

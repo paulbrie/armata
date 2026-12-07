@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { $agents, $play, initialAgentsState, initialPlayState } from "@/store/subjects";
-import { changeAgent, connectAgent, loadAgents, removeAgent } from "@/store/actions/agents";
+import { changeAgent, closeDoctrine, connectAgent, loadAgents, openDoctrine, removeAgent, saveDoctrine } from "@/store/actions/agents";
 import { refreshFeed, selectAgent, showDrawerView, startPlay, stopFeed } from "@/store/actions/play";
 import { agentsApiClient } from "@/services/client/agents-api-client";
 import { ApiError } from "@/services/client/base-api-client";
@@ -29,6 +29,39 @@ describe("agents actions", () => {
     vi.spyOn(agentsApiClient, "create").mockRejectedValueOnce(new ApiError("This AI is already connected", 409, "conflict"));
     await expect(connectAgent({ name: "Claude", credential: "0123456789abcdef0123456789abcdef" })).resolves.toBe(false);
     expect($agents.getValue().formError).toBe("This AI is already connected");
+  });
+
+  it("opens an agent's doctrine, saves its own, and goes back to the built-in one (#442)", async () => {
+    $agents.getValue().list = [agent()];
+    vi.spyOn(agentsApiClient, "doctrine").mockResolvedValueOnce({ doctrine: null });
+    await openDoctrine(agent().id);
+    expect($agents.getValue().doctrine).toEqual({ agentId: agent().id, status: "ready", saved: null, saving: false, error: null });
+
+    const set = vi
+      .spyOn(agentsApiClient, "setDoctrine")
+      .mockResolvedValueOnce({ agent: agent({ customDoctrine: true }) })
+      .mockRejectedValueOnce(new ApiError("Keep it under 20,000 characters", 400, "validation_error"))
+      .mockResolvedValueOnce({ agent: agent({ customDoctrine: false }) });
+    await expect(saveDoctrine(agent().id, "Hold the bridge.\r\n")).resolves.toBe(true);
+    expect(set).toHaveBeenLastCalledWith(agent().id, "Hold the bridge.\r\n");
+    expect($agents.getValue()).toMatchObject({ list: [{ customDoctrine: true }], doctrine: { saved: "Hold the bridge.", saving: false } });
+
+    await expect(saveDoctrine(agent().id, "x")).resolves.toBe(false);
+    expect($agents.getValue().doctrine).toMatchObject({ saved: "Hold the bridge.", error: "Keep it under 20,000 characters" });
+
+    await expect(saveDoctrine(agent().id, null)).resolves.toBe(true);
+    expect($agents.getValue()).toMatchObject({ list: [{ customDoctrine: false }], doctrine: { saved: null, error: null } });
+
+    // another agent's editor: nothing to save here
+    await expect(saveDoctrine(OTHER, "x")).resolves.toBe(false);
+    closeDoctrine();
+    expect($agents.getValue().doctrine).toBeNull();
+  });
+
+  it("says when an agent's doctrine can't be read", async () => {
+    vi.spyOn(agentsApiClient, "doctrine").mockRejectedValueOnce(new ApiError("Agent not found", 404, "not_found"));
+    await openDoctrine(OTHER);
+    expect($agents.getValue().doctrine).toMatchObject({ agentId: OTHER, status: "error", error: "Agent not found" });
   });
 
   it("changes and removes agents, one change at a time per agent", async () => {

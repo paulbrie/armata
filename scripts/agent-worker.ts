@@ -17,7 +17,7 @@ import { ScriptedCommander } from "@/lib/armata/commanders/scripted";
 import type { Commander } from "@/lib/armata/commanders/types";
 import { TnnCommander } from "@/lib/armata/tnn/commander";
 import type { AgentRow } from "@/lib/db/schema";
-import { agentGeneralInstructions, listRunnableAgents, markAgentsOffline, setAgentStatus, touchAgents } from "@/services/server/agentsService";
+import { agentDoctrine, agentGeneralInstructions, listRunnableAgents, markAgentsOffline, setAgentStatus, touchAgents } from "@/services/server/agentsService";
 import { finishBattle, recordDecision, startBattle } from "@/services/server/battlesService";
 import { battleInstructions } from "@/services/server/agentMessagesService";
 import { getNetworkRow } from "@/services/server/tnnService";
@@ -39,7 +39,8 @@ async function commanderFor(row: AgentRow): Promise<Commander> {
     // throws for a network trained on other inputs than this code's
     return new TnnCommander({ name: network.name, hidden: network.hidden, weights: network.weights, inputVersion: network.inputVersion });
   }
-  return new ClaudeCliCommander({ bin: env.CLAUDE_BIN, model: row.model, decisionIntervalS: row.decisionIntervalS });
+  // the agent's own doctrine (#442), read before each decision: saving it doesn't restart the agent
+  return new ClaudeCliCommander({ bin: env.CLAUDE_BIN, model: row.model, decisionIntervalS: row.decisionIntervalS, doctrine: () => agentDoctrine(row.id) });
 }
 
 function recorderFor(row: AgentRow): AgentRecorder {

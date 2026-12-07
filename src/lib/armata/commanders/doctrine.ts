@@ -79,3 +79,13 @@ Defend what you hold with garrisons, and push where your side's strength exceeds
 
 Priorities when in doubt
 Hold a majority of objectives → don't lose units cheaply → spend credits → kill high-value targets. Be decisive, keep orders few and meaningful, and always update your plan: record which units carry which plan, so you don't re-issue them. Never surrender.`;
+
+
+/**
+ * #442: an agent's own doctrine as it is saved: line endings made plain, trimmed; null (the built-in one above) when
+ * empty or the same as the built-in one, so a saved copy of it follows its later changes.
+ */
+export function savedDoctrine(text: string | null | undefined): string | null {
+  const plain = (text ?? "").replace(/\r\n?/g, "\n").trim();
+  return plain === "" || plain === DOCTRINE.trim() ? null : plain;
+}

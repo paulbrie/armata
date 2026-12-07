@@ -17,6 +17,11 @@ export interface ClaudeCliOptions {
   /** an alias (sonnet, haiku, opus) or a model id; null for the CLI's default */
   model: string | null;
   decisionIntervalS: number;
+  /**
+   * #442: the agent's own doctrine as it is now (null: the built-in one), read before each decision so a saved
+   * change applies from the next one, battle under way or not. Absent: always the built-in one.
+   */
+  doctrine?: () => Promise<string | null>;
   timeoutMs?: number;
   spawn?: typeof nodeSpawn;
 }
@@ -91,7 +96,7 @@ export function parseClaudeOutput(stdout: string): { decision: CommanderDecision
 export class ClaudeCliCommander implements Commander {
   readonly kind = "claude" as const;
   private readonly schema = decisionJsonSchema();
-  private system: { context: DecisionInput["context"]; text: string } | null = null;
+  private system: { context: DecisionInput["context"]; doctrine: string | null; text: string } | null = null;
   /** the model the CLI reported for the last decision (resolves aliases) */
   lastModel: string | null = null;
   lastCostUsd: number | null = null;
@@ -103,8 +108,11 @@ export class ClaudeCliCommander implements Commander {
   }
 
   async decide(input: DecisionInput, signal?: AbortSignal): Promise<CommanderDecision> {
-    if (this.system?.context !== input.context) {
-      this.system = { context: input.context, text: systemPrompt(input.context, { decisionIntervalS: this.options.decisionIntervalS }) };
+    // a doctrine that can't be read keeps the one in use (the built-in one at first)
+    const doctrine = this.options.doctrine ? await this.options.doctrine().catch(() => this.system?.doctrine ?? null) : null;
+    if (this.system?.context !== input.context || this.system.doctrine !== doctrine) {
+      const text = systemPrompt(input.context, { decisionIntervalS: this.options.decisionIntervalS, doctrine });
+      this.system = { context: input.context, doctrine, text };
     }
     const args = claudeArgs({ model: this.options.model, system: this.system.text, schema: this.schema });
     const stdout = await this.run(args, decisionMessage(input.situation, input.memory, input.instructions, input.general), signal);

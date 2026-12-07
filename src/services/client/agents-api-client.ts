@@ -1,10 +1,13 @@
 import { BaseApiClient, type Fetcher } from "@/services/client/base-api-client";
 import {
+  AgentDoctrineResponseSchema,
   AgentFeedResponseSchema,
   AgentResponseSchema,
   AgentsResponseSchema,
   CreateAgentRequestSchema,
+  SetAgentDoctrineRequestSchema,
   UpdateAgentRequestSchema,
+  type AgentDoctrineResponse,
   type AgentFeedResponse,
   type AgentResponse,
   type AgentsResponse,
@@ -28,6 +31,16 @@ export class AgentsApiClient extends BaseApiClient {
 
   update(id: string, patch: UpdateAgentRequest): Promise<AgentResponse> {
     return this.patch(`/${encodeURIComponent(id)}`, AgentResponseSchema, UpdateAgentRequestSchema.parse(patch));
+  }
+
+  /** #442: the agent's own doctrine (null: the built-in one) */
+  doctrine(id: string): Promise<AgentDoctrineResponse> {
+    return this.get(`/${encodeURIComponent(id)}/doctrine`, AgentDoctrineResponseSchema);
+  }
+
+  /** #442: save it; null goes back to the built-in one */
+  setDoctrine(id: string, doctrine: string | null): Promise<AgentResponse> {
+    return this.put(`/${encodeURIComponent(id)}/doctrine`, AgentResponseSchema, SetAgentDoctrineRequestSchema.parse({ doctrine }));
   }
 
   remove(id: string): Promise<OkResponse> {

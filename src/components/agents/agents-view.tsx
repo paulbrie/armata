@@ -14,10 +14,17 @@ import { Label } from "@/components/ui/label";
 import { StatusBadge } from "@/components/play/decision-feed";
 import { z } from "zod";
 import { CreateAgentRequestSchema } from "@/schemas/api/agents";
-import { GENERAL_INSTRUCTIONS_MAX_CHARS, GeneralInstructionsSchema, type PublicAgent } from "@/schemas/entities/agent";
+import {
+  DOCTRINE_MAX_CHARS,
+  DoctrineSchema,
+  GENERAL_INSTRUCTIONS_MAX_CHARS,
+  GeneralInstructionsSchema,
+  type PublicAgent,
+} from "@/schemas/entities/agent";
+import { DOCTRINE } from "@/lib/armata/commanders/doctrine";
 import type { PublicNetwork } from "@/schemas/entities/tnn";
 import { $agents, $lab } from "@/store/subjects";
-import { changeAgent, connectAgent, loadAgents, removeAgent } from "@/store/actions/agents";
+import { changeAgent, closeDoctrine, connectAgent, loadAgents, openDoctrine, removeAgent, saveDoctrine } from "@/store/actions/agents";
 import { loadNetworks } from "@/store/actions/lab";
 import { ExtensionCard } from "@/components/agents/extension-card";
 
@@ -310,6 +317,7 @@ function AgentCard({ agent }: { agent: PublicAgent }) {
             </div>
           </div>
           <GeneralInstructions key={`${agent.id}:${agent.generalInstructions}`} agent={agent} busy={busy} />
+          {agent.commander === "claude" && <Doctrine agent={agent} />}
         </CardContent>
       </Card>
     </li>
@@ -365,6 +373,104 @@ function GeneralInstructions({ agent, busy }: { agent: PublicAgent; busy: boolea
         </Button>
         <span className="ml-auto text-xs text-muted-foreground tabular-nums">
           {draft.length}/{GENERAL_INSTRUCTIONS_MAX_CHARS}
+        </span>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * #442: a Claude agent's doctrine, the part of its prompt that says how to fight (the battle's facts, the orders and the
+ * answer's format are the app's). Each agent can keep its own, starting from the built-in one; it applies from the
+ * agent's next decision, without a restart. One editor open at a time; its text loads when it opens.
+ */
+function Doctrine({ agent }: { agent: PublicAgent }) {
+  const [editor] = useDeepSubject($agents, "doctrine");
+  const open = editor?.agentId === agent.id;
+  return (
+    <div className="flex flex-col gap-1.5 border-t pt-3" data-testid="agent-doctrine">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="text-sm font-medium">Doctrine</span>
+        <span className="text-xs text-muted-foreground">{agent.customDoctrine ? "its own" : "the built-in one"}</span>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="ml-auto"
+          aria-expanded={open}
+          onClick={() => (open ? closeDoctrine() : void openDoctrine(agent.id))}
+        >
+          {open ? "Close" : "Edit doctrine"}
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        How it fights: the main part of its prompt (when to scout, what to buy, how to advance). The battle&apos;s facts, the
+        orders it can give and its answer&apos;s format are added by the app. Instructions override it.
+      </p>
+      {open && editor.status === "loading" && <div className="h-40 animate-pulse rounded-lg bg-muted" aria-label="Loading" />}
+      {open && editor.status === "error" && (
+        <p className="text-sm text-destructive" role="alert">
+          {editor.error}
+        </p>
+      )}
+      {open && editor.status === "ready" && (
+        <DoctrineForm key={`${agent.id}:${editor.saved ?? ""}`} agentId={agent.id} saved={editor.saved} saving={editor.saving} error={editor.error} />
+      )}
+    </div>
+  );
+}
+
+const DoctrineFormSchema = z.object({ doctrine: DoctrineSchema });
+
+/** Remounted (`key`) when the saved text changes, so the form starts from it. */
+function DoctrineForm({ agentId, saved, saving, error }: { agentId: string; saved: string | null; saving: boolean; error: string | null }) {
+  const {
+    register,
+    handleSubmit,
+    control,
+    formState: { errors, isDirty },
+  } = useForm({ resolver: zodResolver(DoctrineFormSchema), defaultValues: { doctrine: saved ?? DOCTRINE } });
+  const draft = useWatch({ control, name: "doctrine" }) ?? "";
+  const id = `doctrine-${agentId}`;
+  const onSubmit = handleSubmit(async (values) => {
+    await saveDoctrine(agentId, values.doctrine);
+  });
+  return (
+    <form onSubmit={onSubmit} noValidate className="flex flex-col gap-1.5">
+      <Label htmlFor={id} className="sr-only">
+        Doctrine
+      </Label>
+      <textarea
+        id={id}
+        rows={16}
+        maxLength={DOCTRINE_MAX_CHARS}
+        aria-describedby={errors.doctrine || error ? `${id}-error` : undefined}
+        aria-invalid={errors.doctrine ? true : undefined}
+        className="max-h-[70vh] min-h-48 w-full resize-y rounded-lg border border-input bg-transparent px-2.5 py-1.5 font-mono text-xs leading-relaxed outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive dark:bg-input/30"
+        data-testid="agent-doctrine-text"
+        {...register("doctrine")}
+      />
+      {(errors.doctrine || error) && (
+        <p id={`${id}-error`} className="text-sm text-destructive" role="alert">
+          {errors.doctrine?.message ?? error}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" size="sm" variant="outline" disabled={saving || !isDirty}>
+          {saving ? "Saving…" : "Save doctrine"}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={saving || saved === null}
+          title="Forget its own doctrine: it fights by the built-in one, and follows the app's changes to it"
+          onClick={() => void saveDoctrine(agentId, null)}
+        >
+          Back to the built-in one
+        </Button>
+        <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+          {draft.length.toLocaleString("en")}/{DOCTRINE_MAX_CHARS.toLocaleString("en")}
         </span>
       </div>
     </form>

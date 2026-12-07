@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   CreateAgentInputSchema,
   DecisionEntrySchema,
+  DoctrineSchema,
   PublicAgentSchema,
   PublicBattleSchema,
   UpdateAgentInputSchema,
@@ -33,3 +34,11 @@ export const AgentFeedResponseSchema = z.object({
   decisions: z.array(DecisionEntrySchema),
 });
 export type AgentFeedResponse = z.output<typeof AgentFeedResponseSchema>;
+
+/** #442, GET /api/agents/:id/doctrine: the agent's own doctrine, null when it fights by the built-in one */
+export const AgentDoctrineResponseSchema = z.object({ doctrine: z.string().nullable() });
+export type AgentDoctrineResponse = z.output<typeof AgentDoctrineResponseSchema>;
+
+/** PUT /api/agents/:id/doctrine: its own doctrine; null, "" or the built-in text itself: back to the built-in one */
+export const SetAgentDoctrineRequestSchema = z.object({ doctrine: DoctrineSchema.nullable() });
+export type SetAgentDoctrineRequest = z.input<typeof SetAgentDoctrineRequestSchema>;

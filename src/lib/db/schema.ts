@@ -131,6 +131,9 @@ export const agents = pgTable(
     networkId: uuid("network_id").references((): AnyPgColumn => tnnNetworks.id, { onDelete: "set null" }),
     // standing orders the commander reads with every decision; written without bumping updatedAt (no restart)
     generalInstructions: text("general_instructions").notNull().default(""),
+    // #442: how a Claude commander fights (the doctrine part of its prompt), when its owner saved their own; null:
+    // the built-in one (src/lib/armata/commanders/doctrine.ts). Also written without bumping updatedAt
+    doctrine: text("doctrine"),
     enabled: boolean("enabled").notNull().default(true),
     // written by the worker
     status: agentStatus("status").notNull().default("offline"),
@@ -149,6 +152,7 @@ export const agents = pgTable(
     check("agents_credential_hex", sql`${table.credential} ~ '^[0-9a-f]{32}$'`),
     check("agents_decision_interval", sql`${table.decisionIntervalS} between 5 and 300`),
     check("agents_general_instructions_length", sql`char_length(${table.generalInstructions}) <= 1000`),
+    check("agents_doctrine_length", sql`char_length(${table.doctrine}) between 1 and 20000`),
   ],
 );
 

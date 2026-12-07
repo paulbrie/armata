@@ -94,6 +94,46 @@ export function handleAgentActionFailed(error: unknown): void {
   $agents.getValue().error = agentsErrorMessage(error);
 }
 
+/** #442: the doctrine editor opens on an agent, its text on the way. */
+export function handleDoctrineOpening(agentId: string): void {
+  $agents.getValue().doctrine = { agentId, status: "loading", saved: null, saving: false, error: null };
+}
+
+/** The agent's doctrine as saved (null: the built-in one); ignored when the editor moved on meanwhile. */
+export function handleDoctrineLoaded(agentId: string, saved: string | null): void {
+  batch(() => {
+    const editor = $agents.getValue().doctrine;
+    if (editor?.agentId !== agentId) return;
+    editor.status = "ready";
+    editor.saved = saved;
+    editor.saving = false;
+    editor.error = null;
+  });
+}
+
+export function handleDoctrineSaving(agentId: string): void {
+  batch(() => {
+    const editor = $agents.getValue().doctrine;
+    if (editor?.agentId !== agentId) return;
+    editor.saving = true;
+    editor.error = null;
+  });
+}
+
+export function handleDoctrineFailed(agentId: string, error: unknown): void {
+  batch(() => {
+    const editor = $agents.getValue().doctrine;
+    if (editor?.agentId !== agentId) return;
+    if (editor.status === "loading") editor.status = "error";
+    editor.saving = false;
+    editor.error = agentsErrorMessage(error);
+  });
+}
+
+export function handleDoctrineClosed(): void {
+  $agents.getValue().doctrine = null;
+}
+
 // --- $play -------------------------------------------------------------------------------------
 
 /** The most decisions the drawer keeps (the oldest go first). */

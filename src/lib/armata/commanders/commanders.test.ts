@@ -4,6 +4,7 @@ import type { spawn } from "node:child_process";
 import { describe, expect, it, vi } from "vitest";
 import { buildSituation } from "@/lib/armata/situation";
 import { decisionJsonSchema, decisionMessage, systemPrompt } from "@/lib/armata/commanders/prompt";
+import { DOCTRINE, savedDoctrine } from "@/lib/armata/commanders/doctrine";
 import { ClaudeCliCommander, ClaudeCliError, claudeArgs, parseClaudeOutput } from "@/lib/armata/commanders/claude-cli";
 import { SCRIPTED_REPLY, scriptedDecision, ScriptedCommander, targetObjective } from "@/lib/armata/commanders/scripted";
 import { emptyMemory } from "@/lib/armata/commanders/types";
@@ -70,6 +71,21 @@ describe("prompt", () => {
     expect(text).toContain('"direction":"reverse"');
     // our answer's format, not the doctrine's source's
     expect(text).not.toContain("memo");
+  });
+
+  it("fights by the agent's own doctrine when it has one (#442), the rest of the prompt unchanged", () => {
+    const text = systemPrompt(context, { decisionIntervalS: 20, doctrine: "Rush the nearest flag with everything." });
+    expect(text).toContain("DOCTRINE (how to fight unless your human commander says otherwise):\nRush the nearest flag with everything.");
+    expect(text).not.toContain("Opening: buy eyes");
+    expect(text).toContain('{"kind":"confirm_purchase"');
+    expect(systemPrompt(context, { decisionIntervalS: 20, doctrine: "  " })).toContain("Opening: buy eyes");
+  });
+
+  it("saves a doctrine as plain text, and the built-in one (or nothing) as null (#442)", () => {
+    expect(savedDoctrine("  Hold the bridge.\r\nNever retreat.\r\n")).toBe("Hold the bridge.\nNever retreat.");
+    expect(savedDoctrine("")).toBeNull();
+    expect(savedDoctrine(null)).toBeNull();
+    expect(savedDoctrine(`\n${DOCTRINE.replace(/\n/g, "\r\n")}\n`)).toBeNull();
   });
 
   it("gives the CLI a JSON Schema it accepts (no tuples' prefixItems)", () => {
@@ -155,6 +171,25 @@ describe("ClaudeCliCommander", () => {
     expect(calls[0]!.bin).toBe("claude");
     expect(calls[0]!.stdin).toContain("SITUATION (JSON)");
     expect(commander.model).toBe("claude-haiku-5-5");
+  });
+
+  it("reads the agent's doctrine before each decision: a saved change applies from the next one (#442)", async () => {
+    const { spawn, calls } = fakeSpawn(JSON.stringify({ type: "result", structured_output: decision }));
+    const saved: (string | null)[] = [null, "Hold the bridge.", "Hold the bridge."];
+    const doctrine = vi.fn(async () => {
+      const next = saved.shift();
+      if (next === undefined) throw new Error("database down");
+      return next;
+    });
+    const commander = new ClaudeCliCommander({ bin: "claude", model: null, decisionIntervalS: 15, spawn, doctrine });
+    const system = (index: number) => calls[index]!.args[calls[index]!.args.indexOf("--system-prompt") + 1]!;
+    for (let i = 0; i < 4; i++) await commander.decide({ context, situation, memory: emptyMemory(), instructions: [] });
+    expect(system(0)).toContain("Opening: buy eyes");
+    expect(system(1)).toContain("DOCTRINE (how to fight unless your human commander says otherwise):\nHold the bridge.");
+    expect(system(2)).toBe(system(1));
+    // unreadable: keeps the one in use
+    expect(system(3)).toBe(system(1));
+    expect(doctrine).toHaveBeenCalledTimes(4);
   });
 
   it("reports a failing CLI with its output", async () => {

@@ -8,6 +8,7 @@
  *   npm run agent:try -- --prompt                   print the prompt only
  *   npm run agent:try -- --say "focus the tanks"    with a person's instruction (repeat for several)
  *   npm run agent:try -- --general "prefer helicopters to move troops"   with the agent's general instructions
+ *   npm run agent:try -- --doctrine my-doctrine.txt   with an agent's own doctrine (#442) instead of the built-in one
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,6 +20,7 @@ import { buildBattleContext, buildSituation } from "@/lib/armata/situation";
 import { decisionMessage, systemPrompt } from "@/lib/armata/commanders/prompt";
 import { ClaudeCliCommander } from "@/lib/armata/commanders/claude-cli";
 import { ScriptedCommander } from "@/lib/armata/commanders/scripted";
+import { savedDoctrine } from "@/lib/armata/commanders/doctrine";
 import { emptyMemory, type Instruction } from "@/lib/armata/commanders/types";
 import { labelOrder, unitNamesOf } from "@/lib/armata/orders";
 import { sampleBriefing } from "@/lib/armata/fixtures/briefing";
@@ -31,6 +33,7 @@ const { values } = parseArgs({
     prompt: { type: "boolean", default: false },
     say: { type: "string", multiple: true, default: [] },
     general: { type: "string", default: "" },
+    doctrine: { type: "string" },
   },
 });
 
@@ -41,9 +44,10 @@ const context = buildBattleContext(BriefingSchema.parse(sampleBriefing));
 const situation = buildSituation(context, PlainViewSchema.parse(fixture.views[Number(values.view)]));
 const memory = emptyMemory();
 const instructions: Instruction[] = values.say.map((text, index) => ({ id: index + 1, text, fresh: true }));
+const doctrine = values.doctrine ? savedDoctrine(readFileSync(values.doctrine, "utf8")) : null;
 
 if (values.prompt) {
-  console.log(`--- system ---\n${systemPrompt(context, { decisionIntervalS: 15 })}\n\n--- message ---\n${decisionMessage(situation, memory, instructions, values.general)}`);
+  console.log(`--- system ---\n${systemPrompt(context, { decisionIntervalS: 15, doctrine })}\n\n--- message ---\n${decisionMessage(situation, memory, instructions, values.general)}`);
   process.exit(0);
 }
 
@@ -51,7 +55,7 @@ async function main(): Promise<void> {
   const commander =
     values.commander === "scripted"
       ? new ScriptedCommander()
-      : new ClaudeCliCommander({ bin: env.CLAUDE_BIN, model: values.model ?? null, decisionIntervalS: 15 });
+      : new ClaudeCliCommander({ bin: env.CLAUDE_BIN, model: values.model ?? null, decisionIntervalS: 15, doctrine: async () => doctrine });
   const started = Date.now();
   const decision = await commander.decide({ context, situation, memory, instructions, general: values.general });
   console.log(`${commander.kind}${commander.model ? ` (${commander.model})` : ""}, ${((Date.now() - started) / 1000).toFixed(1)} s`);

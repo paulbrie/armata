@@ -10,6 +10,7 @@ export const agent = (overrides: Partial<PublicAgent> = {}): PublicAgent => ({
   decisionIntervalS: 15,
   networkId: null,
   generalInstructions: "",
+  customDoctrine: false,
   enabled: true,
   status: "waiting",
   statusDetail: null,
