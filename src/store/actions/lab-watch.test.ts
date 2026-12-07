@@ -55,7 +55,7 @@ describe("lab-watch actions (the battle movie)", () => {
     const worker = fakeWorker();
     setLabRunDeps({ findEngine: async () => ({ glue: "g.js", wasm: "w.wasm" }), spawn: worker.spawn });
     await watchGame({ ...request, seed: "104", difficulty: "hard" });
-    expect(labMapsApiClient.map).toHaveBeenCalledWith("104", "hard");
+    expect(labMapsApiClient.map).toHaveBeenCalledWith("104", "hard", false);
     const sent = worker.record.received.find((message) => message.type === "watch");
     expect(sent).toMatchObject({ job: { seed: "104", difficulty: "hard" }, mapKey: "seed-104-small-mixed-hard-blue" });
   });
