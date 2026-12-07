@@ -13,7 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { BattleStatusBadge, battleLength } from "@/components/battles/battles-view";
 import type { DecisionEntry, OrderOutcome } from "@/schemas/entities/agent";
 import { $battleReview } from "@/store/subjects";
-import { loadDecisionDetail, openBattle } from "@/store/actions/battles";
+import { loadDecisionDetail, loadDecisionDetails, openBattle } from "@/store/actions/battles";
 import { loadCurrentUser } from "@/store/actions/auth";
 
 /** Battle time as m:ss. */
@@ -117,7 +117,7 @@ export function BattleReviewView() {
               variant="ghost"
               size="sm"
               onClick={() => {
-                for (const decision of shown) void loadDecisionDetail(decision.id);
+                void loadDecisionDetails(shown.map((decision) => decision.id));
                 setOpen(new Set(shown.map((decision) => decision.id)));
               }}
             >

@@ -117,5 +117,7 @@ describe("battleReviewService (#457: the battles, and each one's decisions)", ()
     // a decision of another battle, through this one
     await expect(review.getDecisionDetail(ana, second, decisions[0]!.id)).rejects.toBeInstanceOf(NotFoundError);
     expect((await review.getBattleReview(admin, first)).decisions).toHaveLength(2);
+    // an admin reads any decision (#458: the owner is checked in the decision's own query)
+    expect((await review.getDecisionDetail(admin, first, decisions[0]!.id)).situation).not.toBeUndefined();
   });
 });

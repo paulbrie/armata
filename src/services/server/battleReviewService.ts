@@ -93,13 +93,18 @@ export async function getBattleReview(viewer: Viewer, battleId: string): Promise
   return { battle, decisions: rows.map((row) => toDecisionEntry({ ...row, situation: null, orders: [] })) };
 }
 
-/** What one decision saw (its situation) and the orders as sent; 404 for another battle's, or one the viewer can't see. */
+/**
+ * What one decision saw (its situation) and the orders as sent; 404 for another battle's, or one the viewer can't see.
+ * One row, its owner checked in the same query: not the battle's summary, whose counts go over every decision (#458:
+ * "Open all" asks for each decision).
+ */
 export async function getDecisionDetail(viewer: Viewer, battleId: string, decisionId: number): Promise<DecisionDetailResponse> {
-  await battleSummary(viewer, battleId);
   const [row] = await db
     .select({ situation: decisions.situation, orders: decisions.orders })
     .from(decisions)
-    .where(and(eq(decisions.id, decisionId), eq(decisions.battleId, battleId)))
+    .innerJoin(battles, eq(battles.id, decisions.battleId))
+    .innerJoin(agents, eq(agents.id, battles.agentId))
+    .where(and(eq(decisions.id, decisionId), eq(decisions.battleId, battleId), visibleTo(viewer)))
     .limit(1);
   if (!row) throw new NotFoundError("Decision not found");
   return { situation: row.situation, orders: Array.isArray(row.orders) ? row.orders : [] };

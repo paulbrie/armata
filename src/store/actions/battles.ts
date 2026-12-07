@@ -73,3 +73,23 @@ export async function loadDecisionDetail(decisionId: number): Promise<void> {
     handleDecisionDetailFailed(battleId, decisionId, error);
   }
 }
+
+/** How many decisions' details "Open all" asks for at once (#458). */
+export const DETAIL_LOADS_AT_ONCE = 4;
+
+/**
+ * "Open all" (#458): the details of these decisions, a few requests at a time rather than one per decision at once
+ * (a battle has hundreds). Those still waiting show as loading; opening another battle stops the rest.
+ */
+export async function loadDecisionDetails(decisionIds: readonly number[]): Promise<void> {
+  const { battleId } = $battleReview.getValue();
+  if (!battleId) return;
+  const waiting = [...decisionIds];
+  const worker = async () => {
+    for (let id = waiting.shift(); id !== undefined; id = waiting.shift()) {
+      if ($battleReview.getValue().battleId !== battleId) return;
+      await loadDecisionDetail(id);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(DETAIL_LOADS_AT_ONCE, waiting.length) }, worker));
+}
