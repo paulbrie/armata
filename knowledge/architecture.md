@@ -55,7 +55,9 @@ and the cookie path.
 
 `npm run build` = migrate, `next build` (`output: "standalone"`), then `scripts/copy-standalone-assets.mjs`
 puts `.next/static` and `public/` into `.next/standalone`. `npm start` = migrate, then
-`node --env-file-if-exists=.env .next/standalone/server.js` (PORT defaults to 3022). `SKIP_MIGRATIONS=1`
+`scripts/railway-start.mjs`: `.next/standalone/server.js` (PORT defaults to 3022, every interface) and, on Railway or
+with `AGENT_WORKER=on`, the agent worker beside it (#443; on Railway the build first fetches the decoder, the
+simulation and the Claude Code CLI: `scripts/railway-fetch.mjs`, [railway.md](railway.md)). `SKIP_MIGRATIONS=1`
 skips the migrate step (e.g. an image build without a database).
 
 ## Tests

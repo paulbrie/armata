@@ -11,15 +11,17 @@ and new services can't use it.
   (`CLAUDE_CONFIG_DIR=/data/claude`) and the maps' cache (`TNN_DIR=/data/tnn`).
 - **web**: this repository's `main`, built by Railpack (Node from `.nvmrc` / `engines`), on `armata.paulbrie.com`
   (`APP_URL`):
-  - build `npm run build:railway`: `armata:fetch -- --sim` (Armata's decoder, bundled into the lab's game worker,
-    and its simulation, which the server makes the lab's maps with), `claude:fetch` (the Claude Code CLI, latest,
-    into `vendor/claude-code/`: the agent worker's Claude commanders), then `npm run build` with
-    `SKIP_MIGRATIONS=1`: the database isn't reachable while Railway builds.
+  - build `npm run build:railway`: `scripts/railway-fetch.mjs --force`, i.e. `armata:fetch -- --sim` (Armata's
+    decoder, which the agent worker reads battles through and the lab's game worker bundles, and its simulation,
+    which the server makes the lab's maps with) and `claude:fetch` (the Claude Code CLI, latest, into
+    `vendor/claude-code/`: the agent worker's Claude commanders), then `npm run build` with `SKIP_MIGRATIONS=1`: the
+    database isn't reachable while Railway builds.
   - pre-deploy `npm run migrate`: the migrations, before the new deployment takes traffic (a failure stops it).
     The previous deployment is still serving meanwhile: a migration must not drop or rename what it reads (CLAUDE.md,
     Migrations; #438).
   - start `node scripts/railway-start.mjs`: the standalone server and the agent worker side by side (the CLI on
-    their PATH; `AGENT_WORKER=off` runs the server alone). SIGTERM reaches both; a worker that dies starts again.
+    their PATH; on Railway the worker runs unless `AGENT_WORKER=off`). SIGTERM reaches both; a worker that dies starts
+    again. Without the worker nobody joins an AI's seat: the game's room shows "Waiting for program" (#443).
     The server listens on Railway's `PORT`, on every interface (`npm start` and railway-start.mjs pass
     `HOSTNAME=${LISTEN_HOST:-0.0.0.0}`: a container's own HOSTNAME is its name, which the standalone server would
     bind, #439).
@@ -30,7 +32,12 @@ and new services can't use it.
 ## A service connected from the dashboard (#431)
 
 A service made by connecting the repository in Railway's dashboard (without `railway config apply`) gets none of the
-above: Railpack's defaults build with `npm run build` and start with `npm start`. `npm run build` copes: its
+above: Railpack's defaults build with `npm run build` and start with `npm start`. Both do the Railway parts
+themselves (#443: production ran `npm start`, the server alone, so no agent ever joined its seat): on Railway
+(`RAILWAY_PROJECT_ID`, …, or a database on `*.railway.internal`) `npm run build` first fetches what's missing of the
+decoder, the simulation and the Claude Code CLI (`scripts/railway-fetch.mjs`), and `npm start` migrates, then runs
+`scripts/railway-start.mjs` (server + agent worker; elsewhere the worker needs `AGENT_WORKER=on`: on the box it's
+`npm run agent`). `npm run build` also copes with the database: its
 migrate step (`--build`) skips, with a warning, when `DATABASE_URL` is on `*.railway.internal` and doesn't resolve
 (the private network isn't there during a build), and `npm start` migrates before serving. `next build` doesn't need
 a database either (`src/lib/env.ts`: stand-ins while `NEXT_PHASE` is the build's); the server
@@ -38,8 +45,8 @@ refuses to start without them. The rest must be set by
 hand, in the service's settings, or by applying `.railway/railway.ts` to that project (`railway link`, the service
 named `web`):
 
-- Build command `npm run build:railway` (the decoder, the simulation, the Claude Code CLI), pre-deploy command
-  `npm run migrate`, start command `node scripts/railway-start.mjs` (the agent worker beside the server).
+- Optional now: build command `npm run build:railway`, pre-deploy command `npm run migrate`, start command
+  `node scripts/railway-start.mjs` (the defaults above do the same, the start migrating instead of the pre-deploy).
 - Variables `APP_URL`, `ADMIN_TERMINAL=on`, `CLAUDE_CONFIG_DIR=/data/claude`, `TNN_DIR=/data/tnn`, `DISABLE_AUTOUPDATER=1`,
   and the Google sign-in (`AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `SUPER_ADMIN_EMAILS`); `SMTP_URL` (and
   optionally `MAIL_FROM`, `ACCESS_REQUEST_EMAILS`) for the access-request emails; `DATABASE_URL` from the Postgres

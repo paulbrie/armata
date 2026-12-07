@@ -11,7 +11,7 @@ version: `node_modules/next/dist/docs/` (see AGENTS.md; APIs differ from older N
 | `docker compose up -d` | Postgres 17 on `127.0.0.1:5560` (`--profile tools` adds pgAdmin :5561, MailHog :5562 / SMTP :5563) |
 | `npm run migrate` | apply `migrations/` (advisory-locked; also runs before `build` and `start`) |
 | `npm run dev` | dev server on :3022, under `NEXT_BASE_PATH` (`http://localhost:3022/projects/armata`) |
-| `npm run build` / `npm start` | migrate + standalone build / migrate + `node .next/standalone/server.js` on :3022 |
+| `npm run build` / `npm start` | migrate + standalone build / migrate + `scripts/railway-start.mjs` (the standalone server on :3022; on Railway, or with `AGENT_WORKER=on`, the agent worker beside it; on Railway the build first fetches the decoder, simulation and Claude CLI, #443) |
 | `npm run typecheck` · `npm run lint` · `npm test` | `next typegen && tsc`, eslint, vitest |
 | `npm run test:e2e` | Playwright smoke (starts `npm run dev` unless one is running; needs the DB) |
 | `npm run db:generate` | after editing `src/lib/db/schema.ts`: writes the next numbered SQL migration — commit it |

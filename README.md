@@ -51,7 +51,7 @@ npm run trainer               # plays the queued trainings, one at a time, its g
 
 ## Scripts
 
-- `npm run dev` / `npm run build` / `npm start` (build and start apply migrations first; start runs the standalone server on :3022)
+- `npm run dev` / `npm run build` / `npm start` (build and start apply migrations first; start runs the standalone server on :3022, and on Railway the agent worker beside it)
 - `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:e2e`
 - `npm run db:generate` (new migration from `src/lib/db/schema.ts`), `npm run migrate`, `npm run db:studio`
 - `docker compose --profile tools up -d` adds pgAdmin (http://localhost:5561) and MailHog (http://localhost:5562)
