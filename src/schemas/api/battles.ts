@@ -25,9 +25,32 @@ export type BattleSummary = z.output<typeof BattleSummarySchema>;
  * milliseconds would skip battles that started in the same one) and its id, which orders battles that started at
  * the same instant. Opaque to the client: it hands back the `next` it was given.
  */
-export const BattlesCursorSchema = z
-  .string()
-  .regex(/^[0-9 :.+-]{19,40}\|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, { error: "Not a page of battles" });
+const CURSOR_SHAPE =
+  /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?[+-](\d{2})(?::(\d{2}))?\|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * #461: the start must be a real instant in Postgres' `timestamptz::text` shape ("2026-12-07 20:18:21.415165+00"),
+ * not only its characters: one Postgres can't read ("2026-02-31", "99:99:99") would fail the query with a 500.
+ */
+function isCursor(value: string): boolean {
+  const match = CURSOR_SHAPE.exec(value);
+  if (!match) return false;
+  // an offset without minutes ("+00") has none: 0, not Number(undefined)
+  const [year, month, day, hour, minute, second, offsetHours, offsetMinutes] = match.slice(1).map((part) => Number(part ?? 0));
+  const date = new Date(Date.UTC(year!, month! - 1, day!, hour!, minute!, second!));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month! - 1 &&
+    date.getUTCDate() === day &&
+    hour! < 24 &&
+    minute! < 60 &&
+    second! < 60 &&
+    offsetHours! <= 15 &&
+    offsetMinutes! < 60
+  );
+}
+
+export const BattlesCursorSchema = z.string().refine(isCursor, { error: "Not a page of battles" });
 
 /** GET /api/battles?agent=<id>&cursor=<the last page's next> */
 export const BattlesQuerySchema = z.object({
