@@ -13,7 +13,11 @@ import {
 } from "@/schemas/entities/tnn";
 
 /** GET /api/trainings */
-export const TrainingsResponseSchema = z.object({ trainings: z.array(PublicTrainingSchema) });
+export const TrainingsResponseSchema = z.object({
+  trainings: z.array(PublicTrainingSchema),
+  /** #456: whether this server plays trainings (SERVER_TRAINING); off, only a browser tab does */
+  serverTraining: z.boolean().default(true),
+});
 export type TrainingsResponse = z.output<typeof TrainingsResponseSchema>;
 
 /** POST /api/trainings (the lab's form uses it with zodResolver too) */

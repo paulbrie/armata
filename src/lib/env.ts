@@ -48,6 +48,12 @@ export const EnvSchema = z.object({
   ARMATA_SIM_BIN: z.string().min(1).default("vendor/armata-sim/armata"),
   TNN_DIR: z.string().min(1).default(".tnn"),
   /**
+   * Whether trainings may be played on this server, by `npm run trainer` (#456). Off: only in a person's browser
+   * (/lab, on their computer), and a training that doesn't say where goes there. Default: off on Railway
+   * (production runs no trainer: each game thread takes ~300 MB), on elsewhere.
+   */
+  SERVER_TRAINING: z.enum(["on", "off"]).default("on"),
+  /**
    * The admins' web terminal (#428, /admin/terminal): a shell on this server in the browser, to log the Claude Code
    * CLI in where the app is deployed. Off unless "on": it runs anything an admin types, as the app's user.
    */
@@ -83,6 +89,9 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
   );
   // on Railway the public origin is the service's domain, unless APP_URL says otherwise (a custom domain)
   if (!defined.APP_URL && defined.RAILWAY_PUBLIC_DOMAIN) defined.APP_URL = `https://${defined.RAILWAY_PUBLIC_DOMAIN}`;
+  // #456: production trains in people's browsers only, unless SERVER_TRAINING says otherwise
+  const onRailway = Boolean(defined.RAILWAY_PROJECT_ID || defined.RAILWAY_ENVIRONMENT_ID || defined.RAILWAY_SERVICE_ID);
+  if (!defined.SERVER_TRAINING && onRailway) defined.SERVER_TRAINING = "off";
   const result = EnvSchema.safeParse(defined);
   if (!result.success) {
     throw new Error(`Invalid environment:\n${z.prettifyError(result.error)}`);

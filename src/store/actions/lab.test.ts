@@ -63,10 +63,17 @@ describe("lab actions", () => {
   afterEach(() => stopLab());
 
   it("loads trainings and networks, selecting the newest training", async () => {
-    vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [training({ id: T2 }), training()] });
+    vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [training({ id: T2 }), training()], serverTraining: true });
     vi.spyOn(networksApiClient, "list").mockResolvedValue({ networks: [network()] });
     await loadLab();
     expect($lab.getValue()).toMatchObject({ status: "ready", selectedId: T2, networks: [{ id: N1 }] });
+  });
+
+  it("knows when the server doesn't play trainings (production, #456)", async () => {
+    vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [], serverTraining: false });
+    vi.spyOn(networksApiClient, "list").mockResolvedValue({ networks: [] });
+    await loadLab();
+    expect($lab.getValue()).toMatchObject({ status: "ready", serverTraining: false });
   });
 
   it("sends an expired session to the login page", async () => {
@@ -78,7 +85,7 @@ describe("lab actions", () => {
   });
 
   it("refreshes the trainings only while one is under way", async () => {
-    const list = vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [training({ generation: 1 })] });
+    const list = vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [training({ generation: 1 })], serverTraining: true });
     $lab.getValue().trainings = [training({ status: "finished" })];
     await refreshTrainings();
     expect(list).not.toHaveBeenCalled();

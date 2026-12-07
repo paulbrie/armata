@@ -35,8 +35,8 @@ export async function loadLab(options: { navigate?: Navigate; next?: string } = 
   inFlight = true;
   handleLabLoading();
   try {
-    const [{ trainings }, { networks }] = await Promise.all([trainingsApiClient.list(), networksApiClient.list()]);
-    handleLabLoaded(trainings, networks);
+    const [{ trainings, serverTraining }, { networks }] = await Promise.all([trainingsApiClient.list(), networksApiClient.list()]);
+    handleLabLoaded(trainings, networks, serverTraining);
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       stopLab();

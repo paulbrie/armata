@@ -171,7 +171,8 @@ export const CreateTrainingInputSchema = z.object({
   config: TrainingConfigSchema,
   /** carry on from a kept network (its size wins over `config.hidden`) */
   fromNetworkId: UuidSchema.nullable().optional(),
-  runner: TrainingRunnerSchema.default("server"),
+  /** who plays it; unset: the server where it trains (SERVER_TRAINING), else a browser tab (#456) */
+  runner: TrainingRunnerSchema.optional(),
 });
 export type CreateTrainingInput = z.input<typeof CreateTrainingInputSchema>;
 

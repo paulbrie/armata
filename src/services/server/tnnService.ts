@@ -4,6 +4,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql, type SQL }
 import { db } from "@/lib/db";
 import { tnnNetworks, tnnTrainings, users, type TnnNetworkRow, type TnnTrainingRow } from "@/lib/db/schema";
 import { withAuditLog } from "@/lib/audit";
+import { env } from "@/lib/env";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import type { SessionClaims } from "@/schemas/common/auth";
 import {
@@ -166,10 +167,18 @@ async function getNetworkRowFor(viewer: Viewer, id: string): Promise<TnnNetworkR
   return row;
 }
 
+/** #456: whether trainings may be played on this server (`npm run trainer`); off in production. */
+export const serverTraining = (): boolean => env.SERVER_TRAINING === "on";
+
+const SERVER_TRAINING_OFF = "Trainings are played in your browser here (on your computer), not on the server";
+
 export const createTraining = withAuditLog(
   "tnn.training.create",
   async (viewer: Viewer, input: CreateTrainingInput): Promise<PublicTraining> => {
-    const { name, config, fromNetworkId, runner } = CreateTrainingInputSchema.parse(input);
+    const parsed = CreateTrainingInputSchema.parse(input);
+    const { name, config, fromNetworkId } = parsed;
+    const runner = parsed.runner ?? (serverTraining() ? "server" : "browser");
+    if (runner === "server" && !serverTraining()) throw new ValidationError(SERVER_TRAINING_OFF, [{ path: "runner", message: SERVER_TRAINING_OFF }]);
     // a version its networks play as: one this code plays, with the current outputs (the weights are widened to them)
     if (config.version !== undefined && !TRAINABLE_VERSIONS.includes(config.version)) {
       const message = `Version ${config.version} can't be trained: ${TRAINABLE_VERSIONS.join(", ")}`;
@@ -232,6 +241,9 @@ export const trainingAction = withAuditLog(
         .where(and(eq(tnnTrainings.id, id), eq(tnnTrainings.status, row.status)));
     } else if (action.action === "resume") {
       if (!RESUMABLE.includes(row.status)) throw new ConflictError(`The training is ${row.status}`);
+      if ((action.runner ?? row.runner) === "server" && !serverTraining()) {
+        throw new ValidationError(`${SERVER_TRAINING_OFF}: carry it on in this browser`, [{ path: "runner", message: SERVER_TRAINING_OFF }]);
+      }
       const config = TrainingConfigSchema.parse(row.config);
       const gen = stateOf(row)?.gen ?? 0;
       // more generations: n more than it has played, or (without n) carry on to its limit, or 10 more past it

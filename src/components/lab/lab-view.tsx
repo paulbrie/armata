@@ -236,6 +236,7 @@ function TrainingDetail({ training }: { training: PublicTraining }) {
   // the run's identity and phase only: its cores' progress (several times a second) re-renders RunPanel alone
   const run = useDeepSubjectSelector($lab, "run", runSummary, sameRunSummary);
   const [coresToUse] = useDeepSubject($lab, "coresToUse");
+  const [serverTraining] = useDeepSubject($lab, "serverTraining");
   const canStop = training.status === "queued" || training.status === "running";
   const canResume = training.status === "stopped" || training.status === "finished" || training.status === "failed";
   const here = run?.trainingId === training.id && run.phase !== "ended" ? run : null;
@@ -292,7 +293,13 @@ function TrainingDetail({ training }: { training: PublicTraining }) {
         )}
         {training.status === "queued" && training.runner === "server" && (
           <p className="text-muted-foreground">
-            Waiting for the trainer. Is <code>npm run trainer</code> running?
+            {serverTraining ? (
+              <>
+                Waiting for the trainer. Is <code>npm run trainer</code> running?
+              </>
+            ) : (
+              "This server doesn't play trainings (#456): stop it, then carry it on in this browser."
+            )}
           </p>
         )}
         {run?.trainingId === training.id && <RunPanel />}
@@ -440,6 +447,9 @@ function RunPanel() {
 /** Carries a stopped or finished training on, as many generations more as asked (10 by default). */
 function MoreGenerations({ training, busy, playingElsewhere }: { training: PublicTraining; busy: boolean; playingElsewhere: boolean }) {
   const schema = useMemo(() => moreGenerationsFormSchema(training.generation), [training.generation]);
+  // #456: where the server doesn't play trainings (production), a server one carries on in a browser only
+  const [serverTraining] = useDeepSubject($lab, "serverTraining");
+  const onTheServer = training.runner === "server" && serverTraining;
   const {
     register,
     handleSubmit,
@@ -456,7 +466,7 @@ function MoreGenerations({ training, busy, playingElsewhere }: { training: Publi
     if (await resumeTraining(training.id, generations, "browser")) void trainHere(training.id);
   });
   return (
-    <form className="flex flex-wrap items-end gap-2" noValidate onSubmit={training.runner === "server" ? onServer : inBrowser}>
+    <form className="flex flex-wrap items-end gap-2" noValidate onSubmit={onTheServer ? onServer : inBrowser}>
       <div className="flex flex-col gap-1">
         <Label htmlFor={id} className="text-xs">
           More generations
@@ -470,17 +480,17 @@ function MoreGenerations({ training, busy, playingElsewhere }: { training: Publi
           {...register("generations")}
         />
       </div>
-      {training.runner === "server" && (
+      {onTheServer && (
         <Button type="submit" variant="outline" size="sm" disabled={busy}>
           Train on the server
         </Button>
       )}
       <Button
-        type={training.runner === "server" ? "button" : "submit"}
+        type={onTheServer ? "button" : "submit"}
         variant="outline"
         size="sm"
         disabled={busy || playingElsewhere}
-        onClick={training.runner === "server" ? () => void inBrowser() : undefined}
+        onClick={onTheServer ? () => void inBrowser() : undefined}
       >
         Train in this browser
       </Button>
@@ -526,6 +536,7 @@ function CoresPicker({ id }: { id: string }) {
 
 function NewTrainingForm() {
   const [creating] = useDeepSubject($lab, "creating");
+  const [serverTraining] = useDeepSubject($lab, "serverTraining");
   const [formError] = useDeepSubject($lab, "formError");
   const [networks] = useDeepSubject($lab, "networks");
   const [cores] = useDeepSubject($lab, "cores");
@@ -621,10 +632,14 @@ function NewTrainingForm() {
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="training-runner">Where it plays</Label>
+            {/* #456: where the server doesn't play trainings (production), on this computer only */}
             <select id="training-runner" className={selectClass} {...register("runner")}>
               <option value="browser">This browser (Armata&apos;s engine in Web Workers)</option>
-              <option value="server">The server (npm run trainer)</option>
+              {serverTraining && <option value="server">The server (npm run trainer)</option>}
             </select>
+            {!serverTraining && (
+              <p className="text-xs text-muted-foreground">Trainings play on your computer here: this server doesn&apos;t play them.</p>
+            )}
             {runner === "browser" && <CoresPicker id="training-cores" />}
           </div>
           <div className="flex flex-col gap-1.5">

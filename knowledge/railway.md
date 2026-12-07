@@ -104,3 +104,6 @@ last decision failed (and why), the battle's view doesn't read, or the stream do
 ## Not on Railway
 
 - The server trainer (`npm run trainer`): ~300 MB per game thread; trainings run in people's /lab tabs instead.
+  `SERVER_TRAINING` is off on Railway by default (#456): the Lab offers only "This browser", the API refuses a
+  training (or a resumed one) for the server, and one that doesn't say where goes to a browser. A server training
+  from before carries on in a browser.

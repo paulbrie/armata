@@ -65,6 +65,14 @@ describe("parseEnv", () => {
     expect(parseEnv(valid).APP_URL).toBeUndefined();
   });
 
+  it("trains on the server except on Railway, unless SERVER_TRAINING says (#456)", () => {
+    expect(parseEnv(valid).SERVER_TRAINING).toBe("on");
+    expect(parseEnv({ ...valid, RAILWAY_PROJECT_ID: "p1" }).SERVER_TRAINING).toBe("off");
+    expect(parseEnv({ ...valid, RAILWAY_SERVICE_ID: "s1", SERVER_TRAINING: "on" }).SERVER_TRAINING).toBe("on");
+    expect(parseEnv({ ...valid, SERVER_TRAINING: "off" }).SERVER_TRAINING).toBe("off");
+    expect(() => parseEnv({ ...valid, SERVER_TRAINING: "yes" })).toThrow(/SERVER_TRAINING/);
+  });
+
   it("lets `next build` collect the routes without a database URL (#431), and only it", () => {
     expect(parseEnv(environmentFor({ NEXT_PHASE: "phase-production-build" })).DATABASE_URL).toMatch(/^postgres:\/\//);
     // what is set is kept

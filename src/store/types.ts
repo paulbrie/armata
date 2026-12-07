@@ -158,6 +158,8 @@ export interface LaneProgress extends LaneStatus {
 export interface LabState {
   /** newest first */
   trainings: PublicTraining[];
+  /** #456: whether the server plays trainings here (production: no, only browser tabs) */
+  serverTraining: boolean;
   networks: PublicNetwork[];
   status: LoadStatus;
   error: string | null;

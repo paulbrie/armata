@@ -201,7 +201,7 @@ describe("lab-bridge actions (this tab, worked in by an agent)", () => {
         ...(duel ? { rival: { side: "red", player: "red-1", briefing: {} } } : {}),
       },
     }));
-    vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [] });
+    vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [], serverTraining: true });
   });
   afterEach(() => {
     setLabBridgeDeps(null);
@@ -334,7 +334,7 @@ describe("lab-bridge actions (this tab, worked in by an agent)", () => {
     const reload = vi.fn();
     setLabBridgeDeps({ storage: () => store.storage, sleep: async () => {}, browser: () => ({ userAgent: "Mac M5", visible: true, page: "/lab" }), reload });
     vi.spyOn(labBridgeApiClient, "create").mockResolvedValue({ bridge: bridge(null), code: "K7QF-2M9X" });
-    vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [queued] });
+    vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [queued], serverTraining: true });
     const claim = vi.spyOn(trainingsApiClient, "claim").mockRejectedValue(new ApiError("Another browser tab is training it", 409, "conflict"));
     await connectBridge();
     server.deliver("Claude", [{ command: { type: "reload" }, notice: null }]);
@@ -377,7 +377,7 @@ describe("lab-bridge actions (this tab, worked in by an agent)", () => {
   it("plays the trainings waiting for a browser while paired, and tells the agent", async () => {
     const server = fakeServer();
     vi.spyOn(labBridgeApiClient, "create").mockResolvedValue({ bridge: bridge(null), code: "K7QF-2M9X" });
-    vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [queued] });
+    vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [queued], serverTraining: true });
     const claim = vi.spyOn(trainingsApiClient, "claim").mockRejectedValue(new ApiError("Another browser tab is training it", 409, "conflict"));
     await connectBridge();
     // not before it is paired
@@ -401,7 +401,7 @@ describe("lab-bridge actions (this tab, worked in by an agent)", () => {
     const local = { getItem: (key: string) => shared.get(key) ?? null, setItem: (key: string, value: string) => void shared.set(key, value), removeItem: (key: string) => void shared.delete(key) };
     setLabRunDeps({ spawn: fakeWorkers(), cores: () => 10, storage: () => local, findEngine: async () => ({ glue: "g", wasm: "w/e.wasm" }) });
     const elsewhere = { ...queued, id: "99999999-9999-4999-8999-999999999999", name: "On the M1", status: "running" as const, leaseUntil: new Date(Date.now() + 60_000).toISOString() };
-    vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [elsewhere, queued] });
+    vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [elsewhere, queued], serverTraining: true });
     const claim = vi.spyOn(trainingsApiClient, "claim").mockRejectedValue(new ApiError("Another browser tab is training it", 409, "conflict"));
 
     // another tab of this browser marks that it plays one: this tab leaves the queue alone

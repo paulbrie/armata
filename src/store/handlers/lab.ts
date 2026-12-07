@@ -18,10 +18,11 @@ export function handleLabLoading(): void {
 }
 
 /** Both lists; the selection stays if its training is still there, else the newest. */
-export function handleLabLoaded(trainings: PublicTraining[], networks: PublicNetwork[]): void {
+export function handleLabLoaded(trainings: PublicTraining[], networks: PublicNetwork[], serverTraining = true): void {
   batch(() => {
     const lab = $lab.getValue();
     lab.trainings = trainings;
+    lab.serverTraining = serverTraining;
     lab.networks = networks;
     lab.status = "ready";
     lab.error = null;

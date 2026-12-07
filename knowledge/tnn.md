@@ -87,7 +87,9 @@ of 35. A version 3 network trains into version 4 as it is (same shape).
 ## In the browser (#402)
 
 A training's `runner` says who plays its games: `server` (`npm run trainer`) or `browser` (a /lab tab, on the
-person's own computer: the user's direction, so a laptop's cores do the work). Same evolution, same episodes,
+person's own computer: the user's direction, so a laptop's cores do the work). Where `SERVER_TRAINING` is off
+(production, #456: `tnnService.serverTraining()`) only `browser` is allowed, and `GET /api/trainings` says so
+(`serverTraining`) for the Lab's form. Same evolution, same episodes,
 same networks; only the `SimBackend` differs.
 
 - **The engine**: Armata's game module, the WebAssembly the site ships (`knowledge/armata-browser-sim.md`),

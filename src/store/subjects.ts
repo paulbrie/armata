@@ -81,6 +81,7 @@ export const $console = new Subject<ConsoleState>(initialConsoleState(), { name:
 
 export const initialLabState = (): LabState => ({
   trainings: [],
+  serverTraining: true,
   networks: [],
   status: "idle",
   error: null,

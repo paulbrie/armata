@@ -104,7 +104,7 @@ describe("lab-run actions (training in this browser)", () => {
       reports.push(report);
       return { status: report.op === "end" ? report.status : report.op === "release" ? "queued" : "running", leaseUntil: null };
     });
-    vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [training({ status: "finished", generation: 1 })] });
+    vi.spyOn(trainingsApiClient, "list").mockResolvedValue({ trainings: [training({ status: "finished", generation: 1 })], serverTraining: true });
   });
   afterEach(() => setLabRunDeps(null));
 
