@@ -43,12 +43,15 @@ export function toPublicBattle(row: BattleRow): PublicBattle {
 
 /**
  * A decision as the feed reads it: everything but what the commander was sent (#454: a few KB each, polled every
- * 2 s), and whether there is one (GET /api/agents/:id/decisions/:decisionId/payload has it).
+ * 2 s), and whether there is one (GET /api/agents/:id/decisions/:decisionId/payload has it); nor the general
+ * instructions it had (#465: up to 10,000 characters, the same in every decision of a battle; a decision's detail in
+ * the battle review has them). The rows keep both: they are the decision's input.
  */
-const { payload, ...decisionColumns } = getTableColumns(decisions);
+const { payload, generalInstructions, ...decisionColumns } = getTableColumns(decisions);
 void payload; // left out on purpose
+void generalInstructions; // likewise
 export const DECISION_FEED_COLUMNS = { ...decisionColumns, hasPayload: sql<boolean>`${decisions.payload} is not null` };
-export type DecisionFeedRow = Omit<DecisionRow, "payload"> & { hasPayload: boolean };
+export type DecisionFeedRow = Omit<DecisionRow, "payload" | "generalInstructions"> & { hasPayload: boolean };
 
 export function toDecisionEntry(row: DecisionFeedRow): DecisionEntry {
   const snapshot = DecisionSnapshotSchema.safeParse(row.snapshot);
@@ -66,7 +69,8 @@ export function toDecisionEntry(row: DecisionFeedRow): DecisionEntry {
     hasPayload: row.hasPayload,
     outcomes: outcomes.success ? outcomes.data : [],
     instructions: instructions.success ? instructions.data : [],
-    generalInstructions: row.generalInstructions,
+    // #465: not in lists (still sent, empty: extensions already installed expect the field)
+    generalInstructions: "",
     snapshot: snapshot.success ? snapshot.data : null,
     error: row.error,
     durationMs: row.durationMs,

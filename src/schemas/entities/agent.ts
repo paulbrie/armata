@@ -175,8 +175,11 @@ export const DecisionEntrySchema = z.object({
   outcomes: z.array(OrderOutcomeSchema),
   /** the person's instructions the commander had (oldest first) */
   instructions: z.array(z.string()),
-  /** the agent's general instructions it had ("" = none) */
-  generalInstructions: z.string(),
+  /**
+   * Always "" since #465: a list doesn't carry them (up to 10,000 characters in every decision); the battle review's
+   * decision detail has the text it had. Kept for extensions already installed, which expect the field.
+   */
+  generalInstructions: z.string().default(""),
   snapshot: DecisionSnapshotSchema.nullable(),
   error: z.string().nullable(),
   durationMs: z.number().int(),

@@ -306,5 +306,7 @@ export interface DecisionDetailState {
   status: LoadStatus;
   situation: unknown;
   orders: unknown[];
+  /** #465: the general instructions the decision had (only here, not in the list) */
+  generalInstructions: string;
   error: string | null;
 }

@@ -223,7 +223,6 @@ function DecisionBody({ decision, agentId }: { decision: DecisionEntry; agentId:
           </ul>
         </div>
       )}
-      <Field label="General instructions it had" text={decision.generalInstructions} />
       <div>
         <p className="text-xs font-medium text-muted-foreground">Orders, as the game answered</p>
         {decision.outcomes.length === 0 ? (
@@ -253,6 +252,8 @@ function DecisionBody({ decision, agentId }: { decision: DecisionEntry; agentId:
           <p className="text-xs text-destructive">{detail.error}</p>
         ) : (
           <>
+            {/* #465: with the detail, not in the list (they'd repeat in every decision) */}
+            <Field label="General instructions it had" text={detail.generalInstructions} />
             <Json label="What it saw (the situation)" value={detail.situation} />
             <Json label="Orders exactly as sent" value={detail.orders} />
           </>

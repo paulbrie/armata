@@ -84,17 +84,17 @@ export function handleBattleFailed(battleId: string, error: unknown): void {
 }
 
 export function handleDecisionDetailLoading(decisionId: number): void {
-  $battleReview.getValue().details[String(decisionId)] = { status: "loading", situation: null, orders: [], error: null };
+  $battleReview.getValue().details[String(decisionId)] = { status: "loading", situation: null, orders: [], generalInstructions: "", error: null };
 }
 
 export function handleDecisionDetailLoaded(battleId: string, decisionId: number, detail: DecisionDetailResponse): void {
   const state = $battleReview.getValue();
   if (state.battleId !== battleId) return;
-  state.details[String(decisionId)] = { status: "ready", situation: detail.situation, orders: detail.orders, error: null };
+  state.details[String(decisionId)] = { status: "ready", situation: detail.situation, orders: detail.orders, generalInstructions: detail.generalInstructions, error: null };
 }
 
 export function handleDecisionDetailFailed(battleId: string, decisionId: number, error: unknown): void {
   const state = $battleReview.getValue();
   if (state.battleId !== battleId) return;
-  state.details[String(decisionId)] = { status: "error", situation: null, orders: [], error: agentsErrorMessage(error) };
+  state.details[String(decisionId)] = { status: "error", situation: null, orders: [], generalInstructions: "", error: agentsErrorMessage(error) };
 }

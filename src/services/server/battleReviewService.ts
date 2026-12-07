@@ -109,12 +109,12 @@ export async function getBattleReview(viewer: Viewer, battleId: string): Promise
  */
 export async function getDecisionDetail(viewer: Viewer, battleId: string, decisionId: number): Promise<DecisionDetailResponse> {
   const [row] = await db
-    .select({ situation: decisions.situation, orders: decisions.orders })
+    .select({ situation: decisions.situation, orders: decisions.orders, generalInstructions: decisions.generalInstructions })
     .from(decisions)
     .innerJoin(battles, eq(battles.id, decisions.battleId))
     .innerJoin(agents, eq(agents.id, battles.agentId))
     .where(and(eq(decisions.id, decisionId), eq(decisions.battleId, battleId), visibleTo(viewer)))
     .limit(1);
   if (!row) throw new NotFoundError("Decision not found");
-  return { situation: row.situation, orders: Array.isArray(row.orders) ? row.orders : [] };
+  return { situation: row.situation, orders: Array.isArray(row.orders) ? row.orders : [], generalInstructions: row.generalInstructions };
 }

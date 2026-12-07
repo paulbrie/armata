@@ -65,12 +65,12 @@ describe("battles actions (#457)", () => {
     await openBattle(B1);
     expect($battleReview.getValue()).toMatchObject({ battleId: B1, status: "ready", battle: { id: B1 }, decisions: [{ id: 1 }, { id: 2 }] });
 
-    const detail = vi.spyOn(battlesApiClient, "decision").mockResolvedValue({ situation: { tick: 20 }, orders: [{ kind: "ready" }] });
+    const detail = vi.spyOn(battlesApiClient, "decision").mockResolvedValue({ situation: { tick: 20 }, orders: [{ kind: "ready" }], generalInstructions: "Prefer helicopters" });
     await loadDecisionDetail(2);
     await loadDecisionDetail(2);
     expect(detail).toHaveBeenCalledTimes(1);
     expect(detail).toHaveBeenCalledWith(B1, 2);
-    expect($battleReview.getValue().details["2"]).toEqual({ status: "ready", situation: { tick: 20 }, orders: [{ kind: "ready" }], error: null });
+    expect($battleReview.getValue().details["2"]).toEqual({ status: "ready", situation: { tick: 20 }, orders: [{ kind: "ready" }], generalInstructions: "Prefer helicopters", error: null });
 
     // another battle: what the last one held goes
     vi.spyOn(battlesApiClient, "review").mockRejectedValueOnce(new ApiError("Battle not found", 404, "not_found"));
@@ -84,7 +84,7 @@ describe("battles actions (#457)", () => {
     const detail = vi
       .spyOn(battlesApiClient, "decision")
       .mockRejectedValueOnce(new ApiError("Decision not found", 404, "not_found"))
-      .mockResolvedValueOnce({ situation: null, orders: [] });
+      .mockResolvedValueOnce({ situation: null, orders: [], generalInstructions: "" });
     await loadDecisionDetail(1);
     expect($battleReview.getValue().details["1"]).toMatchObject({ status: "error", error: "Decision not found" });
     await loadDecisionDetail(1);
@@ -102,7 +102,7 @@ describe("battles actions (#457)", () => {
       most = Math.max(most, ++inFlight);
       await new Promise((resolve) => setTimeout(resolve, 1));
       inFlight--;
-      return { situation: null, orders: [] };
+      return { situation: null, orders: [], generalInstructions: "" };
     });
     await loadDecisionDetail(3);
     await loadDecisionDetails(ids);

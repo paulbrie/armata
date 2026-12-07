@@ -85,5 +85,7 @@ export type BattleReviewResponse = z.output<typeof BattleReviewResponseSchema>;
 export const DecisionDetailResponseSchema = z.object({
   situation: z.unknown(),
   orders: z.array(z.unknown()),
+  /** #465: the agent's general instructions it had ("" = none): not in the lists, which would repeat them */
+  generalInstructions: z.string().default(""),
 });
 export type DecisionDetailResponse = z.output<typeof DecisionDetailResponseSchema>;

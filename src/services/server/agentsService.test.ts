@@ -7,7 +7,7 @@ import type { DecisionRecord } from "@/lib/armata/runner";
 vi.mock("@/lib/db", async () => ({ db: await createTestDb() }));
 
 const { db } = await import("@/lib/db");
-const { users } = await import("@/lib/db/schema");
+const { decisions, users } = await import("@/lib/db/schema");
 const { eq } = await import("drizzle-orm");
 const agentsService = await import("@/services/server/agentsService");
 const battlesService = await import("@/services/server/battlesService");
@@ -183,7 +183,10 @@ describe("agentsService and battlesService", () => {
     expect(feed.battle).toMatchObject({ id: first, room: "ABC123", side: "blue", faction: "us", status: "running" });
     expect(feed.decisions.map((decision) => decision.tick)).toEqual([10, 20]);
     expect(feed.decisions[0]).toMatchObject({ rationale: "At 10.", plan: "Hold.", durationMs: 1234, outcomes: [{ status: "admitted" }], generalInstructions: "" });
-    expect(feed.decisions[1]!.generalInstructions).toBe("Prefer helicopters");
+    // #465: the general instructions a decision had stay on its row, out of the feed (the review's detail has them)
+    expect(feed.decisions[1]!.generalInstructions).toBe("");
+    const [kept] = await db.select({ text: decisions.generalInstructions }).from(decisions).where(eq(decisions.id, ids[1]!));
+    expect(kept!.text).toBe("Prefer helicopters");
 
     // #454: the explanation is in the feed; what the commander was sent only says it's there, and comes on its own
     expect(feed.decisions.map(({ explanation, hasPayload }) => ({ explanation, hasPayload }))).toEqual([

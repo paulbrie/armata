@@ -28,7 +28,7 @@ const record = (tick: number, patch: Partial<DecisionRecord> = {}): DecisionReco
   orders: [{ kind: "ready" }],
   outcomes: [{ kind: "ready", label: "Ready: end preparation", status: "admitted", error: null, refusedUnits: [] }],
   instructions: [],
-  generalInstructions: "",
+  generalInstructions: tick === 20 ? "Prefer helicopters" : "",
   seenInstructionIds: [],
   reply: "",
   error: null,
@@ -140,6 +140,9 @@ describe("battleReviewService (#457: the battles, and each one's decisions)", ()
     const detail = await review.getDecisionDetail(ana, first, decisions[1]!.id);
     expect(detail.situation).toEqual({ tick: 20, seen: "at 20" });
     expect(detail.orders).toEqual([{ kind: "attack_move", units: [1], goal: [100, 200], gesture: 2 }]);
+    // #465: the general instructions it had come with the detail, not in the list
+    expect(detail.generalInstructions).toBe("Prefer helicopters");
+    expect(decisions[1]!.generalInstructions).toBe("");
   });
 
   it("answers 404 for a battle or a decision the viewer can't see", async () => {
