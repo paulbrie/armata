@@ -21,7 +21,7 @@ async function main(): Promise<void> {
   const { values } = parseArgs({ options: { email: { type: "string" }, hours: { type: "string" } } });
   const args = ArgsSchema.parse(values);
   const { user } = await createUser({ email: args.email });
-  const { token } = await createSession(user.id, Math.round(args.hours * 3600));
+  const { token } = await createSession(user.id, Math.round(args.hours * 3600), "command-line");
   // the token alone on stdout (the caller reads it); the rest on stderr
   console.error(`a ${args.hours} h session for ${user.email} (${user.id})`);
   console.log(token);

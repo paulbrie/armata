@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/pglite";
 import { UnauthorizedError } from "@/lib/errors";
 
@@ -7,11 +7,13 @@ vi.mock("@/lib/db", async () => ({ db: await createTestDb() }));
 const { db } = await import("@/lib/db");
 const { sessions, users } = await import("@/lib/db/schema");
 const { eq } = await import("drizzle-orm");
+const { logger } = await import("@/lib/logger");
 const { createSession, deleteSession, resolveSession } = await import("@/services/server/sessionsService");
 const { getSessionUser } = await import("@/services/server/authService");
 const { createUser, findUserByEmail, setUserAccess } = await import("@/services/server/usersService");
 
 describe("sessionsService (#434: database sessions, no JWT)", () => {
+  afterEach(() => vi.restoreAllMocks());
   let ana: string;
   let admin: string;
 
@@ -72,5 +74,26 @@ describe("sessionsService (#434: database sessions, no JWT)", () => {
     await db.delete(users).where(eq(users.id, gone));
     expect(await resolveSession(token)).toBeNull();
     expect(await findUserByEmail("gone@example.com")).toBeNull();
+  });
+  it("leaves an audit line when a session opens (and how) or closes, never with the token (#438)", async () => {
+    const lines: { bindings: Record<string, unknown>; fields: Record<string, unknown> }[] = [];
+    vi.spyOn(logger, "child").mockImplementation((bindings) => {
+      const record = (fields: Record<string, unknown>) => void lines.push({ bindings, fields });
+      return { info: record, warn: record } as unknown as ReturnType<typeof logger.child>;
+    });
+
+    const { token } = await createSession(ana);
+    const cli = await createSession(ana, 3600, "command-line");
+    await deleteSession(token);
+    await deleteSession("garbage");
+
+    expect(lines.map(({ bindings, fields }) => ({ ...bindings, ...fields }))).toEqual([
+      expect.objectContaining({ audit: true, action: "session.create", outcome: "success", userId: ana, origin: "google", ttlHours: 168 }),
+      expect.objectContaining({ audit: true, action: "session.create", outcome: "success", userId: ana, origin: "command-line", ttlHours: 1 }),
+      expect.objectContaining({ audit: true, action: "session.delete", outcome: "success", userId: ana, found: true }),
+      expect.objectContaining({ audit: true, action: "session.delete", outcome: "success", found: false }),
+    ]);
+    expect(JSON.stringify(lines)).not.toContain(token);
+    expect(JSON.stringify(lines)).not.toContain(cli.token);
   });
 });

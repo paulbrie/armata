@@ -14,6 +14,7 @@ import type { SessionClaims } from "@/schemas/common/auth";
  * Sign-in sessions (#434: Google is the only way in, and there is no JWT). The session cookie holds a random token;
  * the table keeps its SHA-256 hash. Looking a session up joins its user: an account that is gone or isn't authorised
  * (#430) has no session, and the role is the account's current one. Signing out deletes the row.
+ * Opening and closing one leave audit lines (`session.create`, `session.delete`: who, how, never the token).
  */
 
 /** A session token as the cookie carries it: 32 random bytes, base64url. */
@@ -29,13 +30,21 @@ export interface NewSession {
   maxAgeSeconds: number;
 }
 
-/** Opens a session for a user (Google sign-in; the e2e helper). Sweeps expired sessions on the way. */
-export async function createSession(userId: string, ttlSeconds = SESSION_TTL_SECONDS): Promise<NewSession> {
-  const token = randomBytes(32).toString("base64url");
-  await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
-  await db.insert(sessions).values({ userId, tokenHash: hashOf(token), expiresAt: new Date(Date.now() + ttlSeconds * 1000) });
-  return { token, maxAgeSeconds: ttlSeconds };
-}
+/** How a session was opened: a Google sign-in, or `npm run session:create` (which skips Google: the e2e helper, an operator). */
+export type SessionOrigin = "google" | "command-line";
+
+/** Opens a session for a user. Sweeps expired sessions on the way. */
+export const createSession = withAuditLog(
+  "session.create",
+  async (userId: string, ttlSeconds: number = SESSION_TTL_SECONDS, _origin: SessionOrigin = "google"): Promise<NewSession> => {
+    // `_origin` is for the audit line alone
+    const token = randomBytes(32).toString("base64url");
+    await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
+    await db.insert(sessions).values({ userId, tokenHash: hashOf(token), expiresAt: new Date(Date.now() + ttlSeconds * 1000) });
+    return { token, maxAgeSeconds: ttlSeconds };
+  },
+  { describe: ([userId, ttlSeconds = SESSION_TTL_SECONDS, origin = "google"]) => ({ userId, origin, ttlHours: Math.round((ttlSeconds / 3600) * 100) / 100 }) },
+);
 
 /** #441: the account a super admin's session views the app as (impersonation). */
 const viewedUsers = alias(users, "viewed_users");
@@ -111,8 +120,16 @@ export const stopImpersonation = withAuditLog(
   { describe: ([, claims]) => ({ userId: claims.impersonator?.sub ?? claims.sub, viewedUserId: claims.impersonator ? claims.sub : undefined }) },
 );
 
-/** Signs a session out (its row goes; the cookie is cleared by the route). Unknown tokens are fine. */
-export async function deleteSession(token: string | undefined | null): Promise<void> {
-  if (!token || !TOKEN_SHAPE.test(token)) return;
-  await db.delete(sessions).where(eq(sessions.tokenHash, hashOf(token)));
-}
+/**
+ * Signs a session out (its row goes; the cookie is cleared by the route). Unknown tokens are fine.
+ * Returns whose session it was, or null when there was none.
+ */
+export const deleteSession = withAuditLog(
+  "session.delete",
+  async (token: string | undefined | null): Promise<string | null> => {
+    if (!token || !TOKEN_SHAPE.test(token)) return null;
+    const [row] = await db.delete(sessions).where(eq(sessions.tokenHash, hashOf(token))).returning({ userId: sessions.userId });
+    return row?.userId ?? null;
+  },
+  { describe: (_args, userId) => ({ userId: userId ?? undefined, found: userId !== null && userId !== undefined }) },
+);

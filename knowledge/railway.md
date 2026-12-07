@@ -16,6 +16,8 @@ and new services can't use it.
     into `vendor/claude-code/`: the agent worker's Claude commanders), then `npm run build` with
     `SKIP_MIGRATIONS=1`: the database isn't reachable while Railway builds.
   - pre-deploy `npm run migrate`: the migrations, before the new deployment takes traffic (a failure stops it).
+    The previous deployment is still serving meanwhile: a migration must not drop or rename what it reads (CLAUDE.md,
+    Migrations; #438).
   - start `node scripts/railway-start.mjs`: the standalone server and the agent worker side by side (the CLI on
     their PATH; `AGENT_WORKER=off` runs the server alone). SIGTERM reaches both; a worker that dies starts again.
     The server listens on Railway's `PORT`, on every interface (`npm start` and railway-start.mjs pass
@@ -70,7 +72,11 @@ The login lands in `/data/claude`, where the agent worker's `claude -p` finds it
 1. `railway config plan`, then `railway config apply` (with `RAILWAY_API_TOKEN`, an account token, or after
    `railway login`).
 2. Set the Google sign-in once (each apply keeps it, `preserve()`): `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` (without
-   them nobody can sign in: Google is the only way, #434) and `SUPER_ADMIN_EMAILS`, plus `CRON_SECRET` as needed.
+   them nobody can sign in: Google is the only way, #434, and migration 0010 dropped the passwords) and
+   `SUPER_ADMIN_EMAILS`, plus `CRON_SECRET` as needed. Locked out all the same (no Google variables, a wrong
+   client): `railway ssh --service web -- npm run -s session:create -- --email … --hours 1` prints a session for the
+   `armata_session` cookie (its `session.create` audit line, origin `command-line`, shows in that shell, not in the
+   service's logs).
    No session secret: sessions live in the database.
 3. DNS: a CNAME from `armata.paulbrie.com` to the target Railway shows for the custom domain.
 4. The first admin: sign in with Google as one of `SUPER_ADMIN_EMAILS` (or authorise someone beforehand:

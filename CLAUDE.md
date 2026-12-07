@@ -59,7 +59,9 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
    Playwright runs the smoke on both a desktop and a mobile device.
 6. **Migrations.** `npm run db:generate` (drizzle-kit) writes `migrations/NNNN_name.sql` + `meta/`; commit
    both, never hand-edit the journal or an applied migration. `scripts/migrate.mjs` applies them under a
-   Postgres advisory lock. CI fails if the schema and the migrations drift.
+   Postgres advisory lock. CI fails if the schema and the migrations drift. A deploy's migrations run while the
+   previous release still serves (Railway's pre-deploy): never drop or rename a column or table that release still
+   reads. Stop using it in one release, drop it in a later one (#438).
 7. **Ops.** `src/lib/logger.ts` (pino, JSON, redacts password/token/authorization/cookie/secrets). Wrap
    every mutating service function in `withAuditLog(action, fn, { describe })` (logs outcome, never raw
    args). Cron routes: `public: true, csrfExempt: true` in the table + `verifyCronRequest(request)` in the
