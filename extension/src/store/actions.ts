@@ -128,8 +128,11 @@ export async function signOut(): Promise<void> {
 }
 
 export async function loadAgents(): Promise<void> {
+  const place = $commander.getValue().place;
   try {
-    const { agents } = await need().api.agents($commander.getValue().place);
+    const { agents } = await need().api.agents(place);
+    // #466: the tab moved to another game (or out of one) while this was asked: that answer is the old place's
+    if (!samePlace($commander.getValue().place, place)) return;
     handleAgentsLoaded(agents);
     await savePrefs();
     await refreshFeed();

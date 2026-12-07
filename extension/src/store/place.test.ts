@@ -103,3 +103,29 @@ describe("the panel follows the game on screen (#463)", () => {
     expect(preferredAgent([])).toBeNull();
   });
 });
+
+describe("a late answer for the place the tab left (#466)", () => {
+  beforeEach(() => {
+    resetCommanderActions();
+    $commander.next({ ...initialCommanderState(), auth: "signedIn", email: "ana@example.com" });
+  });
+  afterEach(() => resetCommanderActions());
+
+  it("is dropped: the room's slow list doesn't replace the one for where the tab is now", async () => {
+    let answerRoom: (response: ApiResponseMessage) => void = () => {};
+    const transport = async (request: ApiRequestMessage): Promise<ApiResponseMessage> => {
+      if (request.path === "/api/ext/agents?room=CNTCSM") return new Promise((resolve) => (answerRoom = resolve));
+      if (request.path === "/api/ext/agents") return ok({ agents: [agent({ id: CLAUDE, name: "Claude" }), agent({ id: T7, name: "T7", commander: "tnn" })] });
+      return ok({ agent: agent({ id: request.path.split("/")[4]! }), battle: null, decisions: [], messages: [] });
+    };
+    configureCommander({ api: new ExtApi(transport), storage });
+
+    const inRoom = setPlace({ room: "CNTCSM" }); // asked, the answer is slow
+    await setPlace(null); // the tab left the room: all the agents
+    expect($commander.getValue().agents.map((a) => a.name)).toEqual(["Claude", "T7"]);
+    answerRoom(ok({ agents: [] }));
+    await inRoom;
+    expect($commander.getValue()).toMatchObject({ place: null, agentId: CLAUDE });
+    expect($commander.getValue().agents.map((a) => a.name)).toEqual(["Claude", "T7"]);
+  });
+});
