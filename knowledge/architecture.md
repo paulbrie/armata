@@ -14,7 +14,9 @@ browser ──► nginx /projects/armata ──► next (standalone, :3022)
 1. **Proxy** (`src/proxy.ts`, Node runtime) matches the path (without the base path) against
    `routesTable` in `src/routes-control.ts`. No match → 404; method not listed → 405. Then the rule's rate
    limit, the CSRF check for POST/PUT/PATCH/DELETE, and for non-public rules the session (looked up in the database), role and
-   optional `resourceValidator`. Every response gets a CSRF cookie if the browser has none.
+   optional `resourceValidator`. Every response gets a CSRF cookie if the browser has none. Each denial logs
+   `request denied`: 404/405 (scanners probing `/.env`, `/config.json`, `POST /`…) at debug, the rest as warnings
+   (#444). `src/app/robots.txt` is served outside the proxy, like the icons.
 2. **Route handler** (`withRoute`) parses input with the schema from `src/schemas/api`, calls a service,
    and returns `jsonResponse(ResponseSchema, data)`. Thrown `AppError`s become
    `{ error: { code, message, issues? } }` with their status; anything else is logged and becomes a 500.

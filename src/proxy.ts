@@ -41,9 +41,16 @@ function limiterFor(rule: RouteRule): RateLimiter | null {
 
 const isApiPath = (pathname: string): boolean => pathname === "/api" || pathname.startsWith("/api/");
 
+/**
+ * How loud a denial is in the log (#444). 404 and 405 are the internet's scanners trying paths (/.env, /config.json,
+ * /CLAUDE.md, POST /): the answer is the defence, so they log at debug (LOG_LEVEL=debug shows them). A refused
+ * session, role, CSRF token or rate limit stays a warning.
+ */
+const denyLogLevel = (status: number): "debug" | "warn" => (status === 404 || status === 405 ? "debug" : "warn");
+
 function deny(request: NextRequest, status: number, code: string, message: string, headers?: HeadersInit): NextResponse {
   const { pathname } = request.nextUrl;
-  log.warn({ method: request.method, pathname, status, code }, "request denied");
+  log[denyLogLevel(status)]({ method: request.method, pathname, status, code }, "request denied");
   if (isApiPath(pathname)) return NextResponse.json(errorBody(code, message), { status, headers });
   return new NextResponse(message, { status, headers: { "content-type": "text/plain; charset=utf-8", ...headers } });
 }
@@ -116,7 +123,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 }
 
 export const config = {
-  // everything but Next's own assets and dev endpoints, and the app's icons (src/app: favicon.ico, icon.svg,
-  // apple-icon.png, #441); public/ files would need a rule in the table
-  matcher: ["/((?!_next/|__nextjs|favicon\\.ico$|icon\\.svg$|apple-icon\\.png$).*)"],
+  // everything but Next's own assets and dev endpoints, and the app's metadata files (src/app: favicon.ico, icon.svg,
+  // apple-icon.png, #441; robots.txt, #444); public/ files would need a rule in the table
+  matcher: ["/((?!_next/|__nextjs|favicon\\.ico$|icon\\.svg$|apple-icon\\.png$|robots\\.txt$).*)"],
 };

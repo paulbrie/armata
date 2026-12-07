@@ -22,6 +22,10 @@ vi.mock("@/lib/env", async (importOriginal) => {
   return { ...actual, env: actual.parseEnv({ ...process.env, SUPER_ADMIN_EMAILS: "root@example.com" }) };
 });
 
+// the proxy's own log lines (#444: how loud each denial is)
+const proxyLog = vi.hoisted(() => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }));
+vi.mock("@/lib/logger", () => ({ logger: { child: () => proxyLog } }));
+
 const { proxy } = await import("@/proxy");
 
 function request(path: string, init: { method?: string; cookies?: Record<string, string>; headers?: Record<string, string> } = {}) {
@@ -53,6 +57,21 @@ describe("proxy", () => {
     const api = await proxy(request("/api/nope"));
     expect(api.status).toBe(404);
     expect(await api.json()).toEqual({ error: { code: "not_found", message: "Not found" } });
+  });
+
+  it("logs scanners' 404s and 405s at debug, refused sessions as warnings (#444)", async () => {
+    proxyLog.debug.mockClear();
+    proxyLog.warn.mockClear();
+    await proxy(request("/.env"));
+    await proxy(request("/", { method: "POST" }));
+    expect(proxyLog.debug).toHaveBeenCalledTimes(2);
+    expect(proxyLog.debug).toHaveBeenCalledWith(
+      { method: "GET", pathname: "/.env", status: 404, code: "not_found" },
+      "request denied",
+    );
+    expect(proxyLog.warn).not.toHaveBeenCalled();
+    await proxy(request("/api/auth/me"));
+    expect(proxyLog.warn).toHaveBeenCalledWith(expect.objectContaining({ status: 401 }), "request denied");
   });
 
   it("answers 405 for a method the rule doesn't list", async () => {
