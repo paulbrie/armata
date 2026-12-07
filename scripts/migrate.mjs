@@ -8,6 +8,10 @@
  *
  *   DATABASE_URL     required (`npm run migrate` loads .env; an exported variable wins)
  *   SKIP_MIGRATIONS  set to 1 to skip (e.g. building an image with no database reachable)
+ *   --build          (`npm run build`) also skip, with a warning, when the database is on Railway's private network
+ *                    (`*.railway.internal`) and its name doesn't resolve: Railway builds can't reach it (#431), and
+ *                    the migrations run before the deploy goes live instead (pre-deploy `npm run migrate`, or
+ *                    `npm start`). Anywhere else, and outside a build, a database that can't be reached still fails.
  */
 import { fileURLToPath } from "node:url";
 import pg from "pg";
@@ -30,9 +34,28 @@ if (!url) {
 
 const client = new pg.Client({ connectionString: url, application_name: "armata:migrate" });
 
+const atBuild = process.argv.includes("--build");
+
+/** A Railway database seen from a Railway build: its private name only resolves once the service runs. */
+function unreachableFromBuild(error) {
+  if (!atBuild) return false;
+  const code = error && typeof error === "object" && "code" in error ? error.code : null;
+  let host = "";
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return false;
+  }
+  return host.endsWith(".railway.internal") && (code === "ENOTFOUND" || code === "EAI_AGAIN");
+}
+
 try {
   await client.connect();
 } catch (error) {
+  if (unreachableFromBuild(error)) {
+    console.warn(`[migrate] ${new URL(url).hostname} isn't reachable while Railway builds: skipping, the migrations run before the deploy starts`);
+    process.exit(0);
+  }
   console.error(`[migrate] cannot connect to the database: ${error instanceof Error ? error.message : error}`);
   console.error("[migrate] is Postgres up? `docker compose up -d`");
   process.exit(1);

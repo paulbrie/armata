@@ -24,6 +24,22 @@ and new services can't use it.
   - **one replica**: the lab bridge's hub (`bridgeHub`), the rate limits and the admins' terminals live in the
     process's memory.
 
+## A service connected from the dashboard (#431)
+
+A service made by connecting the repository in Railway's dashboard (without `railway config apply`) gets none of the
+above: Railpack's defaults build with `npm run build` and start with `npm start`. `npm run build` copes: its
+migrate step (`--build`) skips, with a warning, when `DATABASE_URL` is on `*.railway.internal` and doesn't resolve
+(the private network isn't there during a build), and `npm start` migrates before serving. The rest must be set by
+hand, in the service's settings, or by applying `.railway/railway.ts` to that project (`railway link`, the service
+named `web`):
+
+- Build command `npm run build:railway` (the decoder, the simulation, the Claude Code CLI), pre-deploy command
+  `npm run migrate`, start command `node scripts/railway-start.mjs` (the agent worker beside the server).
+- Variables `HOSTNAME=0.0.0.0` (Railway sets it to the container's name, which the standalone server would bind),
+  `APP_URL`, `ADMIN_TERMINAL=on`, `CLAUDE_CONFIG_DIR=/data/claude`, `TNN_DIR=/data/tnn`, `DISABLE_AUTOUPDATER=1`,
+  and the secrets (`JWT_SECRET`, …); `DATABASE_URL` from the Postgres service.
+- A volume on `/data`, health check `/api/health`, one replica, the custom domain.
+
 ## The admins' web terminal (`/admin/terminal`)
 
 A shell on the server in the browser (xterm.js; `src/lib/terminal/hub.ts`: util-linux's `script` gives each shell
