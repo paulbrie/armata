@@ -43,7 +43,8 @@ test("an agent pairs with the lab tab, works in it, and is cut off by Disconnect
   expect(await command({ type: "state" })).toMatchObject({ training: null, cores: expect.any(Number) });
   await command({ type: "say", text: "Hello from the e2e agent" });
   await command({ type: "trainings" });
-  const log = card.getByRole("list", { name: "What the agent and this tab did" });
+  // the steps show in the floating bridge window only (the card keeps its size)
+  const log = page.getByRole("list", { name: "The bridge's latest steps" });
   await expect(log).toContainText("Hello from the e2e agent");
   await expect(log).toContainText("Looked at the trainings");
 

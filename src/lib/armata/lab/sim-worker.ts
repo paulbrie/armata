@@ -13,7 +13,7 @@ import { PlaybookCommander } from "@/lib/armata/playbook/playbook";
 import type { Commander } from "@/lib/armata/commanders/types";
 import { INPUT_VERSION } from "@/lib/armata/tnn/features";
 import { loadEngine } from "@/lib/armata/lab/engine";
-import type { FromWorker, GameJob, RivalJob, ToWorker } from "@/lib/armata/lab/protocol";
+import type { FromWorker, GameJob, RivalJob, ToWorker, WorkerMemory } from "@/lib/armata/lab/protocol";
 
 /** The job's network as our commander, with its what-if rule on top if it has one. */
 function commanderOf(job: GameJob, name: string): Commander {
@@ -39,11 +39,20 @@ declare const self: DedicatedWorkerGlobalScope;
 const post = (message: FromWorker) => self.postMessage(message);
 const maps = new Map<string, WasmMapSource>();
 let ready: Promise<{ engine: GameEngine; decoders: () => ViewDecoder }> | null = null;
+let decoderMemory: WebAssembly.Memory | null = null;
+
+const MB = 1024 * 1024;
+/** The worker's WebAssembly memories now (they never shrink: what the tab holds for this worker). */
+const memoryOf = (engine: GameEngine): WorkerMemory => ({
+  engineMB: Math.round(engine.memory.buffer.byteLength / MB),
+  decoderMB: Math.round((decoderMemory?.buffer.byteLength ?? 0) / MB),
+});
 
 async function loadDecoder(): Promise<() => ViewDecoder> {
   const response = await fetch(new URL("frame_reader_bg.wasm", self.location.href));
   if (!response.ok) throw new Error(`The lab's decoder is missing (HTTP ${response.status}): run npm run lab:build`);
   const { memory } = frames.initSync({ module: await WebAssembly.compile(await response.arrayBuffer()) });
+  decoderMemory = memory;
   return decoderFactory(frames, views, memory);
 }
 
@@ -64,7 +73,7 @@ async function play(id: number, message: Extract<ToWorker, { type: "game" }>): P
     if (!map) throw new Error(`the page did not send the map ${key}`);
     return map;
   });
-  if (job.rival) return duel(id, backend, job, job.rival);
+  if (job.rival) return duel(id, backend, engine, job, job.rival);
   const map = await backend.prepare({ map: { seed: job.seed }, difficulty: job.difficulty });
   const game = await backend.open(map);
   let sent = 0;
@@ -89,14 +98,14 @@ async function play(id: number, message: Extract<ToWorker, { type: "game" }>): P
     });
     // what was bought and who killed whom, from both sides' match report (#416: a test's games, for patterns)
     const report = reportOf(map.context, [(game as WasmGame).view(map.side), (game as WasmGame).view(map.context.enemySide)]);
-    post({ type: "result", id, result: { ...result, report } });
+    post({ type: "result", id, result: { ...result, report }, memory: memoryOf(engine) });
   } finally {
     game.free();
   }
 }
 
 /** A duel's game (#416): the job's commander on its side, the rival on the other, no built-in AI. */
-async function duel(id: number, backend: WasmBackend, job: GameJob, rival: RivalJob): Promise<void> {
+async function duel(id: number, backend: WasmBackend, engine: GameEngine, job: GameJob, rival: RivalJob): Promise<void> {
   const side = job.side ?? "blue";
   const us = await backend.prepare({ map: { seed: job.seed } }, { side });
   if (us.side !== side) throw new Error(`the map ${us.key} has no ${side} seat of ours: not a duel's map`);
@@ -113,7 +122,7 @@ async function duel(id: number, backend: WasmBackend, job: GameJob, rival: Rival
       maxS: job.maxS,
     });
     const report = reportOf(us.context, [game.view(us.side), game.view(them.side)]);
-    post({ type: "result", id, result: { ...result, report } });
+    post({ type: "result", id, result: { ...result, report }, memory: memoryOf(engine) });
   } finally {
     game.free();
   }

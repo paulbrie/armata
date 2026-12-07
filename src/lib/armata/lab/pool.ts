@@ -1,7 +1,7 @@
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import type { EngineFiles } from "@/lib/armata/lab/engine";
-import type { FromWorker, GameJob, ToWorker } from "@/lib/armata/lab/protocol";
+import type { FromWorker, GameJob, ToWorker, WorkerMemory } from "@/lib/armata/lab/protocol";
 
 /**
  * The lab page's game workers (public/lab/sim-worker.js): one per lane, started on first use, each loading
@@ -40,6 +40,8 @@ export interface LaneStatus {
   them: number;
   /** the games this lane has finished */
   games: number;
+  /** its worker's WebAssembly memories after its last game (MB) */
+  memory?: WorkerMemory;
 }
 
 /**
@@ -151,7 +153,12 @@ export class LabPool {
       } else if (message.type === "result") {
         if (lane.pending?.id === message.id) {
           this.finished.set(slot, (this.finished.get(slot) ?? 0) + 1);
-          this.tell(slot, lane, { state: "idle", timeS: Math.round(message.result.timeS), games: this.finished.get(slot)! });
+          this.tell(slot, lane, {
+            state: "idle",
+            timeS: Math.round(message.result.timeS),
+            games: this.finished.get(slot)!,
+            ...(message.memory ? { memory: message.memory } : {}),
+          });
           lane.pending.resolve(message.result);
           lane.pending = null;
         }

@@ -20,6 +20,7 @@ import { ApiError } from "@/services/client/base-api-client";
 import { NETWORK_VERSIONS } from "@/lib/armata/tnn/features";
 import { NEW_TRAINING_DIFFICULTY, WHOLE_GAME_S, type PublicTraining } from "@/schemas/entities/tnn";
 import type { PublicNetwork } from "@/schemas/entities/tnn";
+import type { LaneProgress } from "@/store/types";
 import type { DeliveredCommand, ExamCommand, OutputTweak, PageCommand, WatchCommand } from "@/schemas/entities/lab-bridge";
 import { tweakWeights } from "@/lib/armata/tnn/commander";
 import { holdLabel, type HoldRule } from "@/lib/armata/tnn/hold";
@@ -319,6 +320,21 @@ async function perform(id: string, delivered: DeliveredCommand): Promise<void> {
   }
 }
 
+/**
+ * What this tab's memory is made of (#416: Chrome killed the tab mid-training): each worker's WebAssembly memories
+ * after its last game, their sum, and the page's own JavaScript heap (Chrome's `performance.memory`, else null).
+ */
+function memoryOf(lanes: LaneProgress[]) {
+  const workers = lanes.filter((lane) => lane.memory).map((lane) => ({ slot: lane.slot, games: lane.games, ...lane.memory! }));
+  const heap = (globalThis.performance as (Performance & { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }) | undefined)?.memory;
+  return {
+    workersMB: workers.reduce((sum, worker) => sum + worker.engineMB + worker.decoderMB, 0),
+    pageHeapMB: heap ? Math.round(heap.usedJSHeapSize / (1024 * 1024)) : null,
+    pageHeapLimitMB: heap ? Math.round(heap.jsHeapSizeLimit / (1024 * 1024)) : null,
+    workers,
+  };
+}
+
 /** What the agent reads of this tab. */
 export function bridgeState() {
   const lab = $lab.getValue();
@@ -339,12 +355,14 @@ export function bridgeState() {
           lastGameS: run.lastGameS,
           generation: training?.generation ?? null,
           progress: training?.progress ?? null,
+          memory: memoryOf(run.lanes),
         }
       : null,
     lastRun: lab.run?.phase === "ended" ? { id: lab.run.trainingId, message: lab.run.message, failed: lab.run.failed } : null,
     exam: busy.exam ? $labBridge.getValue().exam : null,
     watch: watching,
     loadedAt: PAGE_LOADED_AT,
+    pageHeapMB: memoryOf([]).pageHeapMB,
     reloading: reloading ? (busy.training && leavingAfterGeneration() ? "after this generation" : "now") : null,
   };
 }

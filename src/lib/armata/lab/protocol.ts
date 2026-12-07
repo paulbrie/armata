@@ -41,6 +41,12 @@ export interface RivalJob {
   playbook?: Record<string, unknown>;
 }
 
+/** A worker's WebAssembly memories in MB: Armata's engine's and its decoder's (#416: a lab tab killed by its memory). */
+export interface WorkerMemory {
+  engineMB: number;
+  decoderMB: number;
+}
+
 export type ToWorker =
   | { type: "init"; engine: EngineFiles }
   /**
@@ -53,7 +59,8 @@ export type ToWorker =
 
 export type FromWorker =
   | { type: "ready"; ms: number }
-  | { type: "result"; id: number; result: EpisodeResult }
+  /** `memory`: the worker's WebAssembly memories after the game, in MB (they only grow: a tab's limit is the sum) */
+  | { type: "result"; id: number; result: EpisodeResult; memory?: WorkerMemory }
   /** a training game under way: the battle's clock and score (every few seconds of it, at most a few a second) */
   | { type: "progress"; id: number; timeS: number; us: number; them: number }
   | { type: "scene"; id: number; scene: BattleScene }

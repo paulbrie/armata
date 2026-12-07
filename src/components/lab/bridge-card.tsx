@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { useDeepSubject } from "subjecto/react";
@@ -14,11 +14,10 @@ import { $labBridge } from "@/store/subjects";
 import { connectBridge, disconnectBridge, resumeBridge, sayToAgent } from "@/store/actions/lab-bridge";
 import { BridgeMessageFormSchema, type BridgeMessageForm } from "@/schemas/entities/lab-bridge";
 
-const WHO: Record<"agent" | "tab" | "you", string> = { agent: "Agent", tab: "This tab", you: "You" };
-
 /**
  * The lab's bridge (#415): pair this tab with an agent (Connect shows a code to give it), which then runs trainings and
- * tests on this computer; every command shows in the log, and Disconnect ends it at once.
+ * tests on this computer; its steps show in the floating bridge window (not here: the card keeps its size), and
+ * Disconnect ends it at once.
  */
 export function BridgeCard() {
   const [phase] = useDeepSubject($labBridge, "phase");
@@ -27,7 +26,6 @@ export function BridgeCard() {
   const [agent] = useDeepSubject($labBridge, "agent");
   const [online] = useDeepSubject($labBridge, "online");
   const [error] = useDeepSubject($labBridge, "error");
-  const [exam] = useDeepSubject($labBridge, "exam");
 
   useEffect(() => {
     void resumeBridge();
@@ -44,7 +42,7 @@ export function BridgeCard() {
         <CardTitle>Bridge</CardTitle>
         <CardDescription>
           Let an agent (Claude, on the server) run trainings and tests on this computer: it queues them, this tab plays them, and you
-          see each of its steps below.
+          see its steps in the floating bridge window.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
@@ -107,16 +105,9 @@ export function BridgeCard() {
               While paired, this tab plays the trainings waiting for a browser (oldest first) and the tests the agent asks for, on
               the cores you chose. Keep it open; other pages of the app are fine.
             </p>
-            {exam && (
-              <p role="status" className="rounded-lg border border-emerald-500/40 p-2">
-                Testing “{exam.network}”: {exam.played} of {exam.games} game{exam.games === 1 ? "" : "s"} played
-              </p>
-            )}
             <MessageForm />
           </div>
         )}
-
-        <BridgeLog />
       </CardContent>
     </Card>
   );
@@ -157,31 +148,5 @@ export function MessageForm({ id = "bridge-message" }: { id?: string }) {
         </p>
       )}
     </form>
-  );
-}
-
-function BridgeLog() {
-  const [log] = useDeepSubject($labBridge, "log");
-  const end = useRef<HTMLLIElement>(null);
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: "nearest" });
-  }, [log.length]);
-  if (log.length === 0) return null;
-  return (
-    <ol aria-label="What the agent and this tab did" aria-live="polite" className="flex max-h-64 flex-col gap-1 overflow-y-auto rounded-lg bg-muted/40 p-2 text-xs">
-      {log.map((line, index) => (
-        <li
-          key={line.id}
-          ref={index === log.length - 1 ? end : undefined}
-          className={cn("flex gap-2", line.failed && "text-destructive")}
-        >
-          <time dateTime={line.at} className="shrink-0 tabular-nums text-muted-foreground">
-            {format(parseISO(line.at), "HH:mm:ss")}
-          </time>
-          <span className="shrink-0 font-medium">{WHO[line.who]}</span>
-          <span className="min-w-0 break-words">{line.text}</span>
-        </li>
-      ))}
-    </ol>
   );
 }
