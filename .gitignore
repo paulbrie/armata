@@ -51,6 +51,7 @@ next-env.d.ts
 /vendor/armata-client/
 # and its command-line simulation (`npm run armata:fetch -- --sim`, ~100 MB), what the tiny nets train against
 /vendor/armata-sim/
+/vendor/claude-code/
 # the trainer's maps and game files (TNN_DIR)
 /.tnn/
 

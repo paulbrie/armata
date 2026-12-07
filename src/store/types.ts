@@ -213,3 +213,14 @@ export interface NetworksPageState {
   /** networks being exposed or taken off */
   busyIds: string[];
 }
+
+/** The admins' web terminal (#428): its shell's state (what it writes goes straight to the page's terminal). */
+export type TerminalStatus = "idle" | "checking" | "off" | "ready" | "opening" | "open" | "ended" | "error";
+
+export interface TerminalState {
+  status: TerminalStatus;
+  /** the shell on the server, while one is open */
+  id: string | null;
+  exitCode: number | null;
+  error: string | null;
+}

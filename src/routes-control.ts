@@ -39,6 +39,7 @@ export interface RouteRule {
 }
 
 const SIGNED_IN: readonly Role[] = ["admin", "user"];
+const ADMIN: readonly Role[] = ["admin"];
 
 /**
  * Agent routes: the id must be a uuid here; whether this user may touch that agent needs the database, so
@@ -52,6 +53,9 @@ const tokenIdShape = agentIdShape;
 
 /** Training and network routes: the same uuid shape; tnnService checks ownership (owner or admin). */
 const tnnIdShape = agentIdShape;
+
+/** The admins' terminals (#428): the same uuid shape; terminalService keeps each shell to the admin who opened it. */
+const terminalIdShape = agentIdShape;
 
 /** A map's seed: a whole number (MapSeedSchema). */
 const mapSeedShape: ResourceValidator = ({ params }) => /^\d{1,19}$/.test(params.seed ?? "");
@@ -68,6 +72,12 @@ export const routesTable: readonly RouteRule[] = [
   { route: "/agents", methods: ["GET"], roles: SIGNED_IN, description: "Connect and manage Armata AIs" },
   { route: "/lab", methods: ["GET"], roles: SIGNED_IN, description: "Train tiny neural networks on Armata's simulation; keep them" },
   { route: "/lab/watch", methods: ["GET"], roles: SIGNED_IN, description: "Watch a kept network play a battle, drawn from above" },
+  {
+    route: "/admin/terminal",
+    methods: ["GET"],
+    roles: ADMIN,
+    description: "A shell on the server in the browser, for admins (#428: log the Claude Code CLI in once deployed)",
+  },
   { route: "/networks", methods: ["GET"], public: true, description: "Tiny nets their owners expose, to download and run (#416); owners pick theirs" },
   {
     route: "/tnn/armata-tnn.mjs",
@@ -258,6 +268,40 @@ export const routesTable: readonly RouteRule[] = [
     public: true,
     rateLimit: { limit: 60, windowMs: 60 * 1000 },
     description: "An exposed network as a file to run (its weights; a private one is not found)",
+  },
+  {
+    route: "/api/admin/terminal",
+    methods: ["GET", "POST"],
+    roles: ADMIN,
+    description: "Whether the server's terminal is on (ADMIN_TERMINAL), the admin's shells; open one",
+  },
+  {
+    route: "/api/admin/terminal/:id",
+    methods: ["DELETE"],
+    roles: ADMIN,
+    resourceValidator: terminalIdShape,
+    description: "End a shell",
+  },
+  {
+    route: "/api/admin/terminal/:id/output",
+    methods: ["GET"],
+    roles: ADMIN,
+    resourceValidator: terminalIdShape,
+    description: "What a shell wrote since an offset (long-poll)",
+  },
+  {
+    route: "/api/admin/terminal/:id/input",
+    methods: ["POST"],
+    roles: ADMIN,
+    resourceValidator: terminalIdShape,
+    description: "Keys for a shell",
+  },
+  {
+    route: "/api/admin/terminal/:id/resize",
+    methods: ["POST"],
+    roles: ADMIN,
+    resourceValidator: terminalIdShape,
+    description: "A shell's terminal size",
   },
   { route: "/api/tokens", methods: ["GET", "POST"], roles: SIGNED_IN, description: "The user's browser-extension tokens; create one" },
   {

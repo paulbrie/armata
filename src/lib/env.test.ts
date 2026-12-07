@@ -17,6 +17,7 @@ describe("parseEnv", () => {
     expect(env.CLAUDE_BIN).toBe("claude");
     expect(env.ARMATA_SIM_BIN).toBe("vendor/armata-sim/armata");
     expect(env.TNN_DIR).toBe(".tnn");
+    expect(env.ADMIN_TERMINAL).toBe("off");
   });
 
   it("requires the Armata URLs to be http(s)", () => {

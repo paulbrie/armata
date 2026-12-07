@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bot, Boxes, FlaskConical, Gamepad2, LayoutDashboard, LogIn, LogOut } from "lucide-react";
+import { Bot, Boxes, FlaskConical, Gamepad2, LayoutDashboard, LogIn, LogOut, SquareTerminal } from "lucide-react";
 import { useDeepSubject } from "subjecto/react";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -67,6 +67,17 @@ export function HeaderBar({ variant, className }: { variant: HeaderVariant; clas
           <Boxes aria-hidden />
           {!compact && "Networks"}
         </Link>
+        {signedIn && user.role === "admin" && (
+          <Link
+            href="/admin/terminal"
+            aria-label={compact ? "Terminal" : undefined}
+            title="A shell on the server (admins)"
+            className={buttonVariants({ variant: "ghost", size: compact ? "icon" : "default" })}
+          >
+            <SquareTerminal aria-hidden />
+            {!compact && "Terminal"}
+          </Link>
+        )}
         <Link
           href="/dashboard"
           aria-label={compact ? "Dashboard" : undefined}

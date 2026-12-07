@@ -7,6 +7,7 @@ import type {
   LabState,
   NetworksPageState,
   PlayState,
+  TerminalState,
   TokensState,
   WatchState,
 } from "@/store/types";
@@ -128,3 +129,7 @@ export const initialNetworksPageState = (): NetworksPageState => ({
 });
 
 export const $networks = new DeepSubject<NetworksPageState>(initialNetworksPageState(), { name: "networks" });
+
+export const initialTerminalState = (): TerminalState => ({ status: "idle", id: null, exitCode: null, error: null });
+
+export const $terminal = new DeepSubject<TerminalState>(initialTerminalState(), { name: "terminal" });

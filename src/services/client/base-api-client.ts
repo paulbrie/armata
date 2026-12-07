@@ -32,13 +32,15 @@ type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 /**
  * Base of every src/services/client/*-api-client.ts: prefixes the app base path and the client's own
  * resource path, sends the CSRF header on mutating calls, parses responses with the shared Zod schema
- * and turns failures into ApiError. Every call is reported to the API console (api-call-events.ts).
+ * and turns failures into ApiError. Every call is reported to the API console (api-call-events.ts), unless the
+ * client says `untracked` (the admin terminal's keys and output: secrets pass there, and a call each key).
  */
 export abstract class BaseApiClient {
   protected constructor(
     private readonly resourcePath: string,
     private readonly fetcher: Fetcher = (input, init) => fetch(input, init),
     private readonly basePath?: string,
+    private readonly options: { untracked?: boolean } = {},
   ) {}
 
   protected get<S extends z.ZodType>(path: string, schema: S): Promise<z.output<S>> {
@@ -70,7 +72,7 @@ export abstract class BaseApiClient {
     }
 
     const url = withBasePath(`${this.resourcePath}${path}`, this.basePath);
-    const finished = trackApiCall(method, url, body);
+    const finished = this.options.untracked ? () => {} : trackApiCall(method, url, body);
     let response: Response;
     try {
       response = await this.fetcher(url, {

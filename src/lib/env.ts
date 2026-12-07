@@ -48,6 +48,11 @@ export const EnvSchema = z.object({
   // where it keeps the maps' starting states and each training's game files
   ARMATA_SIM_BIN: z.string().min(1).default("vendor/armata-sim/armata"),
   TNN_DIR: z.string().min(1).default(".tnn"),
+  /**
+   * The admins' web terminal (#428, /admin/terminal): a shell on this server in the browser, to log the Claude Code
+   * CLI in where the app is deployed. Off unless "on": it runs anything an admin types, as the app's user.
+   */
+  ADMIN_TERMINAL: z.enum(["on", "off"]).default("off"),
 });
 
 export type Env = z.output<typeof EnvSchema>;
@@ -67,3 +72,8 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
 }
 
 export const env: Env = parseEnv(process.env);
+
+/** The raw environment, for a program this server starts that needs all of it (the admins' terminal's shell). */
+export function childEnvironment(): NodeJS.ProcessEnv {
+  return { ...process.env };
+}
