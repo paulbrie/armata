@@ -18,8 +18,9 @@ and new services can't use it.
   - pre-deploy `npm run migrate`: the migrations, before the new deployment takes traffic (a failure stops it).
   - start `node scripts/railway-start.mjs`: the standalone server and the agent worker side by side (the CLI on
     their PATH; `AGENT_WORKER=off` runs the server alone). SIGTERM reaches both; a worker that dies starts again.
-    The server listens on Railway's `PORT`, on every interface (`HOSTNAME=0.0.0.0`; the standalone server
-    otherwise binds the container's name).
+    The server listens on Railway's `PORT`, on every interface (`npm start` and railway-start.mjs pass
+    `HOSTNAME=${LISTEN_HOST:-0.0.0.0}`: a container's own HOSTNAME is its name, which the standalone server would
+    bind, #439).
   - health check `/api/health` (the database too: 503 while it's down).
   - **one replica**: the lab bridge's hub (`bridgeHub`), the rate limits and the admins' terminals live in the
     process's memory.
@@ -37,8 +38,7 @@ named `web`):
 
 - Build command `npm run build:railway` (the decoder, the simulation, the Claude Code CLI), pre-deploy command
   `npm run migrate`, start command `node scripts/railway-start.mjs` (the agent worker beside the server).
-- Variables `HOSTNAME=0.0.0.0` (Railway sets it to the container's name, which the standalone server would bind),
-  `APP_URL`, `ADMIN_TERMINAL=on`, `CLAUDE_CONFIG_DIR=/data/claude`, `TNN_DIR=/data/tnn`, `DISABLE_AUTOUPDATER=1`,
+- Variables `APP_URL`, `ADMIN_TERMINAL=on`, `CLAUDE_CONFIG_DIR=/data/claude`, `TNN_DIR=/data/tnn`, `DISABLE_AUTOUPDATER=1`,
   and the Google sign-in (`AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `SUPER_ADMIN_EMAILS`); `SMTP_URL` (and
   optionally `MAIL_FROM`, `ACCESS_REQUEST_EMAILS`) for the access-request emails; `DATABASE_URL` from the Postgres
   service.
