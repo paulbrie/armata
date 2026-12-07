@@ -301,6 +301,9 @@ function AgentCard({ agent }: { agent: PublicAgent }) {
               <Link href={`/agents/${agent.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
                 Live log
               </Link>
+              <Link href={`/battles?agent=${agent.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                Battles
+              </Link>
               <Button
                 variant="outline"
                 size="sm"

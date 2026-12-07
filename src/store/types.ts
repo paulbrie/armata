@@ -4,6 +4,7 @@ import type { LaneStatus } from "@/lib/armata/lab/pool";
 import type { PublicUser } from "@/schemas/entities/user";
 import type { Impersonator } from "@/schemas/api/auth";
 import type { NetworksImportResponse } from "@/schemas/api/admin-networks";
+import type { BattleSummary } from "@/schemas/api/battles";
 import type { AgentLogLine, CommanderPayload, DecisionEntry, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
 import type { PublicApiToken } from "@/schemas/entities/api-token";
 import type { AdminUser } from "@/schemas/entities/admin-user";
@@ -273,4 +274,35 @@ export interface AdminUsersState {
   authorizing: boolean;
   /** accounts being changed */
   busyIds: string[];
+}
+
+/** #457, /battles: the battles of the viewer's agents (an admin: everyone's), newest first. */
+export interface BattlesState {
+  list: BattleSummary[];
+  status: LoadStatus;
+  error: string | null;
+  /** one agent's only (null: every agent's) */
+  agentId: string | null;
+  /** older battles past the list */
+  more: boolean;
+  loadingMore: boolean;
+}
+
+/** #457, /battles/[id]: one battle and its decisions; what a decision saw loads when it is opened. */
+export interface BattleReviewState {
+  battleId: string | null;
+  battle: BattleSummary | null;
+  /** oldest first */
+  decisions: DecisionEntry[];
+  status: LoadStatus;
+  error: string | null;
+  /** by decision id: what it saw and the orders as sent */
+  details: Record<string, DecisionDetailState>;
+}
+
+export interface DecisionDetailState {
+  status: LoadStatus;
+  situation: unknown;
+  orders: unknown[];
+  error: string | null;
 }

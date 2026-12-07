@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bot, Boxes, Eye, FlaskConical, Gamepad2, LayoutDashboard, LogIn, LogOut, SquareTerminal, Users } from "lucide-react";
+import { Bot, Boxes, Eye, FlaskConical, Gamepad2, LayoutDashboard, LogIn, LogOut, SquareTerminal, Swords, Users } from "lucide-react";
 import { useDeepSubject } from "subjecto/react";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -78,6 +78,17 @@ export function HeaderBar({ variant, className }: { variant: HeaderVariant; clas
           <Bot aria-hidden />
           {!compact && "Agents"}
         </Link>
+        {signedIn && (
+          <Link
+            href="/battles"
+            aria-label={compact ? "Battles" : undefined}
+            title="Your AIs' battles, each decision to inspect"
+            className={buttonVariants({ variant: "ghost", size: compact ? "icon" : "default" })}
+          >
+            <Swords aria-hidden />
+            {!compact && "Battles"}
+          </Link>
+        )}
         <Link
           href="/lab"
           aria-label={compact ? "Lab" : undefined}

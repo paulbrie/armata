@@ -1,6 +1,8 @@
 import { DeepSubject, Subject } from "subjecto";
 import type {
   AdminUsersState,
+  BattleReviewState,
+  BattlesState,
   AgentLogState,
   AgentsState,
   AuthState,
@@ -159,3 +161,18 @@ export const $networksTransfer = new DeepSubject<NetworksTransferState>(initialN
 export const initialAgentLogState = (): AgentLogState => ({ agentId: null, agent: null, lines: [], status: "idle", error: null });
 
 export const $agentLog = new DeepSubject<AgentLogState>(initialAgentLogState(), { name: "agentLog" });
+
+export const initialBattlesState = (): BattlesState => ({ list: [], status: "idle", error: null, agentId: null, more: false, loadingMore: false });
+
+export const $battles = new DeepSubject<BattlesState>(initialBattlesState(), { name: "battles" });
+
+export const initialBattleReviewState = (): BattleReviewState => ({
+  battleId: null,
+  battle: null,
+  decisions: [],
+  status: "idle",
+  error: null,
+  details: {},
+});
+
+export const $battleReview = new DeepSubject<BattleReviewState>(initialBattleReviewState(), { name: "battleReview" });

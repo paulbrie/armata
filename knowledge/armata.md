@@ -171,6 +171,14 @@ tiny nets; `battles.result`/`scores` label the games.
    binding and writes them a batch a second through `agentLogsService` (redacted first, like stdout; a day kept,
    pruned hourly). The page polls `GET /api/agents/:id/logs?after=` every 2 s (owner or admin). A log line for an
    agent therefore needs the agent's child logger (`log.child({ agent: id, name })`, what the runner is given).
+6. `/battles` (the header's Battles; an agent's Battles button): every battle of the viewer's agents (an admin:
+   everyone's), newest first, 50 a page, `?agent=` for one AI (#457). Each row counts its decisions (failed ones
+   too) and its orders (sent / admitted) in SQL over `decisions.outcomes`. `/battles/[id]`: the battle and every
+   decision, oldest first, each one opening on its rationale, explanation, plan, instructions, the orders as the
+   game answered them and its error; "only the ones with a problem" keeps the failed ones and those with an order
+   refused or unsent. What a decision saw (`decisions.situation`) and the orders exactly as sent load only when it
+   is opened (`GET /api/battles/:id/decisions/:decision`), and the prompt Claude got (#454) is a link to its payload.
+   `battleReviewService` (read only; a battle of someone else's agent answers 404).
 
 ## Replays (#411, checked 2026-12-04)
 

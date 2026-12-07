@@ -42,10 +42,16 @@ export function AgentLogView() {
   const playing = agent?.status === "playing";
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 px-4 py-6 sm:px-6">
-      <Link href="/agents" className="flex items-center gap-1 self-start text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft aria-hidden className="size-4" />
-        Agents
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link href="/agents" className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+          <ArrowLeft aria-hidden className="size-4" />
+          Agents
+        </Link>
+        {/* #457: its battles, each one's decisions to go through */}
+        <Link href={`/battles?agent=${id}`} className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+          Its battles
+        </Link>
+      </div>
       <Card>
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center gap-2">

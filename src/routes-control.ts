@@ -70,6 +70,12 @@ const userIdShape = agentIdShape;
 /** #441: viewing the app as an account is the super admins' (sessionsService checks which accounts may be). */
 const superAdminOnUserId: ResourceValidator = (context) => superAdminOnly(context) && userIdShape(context) === true;
 
+/** #457, the battles' review: a battle's uuid; battleReviewService checks it is one of the viewer's (or an admin's). */
+const battleIdShape = agentIdShape;
+
+/** A decision of a battle: the battle's uuid and the decision's id (a whole number). */
+const decisionShape: ResourceValidator = (context) => battleIdShape(context) === true && /^\d{1,15}$/.test(context.params.decision ?? "");
+
 /** A map's seed: a whole number (MapSeedSchema). */
 const mapSeedShape: ResourceValidator = ({ params }) => /^\d{1,19}$/.test(params.seed ?? "");
 
@@ -193,6 +199,29 @@ export const routesTable: readonly RouteRule[] = [
     roles: SIGNED_IN,
     resourceValidator: agentIdShape,
     description: "Exactly what an AI's commander was sent for one decision: Claude's prompt (#454; owner or admin: battlesService checks)",
+  },
+  { route: "/battles", methods: ["GET"], roles: SIGNED_IN, description: "Every battle the user's AIs played (an admin: everyone's), to review (#457)" },
+  {
+    route: "/battles/:id",
+    methods: ["GET"],
+    roles: SIGNED_IN,
+    resourceValidator: battleIdShape,
+    description: "One battle and each decision its AI made in it, to inspect (#457; owner or admin: the API checks)",
+  },
+  { route: "/api/battles", methods: ["GET"], roles: SIGNED_IN, description: "The user's AIs' battles, newest first, a page at a time (#457)" },
+  {
+    route: "/api/battles/:id",
+    methods: ["GET"],
+    roles: SIGNED_IN,
+    resourceValidator: battleIdShape,
+    description: "A battle and its decisions, oldest first (#457; owner or admin: battleReviewService checks)",
+  },
+  {
+    route: "/api/battles/:id/decisions/:decision",
+    methods: ["GET"],
+    roles: SIGNED_IN,
+    resourceValidator: decisionShape,
+    description: "What one decision saw (its situation) and the orders as sent (#457; owner or admin: battleReviewService checks)",
   },
   { route: "/api/trainings", methods: ["GET", "POST"], roles: SIGNED_IN, description: "The user's tiny-net trainings; start one" },
   {
