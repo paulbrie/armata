@@ -30,7 +30,7 @@ if (!force && !onRailway()) process.exit(0);
 
 const steps = [
   { name: "armata:fetch", args: ["run", "armata:fetch", "--", "--sim"], have: ["vendor/armata-client/frame_reader_bg.wasm", "vendor/armata-sim/armata"] },
-  { name: "claude:fetch", args: ["run", "claude:fetch"], have: ["vendor/claude-code/node_modules/.bin/claude"] },
+  { name: "claude:fetch", args: ["run", "claude:fetch"], have: ["vendor/claude-code/bin/claude"] },
 ];
 for (const step of steps) {
   if (!force && step.have.every((file) => existsSync(join(root, file)))) continue;

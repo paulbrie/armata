@@ -11,7 +11,7 @@
     "build": "node scripts/railway-fetch.mjs && npm run migrate -- --build && npm run extension:build && npm run lab:build && next build",
     "postbuild": "node scripts/copy-standalone-assets.mjs",
     "build:railway": "node scripts/railway-fetch.mjs --force && SKIP_MIGRATIONS=1 npm run build",
-    "claude:fetch": "npm install --no-save --no-package-lock --no-audit --no-fund --prefix vendor/claude-code @anthropic-ai/claude-code@latest && node vendor/claude-code/node_modules/@anthropic-ai/claude-code/install.cjs",
+    "claude:fetch": "node scripts/claude-install.mjs",
     "start": "npm run migrate && node --env-file-if-exists=.env scripts/railway-start.mjs",
     "migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
     "db:up": "docker compose up -d --wait postgres",

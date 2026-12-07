@@ -15,8 +15,9 @@ import { spawn } from "node:child_process";
 import { delimiter, join } from "node:path";
 
 const root = join(import.meta.dirname, "..");
-const claudeBin = join(root, "vendor", "claude-code", "node_modules", ".bin");
-const env = { ...process.env, PATH: `${claudeBin}${delimiter}${process.env.PATH ?? ""}` };
+// the CLI the build installed (scripts/claude-install.mjs, #450); it doesn't update itself (a new deploy does)
+const claudeBin = join(root, "vendor", "claude-code", "bin");
+const env = { ...process.env, PATH: `${claudeBin}${delimiter}${process.env.PATH ?? ""}`, DISABLE_AUTOUPDATER: process.env.DISABLE_AUTOUPDATER || "1" };
 // the standalone server listens on $HOSTNAME, which a container sets to its own name (Railway: "rep-…"): it would
 // answer on that address only, and Railway's proxy gets "Application failed to respond". Every interface instead.
 const serverEnv = { ...env, HOSTNAME: process.env.LISTEN_HOST || "0.0.0.0", PORT: process.env.PORT || "3022" };

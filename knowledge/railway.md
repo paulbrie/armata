@@ -13,8 +13,10 @@ and new services can't use it.
   (`APP_URL`):
   - build `npm run build:railway`: `scripts/railway-fetch.mjs --force`, i.e. `armata:fetch -- --sim` (Armata's
     decoder, which the agent worker reads battles through and the lab's game worker bundles, and its simulation,
-    which the server makes the lab's maps with) and `claude:fetch` (the Claude Code CLI, latest, into
-    `vendor/claude-code/`: the agent worker's Claude commanders), then `npm run build` with `SKIP_MIGRATIONS=1`: the
+    which the server makes the lab's maps with) and `claude:fetch` (the Claude Code CLI, latest, by Anthropic's native
+    installer `https://claude.ai/install.sh` run with HOME in a scratch folder, its binary copied to
+    `vendor/claude-code/bin/claude`: a Railway image keeps only the app's folder from the build, not `~/.local`; the
+    agent worker's Claude commanders and the terminal's `claude`, #450), then `npm run build` with `SKIP_MIGRATIONS=1`: the
     database isn't reachable while Railway builds.
   - pre-deploy `npm run migrate`: the migrations, before the new deployment takes traffic (a failure stops it).
     The previous deployment is still serving meanwhile: a migration must not drop or rename what it reads (CLAUDE.md,
