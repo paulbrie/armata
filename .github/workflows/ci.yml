@@ -29,7 +29,6 @@ jobs:
           --health-interval 2s --health-timeout 3s --health-retries 30
     env:
       DATABASE_URL: postgres://armata:armata@localhost:5432/armata
-      JWT_SECRET: ci-only-secret-ci-only-secret-ci-only-secret
       NEXT_BASE_PATH: /projects/armata
       NEXT_TELEMETRY_DISABLED: "1"
     steps:

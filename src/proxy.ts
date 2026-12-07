@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { logger } from "@/lib/logger";
 import { CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE } from "@/lib/auth/constants";
-import { cookiePath, cookieSecure, verifySession } from "@/lib/auth/session";
+import { cookiePath, cookieSecure } from "@/lib/auth/session";
+import { resolveSession } from "@/services/server/sessionsService";
 import { csrfTokensMatch, generateCsrfToken, isMutatingMethod } from "@/lib/security/csrf";
 import { clientIp, RateLimiter } from "@/lib/security/rate-limit";
 import { errorBody } from "@/lib/api/route";
@@ -19,7 +20,8 @@ import {
  *   1. the path must be in the table (else 404) with the method listed (else 405);
  *   2. rate limit, when the rule declares one;
  *   3. CSRF double-submit check on POST/PUT/PATCH/DELETE (unless csrfExempt);
- *   4. non-public rules: a valid session JWT (else 401 / redirect to /login), an allowed role (else 403),
+ *   4. non-public rules: a live session of an authorised account (sessionsService, #434; else 401 / redirect to
+ *      /login), an allowed role (else 403),
  *      then the resourceValidator, if any (else 403).
  * Every response leaves with a CSRF cookie. Paths here exclude the base path (request.nextUrl strips it).
  */
@@ -94,7 +96,7 @@ async function check(request: NextRequest): Promise<NextResponse> {
   }
 
   if (!rule.public) {
-    const user = await verifySession(request.cookies.get(SESSION_COOKIE)?.value);
+    const user = await resolveSession(request.cookies.get(SESSION_COOKIE)?.value);
     if (!user) {
       if (isApiPath(pathname)) return deny(request, 401, "unauthorized", "Not signed in");
       return redirectToLogin(request);

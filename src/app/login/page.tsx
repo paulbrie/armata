@@ -13,11 +13,11 @@ export default function LoginPage() {
           <CardTitle>
             <h1 className="text-xl font-semibold">Sign in</h1>
           </CardTitle>
-          <CardDescription>Use your Google account, or your email and password.</CardDescription>
+          <CardDescription>With your Google account. A new account waits until an admin lets it in.</CardDescription>
         </CardHeader>
         <CardContent>
           {/* LoginForm reads ?next= (useSearchParams), so it renders at request time behind the boundary */}
-          <Suspense fallback={<div className="h-48" aria-hidden />}>
+          <Suspense fallback={<div className="h-10" aria-hidden />}>
             <LoginForm />
           </Suspense>
         </CardContent>

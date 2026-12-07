@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { e2eUser } from "./user";
+import { signIn as signInAs } from "./user";
 
 // /lab on both devices: the trainings list, the new-training form's validation, the networks card. It doesn't
 // start a training (that would queue real games for the trainer). Paths are relative so the base path is kept.
 
-// The login rate limit is per client IP: this run gets its own address (see play.spec.ts)
+// Rate limits are per client IP: this run gets its own address (see play.spec.ts)
 const runIp = `203.0.113.${Math.floor(Math.random() * 250) + 1}`;
 
 async function signIn(page: Page, next: string) {
@@ -13,10 +13,7 @@ async function signIn(page: Page, next: string) {
     (url) => url.origin === origin,
     (route) => route.continue({ headers: { ...route.request().headers(), "x-real-ip": runIp } }),
   );
-  await page.goto(`login?next=${encodeURIComponent(next)}`);
-  await page.getByLabel("Email").fill(e2eUser.email);
-  await page.getByLabel("Password").fill(e2eUser.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await signInAs(page, next);
   await expect(page).toHaveURL(new RegExp(`${next.replace("/", "\\/")}$`));
 }
 

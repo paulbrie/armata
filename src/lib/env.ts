@@ -9,7 +9,6 @@ import { z } from "zod";
 export const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/, error: "DATABASE_URL must be a postgres:// URL" }),
-  JWT_SECRET: z.string().min(32, { error: "JWT_SECRET must be at least 32 characters" }),
   SESSION_TTL_HOURS: z.coerce.number().int().positive().max(24 * 90).default(168),
   CRON_SECRET: z.string().min(32, { error: "CRON_SECRET must be at least 32 characters" }).optional(),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
@@ -73,13 +72,11 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
 
 /**
  * `next build` loads every route's module to collect its configuration, which parses this (#431). A build serves
- * nothing, signs nothing and queries nothing, and a Railway build has neither the database nor, unless they were
- * set as variables, the secrets: there, what's missing of those two gets a stand-in. The server (another process,
- * another phase) parses the real environment at boot and refuses to start without them.
+ * nothing and queries nothing, and a Railway build may have no DATABASE_URL yet: there, a stand-in. The server
+ * (another process, another phase) parses the real environment at boot and refuses to start without it.
  */
 const BUILD_STAND_INS = {
   DATABASE_URL: "postgres://build@localhost:5432/build",
-  JWT_SECRET: "next-build-stand-in-never-used-to-sign-anything",
 } as const;
 
 /** The environment to parse: the process's own, with BUILD_STAND_INS filling the gaps while `next build` runs. */

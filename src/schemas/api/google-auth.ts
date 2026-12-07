@@ -35,12 +35,14 @@ export const GoogleIdTokenClaimsSchema = z.object({
   name: z.string().optional(),
 });
 
-/** The signed OAuth flow cookie's payload. */
+/** The OAuth flow cookie's payload (#434: not signed; only random values and the return path). */
 export const OAuthFlowSchema = z.object({
-  state: z.string().min(1),
-  nonce: z.string().min(1),
+  state: z.string().min(1).max(256),
+  nonce: z.string().min(1).max(256),
   codeVerifier: z.string().min(43).max(128),
-  next: z.string(),
+  next: z.string().max(2048),
+  /** when the sign-in started (ms since the epoch): a flow older than OAUTH_FLOW_TTL_SECONDS is refused */
+  startedAt: z.number().int().nonnegative(),
 });
 
 export type OAuthFlow = z.output<typeof OAuthFlowSchema>;

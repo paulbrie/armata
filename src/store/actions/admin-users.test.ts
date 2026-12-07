@@ -13,7 +13,6 @@ const user = (patch: Partial<AdminUser> = {}): AdminUser => ({
   status: "pending",
   superAdmin: false,
   googleLinked: true,
-  hasPassword: false,
   accessRequestedAt: "2026-12-07T16:00:00.000Z",
   createdAt: "2026-12-07T16:00:00.000Z",
   ...patch,

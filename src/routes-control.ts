@@ -111,18 +111,11 @@ export const routesTable: readonly RouteRule[] = [
   // API
   { route: "/api/health", methods: ["GET"], public: true, description: "Liveness + database check" },
   {
-    route: "/api/auth/login",
-    methods: ["POST"],
-    public: true,
-    rateLimit: { limit: 10, windowMs: 15 * 60 * 1000 },
-    description: "Exchange email + password for a session cookie",
-  },
-  {
     route: "/api/auth/logout",
     methods: ["POST"],
     public: true,
     rateLimit: { limit: 30, windowMs: 60 * 1000 },
-    description: "Clear the session cookie (public so an expired session can still log out)",
+    description: "Sign out: delete the session and clear its cookie (public so an expired session can still sign out)",
   },
   { route: "/api/auth/me", methods: ["GET"], roles: SIGNED_IN, description: "The current user" },
   {

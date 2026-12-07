@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { e2eUser } from "./user";
+import { signIn as signInAs } from "./user";
 
 // /play and /agents on both devices: the game's frame, the decisions drawer (a side panel on desktop, a sheet
 // on mobile), and the agents page's connect form. Paths are relative so the base path is kept.
 
-// The login rate limit is per client IP (X-Real-IP, which nginx sets in production): this run gets its own address,
+// Rate limits are per client IP (X-Real-IP, which nginx sets in production): this run gets its own address,
 // so it doesn't spend the budget other specs share. Only on our origin: the game's frame must not get the header.
 const runIp = `203.0.113.${Math.floor(Math.random() * 250) + 1}`;
 
@@ -14,10 +14,7 @@ async function signIn(page: Page, next: string) {
     (url) => url.origin === origin,
     (route) => route.continue({ headers: { ...route.request().headers(), "x-real-ip": runIp } }),
   );
-  await page.goto(`login?next=${encodeURIComponent(next)}`);
-  await page.getByLabel("Email").fill(e2eUser.email);
-  await page.getByLabel("Password").fill(e2eUser.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await signInAs(page, next);
   await expect(page).toHaveURL(new RegExp(`${next.replace("/", "\\/")}$`));
 }
 

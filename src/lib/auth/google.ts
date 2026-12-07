@@ -1,8 +1,7 @@
 import "server-only";
-import { createRemoteJWKSet, jwtVerify, SignJWT, type JWTVerifyGetKey } from "jose";
+import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { env } from "@/lib/env";
 import { publicEnv } from "@/lib/public-env";
-import { JWT_ISSUER } from "@/lib/auth/constants";
 import { SignInFlowError } from "@/lib/errors";
 import {
   GoogleIdTokenClaimsSchema,
@@ -14,7 +13,8 @@ import { EmailSchema } from "@/schemas/common/primitives";
 
 /**
  * Google sign-in, OpenID Connect authorization-code flow with PKCE, state and nonce, on `jose` alone:
- *   1. authorization URL + a signed, httpOnly "flow" cookie holding state, nonce and the PKCE verifier;
+ *   1. authorization URL + an httpOnly "flow" cookie holding state, nonce and the PKCE verifier (random values a
+ *      forger can't know: nothing to sign, #434);
  *   2. the callback checks state against that cookie, exchanges the code (with the verifier) for an
  *      ID token, verifies it against Google's JWKS (signature, iss, aud = our client id, exp, nonce).
  * The flow's orchestration lives in src/services/server/googleAuthService.ts.
@@ -28,9 +28,6 @@ export const GOOGLE_CALLBACK_PATH = "/api/auth/callback/google";
 
 /** How long a started sign-in stays valid (the user picks an account / consents meanwhile). */
 export const OAUTH_FLOW_TTL_SECONDS = 10 * 60;
-const OAUTH_FLOW_AUDIENCE = "armata:oauth-flow";
-
-const secretKey = new TextEncoder().encode(env.JWT_SECRET);
 // cached by jose: fetched on first use, refreshed when Google rotates its keys
 const googleKeys = createRemoteJWKSet(new URL(GOOGLE_JWKS_URI));
 
@@ -91,28 +88,23 @@ export function buildAuthorizationUrl(request: AuthorizationRequest): string {
   return url.toString();
 }
 
-/** The flow cookie's value: signed (HS256, its own audience, so it can never pass for a session). */
-export function signOAuthFlow(flow: OAuthFlow): Promise<string> {
-  return new SignJWT({ ...flow })
-    .setProtectedHeader({ alg: "HS256", typ: "JWT" })
-    .setIssuer(JWT_ISSUER)
-    .setAudience(OAUTH_FLOW_AUDIENCE)
-    .setIssuedAt()
-    .setExpirationTime(`${OAUTH_FLOW_TTL_SECONDS}s`)
-    .sign(secretKey);
+/**
+ * The flow cookie's value (#434: not signed, there is no secret). It holds only what we drew at random (state, nonce,
+ * PKCE verifier), so a forged cookie can't match Google's answer; the return path is made safe again when used, and
+ * the start time bounds it (the cookie's own max-age aside).
+ */
+export function encodeOAuthFlow(flow: OAuthFlow): string {
+  return Buffer.from(JSON.stringify(flow)).toString("base64url");
 }
 
-/** The flow we started, or null when the cookie is missing, forged or expired. */
-export async function verifyOAuthFlow(token: string | undefined): Promise<OAuthFlow | null> {
-  if (!token) return null;
+/** The flow we started, or null when the cookie is missing, malformed or older than OAUTH_FLOW_TTL_SECONDS. */
+export function readOAuthFlow(value: string | undefined, now = Date.now()): OAuthFlow | null {
+  if (!value || value.length > 4096) return null;
   try {
-    const { payload } = await jwtVerify(token, secretKey, {
-      algorithms: ["HS256"],
-      issuer: JWT_ISSUER,
-      audience: OAUTH_FLOW_AUDIENCE,
-    });
-    const flow = OAuthFlowSchema.safeParse(payload);
-    return flow.success ? flow.data : null;
+    const flow = OAuthFlowSchema.safeParse(JSON.parse(Buffer.from(value, "base64url").toString("utf8")));
+    if (!flow.success) return null;
+    const age = now - flow.data.startedAt;
+    return age >= 0 && age <= OAUTH_FLOW_TTL_SECONDS * 1000 ? flow.data : null;
   } catch {
     return null;
   }

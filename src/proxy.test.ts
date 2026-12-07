@@ -1,10 +1,16 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
-import { proxy } from "@/proxy";
-import { signSession } from "@/lib/auth/session";
+import { describe, expect, it, vi } from "vitest";
 import { CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE } from "@/lib/auth/constants";
 
-const user = { id: "6f1c2b3a-6a4e-4a8e-9d3b-0b2a4c5d6e7f", email: "ana@example.com", role: "user" as const };
+const user = { sub: "6f1c2b3a-6a4e-4a8e-9d3b-0b2a4c5d6e7f", email: "ana@example.com", role: "user" as const };
+const TOKEN = "a".repeat(43);
+
+// sessions live in the database (#434): the proxy asks sessionsService, which has its own tests
+vi.mock("@/services/server/sessionsService", () => ({
+  resolveSession: async (token: string | undefined) => (token === TOKEN ? user : null),
+}));
+
+const { proxy } = await import("@/proxy");
 
 function request(path: string, init: { method?: string; cookies?: Record<string, string>; headers?: Record<string, string> } = {}) {
   const cookie = Object.entries(init.cookies ?? {})
@@ -54,8 +60,11 @@ describe("proxy", () => {
   it("answers 401 to anonymous API calls and lets a valid session through", async () => {
     expect((await proxy(request("/api/auth/me"))).status).toBe(401);
     expect((await proxy(request("/api/auth/me", { cookies: { [SESSION_COOKIE]: "garbage" } }))).status).toBe(401);
-    const token = await signSession(user);
-    expect(passedThrough(await proxy(request("/api/auth/me", { cookies: { [SESSION_COOKIE]: token } })))).toBe(true);
+    expect(passedThrough(await proxy(request("/api/auth/me", { cookies: { [SESSION_COOKIE]: TOKEN } })))).toBe(true);
+  });
+
+  it("keeps admin routes from a user's session", async () => {
+    expect((await proxy(request("/api/admin/users", { cookies: { [SESSION_COOKIE]: TOKEN } }))).status).toBe(403);
   });
 
   it("requires the CSRF header to match the cookie on mutating requests", async () => {
@@ -72,16 +81,9 @@ describe("proxy", () => {
     expect(passedThrough(ok)).toBe(true);
   });
 
-  it("rate-limits login attempts per client IP", async () => {
-    const attempt = (ip: string) =>
-      proxy(
-        request("/api/auth/login", {
-          method: "POST",
-          cookies: { [CSRF_COOKIE]: "abc" },
-          headers: { [CSRF_HEADER]: "abc", "x-forwarded-for": ip },
-        }),
-      );
-    for (let i = 0; i < 10; i++) expect(passedThrough(await attempt("9.9.9.9"))).toBe(true);
+  it("rate-limits Google sign-in starts per client IP", async () => {
+    const attempt = (ip: string) => proxy(request("/api/auth/google", { headers: { "x-forwarded-for": ip } }));
+    for (let i = 0; i < 30; i++) expect(passedThrough(await attempt("9.9.9.9"))).toBe(true);
     const blocked = await attempt("9.9.9.9");
     expect(blocked.status).toBe(429);
     expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);

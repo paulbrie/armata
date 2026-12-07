@@ -185,7 +185,7 @@ function UserRow({ user, isMe }: { user: AdminUser; isMe: boolean }) {
   const [confirming, setConfirming] = useState<"remove" | "delete" | null>(null);
   const busy = busyIds.includes(user.id);
   const locked = isMe || user.superAdmin;
-  const how = [user.googleLinked && "Google", user.hasPassword && "password"].filter(Boolean).join(" + ") || "hasn't signed in yet";
+  const how = user.googleLinked ? "Google" : "hasn't signed in yet";
 
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3" data-testid="user-row">

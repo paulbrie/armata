@@ -1,8 +1,7 @@
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTVerifyGetKey } from "jose";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/pglite";
-import { verifyOAuthFlow } from "@/lib/auth/google";
-import { verifySession } from "@/lib/auth/session";
+import { readOAuthFlow } from "@/lib/auth/google";
 import { SignInFlowError } from "@/lib/errors";
 import type { GoogleCallbackQuery, OAuthFlow } from "@/schemas/api/google-auth";
 
@@ -25,6 +24,7 @@ vi.mock("@/lib/env", async (importOriginal) => {
 
 const { startGoogleSignIn, completeGoogleSignIn } = await import("@/services/server/googleAuthService");
 const { findUserByEmail, setUserAccess } = await import("@/services/server/usersService");
+const { resolveSession } = await import("@/services/server/sessionsService");
 
 let privateKey: CryptoKey;
 let keys: JWTVerifyGetKey;
@@ -38,7 +38,7 @@ beforeAll(async () => {
 /** Starts a sign-in the way the browser would, returning what Google would echo back. */
 async function start(next?: string): Promise<{ url: URL; flow: OAuthFlow }> {
   const { authorizationUrl, flowToken } = await startGoogleSignIn({ requestOrigin: "http://localhost:3022", next });
-  const flow = await verifyOAuthFlow(flowToken);
+  const flow = readOAuthFlow(flowToken);
   if (!flow) throw new Error("flow token did not verify");
   return { url: new URL(authorizationUrl), flow };
 }
@@ -83,8 +83,8 @@ describe("googleAuthService", () => {
     });
     expect(result.user).toMatchObject({ email: "boss@gmail.com", role: "admin" });
     expect(result.next).toBe("/dashboard");
-    expect(await verifySession(result.token)).toMatchObject({ sub: result.user.id, role: "admin" });
-    expect(await findUserByEmail("boss@gmail.com")).toMatchObject({ googleSub: "sub-boss", passwordHash: null });
+    expect(await resolveSession(result.token)).toMatchObject({ sub: result.user.id, role: "admin" });
+    expect(await findUserByEmail("boss@gmail.com")).toMatchObject({ googleSub: "sub-boss", status: "approved" });
 
     const body = new URLSearchParams(String(fetchImpl.mock.calls[0][1]?.body));
     expect(body.get("code_verifier")).toBe(flow.codeVerifier);

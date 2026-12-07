@@ -40,7 +40,6 @@ export default defineRailway((_ctx, project) => {
       DISABLE_AUTOUPDATER: "1",
       TNN_DIR: "/data/tnn",
       // secrets and settings set once in Railway (knowledge/railway.md), kept as they are by each apply
-      JWT_SECRET: preserve(),
       CRON_SECRET: preserve(),
       AUTH_GOOGLE_ID: preserve(),
       AUTH_GOOGLE_SECRET: preserve(),

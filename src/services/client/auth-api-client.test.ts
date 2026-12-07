@@ -12,21 +12,6 @@ const user = {
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
 describe("AuthApiClient", () => {
-  it("posts normalized credentials to /api/auth/login", async () => {
-    const fetcher = vi.fn<Fetcher>(async () => json({ user }));
-    const result = await new AuthApiClient(fetcher, "/base").login({ email: " Ana@Example.com", password: "pw" });
-    expect(result.user.email).toBe("ana@example.com");
-    const [url, init] = fetcher.mock.calls[0];
-    expect(url).toBe("/base/api/auth/login");
-    expect(JSON.parse(String(init.body))).toEqual({ email: "ana@example.com", password: "pw" });
-  });
-
-  it("rejects invalid credentials locally, before any request", () => {
-    const fetcher = vi.fn<Fetcher>();
-    expect(() => new AuthApiClient(fetcher, "").login({ email: "nope", password: "" })).toThrow();
-    expect(fetcher).not.toHaveBeenCalled();
-  });
-
   it("reads /api/auth/me and posts /api/auth/logout", async () => {
     const fetcher = vi.fn<Fetcher>(async (url) => json(url.endsWith("/me") ? { user } : { ok: true }));
     const client = new AuthApiClient(fetcher, "");

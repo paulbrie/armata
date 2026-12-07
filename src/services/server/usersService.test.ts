@@ -1,7 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/pglite";
 import { ConflictError, ForbiddenError, NotFoundError, SignInFlowError } from "@/lib/errors";
-import { verifyPassword } from "@/lib/auth/password";
 
 vi.mock("@/lib/db", async () => ({ db: await createTestDb() }));
 vi.mock("@/lib/env", async (importOriginal) => {
@@ -9,6 +8,9 @@ vi.mock("@/lib/env", async (importOriginal) => {
   return { ...actual, env: actual.parseEnv({ ...process.env, SUPER_ADMIN_EMAILS: "root@example.com" }) };
 });
 
+const { db } = await import("@/lib/db");
+const { users } = await import("@/lib/db/schema");
+const { eq } = await import("drizzle-orm");
 const {
   authorizeEmail,
   countPendingUsers,
@@ -20,7 +22,6 @@ const {
   findUserById,
   listUsersForAdmin,
   setUserAccess,
-  setUserPassword,
   toPublicUser,
   upsertGoogleUser,
 } = await import(
@@ -31,19 +32,13 @@ describe("usersService", () => {
   let userId: string;
 
   beforeAll(async () => {
-    const user = await createUser({ email: " Ana@Example.com ", password: "correct horse battery" });
+    const { user } = await createUser({ email: " Ana@Example.com " });
     userId = user.id;
   });
 
-  it("creates a user with a normalized email, the default role, a bcrypt hash and access", async () => {
+  it("authorises an account for an operator: normalized email, the default role, approved (#434: no password)", async () => {
     const row = await findUserById(userId);
-    expect(row).toMatchObject({ email: "ana@example.com", role: "user", status: "approved" });
-    expect(row!.passwordHash).toMatch(/^\$2[aby]\$12\$/);
-    expect(await verifyPassword("correct horse battery", row!.passwordHash!)).toBe(true);
-  });
-
-  it("never exposes the hash", async () => {
-    const row = await findUserById(userId);
+    expect(row).toMatchObject({ email: "ana@example.com", role: "user", status: "approved", googleSub: null });
     expect(Object.keys(toPublicUser(row!)).sort()).toEqual(["createdAt", "email", "id", "role", "updatedAt"]);
   });
 
@@ -52,32 +47,23 @@ describe("usersService", () => {
     expect(await findUserByEmail("nobody@example.com")).toBeNull();
   });
 
-  it("turns a duplicate email into a ConflictError (unique violation)", async () => {
-    await expect(createUser({ email: "ana@example.com", password: "another password" })).rejects.toBeInstanceOf(ConflictError);
-  });
-
-  it("rejects weak passwords before touching the database", async () => {
-    await expect(createUser({ email: "weak@example.com", password: "short" })).rejects.toThrow();
-    expect(await findUserByEmail("weak@example.com")).toBeNull();
-  });
-
-  it("sets a new password and bumps updatedAt", async () => {
-    const before = await findUserById(userId);
-    const user = await setUserPassword(userId, "a brand new password");
-    const after = await findUserById(userId);
-    expect(await verifyPassword("a brand new password", after!.passwordHash!)).toBe(true);
-    expect(new Date(user.updatedAt).getTime()).toBeGreaterThanOrEqual(before!.updatedAt.getTime());
-    await expect(setUserPassword("6f1c2b3a-6a4e-4a8e-9d3b-0b2a4c5d6e7f", "whatever password")).rejects.toBeInstanceOf(
-      NotFoundError,
-    );
+  it("authorises an existing account again (and gives it a role when asked) instead of failing", async () => {
+    const declined = await createUser({ email: "back@example.com" });
+    await db.update(users).set({ status: "denied" }).where(eq(users.id, declined.user.id));
+    expect(await createUser({ email: "back@example.com", role: "admin" })).toMatchObject({
+      created: false,
+      user: { id: declined.user.id, role: "admin" },
+    });
+    expect((await findUserById(declined.user.id))!.status).toBe("approved");
+    await expect(createUser({ email: "not an email" })).rejects.toThrow();
   });
 
   describe("upsertGoogleUser", () => {
-    it("creates a password-less user on the first sign-in, then finds it by Google sub", async () => {
+    it("creates a user on the first sign-in, then finds it by Google sub", async () => {
       const first = await upsertGoogleUser({ sub: "g-new", email: "New@Example.com", name: " New Person " }, { admin: false });
       expect(first).toMatchObject({ created: true, status: "pending", user: { email: "new@example.com", role: "user" } });
       const row = await findUserByGoogleSub("g-new");
-      expect(row).toMatchObject({ id: first.user.id, passwordHash: null, status: "pending", name: "New Person" });
+      expect(row).toMatchObject({ id: first.user.id, status: "pending", name: "New Person" });
       expect(row!.accessRequestedAt).toBeInstanceOf(Date);
 
       // #430: it waits for an admin; each try is recorded
@@ -86,13 +72,12 @@ describe("usersService", () => {
       expect((await findUserByGoogleSub("g-new"))!.accessRequestedAt!.getTime()).toBeGreaterThanOrEqual(row!.accessRequestedAt!.getTime());
     });
 
-    it("links an existing account with the same email (keeping its password and its access)", async () => {
+    it("links an existing account with the same email (keeping its access)", async () => {
       const { user, status } = await upsertGoogleUser({ sub: "g-ana", email: "ana@example.com" }, { admin: false });
       expect(user.id).toBe(userId);
       expect(status).toBe("approved");
       const row = await findUserById(userId);
       expect(row).toMatchObject({ googleSub: "g-ana", role: "user" });
-      expect(row!.passwordHash).toMatch(/^\$2[aby]\$12\$/);
     });
 
     it("refuses an email already linked to another Google account", async () => {
@@ -133,9 +118,9 @@ describe("usersService", () => {
     it("lists the ones waiting first, and counts them", async () => {
       await upsertGoogleUser({ sub: "g-wait", email: "wait@example.com", name: "Wai T" }, { admin: false });
       const list = await listUsersForAdmin(admin);
-      expect(list[0]).toMatchObject({ email: "wait@example.com", name: "Wai T", status: "pending", googleLinked: true, hasPassword: false });
+      expect(list[0]).toMatchObject({ email: "wait@example.com", name: "Wai T", status: "pending", googleLinked: true });
       expect(list.slice(0, await countPendingUsers(admin)).every((user) => user.status === "pending")).toBe(true);
-      expect(list.find((user) => user.email === "ana@example.com")).toMatchObject({ status: "approved", hasPassword: true, accessRequestedAt: null });
+      expect(list.find((user) => user.email === "ana@example.com")).toMatchObject({ status: "approved", googleLinked: true, accessRequestedAt: null });
     });
 
     it("accepts, takes away and gives back access", async () => {
@@ -163,7 +148,7 @@ describe("usersService", () => {
 
     it("authorises an email beforehand: its first Google sign-in gets straight in", async () => {
       const early = await authorizeEmail(admin, { email: " Early@Example.com " });
-      expect(early).toMatchObject({ email: "early@example.com", status: "approved", googleLinked: false, hasPassword: false });
+      expect(early).toMatchObject({ email: "early@example.com", status: "approved", googleLinked: false });
       await expect(authorizeEmail(admin, { email: "early@example.com" })).rejects.toBeInstanceOf(ConflictError);
       const signIn = await upsertGoogleUser({ sub: "g-early", email: "early@example.com" }, { admin: false });
       expect(signIn).toMatchObject({ created: false, status: "approved", user: { id: early.id } });

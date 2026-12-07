@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { $auth, initialAuthState } from "@/store/subjects";
-import { clearAuthError, loadCurrentUser, login, logout } from "@/store/actions/auth";
+import { loadCurrentUser, logout } from "@/store/actions/auth";
 import { authApiClient } from "@/services/client/auth-api-client";
 import { ApiError } from "@/services/client/base-api-client";
 import type { PublicUser } from "@/schemas/entities/user";
@@ -15,43 +15,6 @@ const user: PublicUser = {
 
 describe("auth actions", () => {
   beforeEach(() => $auth.next(initialAuthState()));
-
-  describe("login", () => {
-    it("stores the user and navigates to a safe `next`", async () => {
-      vi.spyOn(authApiClient, "login").mockResolvedValue({ user });
-      const navigate = vi.fn();
-      await expect(login({ email: "ana@example.com", password: "pw" }, { navigate, next: "/dashboard?x=1" })).resolves.toBe(true);
-      expect($auth.getValue()).toMatchObject({ status: "authenticated", user, submitting: false });
-      expect(navigate).toHaveBeenCalledWith("/dashboard?x=1");
-    });
-
-    it("never navigates off-site", async () => {
-      vi.spyOn(authApiClient, "login").mockResolvedValue({ user });
-      const navigate = vi.fn();
-      await login({ email: "ana@example.com", password: "pw" }, { navigate, next: "//evil.com" });
-      expect(navigate).toHaveBeenCalledWith("/dashboard");
-    });
-
-    it("keeps the user on the form with a message when it fails", async () => {
-      vi.spyOn(authApiClient, "login").mockRejectedValue(new ApiError("Invalid email or password", 401, "unauthorized"));
-      const navigate = vi.fn();
-      await expect(login({ email: "ana@example.com", password: "bad" }, { navigate })).resolves.toBe(false);
-      expect($auth.getValue()).toMatchObject({ submitting: false, error: "Invalid email or password", user: null });
-      expect(navigate).not.toHaveBeenCalled();
-      clearAuthError();
-      expect($auth.getValue().error).toBeNull();
-    });
-
-    it("ignores a second submit while one is in flight", async () => {
-      let resolve: (value: { user: PublicUser }) => void = () => {};
-      const spy = vi.spyOn(authApiClient, "login").mockReturnValue(new Promise((r) => (resolve = r)));
-      const first = login({ email: "ana@example.com", password: "pw" }, { navigate: vi.fn() });
-      await expect(login({ email: "ana@example.com", password: "pw" }, { navigate: vi.fn() })).resolves.toBe(false);
-      resolve({ user });
-      await first;
-      expect(spy).toHaveBeenCalledTimes(1);
-    });
-  });
 
   describe("loadCurrentUser", () => {
     it("loads the user into the store", async () => {

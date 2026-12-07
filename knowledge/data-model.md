@@ -9,7 +9,6 @@ committed, applied by `scripts/migrate.mjs`; drizzle tracks them in `drizzle.__d
 |---|---|---|
 | `id` | uuid PK | `gen_random_uuid()` |
 | `email` | text, unique (`users_email_unique`) | stored lower-cased; CHECK `users_email_lowercase` enforces it |
-| `password_hash` | text, nullable | bcrypt, cost 12 (`src/lib/auth/password.ts`); never leaves the server; null for Google-only accounts |
 | `google_sub` | text, nullable, unique (`users_google_sub_unique`) | Google's account id, set on the first Google sign-in (`upsertGoogleUser`) |
 | `role` | enum `user_role` (`admin`, `user`) | default `user`; values from `src/schemas/common/roles.ts` (shared with Zod) |
 | `created_at` | timestamptz | default `now()` |

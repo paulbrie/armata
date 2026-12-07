@@ -71,6 +71,13 @@
       "when": 1796659415796,
       "tag": "0009_user_access",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796660857091,
+      "tag": "0010_google_only_sessions",
+      "breakpoints": true
     }
   ]
 }

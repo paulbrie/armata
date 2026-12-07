@@ -7,12 +7,11 @@ import {
   GOOGLE_TOKEN_ENDPOINT,
   pkceChallenge,
   randomToken,
+  encodeOAuthFlow,
+  readOAuthFlow,
   safeEqual,
-  signOAuthFlow,
   verifyGoogleIdToken,
-  verifyOAuthFlow,
 } from "@/lib/auth/google";
-import { signSession, verifySession } from "@/lib/auth/session";
 import { SignInFlowError } from "@/lib/errors";
 
 const CLIENT_ID = "client.apps.googleusercontent.com";
@@ -81,29 +80,20 @@ describe("buildAuthorizationUrl", () => {
   });
 });
 
-describe("the OAuth flow cookie", () => {
-  const flow = { state: "state", nonce: "nonce", codeVerifier: randomToken(), next: "/dashboard" };
+describe("the OAuth flow cookie (#434: not signed, random values only)", () => {
+  const flow = { state: "state", nonce: "nonce", codeVerifier: randomToken(), next: "/dashboard", startedAt: Date.now() };
 
-  it("round-trips", async () => {
-    expect(await verifyOAuthFlow(await signOAuthFlow(flow))).toEqual(flow);
+  it("round-trips", () => {
+    expect(readOAuthFlow(encodeOAuthFlow(flow))).toEqual(flow);
   });
 
-  it("rejects missing, tampered and expired values", async () => {
-    expect(await verifyOAuthFlow(undefined)).toBeNull();
-    const token = await signOAuthFlow(flow);
-    expect(await verifyOAuthFlow(`${token.slice(0, -2)}xx`)).toBeNull();
-    vi.useFakeTimers({ now: Date.now() + 11 * 60 * 1000, toFake: ["Date"] });
-    try {
-      expect(await verifyOAuthFlow(token)).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("can't be swapped with a session token (different audiences)", async () => {
-    const session = await signSession({ id: "6f1c2b3a-6a4e-4a8e-9d3b-0b2a4c5d6e7f", email: "a@b.co", role: "admin" });
-    expect(await verifyOAuthFlow(session)).toBeNull();
-    expect(await verifySession(await signOAuthFlow(flow))).toBeNull();
+  it("rejects missing, malformed and expired values", () => {
+    expect(readOAuthFlow(undefined)).toBeNull();
+    expect(readOAuthFlow("not base64 json")).toBeNull();
+    expect(readOAuthFlow(Buffer.from(JSON.stringify({ ...flow, codeVerifier: "short" })).toString("base64url"))).toBeNull();
+    expect(readOAuthFlow(encodeOAuthFlow(flow), flow.startedAt + 11 * 60 * 1000)).toBeNull();
+    expect(readOAuthFlow(encodeOAuthFlow(flow), flow.startedAt - 60 * 1000)).toBeNull();
+    expect(readOAuthFlow("x".repeat(5000))).toBeNull();
   });
 });
 

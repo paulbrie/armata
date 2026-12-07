@@ -1,102 +1,39 @@
 "use client";
 
-import { zodResolver } from "@hookform/resolvers/zod";
 import { useSearchParams } from "next/navigation";
-import { useForm } from "react-hook-form";
-import { useDeepSubject } from "subjecto/react";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { LoginRequestSchema } from "@/schemas/api/auth";
+import { buttonVariants } from "@/components/ui/button";
 import { signInErrorMessage } from "@/schemas/api/google-auth";
 import { safeRedirectPath } from "@/schemas/validators/redirect";
 import { withBasePath } from "@/lib/base-path";
-import { $auth } from "@/store/subjects";
-import { login } from "@/store/actions/auth";
 
+/** Signing in is Google's alone (#434): one button, and what a failed or waiting sign-in came back with. */
 export function LoginForm() {
   const searchParams = useSearchParams();
   const next = searchParams.get("next");
-  const [submitting] = useDeepSubject($auth, "submitting");
-  const [loginError] = useDeepSubject($auth, "error");
-  // a failed Google sign-in comes back as /login?error=<code>; a password attempt replaces it
-  const error = loginError ?? (submitting ? null : signInErrorMessage(searchParams.get("error")));
+  // a failed Google sign-in comes back as /login?error=<code>
+  const error = signInErrorMessage(searchParams.get("error"));
   // #430: a request waiting for the admin is news, not a failure
-  const waiting = !loginError && searchParams.get("error") === "access_pending";
-  // a full navigation (not fetch): the API redirects to Google and Google redirects back
+  const waiting = searchParams.get("error") === "access_pending";
+  // a full navigation (not fetch): the API redirects to Google and Google redirects back (a full load again, so no
+  // cached client-side redirect to /login is reused)
   const googleHref = withBasePath(`/api/auth/google?next=${encodeURIComponent(safeRedirectPath(next))}`);
-  const {
-    register,
-    handleSubmit,
-    formState: { errors },
-  } = useForm({
-    resolver: zodResolver(LoginRequestSchema),
-    defaultValues: { email: "", password: "" },
-  });
-
-  // a full load, not router.replace: while signed out, the header's links were prefetched and their redirect to
-  // /login cached; a client navigation would reuse it and stay on /login (production builds prefetch, dev doesn't)
-  const onSubmit = handleSubmit((values) => login(values, { navigate: (href) => window.location.replace(withBasePath(href)), next }));
 
   return (
     <div className="flex flex-col gap-4">
-      <a href={googleHref} className={buttonVariants({ variant: "secondary", size: "lg", className: "w-full" })}>
+      <a href={googleHref} className={buttonVariants({ size: "lg", className: "w-full" })}>
         <GoogleIcon />
         Continue with Google
       </a>
-      <div className="flex items-center gap-3 text-xs text-muted-foreground" aria-hidden>
-        <span className="h-px flex-1 bg-border" />
-        or
-        <span className="h-px flex-1 bg-border" />
-      </div>
-      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="email">Email</Label>
-          <Input
-            id="email"
-            type="email"
-            autoComplete="username"
-            inputMode="email"
-            aria-invalid={errors.email ? true : undefined}
-            aria-describedby={errors.email ? "email-error" : undefined}
-            {...register("email")}
-          />
-          {errors.email && (
-            <p id="email-error" className="text-sm text-destructive">
-              {errors.email.message}
-            </p>
-          )}
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="password">Password</Label>
-          <Input
-            id="password"
-            type="password"
-            autoComplete="current-password"
-            aria-invalid={errors.password ? true : undefined}
-            aria-describedby={errors.password ? "password-error" : undefined}
-            {...register("password")}
-          />
-          {errors.password && (
-            <p id="password-error" className="text-sm text-destructive">
-              {errors.password.message}
-            </p>
-          )}
-        </div>
-        {error &&
-          (waiting ? (
-            <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">
-              {error}
-            </p>
-          ) : (
-            <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {error}
-            </p>
-          ))}
-        <Button type="submit" size="lg" disabled={submitting}>
-          {submitting ? "Signing in…" : "Sign in"}
-        </Button>
-      </form>
+      {error &&
+        (waiting ? (
+          <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">
+            {error}
+          </p>
+        ) : (
+          <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {error}
+          </p>
+        ))}
     </div>
   );
 }

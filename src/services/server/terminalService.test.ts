@@ -3,7 +3,7 @@ import { TerminalHub } from "@/lib/terminal/hub";
 import { closeTerminal, listTerminals, openTerminal, setTerminalDeps, terminalOutput, writeTerminal } from "@/services/server/terminalService";
 import type { SessionClaims } from "@/schemas/common/auth";
 
-const admin: SessionClaims = { sub: "6f9b7c1e-0000-4000-8000-000000000001", email: "boss@example.com", role: "admin", iat: 0, exp: 0 };
+const admin: SessionClaims = { sub: "6f9b7c1e-0000-4000-8000-000000000001", email: "boss@example.com", role: "admin" };
 const user: SessionClaims = { ...admin, sub: "6f9b7c1e-0000-4000-8000-000000000002", role: "user" };
 
 describe("terminalService (the admins' web terminal)", () => {

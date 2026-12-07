@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { EmailSchema, IsoDateTimeSchema, NewPasswordSchema, UuidSchema } from "@/schemas/common/primitives";
+import { EmailSchema, IsoDateTimeSchema, UuidSchema } from "@/schemas/common/primitives";
 import { RoleSchema } from "@/schemas/common/roles";
 
 export { ROLES, RoleSchema, type Role } from "@/schemas/common/roles";
@@ -15,10 +15,10 @@ export const PublicUserSchema = z.object({
 
 export type PublicUser = z.output<typeof PublicUserSchema>;
 
+/** An operator authorising an account (`npm run user:create`, #434: no password; its owner signs in with Google). */
 export const CreateUserInputSchema = z.object({
   email: EmailSchema,
-  password: NewPasswordSchema,
-  role: RoleSchema.default("user"),
+  role: RoleSchema.optional(),
 });
 
 export type CreateUserInput = z.input<typeof CreateUserInputSchema>;

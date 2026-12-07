@@ -3,7 +3,6 @@ import { $auth, initialAuthState } from "@/store/subjects";
 import {
   authErrorMessage,
   handleAuthFailed,
-  handleLoginStarted,
   handleSessionLoading,
   handleSignedIn,
   handleSignedOut,
@@ -26,7 +25,7 @@ describe("auth handlers", () => {
     handleSessionLoading();
     expect($auth.getValue().status).toBe("loading");
     handleSignedIn(user);
-    expect($auth.getValue()).toMatchObject({ status: "authenticated", user, error: null, submitting: false });
+    expect($auth.getValue()).toMatchObject({ status: "authenticated", user, error: null });
     handleSignedOut();
     expect($auth.getValue()).toMatchObject({ status: "anonymous", user: null });
   });
@@ -48,18 +47,15 @@ describe("auth handlers", () => {
     expect(userWhenStatusChanged).toEqual([user]);
   });
 
-  it("records a failure and stops submitting", () => {
-    handleLoginStarted();
-    expect($auth.getValue().submitting).toBe(true);
-    handleAuthFailed(new ApiError("Invalid email or password", 401, "unauthorized"));
-    expect($auth.getValue()).toMatchObject({ submitting: false, error: "Invalid email or password" });
-    handleLoginStarted();
+  it("records a failure's message", () => {
+    handleAuthFailed(new ApiError("x", 401, "unauthorized"));
+    expect($auth.getValue().error).toBe("Your session expired. Sign in again.");
+    handleSessionLoading();
     expect($auth.getValue().error).toBeNull();
   });
 
   it("maps errors to messages", () => {
     expect(authErrorMessage(new ApiError("x", 0, "network_error"))).toMatch(/reach the server/);
-    expect(authErrorMessage(new ApiError("x", 429, "rate_limited"))).toMatch(/Too many attempts/);
     expect(authErrorMessage(new ApiError("x", 403, "csrf_failed"))).toMatch(/Reload the page/);
     expect(authErrorMessage(new ApiError("Bad", 400, "validation_error"))).toBe("Bad");
     expect(authErrorMessage(new ApiError("boom", 500, "internal_error"))).toBe("Something went wrong. Try again.");

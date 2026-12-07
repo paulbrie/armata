@@ -13,7 +13,6 @@ export const AdminUserSchema = z.object({
   /** listed in SUPER_ADMIN_EMAILS: always authorised, an admin, and nobody can take that away here */
   superAdmin: z.boolean(),
   googleLinked: z.boolean(),
-  hasPassword: z.boolean(),
   /** the last time it tried to sign in while not authorised */
   accessRequestedAt: IsoDateTimeSchema.nullable(),
   createdAt: IsoDateTimeSchema,
@@ -25,6 +24,6 @@ export type AdminUser = z.output<typeof AdminUserSchema>;
 export const AccessDecisionSchema = z.enum(["approved", "denied"]);
 export type AccessDecision = z.output<typeof AccessDecisionSchema>;
 
-/** Authorise an email before its owner ever signs in (they then sign in with Google, or get a password). */
+/** Authorise an email before its owner ever signs in (with Google). */
 export const AuthorizeEmailInputSchema = z.object({ email: EmailSchema });
 export type AuthorizeEmailInput = z.input<typeof AuthorizeEmailInputSchema>;

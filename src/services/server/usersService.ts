@@ -4,11 +4,10 @@ import { db } from "@/lib/db";
 import { users, type NewUserRow, type UserRow } from "@/lib/db/schema";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { withAuditLog } from "@/lib/audit";
-import { hashPassword } from "@/lib/auth/password";
 import { env } from "@/lib/env";
 import { ConflictError, ForbiddenError, NotFoundError, SignInFlowError } from "@/lib/errors";
 import { CreateUserInputSchema, PublicUserSchema, type CreateUserInput, type PublicUser } from "@/schemas/entities/user";
-import { EmailSchema, NewPasswordSchema } from "@/schemas/common/primitives";
+import { EmailSchema } from "@/schemas/common/primitives";
 import type { UserStatus } from "@/schemas/common/roles";
 import type { SessionClaims } from "@/schemas/common/auth";
 import {
@@ -40,32 +39,37 @@ export async function findUserById(id: string): Promise<UserRow | null> {
   return row ?? null;
 }
 
+export interface CreatedUser {
+  user: PublicUser;
+  created: boolean;
+}
+
+/**
+ * An operator authorises an account (`npm run user:create`, the e2e setup): a new one, approved, or an existing one,
+ * approved now (and given `role` when one is passed). Its owner signs in with Google (#434: there are no passwords).
+ */
 export const createUser = withAuditLog(
   "user.create",
-  async (input: CreateUserInput): Promise<PublicUser> => {
-    const { email, password, role } = CreateUserInputSchema.parse(input);
-    const passwordHash = await hashPassword(password);
+  async (input: CreateUserInput): Promise<CreatedUser> => {
+    const { email, role } = CreateUserInputSchema.parse(input);
+    const existing = await findUserByEmail(email);
+    if (existing) {
+      const [row] = await db
+        .update(users)
+        .set({ status: "approved", ...(role ? { role } : {}) })
+        .where(eq(users.id, existing.id))
+        .returning();
+      return { user: toPublicUser(row), created: false };
+    }
     try {
-      // made by an operator (npm run user:create): authorised from the start
-      const [row] = await db.insert(users).values({ email, passwordHash, role, status: "approved" }).returning();
-      return toPublicUser(row);
+      const [row] = await db.insert(users).values({ email, role: role ?? "user", status: "approved" }).returning();
+      return { user: toPublicUser(row), created: true };
     } catch (error) {
       if (isUniqueViolation(error, "users_email_unique")) throw new ConflictError("A user with this email already exists");
       throw error;
     }
   },
-  { describe: ([input], user) => ({ email: input.email, role: input.role ?? "user", userId: user?.id }) },
-);
-
-export const setUserPassword = withAuditLog(
-  "user.set-password",
-  async (userId: string, password: string): Promise<PublicUser> => {
-    const passwordHash = await hashPassword(NewPasswordSchema.parse(password));
-    const [row] = await db.update(users).set({ passwordHash }).where(eq(users.id, userId)).returning();
-    if (!row) throw new NotFoundError("User not found");
-    return toPublicUser(row);
-  },
-  { describe: ([userId]) => ({ userId }) },
+  { describe: ([input], result) => ({ email: input.email, role: input.role, userId: result?.user.id, created: result?.created }) },
 );
 
 export async function findUserByGoogleSub(sub: string): Promise<UserRow | null> {
@@ -91,7 +95,7 @@ export interface GoogleUserResult {
 /**
  * The user for a verified Google account: the one already linked to it, else the one with the same email
  * (linked now: Google vouched for the address; an admin may have authorised that email beforehand), else a new
- * password-less account that waits for an admin (#430). `admin` (a super admin email) makes sure the account has the
+ * account that waits for an admin (#430). `admin` (a super admin email) makes sure the account has the
  * admin role and is authorised; it never demotes anyone. A sign-in by an account that isn't authorised is recorded
  * (`accessRequestedAt`), for the admins' Users page.
  */
@@ -139,7 +143,6 @@ export const upsertGoogleUser = withAuditLog(
         .values({
           email,
           googleSub: account.sub,
-          passwordHash: null,
           name,
           role: "user",
           status: "pending",
@@ -181,7 +184,6 @@ export function toAdminUser(row: UserRow): AdminUser {
     status: row.status,
     superAdmin: isSuperAdmin(row.email),
     googleLinked: row.googleSub !== null,
-    hasPassword: row.passwordHash !== null,
     accessRequestedAt: row.accessRequestedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
   });
@@ -218,7 +220,7 @@ export async function countPendingUsers(actor: Actor): Promise<number> {
 }
 
 /**
- * Authorises an email before its owner signs in: a password-less account, approved, that their first Google
+ * Authorises an email before its owner signs in: an account, approved, that their first Google
  * sign-in links (same email). An account that already exists with that email is approved instead.
  */
 export const authorizeEmail = withAuditLog(
@@ -233,7 +235,7 @@ export const authorizeEmail = withAuditLog(
       return toAdminUser(row);
     }
     try {
-      const [row] = await db.insert(users).values({ email, passwordHash: null, status: "approved" }).returning();
+      const [row] = await db.insert(users).values({ email, status: "approved" }).returning();
       return toAdminUser(row);
     } catch (error) {
       if (isUniqueViolation(error, "users_email_unique")) throw new ConflictError(`${email} has just been added`);

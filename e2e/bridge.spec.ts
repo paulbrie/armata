@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { e2eUser } from "./user";
+import { signIn as signInAs } from "./user";
 
 // /lab's bridge (#415): the tab shows a code, an "agent" (this test, over HTTP) claims it and works in the tab;
 // every command shows in the tab's log, and Disconnect ends the agent's token. It runs no training or test (those
@@ -13,10 +13,7 @@ async function signIn(page: Page, next: string) {
     (url) => url.origin === origin,
     (route) => route.continue({ headers: { ...route.request().headers(), "x-real-ip": runIp } }),
   );
-  await page.goto(`login?next=${encodeURIComponent(next)}`);
-  await page.getByLabel("Email").fill(e2eUser.email);
-  await page.getByLabel("Password").fill(e2eUser.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await signInAs(page, next);
   await expect(page).toHaveURL(new RegExp(`${next.replace("/", "\\/")}$`));
 }
 

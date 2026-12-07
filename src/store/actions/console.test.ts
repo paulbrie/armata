@@ -9,8 +9,19 @@ import {
 } from "@/store/actions/console";
 import { AuthApiClient } from "@/services/client/auth-api-client";
 import { MASK, resetApiCallEvents } from "@/services/client/api-call-events";
-import type { Fetcher } from "@/services/client/base-api-client";
+import { BaseApiClient, type Fetcher } from "@/services/client/base-api-client";
 import type { ApiCallEntry } from "@/store/types";
+import { OkResponseSchema } from "@/schemas/api/common";
+
+/** A client posting a secret-looking field (the app's own calls no longer carry passwords, #434). */
+class SecretClient extends BaseApiClient {
+  constructor(fetcher: Fetcher) {
+    super("/api/auth", fetcher, "/projects/app");
+  }
+  send(body: { email: string; password: string }) {
+    return this.post("/login", OkResponseSchema, body);
+  }
+}
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -40,9 +51,8 @@ describe("console actions", () => {
     const fetcher = vi.fn<Fetcher>(async (url) =>
       url.endsWith("/login") ? json(401, { error: { code: "unauthorized", message: "Invalid email or password" } }) : json(200, { user }),
     );
-    const client = new AuthApiClient(fetcher, "/projects/app");
-    await client.me();
-    await expect(client.login({ email: "ana@example.com", password: "a secret password" })).rejects.toThrow();
+    await new AuthApiClient(fetcher, "/projects/app").me();
+    await expect(new SecretClient(fetcher).send({ email: "ana@example.com", password: "a secret password" })).rejects.toThrow();
 
     const [me, login] = $console.getValue().entries;
     expect(me).toMatchObject({ method: "GET", url: "/projects/app/api/auth/me", state: "ok", status: 200 });

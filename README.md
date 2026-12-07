@@ -8,20 +8,21 @@ own simulation against its built-in AI, and hands the best ones to an AI to play
 [knowledge/tnn.md](knowledge/tnn.md).
 
 Next.js 16 full-stack app: App Router, TypeScript (strict), Tailwind v4 + shadcn/ui, `subjecto` store,
-Postgres 17 + Drizzle, Zod, `jose` JWT sessions, pino, vitest + Playwright.
+Postgres 17 + Drizzle, Zod, Google sign-in with database sessions, pino, vitest + Playwright.
 
 ## Quick start
 
 Requires Node 24 (`nvm use`) and Docker.
 
 ```bash
-cp .env.example .env          # then set JWT_SECRET: openssl rand -base64 48
+cp .env.example .env          # then set AUTH_GOOGLE_ID / AUTH_GOOGLE_SECRET and SUPER_ADMIN_EMAILS
 npm install
 docker compose up -d && npm run migrate && npm run dev
-npm run user:create -- --email you@example.com --password 'a long password' --role admin
 ```
 
-Open http://localhost:3022/projects/armata (set `NEXT_BASE_PATH=` empty in `.env` to serve at the root).
+Open http://localhost:3022/projects/armata (set `NEXT_BASE_PATH=` empty in `.env` to serve at the root) and sign in
+with Google: an email in `SUPER_ADMIN_EMAILS` is let in as admin, anyone else waits for an admin (`/admin/users`), or
+`npm run user:create -- --email someone@example.com [--role admin]` authorises them beforehand.
 
 ## Playing Armata
 
@@ -60,8 +61,8 @@ npm run trainer               # plays the queued trainings, one at a time, its g
 | | |
 |---|---|
 | `GET /api/health` | `{ status, checks.database }`, 200 or 503 |
-| `POST /api/auth/login` | `{ email, password }` → `{ user }` + session cookie |
-| `POST /api/auth/logout` | clears the session cookie |
+| `GET /api/auth/google?next=` · `GET /api/auth/callback/google` | Google sign-in (the only one) → a session cookie |
+| `POST /api/auth/logout` | deletes the session, clears its cookie |
 | `GET /api/auth/me` | `{ user }` (signed in) |
 | `GET /api/agents` · `POST /api/agents` | the user's Armata AIs · connect one `{ name, credential, commander, model?, decisionIntervalS }` |
 | `PATCH /api/agents/:id` · `DELETE /api/agents/:id` | change (`enabled`, `commander`, `model`, …) · disconnect (owner or admin) |

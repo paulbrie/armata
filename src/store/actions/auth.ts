@@ -1,8 +1,6 @@
 import { $auth } from "@/store/subjects";
 import {
-  handleAuthErrorCleared,
   handleAuthFailed,
-  handleLoginStarted,
   handleSessionLoading,
   handleSignedIn,
   handleSignedOut,
@@ -10,7 +8,6 @@ import {
 import { authApiClient } from "@/services/client/auth-api-client";
 import { ApiError } from "@/services/client/base-api-client";
 import { safeRedirectPath } from "@/schemas/validators/redirect";
-import type { LoginRequest } from "@/schemas/api/auth";
 
 /** Router navigation (router.replace), injected by the component so actions stay framework-free. */
 export type Navigate = (href: string) => void;
@@ -36,21 +33,6 @@ export async function loadCurrentUser(options: { navigate?: Navigate; returnTo?:
   }
 }
 
-/** Signs in, then goes to `next` (when it's a safe same-app path) or /dashboard. Resolves to whether it worked. */
-export async function login(input: LoginRequest, options: { navigate: Navigate; next?: string | null }): Promise<boolean> {
-  if ($auth.getValue().submitting) return false;
-  handleLoginStarted();
-  try {
-    const { user } = await authApiClient.login(input);
-    handleSignedIn(user);
-    options.navigate(safeRedirectPath(options.next));
-    return true;
-  } catch (error) {
-    handleAuthFailed(error);
-    return false;
-  }
-}
-
 /** Signs out on the server, clears the store either way, and goes to /login. */
 export async function logout(options: { navigate: Navigate }): Promise<void> {
   try {
@@ -60,8 +42,4 @@ export async function logout(options: { navigate: Navigate }): Promise<void> {
   }
   handleSignedOut();
   options.navigate("/login");
-}
-
-export function clearAuthError(): void {
-  if ($auth.getValue().error) handleAuthErrorCleared();
 }

@@ -30,7 +30,7 @@ A service made by connecting the repository in Railway's dashboard (without `rai
 above: Railpack's defaults build with `npm run build` and start with `npm start`. `npm run build` copes: its
 migrate step (`--build`) skips, with a warning, when `DATABASE_URL` is on `*.railway.internal` and doesn't resolve
 (the private network isn't there during a build), and `npm start` migrates before serving. `next build` doesn't need
-`JWT_SECRET` or a database either (`src/lib/env.ts`: stand-ins while `NEXT_PHASE` is the build's); the server
+a database either (`src/lib/env.ts`: stand-ins while `NEXT_PHASE` is the build's); the server
 refuses to start without them. The rest must be set by
 hand, in the service's settings, or by applying `.railway/railway.ts` to that project (`railway link`, the service
 named `web`):
@@ -39,7 +39,8 @@ named `web`):
   `npm run migrate`, start command `node scripts/railway-start.mjs` (the agent worker beside the server).
 - Variables `HOSTNAME=0.0.0.0` (Railway sets it to the container's name, which the standalone server would bind),
   `APP_URL`, `ADMIN_TERMINAL=on`, `CLAUDE_CONFIG_DIR=/data/claude`, `TNN_DIR=/data/tnn`, `DISABLE_AUTOUPDATER=1`,
-  and the secrets (`JWT_SECRET`, …); `DATABASE_URL` from the Postgres service.
+  and the Google sign-in (`AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `SUPER_ADMIN_EMAILS`); `DATABASE_URL` from the
+  Postgres service.
 - A volume on `/data`, health check `/api/health`, one replica, the custom domain.
 
 ## The admins' web terminal (`/admin/terminal`)
@@ -67,12 +68,12 @@ The login lands in `/data/claude`, where the agent worker's `claude -p` finds it
 
 1. `railway config plan`, then `railway config apply` (with `RAILWAY_API_TOKEN`, an account token, or after
    `railway login`).
-2. Set the secrets once (each apply keeps them, `preserve()`):
-   `railway variables --service web --set JWT_SECRET=$(openssl rand -base64 48)`, and as needed `CRON_SECRET`,
-   `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `SUPER_ADMIN_EMAILS`.
+2. Set the Google sign-in once (each apply keeps it, `preserve()`): `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` (without
+   them nobody can sign in: Google is the only way, #434) and `SUPER_ADMIN_EMAILS`, plus `CRON_SECRET` as needed.
+   No session secret: sessions live in the database.
 3. DNS: a CNAME from `armata.paulbrie.com` to the target Railway shows for the custom domain.
-4. The first admin: `railway ssh --service web -- npm run user:create -- --email … --password '…' --role admin`
-   (or sign in with Google as one of `SUPER_ADMIN_EMAILS`).
+4. The first admin: sign in with Google as one of `SUPER_ADMIN_EMAILS` (or authorise someone beforehand:
+   `railway ssh --service web -- npm run user:create -- --email … --role admin`).
 5. Terminal → `claude` → `/login`.
 
 ## Not on Railway

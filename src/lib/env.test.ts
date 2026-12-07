@@ -3,7 +3,6 @@ import { environmentFor, parseEnv } from "@/lib/env";
 
 const valid = {
   DATABASE_URL: "postgres://u:p@localhost:5560/db",
-  JWT_SECRET: "x".repeat(32),
 };
 
 describe("parseEnv", () => {
@@ -29,10 +28,6 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ ...valid, DATABASE_URL: undefined })).toThrow(/DATABASE_URL/);
     expect(() => parseEnv({ ...valid, DATABASE_URL: "mysql://localhost/db" })).toThrow(/DATABASE_URL/);
     expect(parseEnv({ ...valid, DATABASE_URL: "postgresql://localhost/db" }).DATABASE_URL).toBe("postgresql://localhost/db");
-  });
-
-  it("requires JWT_SECRET of at least 32 characters", () => {
-    expect(() => parseEnv({ ...valid, JWT_SECRET: "short" })).toThrow(/at least 32/);
   });
 
   it("treats empty strings as unset", () => {
@@ -70,14 +65,12 @@ describe("parseEnv", () => {
     expect(parseEnv(valid).APP_URL).toBeUndefined();
   });
 
-  it("lets `next build` collect the routes without the runtime secrets (#431), and only it", () => {
-    const build = parseEnv(environmentFor({ NEXT_PHASE: "phase-production-build" }));
-    expect(build.JWT_SECRET.length).toBeGreaterThanOrEqual(32);
-    expect(build.DATABASE_URL).toMatch(/^postgres:\/\//);
+  it("lets `next build` collect the routes without a database URL (#431), and only it", () => {
+    expect(parseEnv(environmentFor({ NEXT_PHASE: "phase-production-build" })).DATABASE_URL).toMatch(/^postgres:\/\//);
     // what is set is kept
-    expect(parseEnv(environmentFor({ NEXT_PHASE: "phase-production-build", ...valid })).JWT_SECRET).toBe(valid.JWT_SECRET);
-    // the server still refuses to start without them
-    expect(() => parseEnv(environmentFor({ NEXT_PHASE: "phase-production-server" }))).toThrow(/JWT_SECRET/);
+    expect(parseEnv(environmentFor({ NEXT_PHASE: "phase-production-build", ...valid })).DATABASE_URL).toBe(valid.DATABASE_URL);
+    // the server still refuses to start without it
+    expect(() => parseEnv(environmentFor({ NEXT_PHASE: "phase-production-server" }))).toThrow(/DATABASE_URL/);
     expect(() => parseEnv(environmentFor({}))).toThrow(/DATABASE_URL/);
   });
 });

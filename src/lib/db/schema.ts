@@ -29,8 +29,6 @@ export const users = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     // stored lower-cased (EmailSchema normalizes it; the check keeps the unique index case-insensitive)
     email: text("email").notNull(),
-    // null for accounts that only sign in with Google (password login then always fails)
-    passwordHash: text("password_hash"),
     // Google's stable account id ("sub" of the ID token), set on the first Google sign-in
     googleSub: text("google_sub"),
     role: userRole("role").notNull().default("user"),
@@ -55,6 +53,30 @@ export const users = pgTable(
 
 export type UserRow = typeof users.$inferSelect;
 export type NewUserRow = typeof users.$inferInsert;
+
+// Sign-in sessions (#434: Google is the only way in; no JWT): the cookie holds a random token, stored here as its
+// SHA-256 hash. Every request looks it up with its user (whose access and role it takes as they are now); signing
+// out deletes it, an expired one is refused (and swept).
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("sessions_token_hash_unique").on(table.tokenHash),
+    index("sessions_user_idx").on(table.userId),
+    index("sessions_expires_idx").on(table.expiresAt),
+  ],
+);
+
+export type SessionRow = typeof sessions.$inferSelect;
 
 // Bearer tokens for the browser extension (the chat over the game): random, shown once, stored as a
 // SHA-256 hash. They only open the /api/ext/* routes, as their user; revoking one stops it at once.

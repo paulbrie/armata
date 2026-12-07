@@ -15,7 +15,7 @@ version: `node_modules/next/dist/docs/` (see AGENTS.md; APIs differ from older N
 | `npm run typecheck` · `npm run lint` · `npm test` | `next typegen && tsc`, eslint, vitest |
 | `npm run test:e2e` | Playwright smoke (starts `npm run dev` unless one is running; needs the DB) |
 | `npm run db:generate` | after editing `src/lib/db/schema.ts`: writes the next numbered SQL migration — commit it |
-| `npm run user:create -- --email a@b.c --password '…' [--role admin] [--reset]` | create a user / reset a password |
+| `npm run user:create -- --email a@b.c [--role admin]` · `npm run session:create -- --email a@b.c` | authorise an account (it signs in with Google) · open a session for one, print its cookie value (the e2e setup) |
 | `npm run armata:fetch [-- --sample] [-- --sim]` | download Armata's stream decoder into `vendor/armata-client/` (and its simulation into `vendor/armata-sim/`; gitignored) |
 | `npm run trainer` | the tiny nets' trainer: plays queued trainings (the Lab) on Armata's simulation |
 | `npm run agent [-- --agent <id>]` | the agent worker: plays enabled Armata AIs with their commander, records decisions |
@@ -30,7 +30,7 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
 ## Conventions (the rules — keep them)
 
 1. **Zod is the single contract.** `src/lib/env.ts` parses `process.env` at boot and throws (`DATABASE_URL`
-   required, `JWT_SECRET` ≥ 32 chars). Nothing else reads `process.env`, except `src/lib/public-env.ts` (the
+   required). Nothing else reads `process.env`, except `src/lib/public-env.ts` (the
    build-inlined base path, client-safe), `NEXT_RUNTIME` in `src/instrumentation.ts`, and build/test config files (`next.config.ts`, `drizzle.config.ts`,
    `playwright.config.ts`, `scripts/*.mjs`). Schemas live in `src/schemas/{entities,api,common,validators}` and
    are shared by route handlers, react-hook-form (`zodResolver`) and the API clients. Responses are parsed
@@ -38,7 +38,7 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
 2. **Declarative access control.** `src/routes-control.ts` is the one table of
    `{ route, methods, roles | public, resourceValidator?, csrfExempt?, rateLimit?, description }`.
    `src/proxy.ts` enforces it: unknown path → 404, unlisted method → 405, CSRF double-submit on mutating
-   methods, JWT (`jose`) + role + resourceValidator for non-public rules (pages redirect to `/login?next=`,
+   methods, a database session (`sessionsService`) + role + resourceValidator for non-public rules (pages redirect to `/login?next=`,
    APIs get 401/403), per-IP in-memory rate limit where declared. **A new page or API route needs a row
    here or it is unreachable.** The table is validated and printed at dev startup (`src/instrumentation.ts`).
 3. **Thin layers.** `src/app/api/**/route.ts`: `withRoute` → `parseJsonBody(request, Schema)` → a
@@ -71,20 +71,20 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
 9. **Tests next to the code.** `*.test.ts` beside each action, handler, service and lib. Services run their
    real SQL against in-memory PGlite with the real migrations (`src/test/pglite.ts`). `e2e/` holds the
    Playwright smoke; use relative paths (`page.goto("login")`) so the base path is kept.
-10. **One library per job.** `jose` (auth), `bcryptjs`, `date-fns`, `zod`, `pino`, `subjecto`, Drizzle + `pg`.
+10. **One library per job.** `jose` (Google's ID token), `date-fns`, `zod`, `pino`, `subjecto`, Drizzle + `pg`.
     For AI features use the `ai` SDK (not `openai` directly). No duplicates, no demo pages, no dumps in git.
 
 ## Defaults chosen (the recipe left these open)
 
 - Node 24 (`.nvmrc`, `engines`), npm. Ports: app 3022, Postgres 5560, pgAdmin 5561, MailHog 5562/5563
   (picked to avoid the other projects on this box). nginx should map `/projects/armata` → `127.0.0.1:3022`.
-- Session: HS256 JWT (iss/aud `armata`), 7 days (`SESSION_TTL_HOURS`), cookie `armata_session`
-  (httpOnly, SameSite=Lax, Secure in production unless `COOKIE_SECURE=false`). Stateless: logout clears the
-  cookie; a stolen token stays valid until it expires (add a session table / token version to revoke).
-- CSRF: cookie `armata_csrf` (readable, SameSite=Strict) + header `x-csrf-token`, login included.
-- Rate limits: login 10 / 15 min / IP, logout 30 / min / IP — in memory, per process (client IP from
+- Sign-in: Google only (#434: no passwords, no JWT, no signing secret). Session: a random token in the cookie
+  `armata_session` (httpOnly, SameSite=Lax, Secure in production unless `COOKIE_SECURE=false`), its SHA-256 in
+  `sessions`, 7 days (`SESSION_TTL_HOURS`); every request looks it up with its account (access and role as they are
+  now); sign-out deletes it.
+- CSRF: cookie `armata_csrf` (readable, SameSite=Strict) + header `x-csrf-token`.
+- Rate limits: Google sign-in 30 / 15 min / IP, logout 30 / min / IP — in memory, per process (client IP from
   `X-Real-IP`, else the last `X-Forwarded-For` hop: nginx must set `X-Real-IP $remote_addr`).
-- Passwords: bcrypt cost 12, 10–72 bytes for new ones; unknown emails still pay a bcrypt compare.
 - Google sign-in (`knowledge/auth-flow.md`): OIDC code flow + PKCE/state/nonce on `jose` (no auth library),
   `GET /api/auth/google` → `GET /api/auth/callback/google`. Env: `AUTH_GOOGLE_ID`/`AUTH_GOOGLE_SECRET`,
   `APP_URL` (public origin for the redirect URI), `SUPER_ADMIN_EMAILS` (get admin on Google sign-in).

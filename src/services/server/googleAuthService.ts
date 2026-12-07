@@ -9,16 +9,16 @@ import {
   pkceChallenge,
   randomToken,
   safeEqual,
-  signOAuthFlow,
+  encodeOAuthFlow,
   verifyGoogleIdToken,
   type GoogleClientConfig,
 } from "@/lib/auth/google";
-import { SESSION_TTL_SECONDS, signSession } from "@/lib/auth/session";
 import { SignInFlowError } from "@/lib/errors";
 import type { GoogleCallbackQuery, OAuthFlow } from "@/schemas/api/google-auth";
 import { safeRedirectPath } from "@/schemas/validators/redirect";
 import { upsertGoogleUser } from "@/services/server/usersService";
-import type { LoginResult } from "@/services/server/authService";
+import { createSession } from "@/services/server/sessionsService";
+import type { PublicUser } from "@/schemas/entities/user";
 
 /** Google sign-in: start (redirect to Google) and complete (the callback). Protocol details: src/lib/auth/google.ts. */
 
@@ -31,7 +31,7 @@ function requireGoogleConfig(): GoogleClientConfig {
 export interface GoogleSignInStart {
   /** where to send the browser */
   authorizationUrl: string;
-  /** the signed flow, for the httpOnly flow cookie */
+  /** the flow, for the httpOnly flow cookie */
   flowToken: string;
 }
 
@@ -42,6 +42,7 @@ export async function startGoogleSignIn(input: { requestOrigin: string; next?: s
     nonce: randomToken(),
     codeVerifier: randomToken(),
     next: safeRedirectPath(input.next),
+    startedAt: Date.now(),
   };
   const authorizationUrl = buildAuthorizationUrl({
     clientId: config.clientId,
@@ -50,10 +51,14 @@ export async function startGoogleSignIn(input: { requestOrigin: string; next?: s
     nonce: flow.nonce,
     codeChallenge: await pkceChallenge(flow.codeVerifier),
   });
-  return { authorizationUrl, flowToken: await signOAuthFlow(flow) };
+  return { authorizationUrl, flowToken: encodeOAuthFlow(flow) };
 }
 
-export interface GoogleSignInResult extends LoginResult {
+export interface GoogleSignInResult {
+  user: PublicUser;
+  /** the new session's token, for the session cookie */
+  token: string;
+  maxAgeSeconds: number;
   /** the same-app path to land on */
   next: string;
 }
@@ -61,7 +66,7 @@ export interface GoogleSignInResult extends LoginResult {
 export interface CompleteGoogleSignInInput {
   requestOrigin: string;
   query: GoogleCallbackQuery;
-  /** the verified flow cookie (null when missing, forged or expired) */
+  /** the flow cookie (null when missing, malformed or expired) */
   flow: OAuthFlow | null;
   /** tests inject Google's token endpoint and keys */
   deps?: Pick<Parameters<typeof exchangeAuthorizationCode>[0], "fetchImpl"> &
@@ -100,8 +105,8 @@ export const completeGoogleSignIn = withAuditLog(
     // #430: only an authorised account gets a session; the admins see the request on their Users page
     if (status === "pending") throw new SignInFlowError("access_pending", "The account waits for an admin");
     if (status === "denied") throw new SignInFlowError("access_denied", "The account isn't authorised");
-    const token = await signSession(user);
-    return { user, token, maxAgeSeconds: SESSION_TTL_SECONDS, next: safeRedirectPath(flow.next) };
+    const { token, maxAgeSeconds } = await createSession(user.id);
+    return { user, token, maxAgeSeconds, next: safeRedirectPath(flow.next) };
   },
   { describe: (_args, result) => ({ email: result?.user.email, userId: result?.user.id }) },
 );

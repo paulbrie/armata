@@ -19,7 +19,6 @@ import type {
 export const initialAuthState = (): AuthState => ({
   status: "unknown",
   user: null,
-  submitting: false,
   error: null,
 });
 

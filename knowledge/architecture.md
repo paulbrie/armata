@@ -3,7 +3,7 @@
 ```
 browser ──► nginx /projects/armata ──► next (standalone, :3022)
                                               │
-                                              ├─ src/proxy.ts            every request: access table, CSRF, rate limit, JWT
+                                              ├─ src/proxy.ts            every request: access table, CSRF, rate limit, session
                                               ├─ src/app/**/page.tsx     static shells; client components read the store
                                               ├─ src/app/api/**/route.ts thin: Zod in → service → Zod out
                                               └─ src/services/server/*   the only Drizzle callers ──► Postgres 17
@@ -13,7 +13,7 @@ browser ──► nginx /projects/armata ──► next (standalone, :3022)
 
 1. **Proxy** (`src/proxy.ts`, Node runtime) matches the path (without the base path) against
    `routesTable` in `src/routes-control.ts`. No match → 404; method not listed → 405. Then the rule's rate
-   limit, the CSRF check for POST/PUT/PATCH/DELETE, and for non-public rules the session JWT, role and
+   limit, the CSRF check for POST/PUT/PATCH/DELETE, and for non-public rules the session (looked up in the database), role and
    optional `resourceValidator`. Every response gets a CSRF cookie if the browser has none.
 2. **Route handler** (`withRoute`) parses input with the schema from `src/schemas/api`, calls a service,
    and returns `jsonResponse(ResponseSchema, data)`. Thrown `AppError`s become
@@ -63,4 +63,4 @@ skips the migrate step (e.g. an image build without a database).
   (`src/test/pglite.ts` + `vi.mock("@/lib/db", …)`).
 - `src/proxy.test.ts` drives the real proxy with `NextRequest`s.
 - Playwright (`e2e/`): home, protected redirect, failed and successful login, logout, on a desktop
-  and a mobile device. `e2e/global-setup.ts` creates/resets the smoke user via `npm run user:create`.
+  and a mobile device. `e2e/global-setup.ts` signs the smoke account in via `npm run session:create` (Google is the only way in).
