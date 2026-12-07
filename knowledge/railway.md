@@ -29,7 +29,9 @@ and new services can't use it.
 A service made by connecting the repository in Railway's dashboard (without `railway config apply`) gets none of the
 above: Railpack's defaults build with `npm run build` and start with `npm start`. `npm run build` copes: its
 migrate step (`--build`) skips, with a warning, when `DATABASE_URL` is on `*.railway.internal` and doesn't resolve
-(the private network isn't there during a build), and `npm start` migrates before serving. The rest must be set by
+(the private network isn't there during a build), and `npm start` migrates before serving. `next build` doesn't need
+`JWT_SECRET` or a database either (`src/lib/env.ts`: stand-ins while `NEXT_PHASE` is the build's); the server
+refuses to start without them. The rest must be set by
 hand, in the service's settings, or by applying `.railway/railway.ts` to that project (`railway link`, the service
 named `web`):
 

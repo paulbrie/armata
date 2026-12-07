@@ -71,7 +71,26 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
   return result.data;
 }
 
-export const env: Env = parseEnv(process.env);
+/**
+ * `next build` loads every route's module to collect its configuration, which parses this (#431). A build serves
+ * nothing, signs nothing and queries nothing, and a Railway build has neither the database nor, unless they were
+ * set as variables, the secrets: there, what's missing of those two gets a stand-in. The server (another process,
+ * another phase) parses the real environment at boot and refuses to start without them.
+ */
+const BUILD_STAND_INS = {
+  DATABASE_URL: "postgres://build@localhost:5432/build",
+  JWT_SECRET: "next-build-stand-in-never-used-to-sign-anything",
+} as const;
+
+/** The environment to parse: the process's own, with BUILD_STAND_INS filling the gaps while `next build` runs. */
+export function environmentFor(source: Record<string, string | undefined>): Record<string, string | undefined> {
+  if (source.NEXT_PHASE !== "phase-production-build") return source;
+  const filled = { ...source };
+  for (const [key, value] of Object.entries(BUILD_STAND_INS)) if (!filled[key]) filled[key] = value;
+  return filled;
+}
+
+export const env: Env = parseEnv(environmentFor(process.env));
 
 /** The raw environment, for a program this server starts that needs all of it (the admins' terminal's shell). */
 export function childEnvironment(): NodeJS.ProcessEnv {

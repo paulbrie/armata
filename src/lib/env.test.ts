@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseEnv } from "@/lib/env";
+import { environmentFor, parseEnv } from "@/lib/env";
 
 const valid = {
   DATABASE_URL: "postgres://u:p@localhost:5560/db",
@@ -68,5 +68,16 @@ describe("parseEnv", () => {
     const custom = parseEnv({ ...valid, APP_URL: "https://armata.example.com", RAILWAY_PUBLIC_DOMAIN: "armata.up.railway.app" });
     expect(custom.APP_URL).toBe("https://armata.example.com");
     expect(parseEnv(valid).APP_URL).toBeUndefined();
+  });
+
+  it("lets `next build` collect the routes without the runtime secrets (#431), and only it", () => {
+    const build = parseEnv(environmentFor({ NEXT_PHASE: "phase-production-build" }));
+    expect(build.JWT_SECRET.length).toBeGreaterThanOrEqual(32);
+    expect(build.DATABASE_URL).toMatch(/^postgres:\/\//);
+    // what is set is kept
+    expect(parseEnv(environmentFor({ NEXT_PHASE: "phase-production-build", ...valid })).JWT_SECRET).toBe(valid.JWT_SECRET);
+    // the server still refuses to start without them
+    expect(() => parseEnv(environmentFor({ NEXT_PHASE: "phase-production-server" }))).toThrow(/JWT_SECRET/);
+    expect(() => parseEnv(environmentFor({}))).toThrow(/DATABASE_URL/);
   });
 });
