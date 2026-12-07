@@ -15,11 +15,12 @@ export function handleBattlesLoading(agentId: string | null): void {
   });
 }
 
-export function handleBattlesLoaded(list: BattleSummary[], more: boolean): void {
+export function handleBattlesLoaded(list: BattleSummary[], more: boolean, next: string | null): void {
   batch(() => {
     const state = $battles.getValue();
     state.list = list;
     state.more = more;
+    state.next = next;
     state.status = "ready";
     state.error = null;
   });
@@ -30,12 +31,13 @@ export function handleMoreBattlesLoading(loading: boolean): void {
 }
 
 /** The next page: appended, without the ones already listed. */
-export function handleMoreBattlesLoaded(list: BattleSummary[], more: boolean): void {
+export function handleMoreBattlesLoaded(list: BattleSummary[], more: boolean, next: string | null): void {
   batch(() => {
     const state = $battles.getValue();
     const known = new Set(state.list.map((battle) => battle.id));
     state.list.push(...list.filter((battle) => !known.has(battle.id)));
     state.more = more;
+    state.next = next;
     state.loadingMore = false;
   });
 }

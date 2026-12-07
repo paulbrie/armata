@@ -285,6 +285,8 @@ export interface BattlesState {
   agentId: string | null;
   /** older battles past the list */
   more: boolean;
+  /** where the next page starts (the server's cursor, #459) */
+  next: string | null;
   loadingMore: boolean;
 }
 

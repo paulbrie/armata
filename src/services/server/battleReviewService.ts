@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, lt, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { agents, battles, decisions } from "@/lib/db/schema";
 import { NotFoundError } from "@/lib/errors";
@@ -52,22 +52,31 @@ function toSummary(row: SummaryRow): BattleSummary {
   });
 }
 
-/** The viewer's battles, newest first, a page at a time (`before`: the last one's start); `agent` narrows to one AI. */
-export async function listBattles(viewer: Viewer, query: BattlesQuery = {}): Promise<{ battles: BattleSummary[]; more: boolean }> {
+/** A page's end (#459): the battle's start as Postgres keeps it (microseconds), and its id. */
+const cursorOf = (row: { cursorAt: string; battle: { id: string } }) => `${row.cursorAt}|${row.battle.id}`;
+
+/** The battles after a cursor in (start, id) order, newest first: none skipped, none twice, whatever their starts. */
+function after(cursor: string | undefined): SQL | undefined {
+  if (!cursor) return undefined;
+  const bar = cursor.lastIndexOf("|");
+  return sql`(${battles.startedAt}, ${battles.id}) < (${cursor.slice(0, bar)}::timestamptz, ${cursor.slice(bar + 1)}::uuid)`;
+}
+
+/**
+ * The viewer's battles, newest first, a page at a time: `cursor` is the last page's `next`; `agent` narrows to one
+ * AI. Battles that started at the same instant are ordered by id, so a page boundary between them loses none.
+ */
+export async function listBattles(viewer: Viewer, query: BattlesQuery = {}): Promise<{ battles: BattleSummary[]; more: boolean; next: string | null }> {
   const rows = await db
-    .select(SUMMARY_COLUMNS)
+    .select({ ...SUMMARY_COLUMNS, cursorAt: sql<string>`${battles.startedAt}::text` })
     .from(battles)
     .innerJoin(agents, eq(agents.id, battles.agentId))
-    .where(
-      and(
-        visibleTo(viewer),
-        query.agent ? eq(battles.agentId, query.agent) : undefined,
-        query.before ? lt(battles.startedAt, new Date(query.before)) : undefined,
-      ),
-    )
-    .orderBy(desc(battles.startedAt))
+    .where(and(visibleTo(viewer), query.agent ? eq(battles.agentId, query.agent) : undefined, after(query.cursor)))
+    .orderBy(desc(battles.startedAt), desc(battles.id))
     .limit(BATTLES_PAGE + 1);
-  return { battles: rows.slice(0, BATTLES_PAGE).map(toSummary), more: rows.length > BATTLES_PAGE };
+  const page = rows.slice(0, BATTLES_PAGE);
+  const more = rows.length > BATTLES_PAGE;
+  return { battles: page.map(toSummary), more, next: more ? cursorOf(page.at(-1)!) : null };
 }
 
 async function battleSummary(viewer: Viewer, battleId: string): Promise<BattleSummary> {

@@ -162,7 +162,15 @@ export const initialAgentLogState = (): AgentLogState => ({ agentId: null, agent
 
 export const $agentLog = new DeepSubject<AgentLogState>(initialAgentLogState(), { name: "agentLog" });
 
-export const initialBattlesState = (): BattlesState => ({ list: [], status: "idle", error: null, agentId: null, more: false, loadingMore: false });
+export const initialBattlesState = (): BattlesState => ({
+  list: [],
+  status: "idle",
+  error: null,
+  agentId: null,
+  more: false,
+  next: null,
+  loadingMore: false,
+});
 
 export const $battles = new DeepSubject<BattlesState>(initialBattlesState(), { name: "battles" });
 

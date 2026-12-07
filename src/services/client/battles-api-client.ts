@@ -14,11 +14,11 @@ export class BattlesApiClient extends BaseApiClient {
     super("/api/battles", fetcher, basePath);
   }
 
-  /** newest first; `agent`: one AI's; `before`: the page after the battle that started then */
-  list(query: { agent?: string | null; before?: string | null } = {}): Promise<BattlesResponse> {
+  /** newest first; `agent`: one AI's; `cursor`: the page after the one whose `next` it is (#459) */
+  list(query: { agent?: string | null; cursor?: string | null } = {}): Promise<BattlesResponse> {
     const params = new URLSearchParams();
     if (query.agent) params.set("agent", query.agent);
-    if (query.before) params.set("before", query.before);
+    if (query.cursor) params.set("cursor", query.cursor);
     const search = params.size ? `?${params}` : "";
     return this.get(search, BattlesResponseSchema);
   }

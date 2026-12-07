@@ -31,14 +31,15 @@ describe("battles actions (#457)", () => {
   it("lists the battles, one agent's when asked, then the older page", async () => {
     const list = vi
       .spyOn(battlesApiClient, "list")
-      .mockResolvedValueOnce({ battles: [summary(B2, "2026-12-07T20:00:00.000Z")], more: true })
-      .mockResolvedValueOnce({ battles: [summary(B1, "2026-12-07T19:00:00.000Z")], more: false });
+      .mockResolvedValueOnce({ battles: [summary(B2, "2026-12-07T20:00:00.000Z")], more: true, next: `2026-12-07 20:00:00.123456+00|${B2}` })
+      .mockResolvedValueOnce({ battles: [summary(B1, "2026-12-07T19:00:00.000Z")], more: false, next: null });
     await loadBattles({ agentId: AGENT });
     expect(list).toHaveBeenLastCalledWith({ agent: AGENT });
     expect($battles.getValue()).toMatchObject({ status: "ready", agentId: AGENT, more: true, list: [{ id: B2 }] });
 
     await loadMoreBattles();
-    expect(list).toHaveBeenLastCalledWith({ agent: AGENT, before: "2026-12-07T20:00:00.000Z" });
+    // the server's cursor, as it was given (#459)
+    expect(list).toHaveBeenLastCalledWith({ agent: AGENT, cursor: `2026-12-07 20:00:00.123456+00|${B2}` });
     expect($battles.getValue()).toMatchObject({ more: false, loadingMore: false, list: [{ id: B2 }, { id: B1 }] });
     // nothing more to load
     await loadMoreBattles();

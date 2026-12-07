@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { IsoDateTimeSchema, UuidSchema } from "@/schemas/common/primitives";
+import { UuidSchema } from "@/schemas/common/primitives";
 import { CommanderSchema, DecisionEntrySchema, PublicBattleSchema } from "@/schemas/entities/agent";
 
 /**
@@ -20,11 +20,20 @@ export const BattleSummarySchema = PublicBattleSchema.extend({
 });
 export type BattleSummary = z.output<typeof BattleSummarySchema>;
 
-/** GET /api/battles?agent=<id>&before=<startedAt> */
+/**
+ * Where a page of battles ends (#459): the last one's start as Postgres keeps it (microseconds: a JS date's
+ * milliseconds would skip battles that started in the same one) and its id, which orders battles that started at
+ * the same instant. Opaque to the client: it hands back the `next` it was given.
+ */
+export const BattlesCursorSchema = z
+  .string()
+  .regex(/^[0-9 :.+-]{19,40}\|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, { error: "Not a page of battles" });
+
+/** GET /api/battles?agent=<id>&cursor=<the last page's next> */
 export const BattlesQuerySchema = z.object({
   agent: UuidSchema.optional(),
-  /** the next page: battles started before this one's start */
-  before: IsoDateTimeSchema.optional(),
+  /** the page after the one that gave this `next` */
+  cursor: BattlesCursorSchema.optional(),
 });
 export type BattlesQuery = z.output<typeof BattlesQuerySchema>;
 
@@ -34,6 +43,8 @@ export const BattlesResponseSchema = z.object({
   battles: z.array(BattleSummarySchema),
   /** older battles past this page */
   more: z.boolean(),
+  /** the cursor of the page after this one (null: this is the last) */
+  next: BattlesCursorSchema.nullable(),
 });
 export type BattlesResponse = z.output<typeof BattlesResponseSchema>;
 

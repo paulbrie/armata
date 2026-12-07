@@ -21,9 +21,9 @@ export async function loadBattles(options: { agentId?: string | null; navigate?:
   const agentId = options.agentId ?? null;
   handleBattlesLoading(agentId);
   try {
-    const { battles, more } = await battlesApiClient.list({ agent: agentId });
+    const { battles, more, next } = await battlesApiClient.list({ agent: agentId });
     if ($battles.getValue().agentId !== agentId) return;
-    handleBattlesLoaded(battles, more);
+    handleBattlesLoaded(battles, more, next);
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       options.navigate?.(`/login?next=${encodeURIComponent(options.next ?? "/battles")}`);
@@ -35,13 +35,13 @@ export async function loadBattles(options: { agentId?: string | null; navigate?:
 
 /** The page of older battles after the last one listed. */
 export async function loadMoreBattles(): Promise<void> {
-  const { list, more, loadingMore, agentId } = $battles.getValue();
-  if (!more || loadingMore || !list.length) return;
+  const { more, next, loadingMore, agentId } = $battles.getValue();
+  if (!more || !next || loadingMore) return;
   handleMoreBattlesLoading(true);
   try {
-    const page = await battlesApiClient.list({ agent: agentId, before: list.at(-1)!.startedAt });
+    const page = await battlesApiClient.list({ agent: agentId, cursor: next });
     if ($battles.getValue().agentId !== agentId) return handleMoreBattlesLoading(false);
-    handleMoreBattlesLoaded(page.battles, page.more);
+    handleMoreBattlesLoaded(page.battles, page.more, page.next);
   } catch (error) {
     handleBattlesFailed(error);
   }

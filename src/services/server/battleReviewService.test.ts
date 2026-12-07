@@ -8,7 +8,8 @@ vi.mock("@/lib/db", async () => ({ db: await createTestDb() }));
 
 const { db } = await import("@/lib/db");
 const { battles, users } = await import("@/lib/db/schema");
-const { eq } = await import("drizzle-orm");
+const { eq, sql } = await import("drizzle-orm");
+const { BATTLES_PAGE } = await import("@/schemas/api/battles");
 const agentsService = await import("@/services/server/agentsService");
 const battlesService = await import("@/services/server/battlesService");
 const review = await import("@/services/server/battleReviewService");
@@ -76,8 +77,9 @@ describe("battleReviewService (#457: the battles, and each one's decisions)", ()
   });
 
   it("lists the viewer's battles newest first, with their decisions counted; an admin sees everyone's", async () => {
-    const { battles: list, more } = await review.listBattles(ana);
+    const { battles: list, more, next } = await review.listBattles(ana);
     expect(more).toBe(false);
+    expect(next).toBeNull();
     expect(list.map((battle) => battle.room)).toEqual(["SECOND", "FIRST1"]);
     expect(list[1]).toMatchObject({
       agentName: "Claude",
@@ -96,7 +98,37 @@ describe("battleReviewService (#457: the battles, and each one's decisions)", ()
     // one agent's; the next page
     expect((await review.listBattles(ana, { agent: agentId })).battles).toHaveLength(2);
     expect((await review.listBattles(ana, { agent: "6f9b7c1e-0000-4000-8000-000000000000" })).battles).toEqual([]);
-    expect((await review.listBattles(ana, { before: list[0]!.startedAt })).battles.map((battle) => battle.room)).toEqual(["FIRST1"]);
+  });
+
+  it("pages through battles that started at the same instant, losing none and repeating none (#459)", async () => {
+    const owner = (await db.insert(users).values({ email: "many@example.com", status: "approved" }).returning({ id: users.id }))[0]!.id;
+    const viewer = { sub: owner, role: "user" as const };
+    const many = (await agentsService.createAgent(viewer, { name: "Many", credential: "abcdef0123456789abcdef0123456789" })).id;
+    // more than a page, all in one microsecond but two (one a microsecond either side): the cut falls inside the tie
+    const instant = "2026-12-07 19:00:00.123456+00";
+    const rows = Array.from({ length: BATTLES_PAGE + 5 }, (_, index) => ({
+      agentId: many,
+      room: `R${String(index).padStart(5, "0")}`,
+      battle: `b${index}`,
+      address: "https://battle.test",
+      playerId: "blue-1",
+      side: "blue",
+      api: 1,
+      context: {},
+      startedAt: sql`${index === 0 ? "2026-12-07 19:00:00.123457+00" : index === 1 ? "2026-12-07 19:00:00.123455+00" : instant}::timestamptz`,
+    }));
+    await db.insert(battles).values(rows as never);
+
+    const first = await review.listBattles(viewer);
+    expect(first.battles).toHaveLength(BATTLES_PAGE);
+    expect(first.more).toBe(true);
+    expect(first.battles[0]!.room).toBe("R00000");
+    expect(first.next).toMatch(/^2026-12-07 19:00:00\.123456\+00\|/);
+    const second = await review.listBattles(viewer, { cursor: first.next! });
+    expect(second).toMatchObject({ more: false, next: null });
+    const seen = [...first.battles, ...second.battles].map((battle) => battle.room);
+    expect(new Set(seen).size).toBe(BATTLES_PAGE + 5);
+    expect(seen.at(-1)).toBe("R00001");
   });
 
   it("gives a battle's decisions oldest first, and what one saw on demand", async () => {
