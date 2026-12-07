@@ -31,6 +31,8 @@ export function buildLogger(options: LoggerOptions = {}, destination?: Destinati
     base: { app: "armata" },
     redact: { paths: REDACT_PATHS, censor: "[REDACTED]" },
     timestamp: pino.stdTimeFunctions.isoTime,
+    // "info", "error"… rather than pino's 30, 50: log viewers (Railway's) read the level as a word
+    formatters: { level: (label) => ({ level: label }) },
     ...options,
   };
   return destination ? pino(config, destination) : pino(config);

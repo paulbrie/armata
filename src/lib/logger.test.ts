@@ -32,4 +32,10 @@ describe("logger redaction", () => {
     expect(line.req).toEqual({ headers: { authorization: "[REDACTED]", cookie: "[REDACTED]", accept: "*/*" } });
     expect(line.msg).toBe("hello");
   });
+
+  it("writes the level as a word", () => {
+    const { logger, lines } = capture();
+    logger.warn("careful");
+    expect(lines[0]?.level).toBe("warn");
+  });
 });

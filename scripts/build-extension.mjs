@@ -5,7 +5,8 @@
  *   npm run extension:build -- --test  → extension/dist-test/ (open shadow root, for Playwright), no zip
  *
  * The app's address is baked in (the extension's host permission must name it): APP_URL (the public origin)
- * + NEXT_BASE_PATH, from the environment / .env; else http://localhost:3022 + the base path.
+ * + NEXT_BASE_PATH, from the environment / .env; on Railway https://$RAILWAY_PUBLIC_DOMAIN (its variables reach the
+ * build); else http://localhost:3022 + the base path.
  * The game's pages it runs on: www.armata.game and armata.game, plus ARMATA_SITE_URL's origin.
  */
 import { mkdir, readFile, rm, writeFile, readdir } from "node:fs/promises";
@@ -19,7 +20,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const { values } = parseArgs({ options: { test: { type: "boolean", default: false } } });
 
 const basePath = (process.env.NEXT_BASE_PATH ?? "").replace(/\/+$/, "");
-const origin = new URL(process.env.APP_URL || "http://localhost:3022").origin;
+const railway = process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : "";
+const origin = new URL(process.env.APP_URL || railway || "http://localhost:3022").origin;
 const appUrl = `${origin}${basePath}`;
 const gameOrigins = [...new Set(["https://www.armata.game", "https://armata.game", new URL(process.env.ARMATA_SITE_URL || "https://www.armata.game").origin])];
 const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));

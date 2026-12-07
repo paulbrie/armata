@@ -61,4 +61,11 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ ...valid, SUPER_ADMIN_EMAILS: "not-an-email" })).toThrow(/SUPER_ADMIN_EMAILS/);
     expect(() => parseEnv({ ...valid, APP_URL: "ftp://example.com" })).toThrow(/APP_URL/);
   });
+
+  it("takes the public origin from Railway's domain when APP_URL is unset", () => {
+    expect(parseEnv({ ...valid, RAILWAY_PUBLIC_DOMAIN: "armata.up.railway.app" }).APP_URL).toBe("https://armata.up.railway.app");
+    const custom = parseEnv({ ...valid, APP_URL: "https://armata.example.com", RAILWAY_PUBLIC_DOMAIN: "armata.up.railway.app" });
+    expect(custom.APP_URL).toBe("https://armata.example.com");
+    expect(parseEnv(valid).APP_URL).toBeUndefined();
+  });
 });

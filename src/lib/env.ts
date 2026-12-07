@@ -17,7 +17,10 @@ export const EnvSchema = z.object({
     .enum(["true", "false"])
     .transform((value) => value === "true")
     .optional(),
-  /** Public origin the app is reached at ("https://example.com", no path): builds the OAuth redirect URI. */
+  /**
+   * Public origin the app is reached at ("https://example.com", no path): builds the OAuth redirect URI. On Railway,
+   * unset means https://$RAILWAY_PUBLIC_DOMAIN (the service's domain).
+   */
   APP_URL: z
     .url({ protocol: /^https?$/, error: "APP_URL must be an http(s) URL" })
     .transform((value) => new URL(value).origin)
@@ -51,7 +54,11 @@ export type Env = z.output<typeof EnvSchema>;
 
 /** Parses an env-like record; empty strings count as unset. Throws a readable error on failure. */
 export function parseEnv(source: Record<string, string | undefined>): Env {
-  const defined = Object.fromEntries(Object.entries(source).filter(([, value]) => value !== undefined && value !== ""));
+  const defined: Record<string, string | undefined> = Object.fromEntries(
+    Object.entries(source).filter(([, value]) => value !== undefined && value !== ""),
+  );
+  // on Railway the public origin is the service's domain, unless APP_URL says otherwise (a custom domain)
+  if (!defined.APP_URL && defined.RAILWAY_PUBLIC_DOMAIN) defined.APP_URL = `https://${defined.RAILWAY_PUBLIC_DOMAIN}`;
   const result = EnvSchema.safeParse(defined);
   if (!result.success) {
     throw new Error(`Invalid environment:\n${z.prettifyError(result.error)}`);
