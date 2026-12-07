@@ -116,6 +116,8 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
 - The worker shells out to `claude -p` per decision (no tools, no MCP, no settings, no session); keep the
   decision schema free of `z.tuple` (the CLI's JSON Schema has no `prefixItems`).
 - Every decision row (situation → orders → outcomes) is training data: change `Situation` deliberately.
+- An agent's log lines (the runner's `log`, bound to the agent) also go to `agent_logs` for its page, `/agents/[id]`
+  (#448: `src/lib/agent-logs/sink.ts` on the worker's logger; a day kept). Don't log secrets there either.
 - A person's instructions (the chat, `agent_messages`) reach the commander as `DecisionInput.instructions` and
   are recorded on the decision; the commander answers in `reply`. An agent's general instructions (standing orders,
   `agents.general_instructions`) reach it as `DecisionInput.general`; saving only them must not bump

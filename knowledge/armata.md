@@ -161,6 +161,13 @@ tiny nets; `battles.result`/`scores` label the games.
    Or without a person: `npm run agent:host -- --agent <id> [--minutes 10]`.
 4. `/play`: the drawer shows each decision as it lands (rationale, orders with ✓/✗ and the game's reason,
    plan, credits / units / enemies / objectives).
+5. `/agents/[id]` (the agent's name, or Live log, on `/agents`): the agent's own log, live (#448). What the worker
+   logs for that agent (starting, seated, battle started, each `decided` with its tick / orders / admitted / ms, a
+   dropped or undecodable stream, an error) goes to stdout as before **and** to `agent_logs`: the worker's logger
+   writes to a pino multistream whose second stream, `src/lib/agent-logs/sink.ts`, keeps the lines with an `agent`
+   binding and writes them a batch a second through `agentLogsService` (redacted first, like stdout; a day kept,
+   pruned hourly). The page polls `GET /api/agents/:id/logs?after=` every 2 s (owner or admin). A log line for an
+   agent therefore needs the agent's child logger (`log.child({ agent: id, name })`, what the runner is given).
 
 ## Replays (#411, checked 2026-12-04)
 

@@ -4,7 +4,7 @@ import type { LaneStatus } from "@/lib/armata/lab/pool";
 import type { PublicUser } from "@/schemas/entities/user";
 import type { Impersonator } from "@/schemas/api/auth";
 import type { NetworksImportResponse } from "@/schemas/api/admin-networks";
-import type { DecisionEntry, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
+import type { AgentLogLine, DecisionEntry, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
 import type { PublicApiToken } from "@/schemas/entities/api-token";
 import type { AdminUser } from "@/schemas/entities/admin-user";
 import type { ExposedNetwork, PublicNetwork, PublicTraining } from "@/schemas/entities/tnn";
@@ -81,6 +81,16 @@ export interface PlayState {
   drawerOpen: boolean;
   drawerView: DrawerView;
   gamePage: GamePage;
+}
+
+/** #448, /agents/[id]: one agent as it is now, and its log, polled while the page is open. */
+export interface AgentLogState {
+  agentId: string | null;
+  agent: PublicAgent | null;
+  /** oldest first, the latest MAX_AGENT_LOG_LINES at most */
+  lines: AgentLogLine[];
+  status: LoadStatus;
+  error: string | null;
 }
 
 export type ApiCallState = "pending" | "ok" | "error";

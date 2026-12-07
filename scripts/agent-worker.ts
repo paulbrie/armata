@@ -6,10 +6,14 @@
  *
  * Needs Armata's decoder (`npm run armata:fetch`), the database, and for Claude commanders the Claude Code
  * CLI (CLAUDE_BIN, default `claude`). Runs with `--conditions=react-server` so `import "server-only"` resolves.
+ *
+ * Each agent's log lines also go to the database (agent_logs, a day's worth), for its page to show live (#448).
  */
 import { parseArgs } from "node:util";
+import pino from "pino";
 import { env } from "@/lib/env";
-import { logger } from "@/lib/logger";
+import { buildLogger } from "@/lib/logger";
+import { createAgentLogSink } from "@/lib/agent-logs/sink";
 import { loadDecoderFactory, type ViewDecoder } from "@/lib/armata/decoder";
 import { runAgent, type AgentRecorder } from "@/lib/armata/runner";
 import { ClaudeCliCommander } from "@/lib/armata/commanders/claude-cli";
@@ -21,9 +25,25 @@ import { agentDoctrine, agentGeneralInstructions, listRunnableAgents, markAgents
 import { finishBattle, recordDecision, startBattle } from "@/services/server/battlesService";
 import { battleInstructions } from "@/services/server/agentMessagesService";
 import { getNetworkRow } from "@/services/server/tnnService";
+import { appendAgentLogs, pruneAgentLogs } from "@/services/server/agentLogsService";
 
 const POLL_MS = 10_000;
-const log = logger.child({ module: "agent-worker" });
+/** agent_logs keeps a day; pruned about every hour */
+const LOG_KEEP_MS = 24 * 3600_000;
+const PRUNE_EVERY_MS = 3600_000;
+
+// stdout as before, and each agent's lines (those with its `agent` binding) to the database, a batch a second
+const agentLogSink = createAgentLogSink({
+  write: appendAgentLogs,
+  onError: (error) => process.stderr.write(`agent-worker: could not write agents' log lines: ${error instanceof Error ? error.message : String(error)}\n`),
+});
+const log = buildLogger(
+  {},
+  pino.multistream([
+    { level: "trace", stream: process.stdout },
+    { level: "trace", stream: agentLogSink.stream },
+  ]),
+).child({ module: "agent-worker" });
 
 interface Running {
   controller: AbortController;
@@ -115,13 +135,19 @@ async function main(): Promise<void> {
     log.info("stopping");
     await Promise.all([...running.keys()].map(stop));
     await markAgentsOffline().catch(() => {});
+    await agentLogSink.close();
     process.exit(0);
   };
   process.on("SIGINT", () => void shutdown());
   process.on("SIGTERM", () => void shutdown());
 
   log.info({ lobby: env.ARMATA_LOBBY_URL, only }, "agent worker up");
+  let prunedAt = 0;
   while (!stopping) {
+    if (Date.now() - prunedAt > PRUNE_EVERY_MS) {
+      prunedAt = Date.now();
+      await pruneAgentLogs(new Date(Date.now() - LOG_KEEP_MS)).catch((error: unknown) => log.warn({ err: error }, "could not prune the agents' log"));
+    }
     try {
       const rows = (await listRunnableAgents()).filter((row) => !only || row.id === only);
       const wanted = new Map(rows.map((row) => [row.id, row]));
@@ -139,7 +165,8 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error: unknown) => {
+main().catch(async (error: unknown) => {
   log.fatal({ err: error }, error instanceof Error ? error.message : String(error));
+  await agentLogSink.close().catch(() => {});
   process.exit(1);
 });

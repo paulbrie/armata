@@ -2,6 +2,7 @@ import { BaseApiClient, type Fetcher } from "@/services/client/base-api-client";
 import {
   AgentDoctrineResponseSchema,
   AgentFeedResponseSchema,
+  AgentLogsResponseSchema,
   AgentResponseSchema,
   AgentsResponseSchema,
   CreateAgentRequestSchema,
@@ -9,6 +10,7 @@ import {
   UpdateAgentRequestSchema,
   type AgentDoctrineResponse,
   type AgentFeedResponse,
+  type AgentLogsResponse,
   type AgentResponse,
   type AgentsResponse,
   type CreateAgentRequest,
@@ -51,6 +53,12 @@ export class AgentsApiClient extends BaseApiClient {
   feed(id: string, after?: number | null): Promise<AgentFeedResponse> {
     const query = after == null ? "" : `?after=${after}`;
     return this.get(`/${encodeURIComponent(id)}/feed${query}`, AgentFeedResponseSchema);
+  }
+
+  /** #448: the agent as it is now and its log lines (the latest, or those after `after`) */
+  logs(id: string, after?: number | null): Promise<AgentLogsResponse> {
+    const query = after == null ? "" : `?after=${after}`;
+    return this.get(`/${encodeURIComponent(id)}/logs${query}`, AgentLogsResponseSchema);
   }
 }
 

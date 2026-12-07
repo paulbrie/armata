@@ -1,6 +1,7 @@
 import { DeepSubject, Subject } from "subjecto";
 import type {
   AdminUsersState,
+  AgentLogState,
   AgentsState,
   AuthState,
   ConsoleState,
@@ -153,3 +154,7 @@ export const $adminUsers = new DeepSubject<AdminUsersState>(initialAdminUsersSta
 export const initialNetworksTransferState = (): NetworksTransferState => ({ importing: false, result: null, error: null });
 
 export const $networksTransfer = new DeepSubject<NetworksTransferState>(initialNetworksTransferState(), { name: "networksTransfer" });
+
+export const initialAgentLogState = (): AgentLogState => ({ agentId: null, agent: null, lines: [], status: "idle", error: null });
+
+export const $agentLog = new DeepSubject<AgentLogState>(initialAgentLogState(), { name: "agentLog" });

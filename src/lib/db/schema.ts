@@ -361,3 +361,28 @@ export const labBridges = pgTable(
 );
 
 export type LabBridgeRow = typeof labBridges.$inferSelect;
+
+// #448: an agent's own log lines (seated, battle started, each decision, a dropped stream, an error…), as the agent
+// worker writes them: it tees each running agent's log here (scripts/agent-worker.ts), and the agent's page
+// (/agents/[id]) shows them live. A rolling window: the worker drops lines older than a day.
+export const agentLogs = pgTable(
+  "agent_logs",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    level: text("level").notNull(),
+    msg: text("msg").notNull(),
+    // the line's own fields (room, tick, orders, err…), without the logger's (time, level, app, agent…)
+    data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("agent_logs_agent_idx").on(table.agentId, table.id),
+    index("agent_logs_created_idx").on(table.createdAt),
+    check("agent_logs_level", sql`${table.level} in ('trace', 'debug', 'info', 'warn', 'error', 'fatal')`),
+  ],
+);
+
+export type AgentLogRow = typeof agentLogs.$inferSelect;

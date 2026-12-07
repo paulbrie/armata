@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  AgentLogLineSchema,
   CreateAgentInputSchema,
   DecisionEntrySchema,
   DoctrineSchema,
@@ -34,6 +35,16 @@ export const AgentFeedResponseSchema = z.object({
   decisions: z.array(DecisionEntrySchema),
 });
 export type AgentFeedResponse = z.output<typeof AgentFeedResponseSchema>;
+
+/** #448, GET /api/agents/:id/logs?after=<line id>: the agent as it is now, and its log lines after that one (oldest first) */
+export const AgentLogsQuerySchema = z.object({ after: z.coerce.number().int().nonnegative().optional() });
+export type AgentLogsQuery = z.output<typeof AgentLogsQuerySchema>;
+
+export const AgentLogsResponseSchema = z.object({
+  agent: PublicAgentSchema,
+  lines: z.array(AgentLogLineSchema),
+});
+export type AgentLogsResponse = z.output<typeof AgentLogsResponseSchema>;
 
 /** #442, GET /api/agents/:id/doctrine: the agent's own doctrine, null when it fights by the built-in one */
 export const AgentDoctrineResponseSchema = z.object({ doctrine: z.string().nullable() });

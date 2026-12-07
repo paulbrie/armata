@@ -83,6 +83,13 @@ export const routesTable: readonly RouteRule[] = [
   { route: "/dashboard", methods: ["GET"], roles: SIGNED_IN, description: "The signed-in user's dashboard" },
   { route: "/play", methods: ["GET"], roles: SIGNED_IN, description: "Armata in an iframe, beside the agent's decision feed" },
   { route: "/agents", methods: ["GET"], roles: SIGNED_IN, description: "Connect and manage Armata AIs" },
+  {
+    route: "/agents/:id",
+    methods: ["GET"],
+    roles: SIGNED_IN,
+    resourceValidator: agentIdShape,
+    description: "One AI: its status and its log, live while it plays (#448; owner or admin: the API checks)",
+  },
   { route: "/lab", methods: ["GET"], roles: SIGNED_IN, description: "Train tiny neural networks on Armata's simulation; keep them" },
   { route: "/lab/watch", methods: ["GET"], roles: SIGNED_IN, description: "Watch a kept network play a battle, drawn from above" },
   {
@@ -171,6 +178,14 @@ export const routesTable: readonly RouteRule[] = [
     roles: SIGNED_IN,
     resourceValidator: agentIdShape,
     description: "An AI's latest battle and decisions (owner or admin: agentsService checks)",
+  },
+  {
+    route: "/api/agents/:id/logs",
+    methods: ["GET"],
+    roles: SIGNED_IN,
+    resourceValidator: agentIdShape,
+    rateLimit: { limit: 240, windowMs: 60 * 1000 },
+    description: "An AI's own log lines, as the agent worker writes them, for its page (#448; owner or admin: agentLogsService checks)",
   },
   { route: "/api/trainings", methods: ["GET", "POST"], roles: SIGNED_IN, description: "The user's tiny-net trainings; start one" },
   {

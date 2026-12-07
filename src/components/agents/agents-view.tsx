@@ -241,7 +241,9 @@ function AgentCard({ agent }: { agent: PublicAgent }) {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <span className="truncate">{agent.name}</span>
+            <Link href={`/agents/${agent.id}`} className="truncate underline-offset-4 hover:underline">
+              {agent.name}
+            </Link>
             <StatusBadge status={agent.status} />
           </CardTitle>
           <CardDescription>
@@ -296,6 +298,9 @@ function AgentCard({ agent }: { agent: PublicAgent }) {
             )}
             <span className="text-muted-foreground">every {agent.decisionIntervalS}s</span>
             <div className="ml-auto flex gap-2">
+              <Link href={`/agents/${agent.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                Live log
+              </Link>
               <Button
                 variant="outline"
                 size="sm"

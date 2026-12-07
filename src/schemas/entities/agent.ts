@@ -169,6 +169,23 @@ export const DecisionEntrySchema = z.object({
 });
 export type DecisionEntry = z.output<typeof DecisionEntrySchema>;
 
+// --- #448: an agent's own log, live on its page ---------------------------------------------------------
+
+export const AGENT_LOG_LEVELS = ["trace", "debug", "info", "warn", "error", "fatal"] as const;
+export const AgentLogLevelSchema = z.enum(AGENT_LOG_LEVELS);
+export type AgentLogLevel = z.output<typeof AgentLogLevelSchema>;
+
+/** One line of what the agent worker logged for an agent: seated, battle started, decided, a dropped stream… */
+export const AgentLogLineSchema = z.object({
+  id: z.number().int(),
+  level: AgentLogLevelSchema,
+  msg: z.string(),
+  /** the line's own fields (room, tick, orders, err…) */
+  data: z.record(z.string(), z.unknown()),
+  createdAt: IsoDateTimeSchema,
+});
+export type AgentLogLine = z.output<typeof AgentLogLineSchema>;
+
 // --- the chat: a person's instructions to an agent, and its answers ---------------------------------
 
 export const MessageAuthorSchema = z.enum(MESSAGE_AUTHORS);
