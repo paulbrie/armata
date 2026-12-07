@@ -12,6 +12,16 @@ import { RoleSchema } from "@/schemas/common/roles";
 export const ExtMeResponseSchema = z.object({ user: z.object({ email: z.string(), role: RoleSchema }) });
 export type ExtMeResponse = z.output<typeof ExtMeResponseSchema>;
 
+/** A room's code or a battle's id as armata.game's URL has them (/play/room/<code>, /play/online/battle/<id>). */
+const GameCodeSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, { error: "Not a room or battle of armata.game" });
+
+/**
+ * GET /api/ext/agents?room=<code>&battle=<id> (#463): with either, only the viewer's agents in that game (seated in the
+ * room, or playing that battle); with neither, all of them.
+ */
+export const ExtAgentsQuerySchema = z.object({ room: GameCodeSchema.optional(), battle: GameCodeSchema.optional() });
+export type ExtAgentsQuery = z.output<typeof ExtAgentsQuerySchema>;
+
 /** GET /api/ext/agents/:id/feed?after=<decision id>&afterMessage=<message id> */
 export const ExtFeedQuerySchema = AgentFeedQuerySchema.extend({
   afterMessage: z.coerce.number().int().nonnegative().optional(),

@@ -1,7 +1,7 @@
 import "server-only";
-import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { agents, tnnNetworks, users, type AgentRow } from "@/lib/db/schema";
+import { agents, battles, tnnNetworks, users, type AgentRow } from "@/lib/db/schema";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { withAuditLog } from "@/lib/audit";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -53,6 +53,30 @@ export async function listAgents(viewer: Viewer): Promise<PublicAgent[]> {
 }
 
 /** The agent, if the viewer may see it; a 404 otherwise (whether or not it exists). */
+/**
+ * #463: the viewer's agents in one game of armata.game, the page a tab shows (the extension reads it off the URL): seated
+ * in that room now, or playing a running battle in that room or with that battle id. Codes compare without case.
+ */
+export async function listAgentsInGame(viewer: Viewer, place: { room?: string; battle?: string }): Promise<PublicAgent[]> {
+  const room = place.room?.toLowerCase();
+  const battle = place.battle?.toLowerCase();
+  const inBattle = [
+    room ? sql`lower(${battles.room}) = ${room}` : undefined,
+    battle ? sql`lower(${battles.battle}) = ${battle}` : undefined,
+  ].filter((condition): condition is SQL => condition !== undefined);
+  if (!room && !inBattle.length) return [];
+  const playing = db
+    .select({ id: battles.agentId })
+    .from(battles)
+    .where(and(eq(battles.status, "running"), or(...inBattle)));
+  const rows = await db
+    .select()
+    .from(agents)
+    .where(and(visibleTo(viewer), or(room ? sql`lower(${agents.room}) = ${room}` : undefined, inBattle.length ? inArray(agents.id, playing) : undefined)))
+    .orderBy(asc(agents.createdAt));
+  return rows.map(toPublicAgent);
+}
+
 export async function getAgentRow(viewer: Viewer, id: string): Promise<AgentRow> {
   const [row] = await db
     .select()

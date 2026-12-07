@@ -109,6 +109,15 @@ worker inherits the shell's Claude login (`CLAUDE_BIN`, default `claude`).
 A person tells their AI what to do ("in 2v2, focus red-2", "hold the bridge") from the **Commander**
 browser extension: a panel over the game on armata.game.
 
+- **The game on screen** (#463): the panel lists only the viewer's AIs in the game its tab shows, read off
+  armata.game's URL (`extension/src/store/place.ts`: a room's lobby `/play/room/<code>`, an online battle
+  `/play/online/battle/<id>`; looked at every second, the game navigates without reloading) and asked of
+  `GET /api/ext/agents?room=…|battle=…` (`listAgentsInGame`: seated in that room, or playing a running battle in it
+  or with that id; case-insensitive), again every third poll (an AI is seated a while after the room opens). On
+  the game's other pages: all of them. It picks a Claude AI that plays first; only a Claude AI gets the chat box
+  (a tiny net or the scripted AI says it doesn't read instructions). Its Decisions tab shows each decision as
+  /play does (rationale, "Why these choices", plan).
+
 - **Lines** (`agent_messages`): a user line sent while the agent plays belongs to that battle; one sent between
   battles is claimed by the next battle when it starts (`startBattle`). The runner fetches the battle's lines at
   the start and every 2 s (`recorder.instructions`); a new one makes the next decision due at once (within a

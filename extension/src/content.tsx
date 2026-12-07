@@ -1,7 +1,8 @@
 import { createRoot } from "react-dom/client";
 import { ExtApi, backgroundTransport } from "./api";
 import type { ToggleAnswer, ToggleMessage } from "./messages";
-import { bootCommander, configureCommander, showPanel, toggleVisible, type Storage } from "./store/actions";
+import { bootCommander, configureCommander, setPlace, showPanel, toggleVisible, type Storage } from "./store/actions";
+import { parseGamePlace } from "./store/place";
 import { $commander } from "./store/subjects";
 import { Overlay } from "./overlay/panel";
 import { guardKeyboard, shieldHost } from "./overlay/keyboard";
@@ -43,6 +44,15 @@ function mount(): void {
   const mounted = new Promise<void>((resolve) => (ready = resolve));
   createRoot(container).render(<Overlay root={shadow} onReady={ready} />);
   void mounted.then(bootCommander);
+
+  // #463: the game this tab shows (a room, a battle), read off the URL; the game navigates without reloading, so
+  // the address is looked at again every second (a content script can't hear the page's own history calls)
+  const watchPlace = () => void setPlace(parseGamePlace(window.location.pathname));
+  void mounted.then(() => {
+    watchPlace();
+    window.addEventListener("popstate", watchPlace);
+    setInterval(watchPlace, 1000);
+  });
 
   // the toolbar icon: toggle (or show, when the icon just put the panel in); the answer says a live panel heard it
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {

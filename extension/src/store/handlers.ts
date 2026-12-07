@@ -4,10 +4,11 @@ import type { ExtFeedResponse } from "@/schemas/api/extension";
 import { ExtApiError } from "../api";
 import { $commander } from "./subjects";
 import type { PanelTab, Side, StoredPrefs } from "./types";
+import type { GamePlace } from "./place";
 
 /** The Orders tab keeps this many of the battle's decisions (the newest). */
 export const MAX_DECISIONS = 300;
-export const PANEL_TABS: readonly PanelTab[] = ["chat", "orders", "general"];
+export const PANEL_TABS: readonly PanelTab[] = ["chat", "decisions", "orders", "general"];
 
 // Handlers apply outcomes to $commander: no I/O.
 
@@ -63,13 +64,23 @@ export function handleSignedOut(reason: string | null): void {
   });
 }
 
-/** The agents list; keeps the selection if it's still there, else picks the first. Returns the selected id. */
+/**
+ * Which agent to show when the one selected isn't there (#463): a Claude one playing (it can be talked to), else one
+ * playing, else a Claude one, else the first.
+ */
+export function preferredAgent(agents: readonly PublicAgent[]): PublicAgent | null {
+  const playing = (agent: PublicAgent) => agent.status === "playing" || agent.status === "seated";
+  const claude = (agent: PublicAgent) => agent.commander === "claude";
+  return agents.find((a) => claude(a) && playing(a)) ?? agents.find(playing) ?? agents.find(claude) ?? agents[0] ?? null;
+}
+
+/** The agents list; keeps the selection if it's still there, else picks `preferredAgent`. Returns the selected id. */
 export function handleAgentsLoaded(agents: PublicAgent[]): string | null {
   let selected: string | null = null;
   batch(() => {
     const state = $commander.getValue();
     state.agents = agents;
-    const keep = agents.find((agent) => agent.id === state.agentId) ?? agents[0] ?? null;
+    const keep = agents.find((agent) => agent.id === state.agentId) ?? preferredAgent(agents);
     if (keep?.id !== state.agentId) resetFeed(keep?.id ?? null);
     state.agent = keep;
     selected = keep?.id ?? null;
@@ -213,4 +224,9 @@ export function handleGeneralFailed(error: unknown): void {
     state.savingGeneral = false;
     state.generalError = errorMessage(error);
   });
+}
+
+/** #463: the tab moved to another game (or out of one): its agents are loaded next. */
+export function handlePlace(place: GamePlace | null): void {
+  $commander.getValue().place = place;
 }

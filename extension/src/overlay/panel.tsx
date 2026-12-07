@@ -17,11 +17,15 @@ import {
   toggleVisible,
 } from "../store/actions";
 import { PANEL_TABS } from "../store/handlers";
+import { placeLabel } from "../store/place";
 import type { PanelTab } from "../store/types";
 import { onPanelKey } from "./keyboard";
 
 /** Examples for an empty chat: a click puts one in the box. */
 const SUGGESTIONS = ["Focus the enemy coming from the left lane", "Hold the nearest objective, don't push", "Fall back and regroup at our entry", "Buy anti-tank"];
+
+/** #463: what kind of commander an agent has, in the picker; only a Claude one reads the chat */
+const COMMANDER_LABEL: Record<PublicAgent["commander"], string> = { claude: "Claude", tnn: "tiny net", scripted: "scripted" };
 
 const STATUS_LABEL: Record<AgentStatus, string> = {
   offline: "offline (worker not running)",
@@ -67,6 +71,7 @@ function Panel({ root }: { root: ShadowRoot }) {
   const [auth] = useDeepSubject($commander, "auth");
   const [agents] = useDeepSubject($commander, "agents");
   const [side] = useDeepSubject($commander, "side");
+  const [place] = useDeepSubject($commander, "place");
 
   return (
     <section className="panel" aria-label="Armata Commander" data-testid="commander-panel">
@@ -83,8 +88,17 @@ function Panel({ root }: { root: ShadowRoot }) {
           ×
         </button>
       </header>
+      {auth === "signedIn" && <Scope />}
       {auth !== "signedIn" ? (
         <TokenForm />
+      ) : agents.length === 0 && place ? (
+        <div className="form" data-testid="commander-none-here">
+          <p>None of your AIs is in {placeLabel(place)} yet.</p>
+          <p className="hint">Seat one in the room&apos;s lobby: it shows here within seconds, once its agent worker has taken the seat.</p>
+          <a href={`${__APP_URL__}/agents`} target="_blank" rel="noreferrer">
+            Your AIs, on the Agents page
+          </a>
+        </div>
       ) : agents.length === 0 ? (
         <div className="form">
           <p>No AI connected to your account yet.</p>
@@ -116,19 +130,34 @@ function AgentPicker() {
           <label htmlFor={id} className="sr-only">
             AI
           </label>
-          <select id={id} value={agent.id} onChange={(event) => void selectAgent(event.target.value)}>
+          <select id={id} value={agent.id} onChange={(event) => void selectAgent(event.target.value)} data-testid="commander-agent">
             {agents.map((item) => (
               <option key={item.id} value={item.id}>
-                {item.name}
+                {item.name} · {COMMANDER_LABEL[item.commander]}
               </option>
             ))}
           </select>
         </>
       ) : (
-        <span className="agent-name">{agent.name}</span>
+        <span className="agent-name">
+          {agent.name} · {COMMANDER_LABEL[agent.commander]}
+        </span>
       )}
       <span className="sr-only">: {STATUS_LABEL[agent.status]}</span>
     </span>
+  );
+}
+
+/** #463: whose AIs the panel lists: the game the tab shows, or all of yours on the game's other pages. */
+function Scope() {
+  const [place] = useDeepSubject($commander, "place");
+  const [agents] = useDeepSubject($commander, "agents");
+  return (
+    <p className="scope" data-testid="commander-scope">
+      {place
+        ? `Your AIs in ${placeLabel(place)}${agents.length ? ` (${agents.length})` : ""}`
+        : "All your AIs: open a room or a battle to see only the AIs in it"}
+    </p>
   );
 }
 
@@ -275,7 +304,65 @@ function Composer() {
   );
 }
 
-const TAB_LABEL: Record<PanelTab, string> = { chat: "Chat", orders: "Orders", general: "General" };
+const TAB_LABEL: Record<PanelTab, string> = { chat: "Chat", decisions: "Decisions", orders: "Orders", general: "General" };
+
+/** #463: the composer for a Claude AI; the others don't read instructions, and the panel says so. */
+function ChatBox() {
+  const [agent] = useDeepSubject($commander, "agent");
+  if (agent && agent.commander !== "claude") {
+    return (
+      <p className="notice" data-testid="commander-no-chat">
+        {agent.name} is {agent.commander === "tnn" ? "a tiny net" : "the scripted AI"}: it doesn&apos;t read instructions. Pick a Claude AI
+        above to talk to it.
+      </p>
+    );
+  }
+  return <Composer />;
+}
+
+/** #463: each decision of the battle, newest first, as /play shows it: what it saw and why, its plan, its orders' fate. */
+function Decisions() {
+  const [decisions] = useDeepSubject($commander, "decisions");
+  const [battle] = useDeepSubject($commander, "battle");
+  if (decisions.length === 0) {
+    return (
+      <div className="thread">
+        <div className="empty">{battle ? "No decision yet in this battle." : "No battle yet. When the AI plays, each decision shows here: what it saw, why, and its orders."}</div>
+      </div>
+    );
+  }
+  return (
+    <ol className="thread decisions" aria-label="Decisions this battle, newest first" data-testid="commander-decisions">
+      {[...decisions].reverse().map((decision) => {
+        const admitted = decision.outcomes.filter((outcome) => outcome.status === "admitted").length;
+        return (
+          <li key={decision.id} className="group">
+            <div className="meta">
+              {decision.snapshot ? clock(decision.snapshot.timeS) : `tick ${decision.tick}`}
+              {decision.snapshot && ` · ${decision.snapshot.phase}`}
+              {decision.model && ` · ${decision.model}`}
+              {decision.outcomes.length > 0 && ` · ${admitted}/${decision.outcomes.length} orders admitted`}
+              {` · ${(decision.durationMs / 1000).toFixed(1)}s`}
+            </div>
+            {decision.error ? <div className="order refused">{decision.error}</div> : decision.rationale && <p className="rationale">{decision.rationale}</p>}
+            {decision.explanation && (
+              <details>
+                <summary>Why these choices</summary>
+                <p className="prose">{decision.explanation}</p>
+              </details>
+            )}
+            {decision.plan && (
+              <details>
+                <summary>Plan</summary>
+                <p className="prose">{decision.plan}</p>
+              </details>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 /**
  * The chat, the orders the AI sent, its general instructions. Keys never reach React here (keyboard.ts stops
@@ -338,8 +425,10 @@ function Tabs({ root }: { root: ShadowRoot }) {
         {tab === "chat" ? (
           <>
             <Thread />
-            <Composer />
+            <ChatBox />
           </>
+        ) : tab === "decisions" ? (
+          <Decisions />
         ) : tab === "orders" ? (
           <Orders />
         ) : (

@@ -15,6 +15,7 @@ import {
 import type { AgentsResponse } from "@/schemas/api/agents";
 import { ApiErrorBodySchema } from "@/schemas/api/common";
 import type { ApiMethod, ApiRequestMessage, ApiResponseMessage } from "./messages";
+import type { GamePlace } from "./store/place";
 
 /** A failed call: the server's code and message, or `network_error` (status 0), or `invalid_response`. */
 export class ExtApiError extends Error {
@@ -41,8 +42,12 @@ export class ExtApi {
     return this.request("GET", "/api/ext/me", ExtMeResponseSchema);
   }
 
-  agents(): Promise<AgentsResponse> {
-    return this.request("GET", "/api/ext/agents", AgentsResponseSchema);
+  /** The viewer's agents; with a place (#463), only those in that game (a room, a battle). */
+  agents(place?: GamePlace | null): Promise<AgentsResponse> {
+    const params = new URLSearchParams();
+    if (place?.room) params.set("room", place.room);
+    if (place?.battle) params.set("battle", place.battle);
+    return this.request("GET", `/api/ext/agents${params.size ? `?${params}` : ""}`, AgentsResponseSchema);
   }
 
   feed(agentId: string, after: number | null, afterMessage: number | null): Promise<ExtFeedResponse> {

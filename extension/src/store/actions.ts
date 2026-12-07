@@ -14,6 +14,7 @@ import {
   handleGeneralFailed,
   handleGeneralSaved,
   handleGeneralSaving,
+  handlePlace,
   handlePrefsLoaded,
   handleSendFailed,
   handleSending,
@@ -25,9 +26,12 @@ import {
   handleVisibility,
 } from "./handlers";
 import type { PanelTab, StoredPrefs } from "./types";
+import { samePlace, type GamePlace } from "./place";
 
 /** How often the panel asks for what's new while it's shown and the tab visible. */
 export const POLL_MS = 2000;
+/** #463: in a game, the agents in it are asked again every this many polls (an AI is seated a while after the room opens) */
+export const AGENTS_EVERY_POLLS = 3;
 export const PREFS_KEY = "prefs";
 
 /** chrome.storage.local, or a map in tests. */
@@ -125,13 +129,23 @@ export async function signOut(): Promise<void> {
 
 export async function loadAgents(): Promise<void> {
   try {
-    const { agents } = await need().api.agents();
+    const { agents } = await need().api.agents($commander.getValue().place);
     handleAgentsLoaded(agents);
     await savePrefs();
     await refreshFeed();
   } catch (error) {
     await failed(error);
   }
+}
+
+/**
+ * #463: the game the tab shows now (content.tsx reads it off the URL, again as the game navigates). A change shows
+ * that game's agents; the same place again does nothing.
+ */
+export async function setPlace(place: GamePlace | null): Promise<void> {
+  if (samePlace($commander.getValue().place, place)) return;
+  handlePlace(place);
+  if ($commander.getValue().auth === "signedIn") await loadAgents();
 }
 
 export async function selectAgent(agentId: string): Promise<void> {
@@ -175,9 +189,14 @@ export async function refreshFeed(): Promise<void> {
 
 export function startPolling(): void {
   stopPolling();
+  let polls = 0;
   const tick = async () => {
-    const { visible } = $commander.getValue();
-    if (visible && (typeof document === "undefined" || document.visibilityState === "visible")) await refreshFeed();
+    const { visible, place } = $commander.getValue();
+    if (visible && (typeof document === "undefined" || document.visibilityState === "visible")) {
+      // in a game, its agents again now and then (loadAgents refreshes the feed too)
+      if (place && ++polls % AGENTS_EVERY_POLLS === 0) await loadAgents();
+      else await refreshFeed();
+    }
     pollTimer = setTimeout(() => void tick(), POLL_MS);
   };
   pollTimer = setTimeout(() => void tick(), POLL_MS);

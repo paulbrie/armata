@@ -1,9 +1,10 @@
 import type { AgentMessage, DecisionEntry, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
+import type { GamePlace } from "./place";
 
 export type Side = "left" | "right";
 
-/** The panel's views: the chat, every order the AI sent this battle, its general instructions. */
-export type PanelTab = "chat" | "orders" | "general";
+/** The panel's views: the chat, its decisions (why, #463), every order the AI sent this battle, its general instructions. */
+export type PanelTab = "chat" | "decisions" | "orders" | "general";
 
 /** The Commander panel over the game. */
 export interface CommanderState {
@@ -17,6 +18,9 @@ export interface CommanderState {
   /** folded down to its pill */
   collapsed: boolean;
   side: Side;
+  /** #463: the game the tab shows (a room, a battle), read off its URL; null on the game's other pages */
+  place: GamePlace | null;
+  /** the agents in that game (all of the viewer's when there's none) */
   agents: PublicAgent[];
   agentId: string | null;
   agent: PublicAgent | null;

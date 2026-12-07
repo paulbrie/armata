@@ -90,11 +90,11 @@ button { cursor: pointer; }
 /* tabs: the game's menu tabs (a diamond, wide capitals, a glowing underline when selected) */
 .tabs { display: flex; gap: 2px; margin: 0 12px; padding-top: 6px; border-bottom: 1px solid rgb(var(--hud-accent) / 0.22); }
 .tab {
-  position: relative; padding: 7px 10px 7px 22px; border: 0; border-radius: 0; background: none;
-  color: rgb(var(--hud-dim)); font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase;
+  position: relative; padding: 7px 7px 7px 20px; border: 0; border-radius: 0; background: none;
+  color: rgb(var(--hud-dim)); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase;
 }
 .tab::before {
-  content: ""; position: absolute; left: 9px; top: 50%; width: 5px; height: 5px; margin-top: -1px;
+  content: ""; position: absolute; left: 8px; top: 50%; width: 5px; height: 5px; margin-top: -1px;
   border: 1px solid rgb(var(--hud-accent) / 0.6); transform: translateY(-50%) rotate(45deg);
 }
 .tab:hover { color: rgb(var(--hud-text)); }
@@ -159,6 +159,17 @@ a:hover { border-bottom-color: rgb(var(--hud-accent)); }
 .orders ul { gap: 2px; margin-top: 3px; }
 .orders .summary { margin: 0; }
 .orders .group { border-left: 1px solid rgb(var(--hud-accent) / 0.3); padding-left: 8px; }
+
+/* #463: whose AIs are listed, and each decision with its why */
+.scope { margin: 6px 12px 0; color: rgb(var(--hud-dim)); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
+.form .hint { color: rgb(var(--hud-dim)); font-size: 11px; }
+.thread.decisions { list-style: none; gap: 10px; }
+.decisions .group { border-left: 1px solid rgb(var(--hud-accent) / 0.3); padding-left: 8px; }
+.decisions .meta { color: rgb(var(--hud-dim)); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.decisions .rationale { margin: 3px 0 0; }
+.decisions details { margin-top: 4px; }
+.decisions summary { cursor: pointer; color: rgb(var(--hud-dim)); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; }
+.decisions .prose { margin: 3px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
 .order { display: flex; gap: 6px; align-items: flex-start; overflow-wrap: anywhere; }
 .order .mark { width: 12px; flex: none; text-align: center; font-weight: 700; }
 .order.admitted .mark { color: rgb(var(--hud-good)); }
