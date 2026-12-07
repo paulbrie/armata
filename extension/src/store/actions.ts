@@ -137,6 +137,9 @@ export async function loadAgents(): Promise<void> {
     await savePrefs();
     await refreshFeed();
   } catch (error) {
+    // #467: a failure for a place the tab has left isn't this place's (a refused token is: it signs out anywhere)
+    const refused = error instanceof ExtApiError && error.status === 401;
+    if (!refused && !samePlace($commander.getValue().place, place)) return;
     await failed(error);
   }
 }

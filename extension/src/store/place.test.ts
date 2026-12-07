@@ -129,3 +129,40 @@ describe("a late answer for the place the tab left (#466)", () => {
     expect($commander.getValue().agents.map((a) => a.name)).toEqual(["Claude", "T7"]);
   });
 });
+
+describe("a late failure for the place the tab left (#467)", () => {
+  beforeEach(() => {
+    resetCommanderActions();
+    $commander.next({ ...initialCommanderState(), auth: "signedIn", email: "ana@example.com" });
+  });
+  afterEach(() => resetCommanderActions());
+
+  function slowRoom(): { fail: (response: ApiResponseMessage) => void } {
+    const room = { fail: (_response: ApiResponseMessage) => {} };
+    const transport = async (request: ApiRequestMessage): Promise<ApiResponseMessage> => {
+      if (request.path === "/api/ext/agents?room=CNTCSM") return new Promise((resolve) => (room.fail = resolve));
+      if (request.path === "/api/ext/agents") return ok({ agents: [agent({ id: CLAUDE, name: "Claude" })] });
+      return ok({ agent: agent({ id: request.path.split("/")[4]! }), battle: null, decisions: [], messages: [] });
+    };
+    configureCommander({ api: new ExtApi(transport), storage });
+    return room;
+  }
+
+  it("isn't shown under the new place", async () => {
+    const room = slowRoom();
+    const inRoom = setPlace({ room: "CNTCSM" });
+    await setPlace(null);
+    room.fail({ ok: false, status: 503, data: { error: { code: "unavailable", message: "The database is down" } } });
+    await inRoom;
+    expect($commander.getValue()).toMatchObject({ place: null, feedError: null, agentId: CLAUDE, auth: "signedIn" });
+  });
+
+  it("but a refused token still signs out, wherever it came from", async () => {
+    const room = slowRoom();
+    const inRoom = setPlace({ room: "CNTCSM" });
+    await setPlace(null);
+    room.fail({ ok: false, status: 401, data: { error: { code: "unauthorized", message: "This token was revoked" } } });
+    await inRoom;
+    expect($commander.getValue()).toMatchObject({ auth: "signedOut", authError: "This token was revoked" });
+  });
+});
