@@ -3,12 +3,13 @@
 Armata (https://www.armata.game) is a real-time combined-arms skirmish game, pre-alpha. Its developer docs
 (https://www.armata.game/developer/docs: an SPA, so the text lives in its JS bundle) describe an **AI API**:
 an AI is a player over HTTP. This app connects such AIs, plays them with a *commander* (Claude through Claude
-Code's CLI, a scripted baseline, or a tiny net trained in the Lab: [tnn.md](tnn.md)), and shows the game in an iframe beside the AI's decisions.
+Code's CLI, a scripted baseline, or a tiny net trained in the Lab: [tnn.md](tnn.md)), and shows the AI's decisions while it plays on armata.game (`/play`; the game runs in its own tab, no iframe since #451).
 How the game's own simulation and 3D view fit together, and what of its rules is editable data:
 [armata-sim-3d.md](armata-sim-3d.md).
 
 ```
-/play (browser) ── iframe ──► www.armata.game  (a person hosts a room there and seats the AI)
+www.armata.game (its own tab) ◄── a person hosts a room there and seats the AI (/play links to it and says how)
+/play (browser)
    └ drawer ◄─ GET /api/agents/:id/feed (polls 2 s) ◄─ Postgres (agents, battles, decisions)
                                                          ▲
 npm run agent (worker) ──────────────────────────────────┘
@@ -21,8 +22,9 @@ npm run agent (worker) ───────────────────
 
 - **Credential.** `X-Player`: 32 lowercase hex digits; whoever holds it plays as the AI. The game's Developer
   page ("Your AIs") makes one and keeps the list in *that origin's* localStorage (`battle.named-ais`); room
-  seat pickers offer only that list. So the AI is added **inside the iframe** (third-party storage is
-  partitioned: a list made in another tab isn't the iframe's), and its credential pasted on `/agents`.
+  seat pickers offer only that list. So the AI is added in the browser the person plays in (on armata.game itself
+  since #451; while the game was in /play's iframe, its storage was partitioned from a tab's), and its credential
+  pasted on `/agents`.
 - **Lobby** (`ARMATA_LOBBY_URL`, default `https://battle-lobby--armata.public.bento.ing`). `GET /seat` streams
   `{ room }` whenever the AI's seat changes; the AI opens `GET /rooms/<code>`, posts `{kind:"ready"}` to
   `/rooms/<code>/act`, and a later `state` record carries `phase.ticket` (`address`, `battle`, `player`, `side`).
@@ -98,7 +100,7 @@ worker inherits the shell's Claude login (`CLAUDE_BIN`, default `claude`).
 ## Instructions: the chat over the game
 
 A person tells their AI what to do ("in 2v2, focus red-2", "hold the bridge") from the **Commander**
-browser extension: a panel over the game on armata.game (and over the game in /play's iframe).
+browser extension: a panel over the game on armata.game.
 
 - **Lines** (`agent_messages`): a user line sent while the agent plays belongs to that battle; one sent between
   battles is claimed by the next battle when it starts (`startBattle`). The runner fetches the battle's lines at
@@ -156,8 +158,8 @@ tiny nets; `battles.result`/`scores` label the games.
 ## Watching a battle
 
 1. `npm run armata:fetch` once (and after the game updates its protocol), `npm run agent` (keep it running).
-2. `/agents`: paste a credential (from the game's Developer page in `/play`'s iframe).
-3. In the iframe: host a room, pick the AI for a seat, add the built-in AI to the other side, ready, start.
+2. `/agents`: paste a credential (from the game's Developer page, on armata.game: `/play` links to it).
+3. On armata.game: host a room, pick the AI for a seat, add the built-in AI to the other side, ready, start.
    Or without a person: `npm run agent:host -- --agent <id> [--minutes 10]`.
 4. `/play`: the drawer shows each decision as it lands (rationale, orders with ✓/✗ and the game's reason,
    plan, credits / units / enemies / objectives).

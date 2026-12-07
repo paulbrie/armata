@@ -12,8 +12,8 @@ import { DecisionFeed } from "@/components/play/decision-feed";
 export type DrawerVariant = "desktop" | "mobile";
 
 /**
- * The decisions beside the game. Desktop: a side panel that collapses to a rail, never modal, so the game stays
- * playable while the feed updates. Mobile: the same feed in a modal sheet (a <dialog>: Esc, back gesture and a
+ * The decisions beside /play's page (the game itself runs on armata.game, #451). Desktop: a side panel that
+ * collapses to a rail, never modal. Mobile: the same feed in a modal sheet (a <dialog>: Esc, back gesture and a
  * tap outside close it). Both read `$play.drawerOpen`.
  */
 export function DecisionDrawer({ variant, className }: { variant: DrawerVariant; className?: string }) {

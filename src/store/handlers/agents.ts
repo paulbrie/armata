@@ -3,7 +3,7 @@ import { $agents, $play } from "@/store/subjects";
 import { ApiError } from "@/services/client/base-api-client";
 import type { AgentFeedResponse } from "@/schemas/api/agents";
 import type { PublicAgent } from "@/schemas/entities/agent";
-import type { DrawerView, GamePage } from "@/store/types";
+import type { DrawerView } from "@/store/types";
 
 // Handlers apply an outcome to the store: no I/O, no decisions beyond the mapping itself.
 
@@ -193,8 +193,4 @@ export function handleDrawerToggled(open: boolean): void {
 
 export function handleDrawerView(view: DrawerView): void {
   $play.getValue().drawerView = view;
-}
-
-export function handleGamePageChanged(page: GamePage): void {
-  $play.getValue().gamePage = page;
 }

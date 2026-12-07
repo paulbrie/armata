@@ -1,7 +1,7 @@
 # armata
 
-Watch Claude play [Armata](https://www.armata.game): the game runs in an iframe on `/play`, and a drawer beside it
-shows every decision the AI makes (its rationale, the orders it sent, and how the game answered). The AI plays
+Watch Claude play [Armata](https://www.armata.game): you start a game on armata.game itself (`/play` says how), and
+`/play`'s drawer shows every decision the AI makes (its rationale, the orders it sent, and how the game answered). The AI plays
 through Armata's AI API, driven by Claude Code's CLI (`claude -p`) from a worker process. Details:
 [knowledge/armata.md](knowledge/armata.md). The **Lab** trains tiny neural networks to command a side, on Armata's
 own simulation against its built-in AI, and hands the best ones to an AI to play online:

@@ -81,7 +81,7 @@ export const routesTable: readonly RouteRule[] = [
   { route: "/", methods: ["GET"], public: true, description: "Home" },
   { route: "/login", methods: ["GET"], public: true, description: "Sign-in page" },
   { route: "/dashboard", methods: ["GET"], roles: SIGNED_IN, description: "The signed-in user's dashboard" },
-  { route: "/play", methods: ["GET"], roles: SIGNED_IN, description: "Armata in an iframe, beside the agent's decision feed" },
+  { route: "/play", methods: ["GET"], roles: SIGNED_IN, description: "How to start a game on armata.game, beside the agent's decision feed (#451: no iframe)" },
   { route: "/agents", methods: ["GET"], roles: SIGNED_IN, description: "Connect and manage Armata AIs" },
   {
     route: "/agents/:id",

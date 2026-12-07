@@ -5,13 +5,12 @@ import {
   handleDrawerView,
   handleFeedFailed,
   handleFeedLoaded,
-  handleGamePageChanged,
 } from "@/store/handlers/agents";
 import { loadAgents } from "@/store/actions/agents";
 import { agentsApiClient } from "@/services/client/agents-api-client";
 import { ApiError } from "@/services/client/base-api-client";
 import type { Navigate } from "@/store/actions/auth";
-import type { DrawerView, GamePage } from "@/store/types";
+import type { DrawerView } from "@/store/types";
 
 /** How often the drawer asks for new decisions while the page is visible. */
 export const FEED_POLL_MS = 2000;
@@ -92,8 +91,4 @@ export function setDrawerOpen(open: boolean): void {
 
 export function showDrawerView(view: DrawerView): void {
   if ($play.getValue().drawerView !== view) handleDrawerView(view);
-}
-
-export function showGamePage(page: GamePage): void {
-  if ($play.getValue().gamePage !== page) handleGamePageChanged(page);
 }

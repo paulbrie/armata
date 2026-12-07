@@ -63,13 +63,10 @@ export interface TokensState {
   busyIds: string[];
 }
 
-/** The pages of the game the iframe can show. */
-export type GamePage = "home" | "developer";
-
 /** The drawer's views: each decision with its orders, or just the orders (every one the AI sent). */
 export type DrawerView = "decisions" | "orders";
 
-/** /play: the game in its iframe, and the selected agent's decision feed in the drawer. */
+/** /play: the selected agent's decision feed in the drawer (the game itself runs on armata.game, #451). */
 export interface PlayState {
   agentId: string | null;
   agent: PublicAgent | null;
@@ -80,7 +77,6 @@ export interface PlayState {
   feedError: string | null;
   drawerOpen: boolean;
   drawerView: DrawerView;
-  gamePage: GamePage;
 }
 
 /** #448, /agents/[id]: one agent as it is now, and its log, polled while the page is open. */

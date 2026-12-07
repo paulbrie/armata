@@ -38,7 +38,7 @@ export const EnvSchema = z.object({
         .filter(Boolean),
     )
     .pipe(z.array(z.email({ error: "SUPER_ADMIN_EMAILS must be a comma-separated list of emails" }))),
-  // Armata (the game the agents play): its lobby, and the site the decoder and the iframe come from
+  // Armata (the game the agents play): its lobby, and the site the decoder comes from and /play links to
   ARMATA_LOBBY_URL: z.url({ protocol: /^https?$/ }).default("https://battle-lobby--armata.public.bento.ing"),
   ARMATA_SITE_URL: z.url({ protocol: /^https?$/ }).default("https://www.armata.game"),
   // the Claude Code CLI the agent worker asks for decisions (`claude -p`)
