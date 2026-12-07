@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { agents, tnnNetworks, type AgentRow } from "@/lib/db/schema";
+import { agents, tnnNetworks, users, type AgentRow } from "@/lib/db/schema";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { withAuditLog } from "@/lib/audit";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -137,9 +137,15 @@ export async function agentGeneralInstructions(agentId: string): Promise<string>
   return row?.text ?? "";
 }
 
-/** Every enabled agent, credential included: only the worker calls this. */
+/** Every enabled agent whose owner is authorised (#430), credential included: only the worker calls this. */
 export async function listRunnableAgents(): Promise<AgentRow[]> {
-  return db.select().from(agents).where(eq(agents.enabled, true)).orderBy(asc(agents.createdAt));
+  const rows = await db
+    .select({ agent: agents })
+    .from(agents)
+    .innerJoin(users, and(eq(users.id, agents.ownerId), eq(users.status, "approved")))
+    .where(eq(agents.enabled, true))
+    .orderBy(asc(agents.createdAt));
+  return rows.map((row) => row.agent);
 }
 
 /** The worker's report of where an agent is; bumps lastSeenAt. Not audited: it's the worker's heartbeat. */

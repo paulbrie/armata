@@ -1,18 +1,42 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bot, Boxes, FlaskConical, Gamepad2, LayoutDashboard, LogIn, LogOut, SquareTerminal } from "lucide-react";
+import { Bot, Boxes, FlaskConical, Gamepad2, LayoutDashboard, LogIn, LogOut, SquareTerminal, Users } from "lucide-react";
 import { useDeepSubject } from "subjecto/react";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { $auth } from "@/store/subjects";
+import { $adminUsers, $auth } from "@/store/subjects";
 import { logout } from "@/store/actions/auth";
+import { loadPendingCount } from "@/store/actions/admin-users";
 
 export type HeaderVariant = "desktop" | "mobile";
 
+/** How often an admin's open tab asks whether someone waits to be let in (#430). */
+const PENDING_POLL_MS = 60_000;
+
 /** Both layouts render the same bar; CSS shows the one that fits. */
 export function AppHeader() {
+  const [status] = useDeepSubject($auth, "status");
+  const [user] = useDeepSubject($auth, "user");
+  const admin = status === "authenticated" && user?.role === "admin";
+
+  // #430: an admin's tab keeps the Users badge current (while it is visible, and as soon as it is again)
+  useEffect(() => {
+    if (!admin) return;
+    const poll = () => {
+      if (document.visibilityState === "visible") void loadPendingCount();
+    };
+    poll();
+    const timer = setInterval(poll, PENDING_POLL_MS);
+    document.addEventListener("visibilitychange", poll);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", poll);
+    };
+  }, [admin]);
+
   return (
     <header className="border-b">
       <HeaderBar variant="desktop" className="hidden md:flex" />
@@ -67,6 +91,7 @@ export function HeaderBar({ variant, className }: { variant: HeaderVariant; clas
           <Boxes aria-hidden />
           {!compact && "Networks"}
         </Link>
+        {signedIn && user.role === "admin" && <UsersLink compact={compact} />}
         {signedIn && user.role === "admin" && (
           <Link
             href="/admin/terminal"
@@ -113,5 +138,32 @@ export function HeaderBar({ variant, className }: { variant: HeaderVariant; clas
         )}
       </nav>
     </div>
+  );
+}
+
+/** The admins' Users page, with how many people wait to be let in (#430). */
+function UsersLink({ compact }: { compact: boolean }) {
+  const [pending] = useDeepSubject($adminUsers, "pending");
+  const waiting = pending ?? 0;
+  const label = waiting > 0 ? `Users: ${waiting} waiting to be let in` : "Users";
+  return (
+    <Link
+      href="/admin/users"
+      aria-label={compact || waiting > 0 ? label : undefined}
+      title={waiting > 0 ? label : "Who may sign in (admins)"}
+      className={cn(buttonVariants({ variant: "ghost", size: compact ? "icon" : "default" }), "relative")}
+      data-testid="users-link"
+    >
+      <Users aria-hidden />
+      {!compact && "Users"}
+      {waiting > 0 && (
+        <span
+          aria-hidden
+          className="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-full bg-destructive px-1 text-[0.625rem] leading-4 font-semibold text-white tabular-nums"
+        >
+          {waiting > 99 ? "99+" : waiting}
+        </span>
+      )}
+    </Link>
   );
 }

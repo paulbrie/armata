@@ -45,8 +45,10 @@ Protocol: `src/lib/auth/google.ts`; orchestration: `src/services/server/googleAu
    `AUTH_GOOGLE_ID`, exp) and must carry our nonce and `email_verified: true`.
 4. `upsertGoogleUser()` (audited `user.google-sign-in`) takes the user linked to that Google `sub`. Failing
    that, it takes the user with the same email and links it (Google vouched for the address; their
-   password keeps working). Failing that, it creates a password-less `user`. An email listed in
-   `SUPER_ADMIN_EMAILS` gets (and keeps) the `admin` role. Nothing here demotes anyone.
+   password keeps working). Failing that, it creates a password-less `user` that is `pending` (#430, below).
+   An email listed in `SUPER_ADMIN_EMAILS` gets (and keeps) the `admin` role and is always `approved`. Nothing
+   here demotes anyone. An account that isn't `approved` gets no session: `/login?error=access_pending` (shown
+   as news, not as an error) or `access_denied`, and its try is recorded (`access_requested_at`) for the admins.
 5. Success: the usual session cookie, 303 to the saved path (relative `Location`, so the public host
    behind nginx is kept). Failure: 303 to `/login?error=<code>`; the login form shows the message from
    `SIGN_IN_ERRORS` (`src/schemas/api/google-auth.ts`), and the details only go to the log. The flow
@@ -71,8 +73,9 @@ cookie. The `logout()` action clears `$auth` even if the call fails, then naviga
 
 ## Limits of this design
 
-- Sessions are stateless: a token can't be revoked before it expires. To add revocation, store a
-  `token_version` on users (put it in the JWT, compare in `getSessionUser`) or a sessions table.
+- Sessions are stateless JWTs, but every API call re-reads the account (#430): taking an account's access away
+  ends all its sessions at once. Ending one session alone (a stolen cookie) still needs a `token_version` on
+  users (put it in the JWT, compare in `authorizedClaims`) or a sessions table.
 - The rate limiter is per process and in memory; use a shared store (Postgres / Redis) before scaling out.
 - Client IP is `X-Real-IP`, else the last `X-Forwarded-For` hop (never the first: the client writes it); nginx must set `proxy_set_header X-Real-IP $remote_addr`.
 
@@ -91,3 +94,19 @@ its calls go out from the extension's service worker with `credentials: "omit"`)
   routes. No CORS headers: only the extension (host permission) can read the answers.
 - In the extension, the token lives in `chrome.storage.local` (the game's page can't read it) and only the
   background worker adds it to requests; the panel's shadow root is closed.
+
+## Who may sign in (#430)
+
+`users.status`: `pending` (a new Google account, waiting for an admin), `approved`, `denied` (declined, or access
+taken away). Accounts from before the column (migration 0009) and accounts made by `npm run user:create` are
+`approved`. The admins' `/admin/users` page (`/api/admin/users*`, `usersService`): accept / decline a request,
+take access away / give it back, authorise an email beforehand (a password-less approved account that the owner's
+first Google sign-in links by email), delete an account that isn't authorised (with everything it owns). Nobody
+changes their own access or a super admin's. The header's Users link shows how many wait (polled every minute
+while an admin's tab is visible, `GET /api/admin/users/pending`), and the dashboard says it too.
+
+Taking access away works at once, although sessions are 7-day JWTs: `requireSession()` re-reads the account on
+every API call (`authorizedClaims`: gone or not approved → 401; the role is the account's current one), password
+login refuses it (403 after a right password), extension tokens and lab bridge tokens join on `status = approved`,
+and the agent worker (`listRunnableAgents`) and the trainer (`claimNextTraining`) skip its AIs and trainings.
+Pages are static shells: the proxy only checks the JWT; their data calls get the 401.

@@ -63,6 +63,12 @@ describe("validateRoutesTable", () => {
     expect(validateRoutesTable(routesTable)).toEqual({ errors: [], warnings: [] });
   });
 
+  it("keeps the Users page and its API to admins (#430), the count's exact path ahead of an account's", () => {
+    expect(matchRoute(routesTable, "/api/admin/users/pending")?.rule).toMatchObject({ route: "/api/admin/users/pending", roles: ["admin"] });
+    expect(matchRoute(routesTable, "/api/admin/users/11111111-1111-4111-8111-111111111111")?.rule).toMatchObject({ methods: ["PATCH", "DELETE"], roles: ["admin"] });
+    expect(matchRoute(routesTable, "/admin/users")?.rule.roles).toEqual(["admin"]);
+  });
+
   it("reports malformed and contradictory rules", () => {
     const { errors, warnings } = validateRoutesTable([
       { route: "no-slash", methods: ["GET"], public: true, description: "x" },

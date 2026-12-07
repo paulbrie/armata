@@ -15,12 +15,13 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { ROLES } from "../../schemas/common/roles";
+import { ROLES, USER_STATUSES } from "../../schemas/common/roles";
 import { AGENT_STATUSES, BATTLE_STATUSES, COMMANDERS, MESSAGE_AUTHORS, TRAINING_RUNNERS, TRAINING_STATUSES } from "../../schemas/common/armata";
 
 // Only services (src/services/server/*Service.ts) import this. After a change: `npm run db:generate` (then commit it).
 
 export const userRole = pgEnum("user_role", ROLES);
+export const userStatus = pgEnum("user_status", USER_STATUSES);
 
 export const users = pgTable(
   "users",
@@ -33,6 +34,12 @@ export const users = pgTable(
     // Google's stable account id ("sub" of the ID token), set on the first Google sign-in
     googleSub: text("google_sub"),
     role: userRole("role").notNull().default("user"),
+    // may this account sign in (#430): a new Google account waits for an admin; accounts from before were approved
+    status: userStatus("status").notNull().default("pending"),
+    // the name Google gave on the last sign-in (helps the admin tell who asks)
+    name: text("name"),
+    // the last time someone not (or no longer) authorised tried to sign in with this account
+    accessRequestedAt: timestamp("access_requested_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()

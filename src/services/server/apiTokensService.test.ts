@@ -6,6 +6,7 @@ vi.mock("@/lib/db", async () => ({ db: await createTestDb() }));
 
 const { db } = await import("@/lib/db");
 const { apiTokens, users } = await import("@/lib/db/schema");
+const { eq } = await import("drizzle-orm");
 const tokens = await import("@/services/server/apiTokensService");
 
 const withBearer = (value: string | null) => new Request("https://app.test/api/ext/me", { headers: value ? { authorization: value } : {} });
@@ -15,7 +16,7 @@ describe("apiTokensService: extension tokens", () => {
   let bob: { sub: string; role: "user" };
 
   beforeAll(async () => {
-    const rows = await db.insert(users).values([{ email: "ana@example.com" }, { email: "bob@example.com" }]).returning({ id: users.id });
+    const rows = await db.insert(users).values([{ email: "ana@example.com", status: "approved" }, { email: "bob@example.com", status: "approved" }]).returning({ id: users.id });
     ana = { sub: rows[0]!.id, role: "user" };
     bob = { sub: rows[1]!.id, role: "user" };
   });
@@ -35,6 +36,14 @@ describe("apiTokensService: extension tokens", () => {
     for (const header of [null, "Bearer", "Basic abc", "Bearer armata_ext_short", `Bearer armata_ext_${"a".repeat(43)}`]) {
       await expect(tokens.requireApiToken(withBearer(header))).rejects.toBeInstanceOf(UnauthorizedError);
     }
+  });
+
+  it("stops working while its user's access is taken away (#430), and works again when it is given back", async () => {
+    const { secret } = await tokens.createApiToken(bob, { name: "Phone" });
+    await db.update(users).set({ status: "denied" }).where(eq(users.id, bob.sub));
+    await expect(tokens.requireApiToken(withBearer(`Bearer ${secret}`))).rejects.toBeInstanceOf(UnauthorizedError);
+    await db.update(users).set({ status: "approved" }).where(eq(users.id, bob.sub));
+    expect(await tokens.requireApiToken(withBearer(`Bearer ${secret}`))).toMatchObject({ sub: bob.sub });
   });
 
   it("revokes a token at once; only its owner can", async () => {

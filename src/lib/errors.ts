@@ -66,9 +66,16 @@ export class UnavailableError extends AppError {
  */
 export class SignInFlowError extends AppError {
   constructor(
-    readonly reason: "google_unavailable" | "google_cancelled" | "google_expired" | "google_unverified" | "google_failed",
+    readonly reason:
+      | "google_unavailable"
+      | "google_cancelled"
+      | "google_expired"
+      | "google_unverified"
+      | "google_failed"
+      | "access_pending"
+      | "access_denied",
     message: string,
   ) {
-    super(message, reason === "google_unavailable" ? 503 : 400, reason);
+    super(message, reason === "google_unavailable" ? 503 : reason.startsWith("access_") ? 403 : 400, reason);
   }
 }

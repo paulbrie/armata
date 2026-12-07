@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { tnnNetworks, tnnTrainings, type TnnNetworkRow, type TnnTrainingRow } from "@/lib/db/schema";
+import { tnnNetworks, tnnTrainings, users, type TnnNetworkRow, type TnnTrainingRow } from "@/lib/db/schema";
 import { withAuditLog } from "@/lib/audit";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import type { SessionClaims } from "@/schemas/common/auth";
@@ -460,10 +460,12 @@ export async function claimNextTraining(): Promise<TnnTrainingRow | null> {
     const [next] = await tx
       .select({ id: tnnTrainings.id })
       .from(tnnTrainings)
+      // #430: only an authorised person's trainings get played
+      .innerJoin(users, and(eq(users.id, tnnTrainings.ownerId), eq(users.status, "approved")))
       .where(and(eq(tnnTrainings.status, "queued"), eq(tnnTrainings.runner, "server")))
       .orderBy(asc(tnnTrainings.createdAt))
       .limit(1)
-      .for("update", { skipLocked: true });
+      .for("update", { of: tnnTrainings, skipLocked: true });
     if (!next) return null;
     const [row] = await tx
       .update(tnnTrainings)

@@ -100,7 +100,8 @@ export async function requireApiToken(request: Request): Promise<TokenViewer> {
     .select({ id: apiTokens.id, userId: users.id, role: users.role, email: users.email })
     .from(apiTokens)
     .innerJoin(users, eq(users.id, apiTokens.userId))
-    .where(and(eq(apiTokens.tokenHash, hashOf(secret.data)), isNull(apiTokens.revokedAt)))
+    // #430: a token stops with its account's access
+    .where(and(eq(apiTokens.tokenHash, hashOf(secret.data)), isNull(apiTokens.revokedAt), eq(users.status, "approved")))
     .limit(1);
   if (!row) throw new UnauthorizedError("This extension token was revoked or never existed: create a new one on the Agents page");
   const now = new Date();

@@ -15,7 +15,7 @@ describe("labBridgeService: a /lab tab paired with an agent", () => {
   let bob: { sub: string; role: "user" };
 
   beforeAll(async () => {
-    const rows = await db.insert(users).values([{ email: "ana@example.com", role: "admin" }, { email: "bob@example.com" }]).returning({ id: users.id });
+    const rows = await db.insert(users).values([{ email: "ana@example.com", role: "admin", status: "approved" }, { email: "bob@example.com", status: "approved" }]).returning({ id: users.id });
     ana = { sub: rows[0]!.id, role: "admin" };
     bob = { sub: rows[1]!.id, role: "user" };
   });

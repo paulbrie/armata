@@ -8,6 +8,7 @@ vi.mock("@/lib/db", async () => ({ db: await createTestDb() }));
 
 const { db } = await import("@/lib/db");
 const { users } = await import("@/lib/db/schema");
+const { eq } = await import("drizzle-orm");
 const agentsService = await import("@/services/server/agentsService");
 const battlesService = await import("@/services/server/battlesService");
 
@@ -21,7 +22,7 @@ describe("agentsService and battlesService", () => {
   beforeAll(async () => {
     const rows = await db
       .insert(users)
-      .values([{ email: "ana@example.com" }, { email: "bob@example.com" }, { email: "boss@example.com", role: "admin" }])
+      .values([{ email: "ana@example.com", status: "approved" }, { email: "bob@example.com", status: "approved" }, { email: "boss@example.com", role: "admin", status: "approved" }])
       .returning({ id: users.id });
     ana = { sub: rows[0]!.id, role: "user" };
     bob = { sub: rows[1]!.id, role: "user" };
@@ -94,6 +95,14 @@ describe("agentsService and battlesService", () => {
     expect((await agentsService.listRunnableAgents())[0]!.status).toBe("playing");
     await agentsService.markAgentsOffline();
     expect((await agentsService.listRunnableAgents())[0]!.status).toBe("offline");
+  });
+
+  it("doesn't give the worker the AIs of someone whose access was taken away (#430)", async () => {
+    const [agent] = await agentsService.listRunnableAgents();
+    await db.update(users).set({ status: "denied" }).where(eq(users.id, agent!.ownerId));
+    expect(await agentsService.listRunnableAgents()).toEqual([]);
+    await db.update(users).set({ status: "approved" }).where(eq(users.id, agent!.ownerId));
+    expect(await agentsService.listRunnableAgents()).toHaveLength(1);
   });
 
   const record = (tick: number): DecisionRecord => ({

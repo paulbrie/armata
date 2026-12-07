@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { format, formatDistanceToNow, parseISO } from "date-fns";
 import { useDeepSubject } from "subjecto/react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { $auth } from "@/store/subjects";
+import { $adminUsers, $auth } from "@/store/subjects";
 import { loadCurrentUser } from "@/store/actions/auth";
 import type { PublicUser } from "@/schemas/entities/user";
 
@@ -15,6 +16,8 @@ export function DashboardView() {
   const [user] = useDeepSubject($auth, "user");
   const [status] = useDeepSubject($auth, "status");
   const [error] = useDeepSubject($auth, "error");
+  // #430: the header polls it for admins
+  const [pending] = useDeepSubject($adminUsers, "pending");
 
   useEffect(() => {
     void loadCurrentUser({ navigate: (href) => router.replace(href), returnTo: "/dashboard" });
@@ -23,6 +26,16 @@ export function DashboardView() {
   return (
     <section className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6">
       <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
+      {user?.role === "admin" && (pending ?? 0) > 0 && (
+        <div role="status" className="flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm" data-testid="pending-users">
+          <span>
+            {pending === 1 ? "1 person waits" : `${pending} people wait`} to be let in.
+          </span>
+          <Link href="/admin/users" className={buttonVariants({ size: "sm" })}>
+            Review
+          </Link>
+        </div>
+      )}
       {user ? (
         <CurrentUserCard user={user} />
       ) : error && status !== "loading" ? (

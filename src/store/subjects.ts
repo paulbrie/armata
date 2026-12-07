@@ -1,5 +1,6 @@
 import { DeepSubject, Subject } from "subjecto";
 import type {
+  AdminUsersState,
   AgentsState,
   AuthState,
   ConsoleState,
@@ -133,3 +134,14 @@ export const $networks = new DeepSubject<NetworksPageState>(initialNetworksPageS
 export const initialTerminalState = (): TerminalState => ({ status: "idle", id: null, exitCode: null, error: null });
 
 export const $terminal = new DeepSubject<TerminalState>(initialTerminalState(), { name: "terminal" });
+
+export const initialAdminUsersState = (): AdminUsersState => ({
+  list: [],
+  status: "idle",
+  error: null,
+  pending: null,
+  authorizing: false,
+  busyIds: [],
+});
+
+export const $adminUsers = new DeepSubject<AdminUsersState>(initialAdminUsersState(), { name: "adminUsers" });

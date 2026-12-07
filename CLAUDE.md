@@ -88,7 +88,8 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
 - Google sign-in (`knowledge/auth-flow.md`): OIDC code flow + PKCE/state/nonce on `jose` (no auth library),
   `GET /api/auth/google` → `GET /api/auth/callback/google`. Env: `AUTH_GOOGLE_ID`/`AUTH_GOOGLE_SECRET`,
   `APP_URL` (public origin for the redirect URI), `SUPER_ADMIN_EMAILS` (get admin on Google sign-in).
-  Any verified Google account may sign up (role `user`); same email links to the existing account.
+  Any verified Google account may ask to join (role `user`, status `pending`): an admin accepts or declines it on
+  `/admin/users` (#430; the header's Users badge counts the waiting); same email links to the existing account.
 - Emails stored lower-cased (Zod normalizes; a CHECK constraint enforces it).
 - Audit trail goes to the pino log (`audit: true` lines), not a table.
 - shadcn/ui `base-nova` style (Base UI primitives) with the `cn` package for class merging (current

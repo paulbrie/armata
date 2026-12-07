@@ -93,10 +93,13 @@ export const completeGoogleSignIn = withAuditLog(
       keys: deps?.keys,
     });
 
-    const { user } = await upsertGoogleUser(
-      { sub: identity.sub, email: identity.email },
+    const { user, status } = await upsertGoogleUser(
+      { sub: identity.sub, email: identity.email, name: identity.name },
       { admin: env.SUPER_ADMIN_EMAILS.includes(identity.email) },
     );
+    // #430: only an authorised account gets a session; the admins see the request on their Users page
+    if (status === "pending") throw new SignInFlowError("access_pending", "The account waits for an admin");
+    if (status === "denied") throw new SignInFlowError("access_denied", "The account isn't authorised");
     const token = await signSession(user);
     return { user, token, maxAgeSeconds: SESSION_TTL_SECONDS, next: safeRedirectPath(flow.next) };
   },

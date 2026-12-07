@@ -1,0 +1,264 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
+import { format, formatDistanceToNow, parseISO } from "date-fns";
+import { useDeepSubject } from "subjecto/react";
+import { Check, RefreshCw, Trash2, UserMinus, UserPlus, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { $adminUsers, $auth } from "@/store/subjects";
+import { authorizeEmail, deleteUser, loadAdminUsers, setUserAccess } from "@/store/actions/admin-users";
+import { loadCurrentUser } from "@/store/actions/auth";
+import { AuthorizeEmailRequestSchema } from "@/schemas/api/admin-users";
+import type { AdminUser } from "@/schemas/entities/admin-user";
+
+/**
+ * The admins' Users page (#430): who may sign in. A new Google account waits here until an admin accepts or declines
+ * it; an admin can also authorise an email beforehand, take access away and give it back, and delete an account that
+ * isn't authorised. One layout for all screens: each account is a row that wraps.
+ */
+export function UsersView() {
+  const router = useRouter();
+  const [list] = useDeepSubject($adminUsers, "list");
+  const [status] = useDeepSubject($adminUsers, "status");
+  const [error] = useDeepSubject($adminUsers, "error");
+  const [me] = useDeepSubject($auth, "user");
+
+  useEffect(() => {
+    // the header's user (its admin links)
+    void loadCurrentUser({ navigate: (href) => router.replace(href), returnTo: "/admin/users" });
+    void loadAdminUsers();
+  }, [router]);
+
+  const waiting = list.filter((user) => user.status === "pending");
+  const authorised = list.filter((user) => user.status === "approved");
+  const refused = list.filter((user) => user.status === "denied");
+
+  return (
+    <section className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight">Users</h1>
+          <p className="text-sm text-muted-foreground">
+            Who may sign in. A new Google account waits here until you accept it; the others never get past the sign-in page.
+          </p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => void loadAdminUsers()} disabled={status === "loading"}>
+          <RefreshCw aria-hidden className={status === "loading" ? "animate-spin" : undefined} />
+          Refresh
+        </Button>
+      </div>
+
+      {error && (
+        <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+
+      {status === "loading" && list.length === 0 ? (
+        <div className="h-40 animate-pulse rounded-xl bg-muted" aria-label="Loading" />
+      ) : (
+        <>
+          <Card data-testid="users-waiting">
+            <CardHeader>
+              <CardTitle>
+                Waiting for you{waiting.length > 0 && <span className="text-muted-foreground"> · {waiting.length}</span>}
+              </CardTitle>
+              <CardDescription>People who signed in with Google and aren&apos;t authorised yet.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {waiting.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Nobody is waiting.</p>
+              ) : (
+                <UserList users={waiting} me={me?.id ?? null} />
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Authorised</CardTitle>
+              <CardDescription>
+                They can sign in. Removing someone&apos;s access signs them out at once, stops their extension tokens and lab
+                pairings, and their AIs stop being played.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-5">
+              <AuthorizeEmailForm />
+              {authorised.length > 0 && <UserList users={authorised} me={me?.id ?? null} />}
+            </CardContent>
+          </Card>
+
+          {refused.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Declined or removed</CardTitle>
+                <CardDescription>
+                  They can&apos;t sign in. If they try again they stay here (the date shows their last try); deleting one lets
+                  them ask again.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <UserList users={refused} me={me?.id ?? null} />
+              </CardContent>
+            </Card>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function AuthorizeEmailForm() {
+  const [authorizing] = useDeepSubject($adminUsers, "authorizing");
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm({ resolver: zodResolver(AuthorizeEmailRequestSchema), defaultValues: { email: "" } });
+
+  const onSubmit = handleSubmit(async ({ email }) => {
+    if (await authorizeEmail(email)) reset();
+  });
+
+  return (
+    <form onSubmit={onSubmit} noValidate className="flex flex-col gap-2">
+      <Label htmlFor="authorize-email">Authorise an email</Label>
+      <div className="flex flex-wrap gap-2">
+        <Input
+          id="authorize-email"
+          type="email"
+          inputMode="email"
+          autoComplete="off"
+          placeholder="someone@example.com"
+          className="min-w-0 flex-1 basis-56"
+          aria-invalid={errors.email ? true : undefined}
+          aria-describedby={errors.email ? "authorize-email-error" : "authorize-email-hint"}
+          {...register("email")}
+        />
+        <Button type="submit" disabled={authorizing}>
+          <UserPlus aria-hidden />
+          {authorizing ? "Authorising…" : "Authorise"}
+        </Button>
+      </div>
+      {errors.email ? (
+        <p id="authorize-email-error" className="text-sm text-destructive">
+          {errors.email.message}
+        </p>
+      ) : (
+        <p id="authorize-email-hint" className="text-xs text-muted-foreground">
+          Their first Google sign-in with this address lets them straight in.
+        </p>
+      )}
+    </form>
+  );
+}
+
+function UserList({ users, me }: { users: AdminUser[]; me: string | null }) {
+  return (
+    <ul className="flex flex-col divide-y">
+      {users.map((user) => (
+        <UserRow key={user.id} user={user} isMe={user.id === me} />
+      ))}
+    </ul>
+  );
+}
+
+function When({ iso, prefix }: { iso: string; prefix: string }) {
+  const date = parseISO(iso);
+  return (
+    <time dateTime={iso} title={format(date, "PPpp")}>
+      {prefix} {formatDistanceToNow(date, { addSuffix: true })}
+    </time>
+  );
+}
+
+function UserRow({ user, isMe }: { user: AdminUser; isMe: boolean }) {
+  const [busyIds] = useDeepSubject($adminUsers, "busyIds");
+  // a two-step confirmation for what locks someone out or deletes their things
+  const [confirming, setConfirming] = useState<"remove" | "delete" | null>(null);
+  const busy = busyIds.includes(user.id);
+  const locked = isMe || user.superAdmin;
+  const how = [user.googleLinked && "Google", user.hasPassword && "password"].filter(Boolean).join(" + ") || "hasn't signed in yet";
+
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3" data-testid="user-row">
+      <div className="min-w-0 flex-1 basis-60">
+        <p className="truncate font-medium" title={user.email}>
+          {user.email}
+          {isMe && <span className="ml-2 text-xs font-normal text-muted-foreground">(you)</span>}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {[user.name, user.role === "admin" ? (user.superAdmin ? "super admin" : "admin") : null, how].filter(Boolean).join(" · ")}
+          {" · "}
+          {user.accessRequestedAt && user.status !== "approved" ? (
+            <When iso={user.accessRequestedAt} prefix="tried" />
+          ) : (
+            <When iso={user.createdAt} prefix="added" />
+          )}
+        </p>
+      </div>
+
+      {confirming ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm">{confirming === "remove" ? "Remove their access?" : "Delete the account and everything it owns?"}</span>
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={busy}
+            onClick={() => {
+              setConfirming(null);
+              void (confirming === "remove" ? setUserAccess(user.id, "denied") : deleteUser(user.id));
+            }}
+          >
+            {confirming === "remove" ? "Remove" : "Delete"}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setConfirming(null)}>
+            Cancel
+          </Button>
+        </div>
+      ) : locked ? (
+        <span className="text-xs text-muted-foreground">{isMe ? "Your own account" : "Always authorised (SUPER_ADMIN_EMAILS)"}</span>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {user.status === "pending" && (
+            <>
+              <Button size="sm" disabled={busy} onClick={() => void setUserAccess(user.id, "approved")} aria-label={`Accept ${user.email}`}>
+                <Check aria-hidden />
+                Accept
+              </Button>
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => void setUserAccess(user.id, "denied")} aria-label={`Decline ${user.email}`}>
+                <X aria-hidden />
+                Decline
+              </Button>
+            </>
+          )}
+          {user.status === "approved" && (
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirming("remove")} aria-label={`Remove access for ${user.email}`}>
+              <UserMinus aria-hidden />
+              Remove access
+            </Button>
+          )}
+          {user.status === "denied" && (
+            <>
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => void setUserAccess(user.id, "approved")} aria-label={`Give access to ${user.email}`}>
+                <Check aria-hidden />
+                Give access
+              </Button>
+              <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirming("delete")} aria-label={`Delete ${user.email}`}>
+                <Trash2 aria-hidden />
+                Delete
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}

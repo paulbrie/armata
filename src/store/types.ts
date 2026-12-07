@@ -4,6 +4,7 @@ import type { LaneStatus } from "@/lib/armata/lab/pool";
 import type { PublicUser } from "@/schemas/entities/user";
 import type { DecisionEntry, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
 import type { PublicApiToken } from "@/schemas/entities/api-token";
+import type { AdminUser } from "@/schemas/entities/admin-user";
 import type { ExposedNetwork, PublicNetwork, PublicTraining } from "@/schemas/entities/tnn";
 
 /** "unknown" until the first /api/auth/me answer; "loading" while one is in flight. */
@@ -223,4 +224,17 @@ export interface TerminalState {
   id: string | null;
   exitCode: number | null;
   error: string | null;
+}
+
+/** The admins' Users page and the header's badge (#430). */
+export interface AdminUsersState {
+  list: AdminUser[];
+  status: LoadStatus;
+  error: string | null;
+  /** how many accounts wait for an answer (the header's badge; null until first asked) */
+  pending: number | null;
+  /** an email being authorised */
+  authorizing: boolean;
+  /** accounts being changed */
+  busyIds: string[];
 }

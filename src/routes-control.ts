@@ -57,6 +57,9 @@ const tnnIdShape = agentIdShape;
 /** The admins' terminals (#428): the same uuid shape; terminalService keeps each shell to the admin who opened it. */
 const terminalIdShape = agentIdShape;
 
+/** The admins' Users page (#430): the same uuid shape; usersService checks the account may be changed. */
+const userIdShape = agentIdShape;
+
 /** A map's seed: a whole number (MapSeedSchema). */
 const mapSeedShape: ResourceValidator = ({ params }) => /^\d{1,19}$/.test(params.seed ?? "");
 
@@ -78,6 +81,7 @@ export const routesTable: readonly RouteRule[] = [
     roles: ADMIN,
     description: "A shell on the server in the browser, for admins (#428: log the Claude Code CLI in once deployed)",
   },
+  { route: "/admin/users", methods: ["GET"], roles: ADMIN, description: "Who may sign in: accept or decline requests, authorise emails (#430)" },
   { route: "/networks", methods: ["GET"], public: true, description: "Tiny nets their owners expose, to download and run (#416); owners pick theirs" },
   {
     route: "/tnn/armata-tnn.mjs",
@@ -268,6 +272,25 @@ export const routesTable: readonly RouteRule[] = [
     public: true,
     rateLimit: { limit: 60, windowMs: 60 * 1000 },
     description: "An exposed network as a file to run (its weights; a private one is not found)",
+  },
+  {
+    route: "/api/admin/users",
+    methods: ["GET", "POST"],
+    roles: ADMIN,
+    description: "Every account and whether it may sign in; authorise an email before its owner signs in (#430)",
+  },
+  {
+    route: "/api/admin/users/pending",
+    methods: ["GET"],
+    roles: ADMIN,
+    description: "How many sign-in requests wait for an admin (the header's badge polls it)",
+  },
+  {
+    route: "/api/admin/users/:id",
+    methods: ["PATCH", "DELETE"],
+    roles: ADMIN,
+    resourceValidator: userIdShape,
+    description: "Let an account in or keep it out; delete one that isn't authorised (usersService: not yourself, not a super admin)",
   },
   {
     route: "/api/admin/terminal",

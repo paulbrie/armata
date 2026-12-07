@@ -24,7 +24,7 @@ describe("tnnService", () => {
   beforeAll(async () => {
     const rows = await db
       .insert(users)
-      .values([{ email: "ana@example.com" }, { email: "bob@example.com" }, { email: "boss@example.com", role: "admin" }])
+      .values([{ email: "ana@example.com", status: "approved" }, { email: "bob@example.com", status: "approved" }, { email: "boss@example.com", role: "admin", status: "approved" }])
       .returning({ id: users.id });
     ana = { sub: rows[0]!.id, role: "user" };
     bob = { sub: rows[1]!.id, role: "user" };

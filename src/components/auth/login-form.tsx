@@ -22,6 +22,8 @@ export function LoginForm() {
   const [loginError] = useDeepSubject($auth, "error");
   // a failed Google sign-in comes back as /login?error=<code>; a password attempt replaces it
   const error = loginError ?? (submitting ? null : signInErrorMessage(searchParams.get("error")));
+  // #430: a request waiting for the admin is news, not a failure
+  const waiting = !loginError && searchParams.get("error") === "access_pending";
   // a full navigation (not fetch): the API redirects to Google and Google redirects back
   const googleHref = withBasePath(`/api/auth/google?next=${encodeURIComponent(safeRedirectPath(next))}`);
   const {
@@ -80,11 +82,16 @@ export function LoginForm() {
             </p>
           )}
         </div>
-        {error && (
-          <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        {error &&
+          (waiting ? (
+            <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">
+              {error}
+            </p>
+          ) : (
+            <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {error}
+            </p>
+          ))}
         <Button type="submit" size="lg" disabled={submitting}>
           {submitting ? "Signing in…" : "Sign in"}
         </Button>

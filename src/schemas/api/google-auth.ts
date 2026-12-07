@@ -52,6 +52,9 @@ export const SIGN_IN_ERRORS = {
   google_expired: "The Google sign-in took too long or was started in another tab. Try again.",
   google_unverified: "Your Google account's email address isn't verified.",
   google_failed: "Google sign-in failed. Try again.",
+  // #430: a new account waits for an admin; an admin may also have said no, or taken access away
+  access_pending: "Your request to join was sent to the admin. You can sign in once they accept it.",
+  access_denied: "This account isn't authorised to use Armata. Ask the admin if you think it should be.",
 } as const;
 
 export type SignInErrorCode = keyof typeof SIGN_IN_ERRORS;

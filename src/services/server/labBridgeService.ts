@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { and, asc, eq, gt, isNotNull, isNull, lt, or } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { labBridges, type LabBridgeRow } from "@/lib/db/schema";
+import { labBridges, users, type LabBridgeRow } from "@/lib/db/schema";
 import { withAuditLog } from "@/lib/audit";
 import { NotFoundError, UnauthorizedError } from "@/lib/errors";
 import { bridgeHub } from "@/lib/lab-bridge/hub";
@@ -145,11 +145,14 @@ export const claimBridge = withAuditLog(
 export async function requireBridgeAgent(token: string | null): Promise<{ bridge: LabBridgeRow; viewer: Viewer }> {
   const secret = BridgeTokenSchema.safeParse(token);
   if (!secret.success) throw new UnauthorizedError("A bridge token is required (claim a code: POST /api/lab/agent/claim)");
-  const [row] = await db
-    .select()
+  const [found] = await db
+    .select({ bridge: labBridges })
     .from(labBridges)
+    // #430: a pairing stops with its person's access
+    .innerJoin(users, and(eq(users.id, labBridges.userId), eq(users.status, "approved")))
     .where(and(eq(labBridges.agentTokenHash, hashOf(secret.data)), isNull(labBridges.closedAt), isNotNull(labBridges.agentTokenHash)))
     .limit(1);
+  const row = found?.bridge;
   if (!row) throw new UnauthorizedError("This pairing was ended (or never existed): ask the person for a new code");
   const now = new Date();
   await db

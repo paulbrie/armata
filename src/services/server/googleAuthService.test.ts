@@ -24,7 +24,7 @@ vi.mock("@/lib/env", async (importOriginal) => {
 });
 
 const { startGoogleSignIn, completeGoogleSignIn } = await import("@/services/server/googleAuthService");
-const { findUserByEmail } = await import("@/services/server/usersService");
+const { findUserByEmail, setUserAccess } = await import("@/services/server/usersService");
 
 let privateKey: CryptoKey;
 let keys: JWTVerifyGetKey;
@@ -91,15 +91,27 @@ describe("googleAuthService", () => {
     expect(body.get("redirect_uri")).toBe("https://public.example.com/api/auth/callback/google");
   });
 
-  it("signs anyone else in as a user", async () => {
-    const { flow } = await start();
-    const result = await completeGoogleSignIn({
-      requestOrigin: "http://localhost:3022",
-      query: { code: "auth-code", state: flow.state },
-      flow,
-      deps: { fetchImpl: googleAnswering("player@gmail.com", "sub-player", flow.nonce), keys },
-    });
-    expect(result.user).toMatchObject({ email: "player@gmail.com", role: "user" });
+  it("keeps anyone else out until an admin accepts them (#430), then signs them in as a user", async () => {
+    const signIn = async () => {
+      const { flow } = await start();
+      return completeGoogleSignIn({
+        requestOrigin: "http://localhost:3022",
+        query: { code: "auth-code", state: flow.state },
+        flow,
+        deps: { fetchImpl: googleAnswering("player@gmail.com", "sub-player", flow.nonce), keys },
+      });
+    };
+    await expect(signIn()).rejects.toMatchObject({ reason: "access_pending", status: 403 });
+    const row = await findUserByEmail("player@gmail.com");
+    expect(row).toMatchObject({ status: "pending", googleSub: "sub-player" });
+    expect(row!.accessRequestedAt).toBeInstanceOf(Date);
+
+    const admin = { sub: (await findUserByEmail("boss@gmail.com"))!.id, role: "admin" as const };
+    await setUserAccess(admin, row!.id, "approved");
+    expect((await signIn()).user).toMatchObject({ email: "player@gmail.com", role: "user" });
+
+    await setUserAccess(admin, row!.id, "denied");
+    await expect(signIn()).rejects.toMatchObject({ reason: "access_denied" });
   });
 
   it.each<[string, GoogleCallbackQuery, boolean, string]>([
