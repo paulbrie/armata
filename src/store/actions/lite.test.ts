@@ -429,6 +429,23 @@ describe("lite over the bridge", () => {
     expect(liteCommand({ do: "pause" })).toMatchObject({ training: "paused" });
     expect(liteCommand({ do: "reset" })).toEqual({ generation: 0 });
   });
+
+  it("hands the agent the networks and settings, and puts them back after a reset (#474)", async () => {
+    openLite();
+    quick();
+    liteCommand({ do: "train", generations: 1 });
+    await until(() => $lite.getValue().training === "paused");
+    const save = (await liteCommand({ do: "export" })) as { generation: number; slots: { params: number[] }[]; config: { population: number } };
+    expect(save).toMatchObject({ generation: 1, config: { population: 4 } });
+    // what the bridge carries: plain JSON
+    const carried = JSON.parse(JSON.stringify(save));
+    liteCommand({ do: "set", config: { hidden: 8 } });
+    liteCommand({ do: "reset" });
+    expect(() => liteCommand({ do: "import", save: { generation: "x" } })).toThrow(/Not a lite save/);
+    expect(liteCommand({ do: "import", save: carried })).toMatchObject({ generation: 1, config: { hidden: 16 } });
+    const back = (await liteCommand({ do: "export" })) as typeof save;
+    expect(back.slots).toEqual(save.slots);
+  });
 });
 
 describe("lite on the GPU (#470)", () => {

@@ -159,13 +159,17 @@ export type ServerCommand = z.output<typeof ServerCommandSchema>;
 /**
  * The /lite page's training (#469), in the tab: `state` (its settings, the last `history` generations), `train`
  * (`generations` more, 0 until paused; the end comes as a `lite` event), `pause`, `reset` (fresh networks), `set`
- * (`config` and `rewards` partly, as the page's settings; `cores`; `runFor`). Only while the tab shows /lite.
+ * (`config` and `rewards` partly, as the page's settings; `cores`; `runFor`), `export` (the save Export writes) and
+ * `import` (one put back, as Import does; #474). Only while the tab shows /lite.
  */
 export const LiteCommandSchema = z.discriminatedUnion("do", [
   z.object({ type: z.literal("lite"), do: z.literal("state"), history: z.number().int().min(0).max(1000).optional() }),
   z.object({ type: z.literal("lite"), do: z.literal("train"), generations: z.number().int().min(0).max(100_000).optional() }),
   z.object({ type: z.literal("lite"), do: z.literal("pause") }),
   z.object({ type: z.literal("lite"), do: z.literal("reset") }),
+  z.object({ type: z.literal("lite"), do: z.literal("export") }),
+  // checked in the tab (LiteSaveSchema), as a file Import reads
+  z.object({ type: z.literal("lite"), do: z.literal("import"), save: z.record(z.string(), z.unknown()) }),
   z.object({
     type: z.literal("lite"),
     do: z.literal("set"),

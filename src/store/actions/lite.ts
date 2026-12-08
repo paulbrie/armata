@@ -536,8 +536,12 @@ export async function importLite(file: Pick<File, "text" | "name">): Promise<voi
     handleLiteNotice(`${file.name} isn't a lite save (${parsed.error.issues[0]?.path.join(".") || "its shape"}).`);
     return;
   }
-  handleLiteRestored(parsed.data, `Loaded ${file.name}: generation ${parsed.data.generation}.`);
-  tab.networks = fitted(parsed.data.config, parsed.data.slots);
+  restoreLite(parsed.data, `Loaded ${file.name}: generation ${parsed.data.generation}.`);
+}
+
+function restoreLite(save: LiteSave, notice: string) {
+  handleLiteRestored(save, notice);
+  tab.networks = fitted(save.config, save.slots);
   initLead(tab.networks);
   saveLite();
   newLiteWatchBattle(false);
@@ -570,6 +574,9 @@ export type LiteBridgeCommand =
   | { do: "train"; generations?: number }
   | { do: "pause" }
   | { do: "reset" }
+  /** #474: the save Export writes (networks, settings, chart), and one put back as Import does */
+  | { do: "export" }
+  | { do: "import"; save: unknown }
   | { do: "set"; config?: Record<string, unknown>; rewards?: Record<string, unknown>; cores?: number; runFor?: number; engine?: "gpu" | "cpu" };
 
 /** An agent's command for this page (the bridge's `lite`): its answer, or an error to send back. */
@@ -590,6 +597,17 @@ export function liteCommand(command: LiteBridgeCommand): unknown {
     case "reset":
       resetLiteTraining();
       return { generation: 0 };
+    case "export":
+      return latestNetworks().then(() => {
+        flush();
+        return plain(snapshot());
+      });
+    case "import": {
+      const parsed = LiteSaveSchema.safeParse(command.save);
+      if (!parsed.success) throw new Error(`Not a lite save (${parsed.error.issues[0]?.path.join(".") || "its shape"})`);
+      restoreLite(parsed.data, `The agent put back generation ${parsed.data.generation}'s networks and settings.`);
+      return liteBridgeState(0);
+    }
     case "set": {
       const problems = [
         command.config ? updateLiteConfig(command.config as Parameters<typeof updateLiteConfig>[0]) : null,

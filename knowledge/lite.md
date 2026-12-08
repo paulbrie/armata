@@ -233,8 +233,11 @@ so).
 - `do: "set"`, with `config` (any of the page's settings, `blue` by kind; `units` whole: it replaces every change,
   `{}` puts the machines back), `rewards`, `cores`, `runFor`. Settings it
   refuses come back as the command's error.
+- `do: "export"`: the save the page's Export writes (networks, settings, chart); `do: "import", save`: one put back,
+  as Import does (#474: keep a person's networks on the box before experiments overwrite them, and restore them).
 - A run that ends (its generations played, or a failure) posts a `lite` event with the last generation's numbers.
-- On the box: `npm run bridge -- lite state | train 50 --wait | pause | reset | set '<json>'`.
+- On the box: `npm run bridge -- lite state | train 50 --wait | pause | reset | set '<json>' | export save.json |
+  import save.json`.
 
 ## Sources (#470)
 

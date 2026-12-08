@@ -240,6 +240,10 @@ const describeLite = (command: LiteCommand): string => {
       return "Pause the lite training";
     case "reset":
       return "Start the lite networks afresh";
+    case "export":
+      return "Copy the lite networks and settings to the agent";
+    case "import":
+      return "Put back lite networks and settings the agent kept";
     case "set":
       return `Set the lite training's ${[command.config && "settings", command.rewards && "rewards", command.cores !== undefined && `cores (${command.cores})`, command.runFor !== undefined && `generations per run (${command.runFor})`, command.engine !== undefined && `engine (${command.engine.toUpperCase()})`].filter(Boolean).join(", ") || "nothing"}`;
   }
