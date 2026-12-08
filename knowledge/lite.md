@@ -1,8 +1,8 @@
 # Lite: a toy battle trained in the browser (#469)
 
 `/lite` (signed-in users) is a small simulator for trying ideas in seconds, without Armata's engine. Everything
-runs in the page: the simulation, the training (a Web Worker), the 3D view (three.js). Nothing goes to the
-server. The networks stay in the browser's storage (`armata_lite`, every 10 generations and on pause) and in a
+runs in the page: the simulation, the training (its battles shared between Web Workers, one per core), the 3D view
+(three.js). Nothing goes to the server (but the bridge's commands and events). The networks stay in the browser's storage (`armata_lite`, every 10 generations and on pause) and in a
 file (Export / Import, `LiteSaveSchema`).
 
 ## The battle (`src/lib/lite/`, pure: no DOM, no Node)
@@ -50,7 +50,10 @@ file (Export / Import, `LiteSaveSchema`).
   - Then the evaluation: the networks as they are, on maps 101–103 (or the training map).
 - A new roster keeps the n-th network of each kind; a new hidden size starts afresh.
 - In Node: about 10 ms per 120 s battle with 9 against 9, so a generation of 24 battles plus the evaluation
-  takes about 0.3 s.
+  takes about 0.3 s on one core.
+- A generation is a plan, then an update (`planGeneration` → the battles → `applyGeneration` → `evaluationJobs` →
+  `summarizeEvaluation`; `runGeneration` does all of it in one go, for Node and the tests). The battles in between
+  play anywhere: each one is deterministic, so one core or eight learn exactly the same.
 
 ## The page
 
@@ -61,15 +64,29 @@ file (Export / Import, `LiteSaveSchema`).
 - `src/components/lite/battlefield.tsx` draws `liteWatchWorld()`, positions interpolated between steps.
   - Shapes: one per kind. Colours: blue / red, hurt units greying.
   - Shots: lines that fade. Shells: rings their blast's size.
-- The worker is `new Worker(new URL("../../lib/lite/trainer.worker.ts", import.meta.url))`, bundled by Turbopack
-  under `/_next/` (outside the proxy).
-- "Train" / "Go on" plays `runFor` generations (100 by default; 0 runs until Pause). The worker counts them and
-  pauses by itself (`paused`, `finished: true`).
-- The worker, the networks and the watched battle live on the window (`globalThis.__armataLite`), not in module
-  variables. The dev server's hot reload re-runs `actions/lite.ts` in an open tab. With a module variable, the old
+- The training runs on the page's thread (`train` in `actions/lite.ts`): the noise and the update are little work.
+  Each generation's battles go to battle workers (`battle.worker.ts`, one per core: the Cores field, all but one by
+  default, kept in `armata_lite_cores`), one battle at a time, to whichever is free. The workers are
+  `new Worker(new URL("../../lib/lite/battle.worker.ts", import.meta.url))`, bundled by Turbopack under `/_next/`
+  (outside the proxy); they're spawned when training starts and dropped when it's idle.
+- "Train" / "Go on" plays `runFor` generations (100 by default; 0 runs until Pause), then pauses by itself.
+- The run, the workers, the networks and the watched battle live on the window (`globalThis.__armataLiteTab`), not
+  in module variables. The dev server's hot reload re-runs `actions/lite.ts` in an open tab. With a module variable, the old
   copy's worker kept training while the new copy's Pause had no worker to tell.
 - "The network" (`network-card.tsx`) draws one blue unit's network as it plays the battle on screen, 5 times a
   second (`liteNetwork(slot)`):
   - links by weight: blue positive, red negative, thicker the larger
   - nodes by what they carry now: its inputs, hidden layer and outputs
   The unit is picked from a list, or by clicking it in 3D; an amber ring marks it on the field.
+
+## The bridge
+
+The lab's bridge (knowledge/tnn.md, "The bridge") drives /lite too: one pairing, made on the Lab or on /lite (the
+same Bridge card), and the tab answers the `lite` command while it shows /lite (`liteCommand`; anywhere else it says
+so).
+- `{type: "lite", do: "state", history?}`: the training, its settings, cores, the last `history` generations.
+- `do: "train", generations?` (0: until paused), `do: "pause"`, `do: "reset"`.
+- `do: "set"`, with `config` (any of the page's settings, `blue` by kind), `rewards`, `cores`, `runFor`. Settings it
+  refuses come back as the command's error.
+- A run that ends (its generations played, or a failure) posts a `lite` event with the last generation's numbers.
+- On the box: `npm run bridge -- lite state | train 50 --wait | pause | reset | set '<json>'`.

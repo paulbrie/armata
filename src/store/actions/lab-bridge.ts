@@ -21,7 +21,7 @@ import { NETWORK_VERSIONS } from "@/lib/armata/tnn/features";
 import { NEW_TRAINING_DIFFICULTY, WHOLE_GAME_S, type PublicTraining } from "@/schemas/entities/tnn";
 import type { PublicNetwork } from "@/schemas/entities/tnn";
 import type { LaneProgress } from "@/store/types";
-import type { DeliveredCommand, ExamCommand, OutputTweak, PageCommand, WatchCommand } from "@/schemas/entities/lab-bridge";
+import type { DeliveredCommand, ExamCommand, LiteCommand, OutputTweak, PageCommand, PageEvent, WatchCommand } from "@/schemas/entities/lab-bridge";
 import { tweakWeights } from "@/lib/armata/tnn/commander";
 import { holdLabel, type HoldRule } from "@/lib/armata/tnn/hold";
 import { playLabel, type PlayOptions } from "@/lib/armata/tnn/policy";
@@ -214,6 +214,37 @@ export async function disconnectBridge(): Promise<void> {
   handleBridgeLog({ who: "tab", text: "Disconnected" });
 }
 
+/** An event for the agent, if this tab is paired (#469: a /lite run ended); nothing otherwise. */
+export async function tellAgent(event: PageEvent): Promise<void> {
+  const id = $labBridge.getValue().id;
+  if (!id || !loop) return;
+  try {
+    await labBridgeApiClient.event(id, { ...event, text: event.text.slice(0, 1000) });
+    handleBridgeLog({ who: "tab", text: event.text });
+  } catch (error) {
+    handleBridgeLog({ who: "tab", text: `Not told to the agent: ${reason(error)}`, failed: true });
+  }
+}
+
+const describeLite = (command: LiteCommand): string => {
+  switch (command.do) {
+    case "state":
+      return "Read the lite training";
+    case "train":
+      return command.generations === undefined
+        ? "Train the lite networks"
+        : command.generations === 0
+          ? "Train the lite networks until paused"
+          : `Train the lite networks for ${command.generations} generations`;
+    case "pause":
+      return "Pause the lite training";
+    case "reset":
+      return "Start the lite networks afresh";
+    case "set":
+      return `Set the lite training's ${[command.config && "settings", command.rewards && "rewards", command.cores !== undefined && `cores (${command.cores})`, command.runFor !== undefined && `generations per run (${command.runFor})`].filter(Boolean).join(", ") || "nothing"}`;
+  }
+};
+
 /** A line from the person to the agent (it reads them as events). */
 export async function sayToAgent(text: string): Promise<boolean> {
   const id = $labBridge.getValue().id;
@@ -300,6 +331,8 @@ function describe(command: PageCommand): string {
       return command.now ? "Reload this page now" : "Reload this page (once the generation under way is saved)";
     case "watch":
       return `Watch a game on map ${command.map}${command.difficulty ? ` (${command.difficulty})` : ""}`;
+    case "lite":
+      return describeLite(command);
   }
 }
 
@@ -388,6 +421,11 @@ async function execute(id: string, commandId: number, command: PageCommand): Pro
       return startReload(id, command.now ?? false);
     case "watch":
       return startWatch(id, commandId, command);
+    case "lite": {
+      // the /lite page's training (#469): loaded here only when asked for
+      const { liteCommand } = await import("@/store/actions/lite");
+      return liteCommand(command);
+    }
   }
 }
 

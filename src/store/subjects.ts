@@ -194,6 +194,8 @@ export const initialLiteState = (): LiteState => ({
   rewards: { ...DEFAULT_REWARDS },
   history: [],
   watch: { playing: true, speed: 4, mapSeed: 101, time: 0, duration: DEFAULT_CONFIG.duration, score: { blue: 0, red: 0 }, zones: [null, null, null], alive: { blue: 0, red: 0 }, over: false },
+  cores: 1,
+  coresMax: 1,
   runFor: 100,
   runUntil: null,
   selected: 0,

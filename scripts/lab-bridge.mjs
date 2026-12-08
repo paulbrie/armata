@@ -23,6 +23,9 @@
 //   npm run bridge -- cores <n> | leave | say "text for the person"
 //   npm run bridge -- events [--wait 25] [--follow] [--after N]
 //   --wait: until the result's event (an exam's, a watch's) or the reloaded page answers; --timeout <s> (default 3600)
+//   npm run bridge -- lite state [--history 20] | train [generations] [--wait] | pause | reset   (#469: the tab's /lite page)
+//   npm run bridge -- lite set '{"config":{"population":32,"blue":{"tank":3}},"rewards":{"hold":1},"cores":6,"runFor":50}'
+//     (train --wait: until the run's end, a `lite` event; generations 0: until paused)
 //   npm run bridge -- cmd '{"type":"state"}' | forget
 //
 // ARMATA_URL: the app (default http://localhost:3022/projects/armata). The token is kept per app URL in
@@ -280,6 +283,21 @@ switch (verb) {
     }
     console.error("The page didn't come back (reload it by hand?)");
     process.exit(1);
+  }
+  case "lite": {
+    needToken();
+    const [action, value] = rest;
+    if (action === "state") await command({ type: "lite", do: "state", history: number(options.history) });
+    else if (action === "train") {
+      await command({ type: "lite", do: "train", generations: number(value) });
+      if (options.wait) await waitForEvent((event) => event.kind === "lite", number(options.timeout) ?? 3600);
+    } else if (action === "pause" || action === "reset") await command({ type: "lite", do: action });
+    else if (action === "set") await command({ type: "lite", do: "set", ...JSON.parse(value ?? "{}") });
+    else {
+      console.error("lite state | train [generations] [--wait] | pause | reset | set '<json>'");
+      process.exit(1);
+    }
+    break;
   }
   case "cmd":
     needToken();

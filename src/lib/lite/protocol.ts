@@ -1,19 +1,12 @@
-import type { RewardWeights } from "./sim";
-import type { GenerationStats, LiteConfig, SavedSlot } from "./trainer";
+import type { BattleResult, RewardWeights } from "./sim";
+import type { BattleJob, LiteConfig } from "./trainer";
 
-/** #469, what the /lite page and its training worker say to each other. */
+/**
+ * #469, what the /lite page and its battle workers say to each other. The page runs the training (the networks,
+ * their noise, the update); each worker, one per core it was given, plays the battles it's handed and sends back
+ * their results.
+ */
 
-export type ToTrainer =
-  /** (re)start from these networks (none: fresh ones) */
-  | { type: "init"; config: LiteConfig; rewards: RewardWeights; slots: SavedSlot[] | null; generation: number; seed: number }
-  /** play `generations` more, then pause by itself (null: until paused) */
-  | { type: "run"; generations: number | null }
-  | { type: "pause" }
-  /** new reward weights, or settings that keep the networks' shape (population, σ, learning rate, length, opponent, map) */
-  | { type: "tune"; config: LiteConfig; rewards: RewardWeights };
+export type ToBattleWorker = { type: "play"; id: number; config: LiteConfig; rewards: RewardWeights; jobs: BattleJob[] };
 
-export type FromTrainer =
-  | { type: "generation"; stats: GenerationStats; slots: SavedSlot[] }
-  /** `finished`: it played the generations it was asked for */
-  | { type: "paused"; finished: boolean }
-  | { type: "error"; message: string };
+export type FromBattleWorker = { type: "played"; id: number; results: BattleResult[] } | { type: "error"; id: number; message: string };

@@ -156,6 +156,27 @@ export const ServerCommandSchema = z.discriminatedUnion("type", [
 ]);
 export type ServerCommand = z.output<typeof ServerCommandSchema>;
 
+/**
+ * The /lite page's training (#469), in the tab: `state` (its settings, the last `history` generations), `train`
+ * (`generations` more, 0 until paused; the end comes as a `lite` event), `pause`, `reset` (fresh networks), `set`
+ * (`config` and `rewards` partly, as the page's settings; `cores`; `runFor`). Only while the tab shows /lite.
+ */
+export const LiteCommandSchema = z.discriminatedUnion("do", [
+  z.object({ type: z.literal("lite"), do: z.literal("state"), history: z.number().int().min(0).max(1000).optional() }),
+  z.object({ type: z.literal("lite"), do: z.literal("train"), generations: z.number().int().min(0).max(100_000).optional() }),
+  z.object({ type: z.literal("lite"), do: z.literal("pause") }),
+  z.object({ type: z.literal("lite"), do: z.literal("reset") }),
+  z.object({
+    type: z.literal("lite"),
+    do: z.literal("set"),
+    config: z.record(z.string(), z.unknown()).optional(),
+    rewards: z.record(z.string(), z.number()).optional(),
+    cores: z.number().int().min(1).max(64).optional(),
+    runFor: z.number().int().min(0).max(100_000).optional(),
+  }),
+]);
+export type LiteCommand = z.output<typeof LiteCommandSchema>;
+
 /** Commands the tab answers (within 30 s; a test answers at once and its result comes as an event). */
 export const PageCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("state") }),
@@ -171,11 +192,12 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
    */
   z.object({ type: z.literal("reload"), now: z.boolean().optional() }),
   WatchCommandSchema,
+  LiteCommandSchema,
 ]);
 export type PageCommand = z.output<typeof PageCommandSchema>;
 
 export const SERVER_COMMANDS = ["trainings", "training", "networks", "train", "stop", "resume", "keep", "derive"] as const;
-export const PAGE_COMMANDS = ["state", "cores", "exam", "leave", "say", "reload", "watch"] as const;
+export const PAGE_COMMANDS = ["state", "cores", "exam", "leave", "say", "reload", "watch", "lite"] as const;
 
 export const BridgeCommandSchema = z.union([ServerCommandSchema, PageCommandSchema], {
   error: `A command's type is one of: ${[...SERVER_COMMANDS, ...PAGE_COMMANDS].join(", ")}`,
@@ -203,9 +225,9 @@ export type CommandAnswer = z.output<typeof CommandAnswerSchema>;
 
 /**
  * What the tab tells the agent unasked: a test's result, a training started or ended, a line the person wrote, a
- * watched game told as numbers, the page about to reload.
+ * watched game told as numbers, the page about to reload, a /lite run ended (#469).
  */
-export const BRIDGE_EVENT_KINDS = ["exam", "training", "message", "watch", "page"] as const;
+export const BRIDGE_EVENT_KINDS = ["exam", "training", "message", "watch", "page", "lite"] as const;
 export const PageEventSchema = z.object({
   kind: z.enum(BRIDGE_EVENT_KINDS),
   text: z.string().trim().min(1).max(1000),

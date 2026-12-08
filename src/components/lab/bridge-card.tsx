@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { useDeepSubject } from "subjecto/react";
@@ -17,9 +17,9 @@ import { BridgeMessageFormSchema, type BridgeMessageForm } from "@/schemas/entit
 /**
  * The lab's bridge (#415): pair this tab with an agent (Connect shows a code to give it), which then runs trainings and
  * tests on this computer; its steps show in the floating bridge window (not here: the card keeps its size), and
- * Disconnect ends it at once.
+ * Disconnect ends it at once. `description`: what the agent does on the page it's on (#469: /lite says its own).
  */
-export function BridgeCard() {
+export function BridgeCard({ description }: { description?: ReactNode } = {}) {
   const [phase] = useDeepSubject($labBridge, "phase");
   const [code] = useDeepSubject($labBridge, "code");
   const [codeExpiresAt] = useDeepSubject($labBridge, "codeExpiresAt");
@@ -41,8 +41,12 @@ export function BridgeCard() {
       <CardHeader>
         <CardTitle>Bridge</CardTitle>
         <CardDescription>
-          Let an agent (Claude, on the server) run trainings and tests on this computer: it queues them, this tab plays them, and you
-          see its steps in the floating bridge window.
+          {description ?? (
+            <>
+              Let an agent (Claude, on the server) run trainings and tests on this computer: it queues them, this tab plays them, and you
+              see its steps in the floating bridge window.
+            </>
+          )}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">

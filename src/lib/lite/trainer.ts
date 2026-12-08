@@ -138,11 +138,110 @@ const BETA1 = 0.9;
 const BETA2 = 0.999;
 const DECAY = 0.002;
 
-export function evaluate(population: Population, maps: readonly number[] = population.config.sameMap ? [population.config.mapSeed] : EVAL_MAPS) {
-  const { config, rewards, slots } = population;
-  const brains = slots.map((slot) => slot.params);
-  const results = maps.map((map) => playBattle(config, rewards, brains, map));
-  const mean = (pick: (r: BattleResult) => number) => results.reduce((sum, r) => sum + pick(r), 0) / results.length;
+/** One battle to play: blue's networks (by slot), the map, the battle's own seed. Plays the same anywhere. */
+export interface BattleJob {
+  brains: Float32Array[];
+  mapSeed: number;
+  seed: number;
+}
+
+export const playJob = (config: LiteConfig, rewards: RewardWeights, job: BattleJob): BattleResult =>
+  playBattle(config, rewards, job.brains, job.mapSeed, job.seed);
+
+/**
+ * A generation's battles, before they're played (#469: so they can be shared between workers, one per core): each
+ * pair's noise, and the jobs in order, pair 0 with +σε then −σε, pair 1… The settings are the ones at its start.
+ */
+export interface GenerationPlan {
+  config: LiteConfig;
+  rewards: RewardWeights;
+  pairs: number;
+  /** by pair, then slot */
+  noise: Float32Array[][];
+  jobs: BattleJob[];
+}
+
+export function planGeneration(population: Population): GenerationPlan {
+  const { config, rewards, slots, random } = population;
+  const pairs = Math.max(1, Math.floor(config.population / 2));
+  const size = slots[0]?.params.length ?? 0;
+  const noise: Float32Array[][] = [];
+  const jobs: BattleJob[] = [];
+  for (let pair = 0; pair < pairs; pair += 1) {
+    const eps = slots.map(() => {
+      const values = new Float32Array(size);
+      for (let i = 0; i < size; i += 1) values[i] = gaussian(random);
+      return values;
+    });
+    noise.push(eps);
+    const mapSeed = config.sameMap ? config.mapSeed : 1000 + Math.floor(random() * 1_000_000);
+    const seed = Math.floor(random() * 1_000_000);
+    for (const sign of [1, -1]) {
+      const brains = slots.map((slot, index) => {
+        const params = new Float32Array(size);
+        const e = eps[index]!;
+        for (let i = 0; i < size; i += 1) params[i] = slot.params[i]! + sign * config.sigma * e[i]!;
+        return params;
+      });
+      jobs.push({ brains, mapSeed, seed });
+    }
+  }
+  return { config, rewards, pairs, noise, jobs };
+}
+
+/**
+ * The plan's battles played (`results[k]` for `plan.jobs[k]`): every unit's network moves along its own noise,
+ * weighted by the ranks of its own rewards (Adam). Returns the battles' mean reward per unit.
+ */
+export function applyGeneration(population: Population, plan: GenerationPlan, results: BattleResult[]): number {
+  const { slots } = population;
+  const { pairs, noise, config } = plan;
+  const size = slots[0]?.params.length ?? 0;
+  const rewardsBySlot: number[][] = slots.map(() => []);
+  let total = 0;
+  let count = 0;
+  for (const battle of results) {
+    battle.rewards.forEach((reward, index) => {
+      rewardsBySlot[index]?.push(reward);
+      total += reward;
+      count += 1;
+    });
+  }
+  population.steps += 1;
+  const t = population.steps;
+  slots.forEach((slot, index) => {
+    const ranks = centredRanks(rewardsBySlot[index]!);
+    const gradient = new Float32Array(size);
+    for (let pair = 0; pair < pairs; pair += 1) {
+      // antithetic: (rank of +ε − rank of −ε) · ε
+      const weight = ranks[pair * 2]! - ranks[pair * 2 + 1]!;
+      const e = noise[pair]![index]!;
+      for (let i = 0; i < size; i += 1) gradient[i] = gradient[i]! + weight * e[i]!;
+    }
+    for (let i = 0; i < size; i += 1) {
+      const g = gradient[i]! / (pairs * 2 * config.sigma) - DECAY * slot.params[i]!;
+      slot.m[i] = BETA1 * slot.m[i]! + (1 - BETA1) * g;
+      slot.v[i] = BETA2 * slot.v[i]! + (1 - BETA2) * g * g;
+      const mHat = slot.m[i]! / (1 - BETA1 ** t);
+      const vHat = slot.v[i]! / (1 - BETA2 ** t);
+      slot.params[i] = slot.params[i]! + (config.learningRate * mHat) / (Math.sqrt(vHat) + 1e-8);
+    }
+  });
+  population.generation += 1;
+  return count ? total / count : 0;
+}
+
+/** The evaluation's battles: the networks as they are now, on the evaluation maps (or the one training map). */
+export function evaluationJobs(population: Population, maps: readonly number[] = population.config.sameMap ? [population.config.mapSeed] : EVAL_MAPS): BattleJob[] {
+  const brains = population.slots.map((slot) => Float32Array.from(slot.params));
+  return maps.map((mapSeed) => ({ brains, mapSeed, seed: mapSeed }));
+}
+
+export type EvaluationStats = Omit<GenerationStats, "generation" | "meanReward" | "ms">;
+
+export function summarizeEvaluation(population: Population, results: BattleResult[]): EvaluationStats {
+  const { slots } = population;
+  const mean = (pick: (r: BattleResult) => number) => results.reduce((sum, r) => sum + pick(r), 0) / Math.max(1, results.length);
   const perSlot = slots.map((_, index) => mean((r) => r.rewards[index] ?? 0));
   return {
     evalReward: perSlot.reduce((sum, value) => sum + value, 0) / Math.max(1, perSlot.length),
@@ -158,64 +257,21 @@ export function evaluate(population: Population, maps: readonly number[] = popul
   };
 }
 
-/** One generation: plays, updates every unit's network, judges. */
+export function evaluate(population: Population, maps?: readonly number[]): EvaluationStats {
+  const { config, rewards } = population;
+  return summarizeEvaluation(population, evaluationJobs(population, maps).map((job) => playJob(config, rewards, job)));
+}
+
+/** One generation, here: plays, updates every unit's network, judges (the page shares the battles between workers). */
 export function runGeneration(population: Population, now: () => number = () => Date.now()): GenerationStats {
   const started = now();
-  const { config, rewards, slots, random } = population;
-  const pairs = Math.max(1, Math.floor(config.population / 2));
-  const size = slots[0]?.params.length ?? 0;
-  const noise: Float32Array[][] = [];
-  const rewardsBySlot: number[][] = slots.map(() => []);
-  let total = 0;
-  let count = 0;
-  for (let pair = 0; pair < pairs; pair += 1) {
-    const eps = slots.map(() => {
-      const values = new Float32Array(size);
-      for (let i = 0; i < size; i += 1) values[i] = gaussian(random);
-      return values;
-    });
-    noise.push(eps);
-    const mapSeed = config.sameMap ? config.mapSeed : 1000 + Math.floor(random() * 1_000_000);
-    const battleSeed = Math.floor(random() * 1_000_000);
-    for (const sign of [1, -1]) {
-      const brains = slots.map((slot, index) => {
-        const params = new Float32Array(size);
-        const e = eps[index]!;
-        for (let i = 0; i < size; i += 1) params[i] = slot.params[i]! + sign * config.sigma * e[i]!;
-        return params;
-      });
-      const battle = playBattle(config, rewards, brains, mapSeed, battleSeed);
-      battle.rewards.forEach((reward, index) => {
-        rewardsBySlot[index]!.push(reward);
-        total += reward;
-        count += 1;
-      });
-    }
-  }
-
-  population.steps += 1;
-  const t = population.steps;
-  slots.forEach((slot, index) => {
-    const ranks = centredRanks(rewardsBySlot[index]!);
-    const gradient = new Float32Array(size);
-    for (let pair = 0; pair < pairs; pair += 1) {
-      // antithetic: (rank of +ε − rank of −ε) · ε
-      const weight = ranks[pair * 2]! - ranks[pair * 2 + 1]!;
-      const e = noise[pair]![index]!;
-      for (let i = 0; i < size; i += 1) gradient[i]! += weight * e[i]!;
-    }
-    for (let i = 0; i < size; i += 1) {
-      const g = gradient[i]! / (pairs * 2 * config.sigma) - DECAY * slot.params[i]!;
-      slot.m[i] = BETA1 * slot.m[i]! + (1 - BETA1) * g;
-      slot.v[i] = BETA2 * slot.v[i]! + (1 - BETA2) * g * g;
-      const mHat = slot.m[i]! / (1 - BETA1 ** t);
-      const vHat = slot.v[i]! / (1 - BETA2 ** t);
-      slot.params[i]! += (config.learningRate * mHat) / (Math.sqrt(vHat) + 1e-8);
-    }
-  });
-
-  population.generation += 1;
-  return { generation: population.generation, meanReward: count ? total / count : 0, ...evaluate(population), ms: now() - started };
+  const plan = planGeneration(population);
+  const meanReward = applyGeneration(
+    population,
+    plan,
+    plan.jobs.map((job) => playJob(plan.config, plan.rewards, job)),
+  );
+  return { generation: population.generation, meanReward, ...evaluate(population), ms: now() - started };
 }
 
 export const saveSlots = (slots: Slot[]): SavedSlot[] => slots.map((slot) => ({ kind: slot.kind, params: Array.from(slot.params) }));

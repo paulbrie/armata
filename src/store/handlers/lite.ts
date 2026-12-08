@@ -95,3 +95,11 @@ export function handleLiteWatch(patch: Partial<LiteWatchState>): void {
 export function handleLiteSelected(slot: number): void {
   $lite.getValue().selected = slot;
 }
+
+export function handleLiteCores(cores: number, coresMax: number): void {
+  batch(() => {
+    const state = $lite.getValue();
+    state.cores = cores;
+    state.coresMax = coresMax;
+  });
+}

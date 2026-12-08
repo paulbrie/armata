@@ -323,6 +323,9 @@ export interface LiteState {
   /** oldest first, the last LITE_HISTORY generations */
   history: GenerationStats[];
   watch: LiteWatchState;
+  /** the cores a generation's battles are shared over (one worker each), and this computer's */
+  cores: number;
+  coresMax: number;
   /** generations "Train" / "Go on" plays before pausing by itself (0: until paused) */
   runFor: number;
   /** while running: the generation it pauses at (null: until paused) */

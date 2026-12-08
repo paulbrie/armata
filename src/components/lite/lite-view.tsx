@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Battlefield, SIDE_COLOR } from "@/components/lite/battlefield";
 import { LiteChart } from "@/components/lite/lite-chart";
 import { NetworkCard } from "@/components/lite/network-card";
+import { BridgeCard } from "@/components/lab/bridge-card";
 import { $lite } from "@/store/subjects";
 import { loadCurrentUser } from "@/store/actions/auth";
 import {
@@ -23,6 +24,7 @@ import {
   pauseLiteTraining,
   resetLiteTraining,
   setLiteWatchPlaying,
+  setLiteCores,
   setLiteRunFor,
   setLiteWatchSpeed,
   startLiteTraining,
@@ -102,6 +104,9 @@ export function LiteView() {
   const [runFor] = useDeepSubject($lite, "runFor");
   const [runUntil] = useDeepSubject($lite, "runUntil");
   const runForId = useId();
+  const coresId = useId();
+  const [cores] = useDeepSubject($lite, "cores");
+  const [coresMax] = useDeepSubject($lite, "coresMax");
 
   useEffect(() => {
     void loadCurrentUser();
@@ -165,6 +170,18 @@ export function LiteView() {
                     ? "(0: until Pause)"
                     : `(to generation ${generation + runFor})`}
               </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <Label htmlFor={coresId} className="font-normal">
+                on
+              </Label>
+              <div className="w-20">
+                <NumberField id={coresId} value={cores} step={1} min={1} max={coresMax} onCommit={(value) => void setLiteCores(value)} />
+              </div>
+              <span>
+                of this computer&apos;s {coresMax} cores
+              </span>
+              <span className="text-xs text-muted-foreground">(each plays its share of a generation&apos;s battles)</span>
             </div>
             <div className="flex flex-wrap gap-2">
               {training === "running" ? (
@@ -247,6 +264,15 @@ export function LiteView() {
         <RewardsCard />
         <SettingsCard />
       </div>
+
+      <BridgeCard
+        description={
+          <>
+            Let an agent (Claude, on the server) train these networks on this computer: it reads the training, changes its settings,
+            starts and pauses it. Its steps show in the floating bridge window. One pairing serves the Lab too.
+          </>
+        }
+      />
     </main>
   );
 }

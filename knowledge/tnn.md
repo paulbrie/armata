@@ -327,6 +327,8 @@ tests it asks for: modelled on carsim's agent bridge, cut to the lab.
   failed here waits 5 minutes before it is tried again. A test (`examHere` in lab-run.ts: a network once per map in a
   pool of the tab's "Cores to use", scored by `examine` as the trainer's exam) never runs beside a training: each
   refuses while the other runs.
+- **/lite** (#469, knowledge/lite.md): the same pairing drives the toy simulator's training while the tab shows it
+  (the `lite` command: `state`, `train`, `pause`, `reset`, `set`; a `lite` event when a run ends).
 - **On the box**: `npm run bridge -- claim <code>`, then `status`, `state`, `trainings`, `train '<json>'`,
   `exam <networkId> 101,102 --difficulty hard [--wait]`, `watch <networkId> 103 --difficulty hard [--wait]`,
   `reload [--now] [--wait]`, `events --follow`... (`scripts/lab-bridge.mjs`; `ARMATA_URL`, default the dev server;
