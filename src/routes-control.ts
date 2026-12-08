@@ -128,6 +128,12 @@ export const routesTable: readonly RouteRule[] = [
     description: "The lab's game worker: Armata's engine (loaded from the site) and decoder (public/, built by npm run lab:build)",
   },
   {
+    route: "/lab/lite-worker.js",
+    methods: ["GET"],
+    roles: SIGNED_IN,
+    description: "/lite's battle worker (#733): Armata's engine (loaded from the site) and decoder, playing lite's networks (public/, built by npm run lab:build)",
+  },
+  {
     route: "/lab/frame_reader_bg.wasm",
     methods: ["GET"],
     roles: SIGNED_IN,
