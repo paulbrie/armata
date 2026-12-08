@@ -122,7 +122,10 @@ export interface WorldOptions {
   fog?: boolean;
 }
 
-const START_Z: Record<UnitKind, number> = { infantry: 21, tank: 20, helicopter: 12, transport: 18, artillery: 9 };
+const START_Z: Record<UnitKind, number> = { infantry: 24, tank: 20, helicopter: 12, transport: 18, artillery: 9 };
+
+/** How near a transport infantry boards it (their spacings keep them this far apart at least) */
+export const BOARD_REACH = STATS.transport.spacing + STATS.infantry.spacing + 2;
 
 function spawn(side: Side, kinds: UnitKind[], firstId: number): Unit[] {
   const perKind = new Map<UnitKind, number>();
@@ -130,8 +133,8 @@ function spawn(side: Side, kinds: UnitKind[], firstId: number): Unit[] {
     const index = perKind.get(kind) ?? 0;
     perKind.set(kind, index + 1);
     const count = kinds.filter((other) => other === kind).length;
-    // each kind on its own row, centred; infantry right in front of the transports (they can board at once)
-    const spacing = kind === "infantry" ? 3 : 8;
+    // each kind on its own row, centred, with room for each; infantry right in front of the transports (they can board at once)
+    const spacing = kind === "infantry" ? 4.5 : 12;
     const x = FIELD / 2 + (index - (count - 1) / 2) * spacing;
     const z = side === "blue" ? START_Z[kind] : FIELD - START_Z[kind];
     return {
@@ -241,6 +244,48 @@ function move(world: World, unit: Unit, action: Action) {
   else if (!insideBuilding(world.map, unit.x, nz, stats.radius)) unit.z = nz;
 }
 
+/** Moves a unit by (dx, dz) if it may stand there (on the field; out of buildings, on the ground). */
+function shove(world: World, unit: Unit, dx: number, dz: number) {
+  const x = Math.min(FIELD - 1, Math.max(1, unit.x + dx));
+  const z = Math.min(FIELD - 1, Math.max(1, unit.z + dz));
+  if (!STATS[unit.kind].air && insideBuilding(world.map, x, z, STATS[unit.kind].radius)) return;
+  unit.x = x;
+  unit.z = z;
+}
+
+/**
+ * No two units in one spot (#469: helicopters were drawn on top of each other): any two of the same layer (on the
+ * ground, or in the air) closer than their spacings are pushed apart, half each, friend or foe. Once a step.
+ */
+function separate(world: World) {
+  const { units } = world;
+  for (let a = 0; a < units.length; a += 1) {
+    const one = units[a]!;
+    if (!onField(one)) continue;
+    for (let b = a + 1; b < units.length; b += 1) {
+      const other = units[b]!;
+      if (!onField(other) || STATS[one.kind].air !== STATS[other.kind].air) continue;
+      const room = STATS[one.kind].spacing + STATS[other.kind].spacing;
+      let dx = other.x - one.x;
+      let dz = other.z - one.z;
+      const d = Math.hypot(dx, dz);
+      if (d >= room) continue;
+      if (d < 1e-6) {
+        // on the very same spot: apart along a direction of their own (the same every time: deterministic)
+        const angle = (((one.id * 7 + other.id * 13) % 36) * Math.PI) / 18;
+        dx = Math.cos(angle);
+        dz = Math.sin(angle);
+      } else {
+        dx /= d;
+        dz /= d;
+      }
+      const half = (room - d) / 2;
+      shove(world, one, -dx * half, -dz * half);
+      shove(world, other, dx * half, dz * half);
+    }
+  }
+}
+
 function ride(world: World, unit: Unit, action: Action) {
   if (unit.kind !== "infantry") return;
   if (unit.aboard >= 0) {
@@ -254,7 +299,7 @@ function ride(world: World, unit: Unit, action: Action) {
     return;
   }
   if (action.ride > 0) {
-    const transport = freeTransport(world, unit, 5);
+    const transport = freeTransport(world, unit, BOARD_REACH);
     if (transport) unit.aboard = transport.id;
   }
 }
@@ -396,6 +441,7 @@ export function step(world: World, actions: Action[]) {
   }
   for (const unit of units) if (onField(unit)) move(world, unit, actions[unit.id] ?? { mx: 0, mz: 0, ride: 0 });
   for (const unit of units) if (unit.alive) ride(world, unit, actions[unit.id] ?? { mx: 0, mz: 0, ride: 0 });
+  separate(world);
   // passengers go where their transport went
   for (const unit of units) {
     if (!unit.alive || unit.aboard < 0) continue;

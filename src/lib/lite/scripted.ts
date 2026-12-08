@@ -1,5 +1,5 @@
 import { insideBuilding } from "./map";
-import { DT, enemyOf, freeTransport, onField, pickTarget, sees, targetZone, type Action, type Unit, type World } from "./sim";
+import { BOARD_REACH, DT, enemyOf, freeTransport, onField, pickTarget, sees, targetZone, type Action, type Unit, type World } from "./sim";
 import { STATS } from "./units";
 
 /**
@@ -61,7 +61,7 @@ export function scriptedAction(world: World, unit: Unit): Action {
   switch (unit.kind) {
     case "infantry": {
       if (unit.aboard >= 0) return { mx: 0, mz: 0, ride: toZone < zone.r ? -1 : 1 };
-      if (world.time < 3 && freeTransport(world, unit, 5)) return { mx: 0, mz: 0, ride: 1 };
+      if (world.time < 3 && freeTransport(world, unit, BOARD_REACH)) return { mx: 0, mz: 0, ride: 1 };
       return inside ? STOP : toward(world, unit, zone.x, zone.z, -1);
     }
     case "helicopter": {

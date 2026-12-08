@@ -14,7 +14,7 @@ file (Export / Import, `LiteSaveSchema`).
   - **Tank**: armoured, 50 m.
   - **Helicopter**: 14 m/s and flies, so buildings neither stop nor hide it. Only infantry and transports hit it.
     It can't take a zone.
-  - **Transport**: 10 m/s, 4 seats. Infantry within 5 m that says "ride" boards it. Losing the transport hurts
+  - **Transport**: 10 m/s, 4 seats. Infantry within 9.5 m (`BOARD_REACH`) that says "ride" boards it. Losing the transport hurts
     the passengers by half.
   - **Artillery**: 110 m (25 m minimum), over buildings, 9 m blast that hurts friends too. It fires only
     standing still.
@@ -32,6 +32,9 @@ file (Export / Import, `LiteSaveSchema`).
   - for a transport, its passengers' progress
   - seeing exactly one enemy itself (+1 a second), and each enemy beyond the first (−1 a second each): find one,
     don't walk into many
+- No two units in one spot (`separate`, once a step): two of the same layer (ground, or air) closer than their
+  `spacing`s (infantry 2 m, tank 5, helicopter 4.5, transport 5.5, artillery 4: about their size as drawn) are
+  pushed apart, half each, never into a building.
 - Fog of war (`config.fog`, on by default; `updateSight`, `world.seen`): a side sees an enemy on the field when one
   of its units is within its sight and no building stands between them, unless one of them flies:
   - sight: infantry 45 m, tanks 50, transports 40, artillery 35, helicopters 80

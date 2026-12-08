@@ -35,14 +35,16 @@ export interface KindStats {
   radius: number;
   /** how far it sees (fog of war); buildings hide what's behind them from the ground */
   sight: number;
+  /** how much room it takes among the others of its layer (ground or air): two never stand closer than the sum */
+  spacing: number;
 }
 
 export const STATS: Record<UnitKind, KindStats> = {
-  infantry: { label: "Infantry", speed: 1.6, hp: 30, range: 30, minRange: 0, damage: 4, reload: 1, splash: 0, air: false, armored: false, antiAir: true, captures: true, seats: 0, radius: 0.6, sight: 45 },
-  tank: { label: "Tank", speed: 6, hp: 120, range: 50, minRange: 0, damage: 30, reload: 3, splash: 0, air: false, armored: true, antiAir: false, captures: true, seats: 0, radius: 2.2, sight: 50 },
-  helicopter: { label: "Helicopter", speed: 14, hp: 60, range: 45, minRange: 0, damage: 18, reload: 2, splash: 0, air: true, armored: false, antiAir: false, captures: false, seats: 0, radius: 2, sight: 80 },
-  transport: { label: "Transport", speed: 10, hp: 60, range: 25, minRange: 0, damage: 3, reload: 1, splash: 0, air: false, armored: true, antiAir: true, captures: true, seats: 4, radius: 2, sight: 40 },
-  artillery: { label: "Artillery", speed: 3, hp: 40, range: 110, minRange: 25, damage: 28, reload: 6, splash: 9, air: false, armored: false, antiAir: false, captures: false, seats: 0, radius: 1.8, sight: 35 },
+  infantry: { label: "Infantry", speed: 1.6, hp: 30, range: 30, minRange: 0, damage: 4, reload: 1, splash: 0, air: false, armored: false, antiAir: true, captures: true, seats: 0, radius: 0.6, sight: 45, spacing: 2 },
+  tank: { label: "Tank", speed: 6, hp: 120, range: 50, minRange: 0, damage: 30, reload: 3, splash: 0, air: false, armored: true, antiAir: false, captures: true, seats: 0, radius: 2.2, sight: 50, spacing: 5 },
+  helicopter: { label: "Helicopter", speed: 14, hp: 60, range: 45, minRange: 0, damage: 18, reload: 2, splash: 0, air: true, armored: false, antiAir: false, captures: false, seats: 0, radius: 2, sight: 80, spacing: 4.5 },
+  transport: { label: "Transport", speed: 10, hp: 60, range: 25, minRange: 0, damage: 3, reload: 1, splash: 0, air: false, armored: true, antiAir: true, captures: true, seats: 4, radius: 2, sight: 40, spacing: 5.5 },
+  artillery: { label: "Artillery", speed: 3, hp: 40, range: 110, minRange: 25, damage: 28, reload: 6, splash: 9, air: false, armored: false, antiAir: false, captures: false, seats: 0, radius: 1.8, sight: 35, spacing: 4 },
 };
 
 /** How many of each kind a side fields. */

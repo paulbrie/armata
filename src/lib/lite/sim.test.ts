@@ -206,4 +206,28 @@ describe("lite battle", () => {
     expect(world.sight[tank.id]).toBe(2);
     expect(tank.reward).toBeCloseTo(2 - 3, 5);
   });
+
+  it("keeps units of a layer apart: two helicopters in one spot, two tanks nose to nose, never into a wall", () => {
+    const world = bare({ helicopter: 2, tank: 1 }, { tank: 1 });
+    // a roster lists tanks before helicopters
+    const [tank, heliA, heliB, enemy] = world.units as [Unit, Unit, Unit, Unit];
+    world.map.buildings = [{ x0: 60, z0: 40, x1: 80, z1: 60, height: 10 }];
+    for (const unit of world.units) unit.reload = 1e9;
+    place(heliA, 50, 50);
+    place(heliB, 50, 50);
+    place(tank, 85, 50); // against the building's east wall
+    place(enemy, 88, 50);
+    step(world, world.units.map(() => hold));
+    const apart = (one: Unit, other: Unit) => Math.hypot(one.x - other.x, one.z - other.z);
+    expect(apart(heliA, heliB)).toBeCloseTo(2 * STATS.helicopter.spacing, 5);
+    // the tank can't go into the wall: it stays, the enemy takes the whole push next steps
+    run(world, 2);
+    expect(tank.x).toBeGreaterThanOrEqual(80 + STATS.tank.radius);
+    expect(apart(tank, enemy)).toBeGreaterThanOrEqual(2 * STATS.tank.spacing - 0.01);
+    // a helicopter over a tank: different layers, both stay
+    place(heliA, 120, 120);
+    place(enemy, 120, 120);
+    step(world, world.units.map(() => hold));
+    expect(apart(heliA, enemy)).toBe(0);
+  });
 });
