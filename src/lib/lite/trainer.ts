@@ -332,7 +332,8 @@ export function applyGeneration(population: Population, plan: GenerationPlan, re
   for (const battle of results) {
     battle.rewards.forEach((reward, index) => {
       rewardsBySlot[index]?.push(reward);
-      if (slots[index]?.kind === "commander" || slots[index]?.kind === "reserve") return;
+      // the units' networks that played (#733: on Armata every unit is bought: a kind never bought played nothing)
+      if (slots[index]?.kind === "commander" || (slots[index]?.kind === "reserve" && reward === 0)) return;
       total += reward;
       count += 1;
     });
@@ -409,7 +410,8 @@ export function summarizeEvaluation(population: Population, results: BattleResul
   const { slots } = population;
   const mean = (pick: (r: BattleResult) => number) => results.reduce((sum, r) => sum + pick(r), 0) / Math.max(1, results.length);
   const perSlot = slots.map((_, index) => mean((r) => r.rewards[index] ?? 0));
-  const units = perSlot.filter((_, index) => slots[index]!.kind !== "commander" && slots[index]!.kind !== "reserve");
+  // the units' networks that played (a kind never bought: none of its rewards)
+  const units = perSlot.filter((reward, index) => slots[index]!.kind !== "commander" && (slots[index]!.kind !== "reserve" || reward !== 0));
   const commander = slots.findIndex((slot) => slot.kind === "commander");
   return {
     evalReward: units.reduce((sum, value) => sum + value, 0) / Math.max(1, units.length),

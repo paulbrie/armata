@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { paramCount } from "../brain";
 import { DEFAULT_REWARDS } from "../defaults";
 import { KINDS, type UnitKind } from "../units";
-import { ARMATA_COMMANDER_NET, ZONES } from "./commander-net";
+import { ARMATA_COMMANDER_NET, purchaseOf, ZONES } from "./commander-net";
 import { FakeArmata, fakeContext } from "./fake-armata.test-helper";
 import { place, sideFrame, strengthOf, turn } from "./frame";
 import { kindOfInfo, kindOfKey, variantsOf } from "./kinds";
@@ -60,6 +60,21 @@ describe("lite on Armata (#733)", () => {
     expect(strengthOf({ hp: 45, memberHp: [] }, { maxHp: 90, squadSize: null })).toBeCloseTo(0.5);
   });
 
+  it("buys the army its scores ask for, the kind furthest below its share first, and saves when spend says so", () => {
+    const out = new Array<number>(ARMATA_COMMANDER_NET.outputs).fill(0);
+    const buyBase = KINDS.length * (ZONES + 1);
+    out[buyBase + KINDS.length] = 0.5;
+    // equal scores: a fifth each; with two squads and a tank, the next is one of the kinds it has none of
+    const pick = purchaseOf(out, () => true, [2, 1, 0, 0, 0]);
+    expect(["helicopter", "transport", "artillery"]).toContain(pick);
+    // tanks wanted most: a tank, unless none can be bought now
+    out[buyBase + 1] = 1;
+    expect(purchaseOf(out, () => true, [0, 0, 0, 0, 0])).toBe("tank");
+    expect(purchaseOf(out, (kind) => kind !== "tank", [0, 0, 0, 0, 0])).not.toBe("tank");
+    out[buyBase + KINDS.length] = -0.1;
+    expect(purchaseOf(out, () => true, [0, 0, 0, 0, 0])).toBeNull();
+  });
+
   it("picks the largest of go, engage, hold and back", () => {
     expect(intentOf([0.1, 0.5, -1, 0.2, 1, 1])).toBe("engage");
     expect(intentOf([0, 0, 0, 0.01, 0, 0])).toBe("back");
@@ -80,13 +95,18 @@ describe("lite on Armata (#733)", () => {
     for (const each of moves) expect(Math.hypot((each.order.goal as number[])[0]! - 888, (each.order.goal as number[])[1]! - 900)).toBeLessThanOrEqual(50);
 
     expect(result.bought.infantry).toBeGreaterThan(0);
-    expect(result.start).toEqual({ blue: result.bought.infantry, red: 1 });
+    // what it bought is what it fielded (mostly squads, the kind it wants most)
+    expect(result.start).toEqual({ blue: Object.values(result.bought).reduce((sum, count) => sum + count, 0), red: 1 });
+    expect(result.bought.infantry).toBeGreaterThanOrEqual(Math.max(...Object.values(result.bought)));
     expect(result.alive.red).toBe(0);
     expect(result.time).toBeGreaterThanOrEqual(119);
     const infantry = result.rewards[KINDS.indexOf("infantry")]!;
     // the kill (10) and the squad's whole strength in damage (10), and metres walked towards the zone
     expect(infantry).toBeGreaterThan(DEFAULT_REWARDS.kill + DEFAULT_REWARDS.damage * 0.99);
-    expect(result.rewards[KINDS.indexOf("tank")]).toBe(0);
+    // a kind it never bought earned nothing
+    KINDS.forEach((kind, k) => {
+      if (result.bought[kind] === 0) expect(result.rewards[k]).toBe(0);
+    });
     expect(result.rewards[KINDS.length]).toBeGreaterThanOrEqual(DEFAULT_REWARDS.teamKill);
   });
 

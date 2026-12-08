@@ -267,6 +267,8 @@ export class LiteSeat {
       if (!memory) {
         memory = { kind: kindOfKey(this.context.units, unit.kind), key: null, sentS: Number.NEGATIVE_INFINITY, smokeS: Number.NEGATIVE_INFINITY, deployed: false, strength: 1, goal: null, goalM: null };
         this.units.set(unit.id, memory);
+        // every unit of a side is one it bought: counted as it takes the field (an order the game refused isn't)
+        this.bought[memory.kind] += 1;
       }
       if (this.startS === null) continue;
       const goal = this.goalOf(unit.id, memory.kind);
@@ -317,9 +319,14 @@ export class LiteSeat {
     const shop = new Set(this.context.shop.map((item) => item.key));
     const costOf = (kind: UnitKind) => this.context.units[variants[kind]]?.cost ?? Infinity;
     const canBuy = (kind: UnitKind) => fielded < cap && shop.has(variants[kind]) && costOf(kind) <= wallet.credits;
-    const kind = purchaseOf(this.commanderOutput, canBuy);
+    // its army by kind: on the field (aboard too) and on the way
+    const have = KINDS.map(
+      (kind) =>
+        this.mine(look.view).filter((unit) => kindOfKey(this.context.units, unit.kind) === kind).length +
+        wallet.pending.filter((purchase) => kindOfKey(this.context.units, purchase.kind) === kind).length,
+    );
+    const kind = purchaseOf(this.commanderOutput, canBuy, have);
     if (!kind) return [];
-    this.bought[kind] += 1;
     const zone = this.zonePoints[Math.min(this.kindOrders[KINDS.indexOf(kind)]!.zone, this.zonePoints.length - 1)];
     return [{ kind: "confirm_purchase", variant: variants[kind], carrier: null, destination: zone ? zone.center : [this.frame.home[0], this.frame.home[1]] }];
   }

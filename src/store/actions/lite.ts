@@ -930,7 +930,17 @@ function economyOf(run: WatchRun, frame: WatchFrame, commanderOutput: Float32Arr
     cap: blue.cap ?? 30,
     sides: { blue: sideEconomy(blue), red: red ? sideEconomy(red) : null },
     bought: run.purchases.slice(),
-    wants: commanderOutput ? { kind: purchaseOf(commanderOutput, () => true), spend: commanderOutput[commanderOutput.length - 1]! } : null,
+    // what it would buy now: the kind furthest below its share of the army it wants, counting those on the field
+    wants: commanderOutput
+      ? {
+          kind: purchaseOf(
+            commanderOutput,
+            () => true,
+            KINDS.map((kind) => frame.units.filter((unit) => unit.side === "blue" && blue.units[unit.id]?.kind === kind).length),
+          ),
+          spend: commanderOutput[commanderOutput.length - 1]!,
+        }
+      : null,
   };
 }
 

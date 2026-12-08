@@ -64,16 +64,36 @@ export function kindOrdersOf(out: ArrayLike<number>, zones: number): KindOrder[]
 
 const BUY_BASE = KINDS.length * (ZONES + 1);
 
-/** "spend" above 0: the kind it scores highest among those it can buy now; else nothing (it saves). */
-export function purchaseOf(out: ArrayLike<number>, canBuy: (kind: UnitKind) => boolean): UnitKind | null {
+/** how sharp the army's shares are on the buying scores (tanh'd, −1…1): e^(2·3) = 400 between the most and least wanted */
+const MIX_SHARPNESS = 3;
+
+/** The army the commander wants: a share per kind, the softmax of its buying scores. */
+export function armyShares(out: ArrayLike<number>): number[] {
+  const scores = KINDS.map((_, k) => MIX_SHARPNESS * out[BUY_BASE + k]!);
+  const top = Math.max(...scores);
+  const exps = scores.map((score) => Math.exp(score - top));
+  const sum = exps.reduce((total, value) => total + value, 0);
+  return exps.map((value) => value / sum);
+}
+
+/**
+ * "spend" above 0: the kind it can buy now that's furthest below its share of the army it wants (`armyShares`,
+ * counting `have`: its units by kind, those on the way too), as the Lab's tiny nets buy (#416: a single most-wanted
+ * kind made an army of one kind); else nothing (it saves). Without `have`: the kind it scores highest.
+ */
+export function purchaseOf(out: ArrayLike<number>, canBuy: (kind: UnitKind) => boolean, have?: readonly number[]): UnitKind | null {
   if (out[BUY_BASE + KINDS.length]! <= 0) return null;
+  const shares = armyShares(out);
+  const counts = have ?? KINDS.map(() => 0);
+  const after = counts.reduce((sum, count) => sum + count, 0) + 1;
   let best: UnitKind | null = null;
-  let bestScore = -Infinity;
+  let bestGap = -Infinity;
   KINDS.forEach((kind, k) => {
-    const score = out[BUY_BASE + k]!;
-    if (score > bestScore && canBuy(kind)) {
+    if (!canBuy(kind)) return;
+    const gap = shares[k]! * after - counts[k]!;
+    if (gap > bestGap || (gap === bestGap && best !== null && shares[k]! > shares[KINDS.indexOf(best)]!)) {
       best = kind;
-      bestScore = score;
+      bestGap = gap;
     }
   });
   return best;
