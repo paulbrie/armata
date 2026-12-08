@@ -1,41 +1,18 @@
-import { insideBuilding } from "./map";
-import { BOARD_REACH, DT, enemyOf, freeTransport, onField, pickTarget, sees, targetZone, type Action, type Unit, type World } from "./sim";
+import { BOARD_REACH, enemyOf, freeTransport, onField, pickTarget, sees, targetZone, wayFor, type Action, type Unit, type World } from "./sim";
 import { STATS } from "./units";
 
 /**
  * #469, the lite opponent: plain rules, for either side. Everyone heads for the nearest zone its side doesn't hold
  * and stops in it; infantry boards the transport at the start and gets off at the zone; the helicopter hunts the
- * nearest enemy; artillery stops as soon as it has something in range. A unit stuck on a wall goes round it. Under
- * fog of war it knows only what its side sees, as blue's networks do.
+ * nearest enemy; artillery stops as soon as it has something in range. The way round buildings is the simulator's
+ * (`nav.ts`), as for blue. Under fog of war it knows only what its side sees, as blue's networks do.
  */
 
 const STOP: Action = { mx: 0, mz: 0, ride: 0 };
 
 function toward(world: World, unit: Unit, x: number, z: number, ride = 0): Action {
-  const dx = x - unit.x;
-  const dz = z - unit.z;
-  const length = Math.hypot(dx, dz);
-  if (length < 0.5) return { mx: 0, mz: 0, ride };
-  if (unit.detour > 0) {
-    unit.detour -= DT;
-    return { mx: unit.detourX, mz: unit.detourZ, ride };
-  }
-  const mx = dx / length;
-  const mz = dz / length;
-  // blocked straight ahead: sidestep along the wall for a couple of seconds, on the side nearer the goal
-  const stats = STATS[unit.kind];
-  const ahead = stats.speed * DT * 2;
-  if (!stats.air && insideBuilding(world.map, unit.x + mx * ahead, unit.z + mz * ahead, stats.radius)) {
-    const left: [number, number] = [-mz, mx];
-    const right: [number, number] = [mz, -mx];
-    const leftFree = !insideBuilding(world.map, unit.x + left[0] * ahead, unit.z + left[1] * ahead, stats.radius);
-    const [sx, sz] = leftFree ? left : right;
-    unit.detour = 2;
-    unit.detourX = sx;
-    unit.detourZ = sz;
-    return { mx: sx, mz: sz, ride };
-  }
-  return { mx, mz, ride };
+  const way = wayFor(world, unit, x, z);
+  return { mx: way.dx, mz: way.dz, ride };
 }
 
 function nearestEnemy(world: World, unit: Unit): Unit | null {

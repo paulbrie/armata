@@ -1,34 +1,53 @@
 import { closestPoint, FIELD, gaussian, insideBuilding, lineBlocked, makeMap, seededRandom, type LiteMap } from "./map";
-import { CAPTURE_S, COVER, RIFLE_VS_ARMOR, rosterKinds, SEEN_IN_COVER, STATS, type Roster, type Side, type UnitKind } from "./units";
+import { navFor, wayTo, type Nav, type Way } from "./nav";
+import { CAPTURE_S, COVER, KINDS, RIFLE_VS_ARMOR, rosterKinds, SEEN_IN_COVER, STATS, type Roster, type Side, type UnitKind } from "./units";
 
 /**
  * #469, the lite battle: fixed steps of `DT` seconds. Each step every unit moves where its controller says (a
  * direction, its length the throttle), infantry boards or leaves a transport, everyone fires at the nearest enemy it
- * can hit, zones turn, and each unit's reward grows (`RewardWeights`). Deterministic: a seed gives the same battle.
+ * can hit, zones turn, and each unit's reward grows (`RewardWeights`). Each side's commander gives every kind of unit
+ * an order (`world.orders`): a zone to go to and a stance, attack or survival; the simulator finds the way there
+ * (`nav.ts`). Deterministic: a seed gives the same battle.
  */
 
 export const DT = 0.25;
 
+/**
+ * What earns a reward. A unit's: what it does, its offence (damage, kill) weighted by its order's stance, ×1.5 on
+ * attack down to ×0.5 on survival, its death the other way round. The commander's (`team…`): how the battle goes.
+ */
 export interface RewardWeights {
-  /** per metre closer to the nearest zone its side doesn't hold (the nearest zone once it holds all three) */
-  approach: number;
-  /** per second standing in a zone */
-  hold: number;
-  /** each unit in a zone when it turns to its side */
-  capture: number;
   /** per 100 hp it does to enemies (minus what it does to friends) */
   damage: number;
+  /** each enemy it finishes (shared by those who hit it that step, by what each did) */
+  kill: number;
   /** once, when it dies */
   death: number;
-  /** a transport: per metre its passengers come closer */
-  carry: number;
+  /** per metre closer, along its way, to where its order sends it */
+  follow: number;
   /** per second it sees exactly one enemy itself (a scout's job: find one, not walk into many) */
   seeOne: number;
   /** per second, for each enemy beyond the first it sees itself (negative: seeing many is being seen by many) */
   seeMany: number;
   /** artillery: per second it stands still with a target its side sees in range (#469: stop and fire) */
   steady: number;
+  /** the commander: each enemy unit destroyed */
+  teamKill: number;
+  /** the commander: each of its own lost */
+  teamLoss: number;
+  /** the commander: per second, for each zone its side holds */
+  teamZone: number;
 }
+
+/** A commander's order to every unit of a kind: the zone to go to (its index in `world.zones`) and how to fight. */
+export interface Order {
+  zone: number;
+  /** −1 survival … +1 attack */
+  stance: number;
+}
+
+/** Before the commander's first word: the middle zone, neither attack nor survival */
+export const DEFAULT_ORDER: Order = { zone: 1, stance: 0 };
 
 export { DEFAULT_REWARDS } from "./defaults";
 
@@ -63,10 +82,6 @@ export interface Unit {
   /** metres its own move took it this step (not counting others pushing it): artillery fires at ≤ 0.2 */
   moved: number;
   reward: number;
-  /** the scripted side's way round a building: seconds left and the direction */
-  detour: number;
-  detourX: number;
-  detourZ: number;
 }
 
 export interface Zone {
@@ -112,6 +127,14 @@ export interface World {
   seen: Record<Side, Uint8Array>;
   /** by unit id: how many enemies that unit sees itself now */
   sight: Uint16Array;
+  /** the ground's flow fields, one per goal */
+  nav: Nav;
+  /** by unit id: its last way asked for (a unit asks for the same one several times a step) */
+  ways: ({ x: number; z: number; gx: number; gz: number; way: Way } | null)[];
+  /** each side's orders, by kind (`KINDS`' order) */
+  orders: Record<Side, Order[]>;
+  /** each side's commander's reward so far */
+  commanderReward: Record<Side, number>;
 }
 
 export interface WorldOptions {
@@ -160,9 +183,6 @@ function spawn(side: Side, kinds: UnitKind[], firstId: number): Unit[] {
       mz: 0,
       moved: 0,
       reward: 0,
-      detour: 0,
-      detourX: 0,
-      detourZ: 0,
     };
   });
 }
@@ -186,6 +206,10 @@ export function createWorld(options: WorldOptions): World {
     fog: options.fog ?? true,
     seen: { blue: new Uint8Array(count), red: new Uint8Array(count) },
     sight: new Uint16Array(count),
+    nav: navFor(map),
+    ways: new Array(count).fill(null),
+    orders: { blue: KINDS.map(() => ({ ...DEFAULT_ORDER })), red: KINDS.map(() => ({ ...DEFAULT_ORDER })) },
+    commanderReward: { blue: 0, red: 0 },
   };
   updateSight(world);
   return world;
@@ -208,6 +232,39 @@ export function targetZone(world: World, side: Side, x: number, z: number): Zone
 }
 
 const inZone = (zone: Zone, x: number, z: number) => distance(x, z, zone.x, zone.z) <= zone.r;
+
+/** A unit's order (its kind's, from its side's commander). */
+export const orderOf = (world: World, unit: Unit): Order => world.orders[unit.side][KINDS.indexOf(unit.kind)] ?? DEFAULT_ORDER;
+
+/** Where a unit's order sends it: its zone's centre. */
+export function goalOf(world: World, unit: Unit): { x: number; z: number; zone: Zone } {
+  const order = orderOf(world, unit);
+  const zone = world.zones[Math.min(world.zones.length - 1, Math.max(0, order.zone))]!;
+  return { x: zone.x, z: zone.z, zone };
+}
+
+/** The way from where a unit stands to (x, z): on the ground round the buildings, in the air straight. */
+export function wayFor(world: World, unit: Unit, x: number, z: number): Way {
+  if (STATS[unit.kind].air) {
+    const d = distance(unit.x, unit.z, x, z);
+    return d < 0.5 ? { dx: 0, dz: 0, distance: d } : { dx: (x - unit.x) / d, dz: (z - unit.z) / d, distance: d };
+  }
+  const kept = world.ways[unit.id];
+  if (kept && kept.x === unit.x && kept.z === unit.z && kept.gx === x && kept.gz === z) return kept.way;
+  const way = wayTo(world.map, world.nav, unit.x, unit.z, x, z);
+  world.ways[unit.id] = { x: unit.x, z: unit.z, gx: x, gz: z, way };
+  return way;
+}
+
+/** The way to where its order sends it. */
+export function wayToGoal(world: World, unit: Unit): Way {
+  const goal = goalOf(world, unit);
+  return wayFor(world, unit, goal.x, goal.z);
+}
+
+/** A unit's offence pay under its order (×1.5 attack … ×0.5 survival) and its death's cost (the other way). */
+const offence = (world: World, unit: Unit) => 1 + orderOf(world, unit).stance / 2;
+const caution = (world: World, unit: Unit) => 1 - orderOf(world, unit).stance / 2;
 
 function seatsTaken(world: World, transport: Unit): number {
   let taken = 0;
@@ -377,7 +434,13 @@ export function pickTarget(world: World, unit: Unit): Unit | null {
   return best;
 }
 
-function fire(world: World, damage: Float64Array) {
+interface Hit {
+  shooter: Unit;
+  target: Unit;
+  dealt: number;
+}
+
+function fire(world: World, damage: Float64Array, hits: Hit[]) {
   for (const unit of world.units) {
     if (!onField(unit)) continue;
     unit.reload = Math.max(0, unit.reload - DT);
@@ -403,12 +466,17 @@ function fire(world: World, damage: Float64Array) {
         if (d >= stats.splash) continue;
         const dealt = stats.damage * (1 - d / stats.splash) * hitFactor(world, unit.kind, other);
         damage[other.id] += dealt;
-        unit.reward += (world.rewards.damage * (other.side === unit.side ? -dealt : Math.min(dealt, other.hp))) / 100;
+        if (other.side === unit.side) unit.reward -= (world.rewards.damage * dealt) / 100;
+        else {
+          unit.reward += (world.rewards.damage * offence(world, unit) * Math.min(dealt, other.hp)) / 100;
+          hits.push({ shooter: unit, target: other, dealt });
+        }
       }
     } else {
       const dealt = stats.damage * hitFactor(world, unit.kind, target);
       damage[target.id] += dealt;
-      unit.reward += (world.rewards.damage * Math.min(dealt, target.hp)) / 100;
+      unit.reward += (world.rewards.damage * offence(world, unit) * Math.min(dealt, target.hp)) / 100;
+      hits.push({ shooter: unit, target, dealt });
     }
     world.shots.push({ side: unit.side, kind: unit.kind, shooter: unit.id, fromX: unit.x, fromZ: unit.z, toX, toZ, splash: stats.splash, fromAir: stats.air, toAir: targetAir });
   }
@@ -424,14 +492,10 @@ function capture(world: World) {
       else red += 1;
     }
     if ((blue > 0) === (red > 0)) continue;
-    const before = zone.owner;
     zone.progress = Math.min(1, Math.max(-1, zone.progress + ((blue > 0 ? 1 : -1) * DT) / CAPTURE_S));
     if (zone.progress >= 1) zone.owner = "blue";
     else if (zone.progress <= -1) zone.owner = "red";
     else if ((zone.owner === "blue" && zone.progress <= 0) || (zone.owner === "red" && zone.progress >= 0)) zone.owner = null;
-    if (zone.owner && zone.owner !== before) {
-      for (const unit of world.units) if (onField(unit) && unit.side === zone.owner && inZone(zone, unit.x, unit.z)) unit.reward += world.rewards.capture;
-    }
   }
 }
 
@@ -442,11 +506,8 @@ export function step(world: World, actions: Action[]) {
   world.time += DT;
   const w = world.rewards;
   const units = world.units;
-  // where each one heads, measured before anyone moves (so a zone turning doesn't count as getting closer)
-  const before = units.map((unit) => {
-    const zone = targetZone(world, unit.side, unit.x, unit.z);
-    return { zone, d: distance(unit.x, unit.z, zone.x, zone.z) };
-  });
+  // how far each one has to go to where its order sends it, before anyone moves
+  const before = units.map((unit) => (unit.alive && w.follow !== 0 ? wayToGoal(world, unit).distance : 0));
   for (const unit of units) {
     unit.px = unit.x;
     unit.pz = unit.z;
@@ -464,36 +525,44 @@ export function step(world: World, actions: Action[]) {
 
   updateSight(world);
   const damage = new Float64Array(units.length);
-  fire(world, damage);
+  const hits: Hit[] = [];
+  fire(world, damage, hits);
+  const lost = (unit: Unit) => {
+    unit.alive = false;
+    unit.reward += w.death * caution(world, unit);
+    world.commanderReward[unit.side] += w.teamLoss;
+    world.commanderReward[enemyOf(unit.side)] += w.teamKill;
+  };
   for (const unit of units) {
     if (!unit.alive || damage[unit.id] === 0) continue;
     unit.hp -= damage[unit.id]!;
     if (unit.hp > 0) continue;
-    unit.alive = false;
-    unit.reward += w.death;
+    // finished: those who hit it this step share the kill, by what each did
+    const by = hits.filter((hit) => hit.target === unit);
+    const total = by.reduce((sum, hit) => sum + hit.dealt, 0);
+    for (const hit of by) hit.shooter.reward += (w.kill * offence(world, hit.shooter) * hit.dealt) / Math.max(1e-9, total);
+    lost(unit);
     if (unit.kind !== "transport") continue;
     // a transport lost: its passengers get out hurt
     for (const passenger of units) {
       if (!passenger.alive || passenger.aboard !== unit.id) continue;
       passenger.aboard = -1;
       passenger.hp -= STATS.infantry.hp / 2;
-      if (passenger.hp <= 0) {
-        passenger.alive = false;
-        passenger.reward += w.death;
-      }
+      if (passenger.hp <= 0) lost(passenger);
     }
   }
 
   capture(world);
-  for (const zone of world.zones) if (zone.owner) world.score[zone.owner] += DT;
+  for (const zone of world.zones) {
+    if (!zone.owner) continue;
+    world.score[zone.owner] += DT;
+    world.commanderReward[zone.owner] += w.teamZone * DT;
+  }
 
-  // (the dead don't move or stand in zones: nothing more comes to them)
+  // (the dead don't move: nothing more comes to them)
   units.forEach((unit, index) => {
-    const { zone, d } = before[index]!;
-    const closer = d - distance(unit.x, unit.z, zone.x, zone.z);
-    unit.reward += w.approach * closer;
-    if (unit.aboard >= 0) units[unit.aboard]!.reward += w.carry * closer;
-    if (onField(unit) && world.zones.some((each) => inZone(each, unit.x, unit.z))) unit.reward += w.hold * DT;
+    if (!unit.alive) return;
+    if (w.follow !== 0) unit.reward += w.follow * (before[index]! - wayToGoal(world, unit).distance);
     if (onField(unit)) {
       const enemies = world.sight[unit.id]!;
       if (enemies === 1) unit.reward += w.seeOne * DT;
@@ -511,18 +580,22 @@ export interface BattleResult {
   /** zones each side holds at the end */
   zones: Record<Side, number>;
   alive: Record<Side, number>;
-  /** blue's units' rewards, by slot */
+  /** units each side started with */
+  start: Record<Side, number>;
+  /** blue's units' rewards, by slot, then its commander's */
   rewards: number[];
   time: number;
 }
 
 export function result(world: World): BattleResult {
   const count = (side: Side) => world.units.filter((unit) => unit.side === side && unit.alive).length;
+  const all = (side: Side) => world.units.filter((unit) => unit.side === side).length;
   return {
     score: { ...world.score },
     zones: { blue: world.zones.filter((zone) => zone.owner === "blue").length, red: world.zones.filter((zone) => zone.owner === "red").length },
     alive: { blue: count("blue"), red: count("red") },
-    rewards: world.units.filter((unit) => unit.side === "blue").map((unit) => unit.reward),
+    start: { blue: all("blue"), red: all("red") },
+    rewards: [...world.units.filter((unit) => unit.side === "blue").map((unit) => unit.reward), world.commanderReward.blue],
     time: world.time,
   };
 }

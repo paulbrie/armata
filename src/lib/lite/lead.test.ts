@@ -94,9 +94,10 @@ describe("lite lead", () => {
     const before = of("networks").at(-1)!.slots;
     it.receive({ type: "init", epoch: 1, config: { ...config, blue: { ...config.blue, tank: 2 } }, rewards: DEFAULT_REWARDS, slots: null, keep: true, generation: 3, seed: 2 });
     const after = of("networks").at(-1)!.slots;
-    expect(after.map((slot) => slot.kind)).toEqual(["infantry", "tank", "tank"]);
+    expect(after.map((slot) => slot.kind)).toEqual(["infantry", "tank", "tank", "commander"]);
     expect(after[0]).toEqual(before[0]);
     expect(after[1]).toEqual(before[1]);
+    expect(after[3]).toEqual(before[2]);
   });
 
   it("stops with the reason when a battle fails, and has no workers to play on before it's given some", async () => {

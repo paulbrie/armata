@@ -11,12 +11,16 @@ import type { LitePanelId, LitePanelPlace, LiteState, LiteWatchState } from "@/s
 export function handleLiteRestored(save: Pick<LiteSave, "config" | "rewards" | "generation" | "history">, notice: string | null): void {
   batch(() => {
     const state = $lite.getValue();
+    const shown = state.selected;
+    const before = Object.values(state.config.blue).reduce((sum, count) => sum + count, 0);
     state.config = save.config;
     state.rewards = save.rewards;
     state.generation = save.generation;
     state.history = save.history.slice(-LITE_HISTORY);
     state.watch.duration = save.config.duration;
-    if (state.selected >= Object.values(save.config.blue).reduce((sum, count) => sum + count, 0)) state.selected = 0;
+    // the commander shown (the slot after the units') stays shown, a unit gone isn't
+    const units = Object.values(save.config.blue).reduce((sum, count) => sum + count, 0);
+    state.selected = shown === before ? units : shown >= units ? 0 : shown;
     state.notice = notice;
     state.error = null;
   });
@@ -50,12 +54,14 @@ export function handleLiteGenerations(list: GenerationStats[]): void {
 export function handleLiteSettings(config: LiteConfig, rewards: RewardWeights): void {
   batch(() => {
     const state = $lite.getValue();
+    const before = Object.values(state.config.blue).reduce((sum, count) => sum + count, 0);
     state.config = config;
     state.rewards = rewards;
     state.watch.duration = config.duration;
-    // a smaller roster: the unit shown may be gone
+    // a smaller roster: the unit shown may be gone; the commander shown (the slot after the units') stays shown
     const units = Object.values(config.blue).reduce((sum, count) => sum + count, 0);
-    if (state.selected >= units) state.selected = 0;
+    if (state.selected === before) state.selected = units;
+    else if (state.selected >= units) state.selected = 0;
     state.error = null;
   });
 }

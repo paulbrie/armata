@@ -15,12 +15,13 @@ import {
 } from "@/store/handlers/lite";
 import { tellAgent } from "@/store/actions/lab-bridge";
 import { LITE_SAVE_VERSION, LiteConfigSchema, LiteSaveSchema, RewardWeightsSchema, type LiteSave } from "@/schemas/entities/lite";
-import { features, forward, INPUTS, OUTPUTS, paramCount } from "@/lib/lite/brain";
+import { FEATURES, features, forward, INPUTS, OUTPUT_NAMES, OUTPUTS, paramCount } from "@/lib/lite/brain";
+import { COMMANDER_FEATURES, COMMANDER_NET, COMMANDER_OUTPUT_NAMES, commanderFeatures } from "@/lib/lite/commander";
 import { seededRandom } from "@/lib/lite/map";
 import type { FromLead, PortLike, ToBattleWorker, ToLead } from "@/lib/lite/protocol";
-import { DT, type RewardWeights, type Shot, type World } from "@/lib/lite/sim";
-import { createMatch, createSlots, saveSlots, type GenerationStats, type LiteConfig, type SavedSlot } from "@/lib/lite/trainer";
-import { KINDS, rosterKinds, type UnitKind } from "@/lib/lite/units";
+import { DT, type Order, type RewardWeights, type Shot, type World } from "@/lib/lite/sim";
+import { createMatch, createSlots, saveSlots, shapeOf, slotKinds, type GenerationStats, type LiteConfig, type SavedSlot, type SlotKind } from "@/lib/lite/trainer";
+import { KINDS } from "@/lib/lite/units";
 
 /**
  * #469, the /lite page: a toy battle simulator whose blue units each learn their own network, all in this browser.
@@ -156,9 +157,8 @@ const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const fitted = (config: LiteConfig, saved?: SavedSlot[]) => saveSlots(createSlots(config, seededRandom(deps.seed()), saved));
 
 const fits = (config: LiteConfig, slots: SavedSlot[]) => {
-  const kinds = rosterKinds(config.blue);
-  const size = paramCount(config.hidden);
-  return slots.length === kinds.length && slots.every((slot, index) => slot.kind === kinds[index] && slot.params.length === size);
+  const kinds = slotKinds(config);
+  return slots.length === kinds.length && slots.every((slot, index) => slot.kind === kinds[index] && slot.params.length === paramCount(config.hidden, shapeOf(slot.kind)));
 };
 
 function snapshot(): LiteSave {
@@ -630,14 +630,19 @@ export function setLiteWatchSpeed(speed: number): void {
 
 // —— one unit's network ——
 
-/** Shows this blue unit's network (and rings it on the field). */
+/** Shows this blue unit's network (and rings it on the field), or the commander's (the slot after the units'). */
 export function selectLiteUnit(slot: number): void {
-  const units = Object.values($lite.getValue().config.blue).reduce((sum, count) => sum + count, 0);
-  if (Number.isInteger(slot) && slot >= 0 && slot < units) handleLiteSelected(slot);
+  const slots = slotKinds($lite.getValue().config).length;
+  if (Number.isInteger(slot) && slot >= 0 && slot < slots) handleLiteSelected(slot);
 }
 
 export interface LiteNetworkView {
-  kind: UnitKind;
+  kind: SlotKind;
+  /** its inputs' and outputs' names */
+  features: readonly string[];
+  outputs: readonly string[];
+  /** blue's orders now, by kind (`KINDS`' order) */
+  orders: Order[];
   hidden: number;
   /** its weights, as in `brain.ts` (input → hidden, then hidden + bias → output) */
   params: Float32Array;
@@ -647,23 +652,37 @@ export interface LiteNetworkView {
   activity: { input: Float32Array; hidden: Float32Array; output: Float32Array } | null;
 }
 
-/** A blue unit's network as it plays the battle on screen, with its activity now. */
+/** A blue unit's network (or its commander's) as it plays the battle on screen, with its activity now. */
 export function liteNetwork(slot: number): LiteNetworkView | null {
   if (!tab.watch) return null;
   const params = tab.watch.brains[slot];
   const world = tab.watch.match.world;
-  const unit = world.units.find((each) => each.side === "blue" && each.slot === slot);
-  if (!params || !unit) return null;
+  const orders = world.orders.blue.map((order) => ({ ...order }));
+  const hiddenSize = tab.watch.hidden;
+  if (!params) return null;
+  const blue = world.units.filter((each) => each.side === "blue");
+  if (slot === blue.length) {
+    // the commander: as it sees the battle now (it decides every few seconds; its orders are those it gave last)
+    const input = new Float32Array(COMMANDER_NET.inputs);
+    const hidden = new Float32Array(hiddenSize);
+    const output = new Float32Array(COMMANDER_NET.outputs);
+    commanderFeatures(world, "blue", input);
+    forward(params, hiddenSize, input, hidden, output);
+    const alive = blue.some((each) => each.alive);
+    return { kind: "commander", features: COMMANDER_FEATURES, outputs: COMMANDER_OUTPUT_NAMES, orders, hidden: hiddenSize, params, alive, aboard: false, activity: alive ? { input, hidden, output } : null };
+  }
+  const unit = blue.find((each) => each.slot === slot);
+  if (!unit) return null;
   let activity: LiteNetworkView["activity"] = null;
   if (unit.alive) {
     const input = new Float32Array(INPUTS);
-    const hidden = new Float32Array(tab.watch.hidden);
+    const hidden = new Float32Array(hiddenSize);
     const output = new Float32Array(OUTPUTS);
     features(world, unit, input);
-    forward(params, tab.watch.hidden, input, hidden, output);
+    forward(params, hiddenSize, input, hidden, output);
     activity = { input, hidden, output };
   }
-  return { kind: unit.kind, hidden: tab.watch.hidden, params, alive: unit.alive, aboard: unit.aboard >= 0, activity };
+  return { kind: unit.kind, features: FEATURES, outputs: OUTPUT_NAMES, orders, hidden: hiddenSize, params, alive: unit.alive, aboard: unit.aboard >= 0, activity };
 }
 
 /** Under fog of war: the battle drawn as blue sees it, or everything. */

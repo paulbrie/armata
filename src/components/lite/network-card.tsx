@@ -6,17 +6,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label";
 import { $lite } from "@/store/subjects";
 import { liteNetwork, selectLiteUnit } from "@/store/actions/lite";
-import { FEATURES, INPUTS, OUTPUTS } from "@/lib/lite/brain";
-import { rosterKinds, STATS, type UnitKind } from "@/lib/lite/units";
+import { ZONE_NAMES } from "@/lib/lite/commander";
+import type { Order } from "@/lib/lite/sim";
+import { KINDS, rosterKinds, STATS, type Roster, type UnitKind } from "@/lib/lite/units";
 
 /**
- * #469, one blue unit's network, as it plays the battle on screen. Links: blue for a positive weight, red for a
+ * #469, one blue unit's network, or its commander's, as it plays the battle on screen. Links: blue for a positive weight, red for a
  * negative one (the reference palette's diverging poles, as the lab's drawing), thicker and more opaque the larger.
  * Nodes: what each one carries now, the same two colours by sign, fuller the larger (grey once the unit is dead).
  * Names on both sides and the values in each node's tooltip, so colour is never alone. Refreshed 5 times a second.
  */
 
-const OUTPUT_NAMES = ["move east", "move north", "ride", "hold"] as const;
 const ROW = 14;
 const W = 640;
 const LEFT = 150;
@@ -34,22 +34,34 @@ const unitName = (kinds: UnitKind[], slot: number) =>
   `${STATS[kinds[slot]!].label} ${kinds.slice(0, slot).filter((kind) => kind === kinds[slot]).length + 1}`;
 
 function describe(output: Float32Array, kind: UnitKind): string {
-  const [east, north, ride, hold] = [output[0]!, output[1]!, output[2]!, output[3]!];
-  const throttle = Math.min(1, Math.hypot(east, north));
-  const compass = (() => {
-    if (hold > 0) return "holds still (to fire)";
-    if (throttle < 0.05) return "stays put";
-    const ns = north > 0.38 * throttle ? "north" : north < -0.38 * throttle ? "south" : "";
-    const ew = east > 0.38 * throttle ? "east" : east < -0.38 * throttle ? "west" : "";
-    return `heads ${ns}${ns && ew ? "-" : ""}${ew} at ${Math.round(throttle * 100)}%`;
-  })();
-  return kind === "infantry" ? `${compass}; ${ride > 0 ? "wants to ride" : "stays on foot"}` : compass;
+  const [go, engage, ride, hold] = [output[0]!, output[1]!, output[2]!, output[3]!];
+  const parts: string[] = [];
+  if (hold > 0) parts.push("holds still (to fire)");
+  else {
+    if (Math.abs(go) < 0.05) parts.push("waits on its way");
+    else parts.push(`${go > 0 ? "goes its way" : "backs off its way"} at ${Math.round(Math.min(1, Math.abs(go)) * 100)}%`);
+    if (engage > 0.2) parts.push(`closes on the nearest enemy (${Math.round(engage * 100)}%)`);
+    else if (engage < -0.2) parts.push(`keeps away from the nearest enemy (${Math.round(-engage * 100)}%)`);
+  }
+  if (kind === "infantry") parts.push(ride > 0 ? "wants to ride" : "stays on foot");
+  return parts.join("; ");
+}
+
+const stanceName = (stance: number) => (stance > 0.2 ? `attack ${stance.toFixed(1)}` : stance < -0.2 ? `survival ${stance.toFixed(1)}` : `balanced ${stance.toFixed(1)}`);
+
+/** The commander's orders as they stand, for the kinds blue fields. */
+function describeOrders(orders: Order[], blue: Roster): string {
+  return KINDS.map((kind, k) => ({ kind, order: orders[k] }))
+    .filter(({ kind, order }) => blue[kind] > 0 && order)
+    .map(({ kind, order }) => `${STATS[kind].label} → ${ZONE_NAMES[order!.zone] ?? order!.zone}, ${stanceName(order!.stance)}`)
+    .join(" · ");
 }
 
 export function NetworkCard() {
   const [selected] = useDeepSubject($lite, "selected");
   const [blue] = useDeepSubject($lite, "config/blue");
   const kinds = rosterKinds(blue);
+  const commander = kinds.length;
   const id = useId();
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -63,15 +75,16 @@ export function NetworkCard() {
       <CardHeader>
         <CardTitle>The network</CardTitle>
         <CardDescription>
-          One unit&apos;s own network, as it plays the battle above: what it sees on the left, what it decides on the right. Pick a unit
-          here or click one of blue&apos;s on the field.
+          One unit&apos;s own network, or the commander&apos;s, as it plays the battle above: what it sees on the left, what it decides
+          on the right. Pick one here or click one of blue&apos;s units on the field.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex flex-col gap-1">
-            <Label htmlFor={`${id}-unit`}>Unit</Label>
+            <Label htmlFor={`${id}-unit`}>Network</Label>
             <select id={`${id}-unit`} className="h-8 min-w-40 rounded-lg border bg-background px-2 text-sm" value={selected} onChange={(event) => selectLiteUnit(Number(event.target.value))}>
+              <option value={commander}>Commander</option>
               {kinds.map((_, slot) => (
                 <option key={slot} value={slot}>
                   {unitName(kinds, slot)}
@@ -80,21 +93,42 @@ export function NetworkCard() {
             </select>
           </div>
           <p className="text-sm text-muted-foreground" aria-live="polite">
-            {!view ? "" : !view.alive ? "Destroyed in this battle." : `${view.aboard ? "Aboard a transport; " : ""}${describe(view.activity!.output, view.kind)}.`}
+            {!view
+              ? ""
+              : view.kind === "commander"
+                ? `Orders: ${describeOrders(view.orders, blue)} (every 5 s).`
+                : !view.alive
+                  ? "Destroyed in this battle."
+                  : `${STATS[view.kind].label} → ${ZONE_NAMES[view.orders[KINDS.indexOf(view.kind)]?.zone ?? 1]} zone; ${view.aboard ? "aboard a transport; " : ""}${describe(view.activity!.output, view.kind)}.`}
           </p>
         </div>
-        {view && <NetworkDrawing params={view.params} hidden={view.hidden} activity={view.activity} />}
+        {view && <NetworkDrawing params={view.params} hidden={view.hidden} activity={view.activity} features={view.features} outputs={view.outputs} />}
         <p className="text-xs text-muted-foreground">
-          zone1 is the nearest zone, zone3 the farthest · dx, dz: how far east and north (in 100 m) · owner and progress: +1 ours, −1 the
-          enemy&apos;s · enemy: the nearest one its side sees (under fog of war; none: distance 2) · last mx, mz: its previous move · the
-          hidden layer and the outputs are tanh (−1…1).
+          {view?.kind === "commander"
+            ? "Zones west to east · owner and progress: +1 ours, −1 the enemy's · ours in it, enemies near: counts / 5 · distance: from our units' centre, in 100 m · left: the share of each kind still alive · seen: under fog of war · outputs: each kind's score for each zone (the highest is its order) and its stance (−1 survival … +1 attack)."
+            : "way dx, dz: the direction of its way to its zone (the simulator finds it round buildings) · distances in 100 m · stance: its order's, −1 survival … +1 attack · enemy: the nearest one its side sees (under fog of war; none: distance 2) · go: along its way (< 0 back), engage: towards the nearest enemy (< 0 away)."}{" "}
+          The hidden layer and the outputs are tanh (−1…1).
         </p>
       </CardContent>
     </Card>
   );
 }
 
-function NetworkDrawing({ params, hidden, activity }: { params: Float32Array; hidden: number; activity: { input: Float32Array; hidden: Float32Array; output: Float32Array } | null }) {
+function NetworkDrawing({
+  params,
+  hidden,
+  activity,
+  features,
+  outputs,
+}: {
+  params: Float32Array;
+  hidden: number;
+  activity: { input: Float32Array; hidden: Float32Array; output: Float32Array } | null;
+  features: readonly string[];
+  outputs: readonly string[];
+}) {
+  const INPUTS = features.length;
+  const OUTPUTS = outputs.length;
   const rows = Math.max(INPUTS, hidden, OUTPUTS);
   const H = rows * ROW + 16;
   const yOf = (index: number, count: number) => 8 + (H - 16) * ((index + 0.5) / count);
@@ -113,9 +147,9 @@ function NetworkDrawing({ params, hidden, activity }: { params: Float32Array; hi
       for (let h = 0; h < hidden; h += 1) add(`ho-${o}-${h}`, MIDDLE, yOf(h, hidden), RIGHT, yOf(o, OUTPUTS), params[INPUTS * hidden + o * (hidden + 1) + h]!);
     // the strongest drawn last, on top
     return drawn.sort((a, b) => a.strength - b.strength);
-    // yOf only depends on hidden
+    // yOf only depends on the sizes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params, hidden]);
+  }, [params, hidden, INPUTS, OUTPUTS]);
 
   const node = (key: string, cx: number, cy: number, r: number, value: number | null, title: string) => (
     <g key={key}>
@@ -151,7 +185,7 @@ function NetworkDrawing({ params, hidden, activity }: { params: Float32Array; hi
         viewBox={`0 0 ${W} ${H}`}
         className="mx-auto h-auto w-full max-w-3xl"
         role="img"
-        aria-label={`A network of ${INPUTS} inputs, ${hidden} hidden units and ${OUTPUTS} outputs${activity ? `; it outputs ${OUTPUT_NAMES.map((name, o) => `${name} ${fmt(activity.output[o]!)}`).join(", ")}` : ""}`}
+        aria-label={`A network of ${INPUTS} inputs, ${hidden} hidden units and ${OUTPUTS} outputs${activity ? `; it outputs ${outputs.map((name, o) => `${name} ${fmt(activity.output[o]!)}`).join(", ")}` : ""}`}
       >
         <g>
           {links.map((link) => (
@@ -167,7 +201,7 @@ function NetworkDrawing({ params, hidden, activity }: { params: Float32Array; hi
             />
           ))}
         </g>
-        {FEATURES.map((name, i) => {
+        {features.map((name, i) => {
           const value = activity ? activity.input[i]! : null;
           return (
             <g key={name}>
@@ -185,7 +219,7 @@ function NetworkDrawing({ params, hidden, activity }: { params: Float32Array; hi
           const value = activity ? activity.hidden[h]! : null;
           return node(`h-${h}`, MIDDLE, yOf(h, hidden), 6, value, `hidden ${h + 1}: ${value === null ? "—" : fmt(value)}`);
         })}
-        {OUTPUT_NAMES.map((name, o) => {
+        {outputs.map((name, o) => {
           const value = activity ? activity.output[o]! : null;
           return (
             <g key={name}>

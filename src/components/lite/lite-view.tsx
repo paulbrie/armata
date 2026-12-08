@@ -37,6 +37,7 @@ import {
 } from "@/store/actions/lite";
 import { HIDDEN_SIZES } from "@/lib/lite/brain";
 import type { RewardWeights } from "@/lib/lite/sim";
+import type { SlotKind } from "@/lib/lite/trainer";
 import { KINDS, STATS, type UnitKind } from "@/lib/lite/units";
 
 /**
@@ -47,16 +48,17 @@ import { KINDS, STATS, type UnitKind } from "@/lib/lite/units";
 
 const SPEEDS = [1, 4, 16] as const;
 
-const REWARDS: { key: keyof RewardWeights; label: string; hint: string }[] = [
-  { key: "approach", label: "Getting closer", hint: "per metre closer to the nearest zone its side doesn't hold" },
-  { key: "hold", label: "In a zone", hint: "per second standing in one" },
-  { key: "capture", label: "Taking a zone", hint: "each unit in it when it turns blue" },
-  { key: "damage", label: "Damage", hint: "per 100 hp done to enemies (friends: minus)" },
-  { key: "death", label: "Death", hint: "once, when it's destroyed" },
-  { key: "carry", label: "Carrying", hint: "a transport: per metre its passengers come closer" },
-  { key: "seeOne", label: "Seeing one enemy", hint: "per second it sees exactly one enemy itself" },
-  { key: "seeMany", label: "Seeing more", hint: "per second, for each enemy it sees beyond the first (negative: discouraged)" },
-  { key: "steady", label: "Artillery steady", hint: "artillery: per second it stands still with a target its side sees in range" },
+const REWARDS: { key: keyof RewardWeights; label: string; hint: string; who: "unit" | "commander" }[] = [
+  { key: "damage", label: "Damage", hint: "per 100 hp done to enemies (friends: minus); ×1.5 on attack orders, ×0.5 on survival", who: "unit" },
+  { key: "kill", label: "Kill", hint: "each enemy it finishes (shared by who hit it); weighted by the stance as damage", who: "unit" },
+  { key: "death", label: "Death", hint: "once, when it's destroyed; ×0.5 on attack orders, ×1.5 on survival", who: "unit" },
+  { key: "follow", label: "Following orders", hint: "per metre closer, along its way, to the zone its commander sends it to", who: "unit" },
+  { key: "seeOne", label: "Seeing one enemy", hint: "per second it sees exactly one enemy itself", who: "unit" },
+  { key: "seeMany", label: "Seeing more", hint: "per second, for each enemy it sees beyond the first (negative: discouraged)", who: "unit" },
+  { key: "steady", label: "Artillery steady", hint: "artillery: per second it stands still with a target its side sees in range", who: "unit" },
+  { key: "teamKill", label: "Enemy destroyed", hint: "each enemy unit lost, whoever got it", who: "commander" },
+  { key: "teamLoss", label: "Unit lost", hint: "each of its own lost", who: "commander" },
+  { key: "teamZone", label: "Zone held", hint: "per second, for each zone blue holds", who: "commander" },
 ];
 
 const SHAPE: Record<UnitKind, string> = { infantry: "●", tank: "■", helicopter: "▲", transport: "▬", artillery: "⬢" };
@@ -134,8 +136,9 @@ export function LiteView() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Lite</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
-            A toy battle to try ideas on in seconds, all in this browser: three zones, ten buildings, five kinds of unit. Each blue unit
-            drives itself with its own small network, rewarded for getting closer to a zone; red plays plain rules. Not Armata&apos;s
+            A toy battle to try ideas on in seconds, all in this browser: three zones, ten buildings, five kinds of unit. Blue&apos;s commander
+            network sends each kind of unit to a zone, to attack or to survive; each unit finds its way there and fights with its own
+            small network, paid above all for kills; red plays plain rules. Not Armata&apos;s
             engine: for that, the{" "}
             <Link href="/lab" className="underline">
               Lab
@@ -248,6 +251,8 @@ export function LiteView() {
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm tabular-nums">
                   <dt className="text-muted-foreground">Evaluation</dt>
                   <dd>{last.evalReward.toFixed(1)} per unit</dd>
+                  <dt className="text-muted-foreground">Commander</dt>
+                  <dd>{(last.commanderReward ?? 0).toFixed(1)}</dd>
                   <dt className="text-muted-foreground">Won</dt>
                   <dd>
                     {last.wins}/{last.maps} maps
@@ -310,10 +315,10 @@ export function LiteView() {
   );
 }
 
-function UnitTable({ slots }: { slots: { kind: UnitKind; reward: number }[] }) {
+function UnitTable({ slots }: { slots: { kind: SlotKind; reward: number }[] }) {
   return (
     <table className="w-full text-left text-xs tabular-nums">
-      <caption className="mb-1 text-left text-muted-foreground">Each unit&apos;s evaluation reward (its own network)</caption>
+      <caption className="mb-1 text-left text-muted-foreground">Each network&apos;s evaluation reward (every unit&apos;s own, and the commander&apos;s)</caption>
       <thead className="text-muted-foreground">
         <tr>
           <th className="pr-3 font-normal">Unit</th>
@@ -325,9 +330,9 @@ function UnitTable({ slots }: { slots: { kind: UnitKind; reward: number }[] }) {
           <tr key={index}>
             <td className="pr-3">
               <span aria-hidden className="mr-1" style={{ color: SIDE_COLOR.blue }}>
-                {SHAPE[slot.kind]}
+                {slot.kind === "commander" ? "★" : SHAPE[slot.kind]}
               </span>
-              {STATS[slot.kind].label} {slots.slice(0, index).filter((other) => other.kind === slot.kind).length + 1}
+              {slot.kind === "commander" ? "Commander" : `${STATS[slot.kind].label} ${slots.slice(0, index).filter((other) => other.kind === slot.kind).length + 1}`}
             </td>
             <td>{slot.reward.toFixed(1)}</td>
           </tr>
@@ -445,15 +450,23 @@ function RewardsCard() {
     <Card>
       <CardHeader>
         <CardTitle>Rewards</CardTitle>
-        <CardDescription>What each unit is paid for, from the next generation on.</CardDescription>
+        <CardDescription>
+          What each unit and the commander are paid for, from the next generation on. The commander gives every kind of unit a zone and a
+          stance (attack or survival); the units find their way there themselves.
+        </CardDescription>
       </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {REWARDS.map((reward) => (
-          <div key={reward.key} className="flex flex-col gap-1">
-            <Label htmlFor={`${id}-${reward.key}`}>{reward.label}</Label>
-            <NumberField id={`${id}-${reward.key}`} value={rewards[reward.key]} step={0.1} onCommit={(value) => updateLiteRewards({ [reward.key]: value })} />
-            <p className="text-xs text-muted-foreground">{reward.hint}</p>
-          </div>
+      <CardContent className="flex flex-col gap-4">
+        {(["unit", "commander"] as const).map((who) => (
+          <fieldset key={who} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <legend className="mb-2 text-sm font-medium">{who === "unit" ? "Each unit" : "The commander"}</legend>
+            {REWARDS.filter((reward) => reward.who === who).map((reward) => (
+              <div key={reward.key} className="flex flex-col gap-1">
+                <Label htmlFor={`${id}-${reward.key}`}>{reward.label}</Label>
+                <NumberField id={`${id}-${reward.key}`} value={rewards[reward.key]} step={0.1} onCommit={(value) => updateLiteRewards({ [reward.key]: value })} />
+                <p className="text-xs text-muted-foreground">{reward.hint}</p>
+              </div>
+            ))}
+          </fieldset>
         ))}
       </CardContent>
     </Card>

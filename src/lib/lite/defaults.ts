@@ -3,7 +3,19 @@ import type { LiteConfig } from "./trainer";
 
 /** #469, the lite simulator's starting settings (apart, so the store gets them without the simulator). */
 
-export const DEFAULT_REWARDS: RewardWeights = { approach: 1, hold: 0.5, capture: 20, damage: 10, death: -20, carry: 1, seeOne: 1, seeMany: -1, steady: 2 };
+/** #469: killing first (zones are the commander's business, and only a little) */
+export const DEFAULT_REWARDS: RewardWeights = {
+  damage: 10,
+  kill: 10,
+  death: -20,
+  follow: 0.5,
+  seeOne: 1,
+  seeMany: -1,
+  steady: 2,
+  teamKill: 20,
+  teamLoss: -20,
+  teamZone: 0.2,
+};
 
 export const DEFAULT_CONFIG: LiteConfig = {
   population: 24,

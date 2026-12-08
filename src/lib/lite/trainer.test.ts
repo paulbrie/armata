@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createBrainRunner, FEATURES, features, initParams, INPUTS, paramCount, upgradeParams } from "./brain";
+import { actionOf, createBrainRunner, FEATURES, features, initParams, INPUTS, paramCount, upgradeParams } from "./brain";
 import { seededRandom } from "./map";
-import { createWorld, DEFAULT_REWARDS } from "./sim";
-import { centredRanks, createPopulation, createSlots, DEFAULT_CONFIG, evaluate, runGeneration, saveSlots, type LiteConfig } from "./trainer";
+import { commanderFeatures, COMMANDER_FEATURES, COMMANDER_NET, COMMAND_STEPS, ordersOf } from "./commander";
+import { createWorld, DEFAULT_REWARDS, wayToGoal } from "./sim";
+import { centredRanks, createMatch, createPopulation, createSlots, DEFAULT_CONFIG, evaluate, runGeneration, saveSlots, type LiteConfig } from "./trainer";
 
 const small: LiteConfig = {
   ...DEFAULT_CONFIG,
@@ -36,6 +37,18 @@ describe("lite brain", () => {
     expect(out[FEATURES.indexOf("enemy distance")]).toBeLessThan(2);
   });
 
+  it("reads its order: the way to its zone and the stance", () => {
+    const world = createWorld({ mapSeed: 2, duration: 60, blue: DEFAULT_CONFIG.blue, red: null, rewards: DEFAULT_REWARDS });
+    const tank = world.units.find((unit) => unit.kind === "tank")!;
+    world.orders.blue[1] = { zone: 2, stance: -0.5 };
+    const out = new Float32Array(INPUTS);
+    features(world, tank, out);
+    expect(out[FEATURES.indexOf("stance")]).toBe(-0.5);
+    expect(Math.hypot(out[FEATURES.indexOf("way dx")]!, out[FEATURES.indexOf("way dz")]!)).toBeCloseTo(1, 5);
+    const zone = world.zones[2]!;
+    expect(out[FEATURES.indexOf("way distance")]).toBeGreaterThanOrEqual(Math.hypot(zone.x - tank.x, zone.z - tank.z) / 100 - 0.03);
+  });
+
   it("keeps a network from before an input and an output were added, the new ones' weights 0", () => {
     const hidden = 8;
     const before = INPUTS - 1;
@@ -46,12 +59,9 @@ describe("lite brain", () => {
       expect(upgraded.slice(h * INPUTS, h * INPUTS + before)).toEqual(old.slice(h * before, (h + 1) * before));
       expect(upgraded[h * INPUTS + before]).toBe(0);
     }
-    // its 3 outputs as they were, then "hold" (added after) all 0: off
     expect(upgraded.slice(INPUTS * hidden)).toEqual([...old.slice(before * hidden), ...new Array<number>(hidden + 1).fill(0)]);
     expect(upgradeParams([1, 2, 3], hidden)).toBeNull();
-    // two inputs behind (a network from before both): it fits as well
-    expect(upgradeParams(Array.from({ length: (INPUTS - 2) * hidden + (hidden + 1) * 3 }, () => 1), hidden)).toHaveLength(paramCount(hidden));
-    // and a save of then trains on: its weights kept
+    // a save of then trains on: its weights kept
     const slots = createSlots({ ...small, hidden }, seededRandom(1), [{ kind: "infantry", params: old }]);
     expect(Array.from(slots[0]!.params)).toEqual(upgraded);
   });
@@ -83,7 +93,22 @@ describe("lite brain", () => {
     const params = initParams(16, seededRandom(1));
     expect(params).toHaveLength(paramCount(16));
     const action = createBrainRunner(16)(world, world.units[0]!, params);
-    for (const value of [action.mx, action.mz, action.ride]) expect(Math.abs(value)).toBeLessThanOrEqual(1);
+    for (const value of [action.ride, action.hold ?? 0]) expect(Math.abs(value)).toBeLessThanOrEqual(1);
+    // go and engage add up: at most 2 long, the sim takes 1
+    expect(Math.hypot(action.mx, action.mz)).toBeLessThanOrEqual(2);
+  });
+
+  it("goes along its way and towards the enemy, as its outputs say", () => {
+    const world = createWorld({ mapSeed: 2, duration: 60, blue: DEFAULT_CONFIG.blue, red: DEFAULT_CONFIG.blue, rewards: DEFAULT_REWARDS, fog: false });
+    const tank = world.units.find((unit) => unit.side === "blue" && unit.kind === "tank")!;
+    const way = wayToGoal(world, tank);
+    const on = actionOf(world, tank, [1, 0, 0, 0]);
+    expect([on.mx, on.mz]).toEqual([way.dx, way.dz]);
+    const back = actionOf(world, tank, [-1, 0, 0, 0]);
+    expect([back.mx, back.mz]).toEqual([-way.dx, -way.dz]);
+    // engage: northwards, red is north
+    expect(actionOf(world, tank, [0, 1, 0, 0]).mz).toBeGreaterThan(0.5);
+    expect(actionOf(world, tank, [0, -1, 0, 0]).mz).toBeLessThan(-0.5);
   });
 });
 
@@ -100,10 +125,13 @@ describe("lite trainer", () => {
     expect(bigger[0]!.params).toHaveLength(paramCount(16));
     // one more infantry: the tank keeps its network, the second infantry starts fresh
     const more = createSlots({ ...small, blue: { ...small.blue, infantry: 2 } }, seededRandom(9), saved);
-    expect(more.map((slot) => slot.kind)).toEqual(["infantry", "infantry", "tank"]);
+    expect(more.map((slot) => slot.kind)).toEqual(["infantry", "infantry", "tank", "commander"]);
     expect(Array.from(more[0]!.params)).toEqual(saved[0]!.params);
     expect(Array.from(more[2]!.params)).toEqual(saved[1]!.params);
     expect(Array.from(more[1]!.params)).not.toEqual(saved[0]!.params);
+    // the commander's kept too, its own size
+    expect(Array.from(more[3]!.params)).toEqual(saved[2]!.params);
+    expect(more[3]!.params).toHaveLength(paramCount(small.hidden, COMMANDER_NET));
   });
 
   it("is deterministic from a seed", () => {
@@ -115,12 +143,49 @@ describe("lite trainer", () => {
     expect(once()).toEqual(once());
   });
 
-  it("learns to get closer to the zones", () => {
+  it("learns to follow its orders (to its zone, faster than it starts out)", () => {
     const population = createPopulation(small, DEFAULT_REWARDS, { seed: 2 });
     const before = evaluate(population).evalReward;
     let after = before;
     for (let generation = 0; generation < 12; generation += 1) after = runGeneration(population).evalReward;
     expect(population.generation).toBe(12);
-    expect(after).toBeGreaterThan(before + 20);
+    expect(after).toBeGreaterThan(before + 8);
+  });
+});
+
+describe("lite commander", () => {
+  it("sees the whole battle as its side does, every input a number", () => {
+    const world = createWorld({ mapSeed: 2, duration: 60, blue: DEFAULT_CONFIG.blue, red: DEFAULT_CONFIG.blue, rewards: DEFAULT_REWARDS });
+    const out = new Float32Array(COMMANDER_NET.inputs).fill(Number.NaN);
+    commanderFeatures(world, "blue", out);
+    expect(out.every(Number.isFinite)).toBe(true);
+    expect(out[COMMANDER_FEATURES.indexOf("tanks left")]).toBe(1);
+    // under fog it sees none of red's at the start
+    expect(out[COMMANDER_FEATURES.indexOf("enemies seen")]).toBe(0);
+  });
+
+  it("orders each kind to its highest-scored zone, with its stance", () => {
+    const out = new Array<number>(COMMANDER_NET.outputs).fill(0);
+    // infantry: east, attack; tanks: middle, survival
+    out[2] = 0.9;
+    out[3] = 0.7;
+    out[5] = 0.4;
+    out[7] = -1;
+    expect(ordersOf(out).slice(0, 2)).toEqual([
+      { zone: 2, stance: 0.7 },
+      { zone: 1, stance: -1 },
+    ]);
+  });
+
+  it("gives its orders at the start and every few seconds in a battle", () => {
+    const slots = createSlots(small, seededRandom(4));
+    const match = createMatch(small, DEFAULT_REWARDS, slots.map((slot) => slot.params), 3);
+    match.advance();
+    const first = JSON.stringify(match.world.orders.blue);
+    expect(match.world.orders.blue).toHaveLength(5);
+    // a random commander may say the same: what counts is that it's its own, not the default
+    for (let i = 1; i < COMMAND_STEPS; i += 1) match.advance();
+    expect(JSON.stringify(match.world.orders.blue)).toBe(first);
+    expect(match.world.orders.blue.every((order) => order.stance !== 0)).toBe(true);
   });
 });

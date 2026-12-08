@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { HIDDEN_SIZES } from "@/lib/lite/brain";
+import { DEFAULT_REWARDS } from "@/lib/lite/defaults";
 import type { RewardWeights } from "@/lib/lite/sim";
 import type { GenerationStats, LiteConfig, SavedSlot } from "@/lib/lite/trainer";
 import { KINDS, type Roster } from "@/lib/lite/units";
@@ -9,13 +10,14 @@ import { KINDS, type Roster } from "@/lib/lite/units";
  * reads back. Never sent to the server.
  */
 
-export const LITE_SAVE_VERSION = 1;
+/** 2 (#469): a commander, units that no longer steer: networks of 1 don't fit (their settings are kept) */
+export const LITE_SAVE_VERSION = 2;
 /** generations kept in the chart */
 export const LITE_HISTORY = 1000;
 /** units per side at most (each one a network) */
 export const LITE_MAX_UNITS = 24;
 
-const KindSchema = z.enum(KINDS);
+const SlotKindSchema = z.enum([...KINDS, "commander"]);
 const count = z.number().int().min(0).max(LITE_MAX_UNITS);
 
 export const RosterSchema = z
@@ -41,26 +43,28 @@ export const LiteConfigSchema = z.object({
 }) satisfies z.ZodType<LiteConfig>;
 
 const weight = z.number().min(-1000).max(1000);
+// saves from before a weight had none: it starts at its default (and one no longer used is dropped)
 export const RewardWeightsSchema = z.object({
-  approach: weight,
-  hold: weight,
-  capture: weight,
-  damage: weight,
-  death: weight,
-  carry: weight,
-  // #469: saves from before these had none
-  seeOne: weight.default(1),
-  seeMany: weight.default(-1),
-  steady: weight.default(2),
+  damage: weight.default(DEFAULT_REWARDS.damage),
+  kill: weight.default(DEFAULT_REWARDS.kill),
+  death: weight.default(DEFAULT_REWARDS.death),
+  follow: weight.default(DEFAULT_REWARDS.follow),
+  seeOne: weight.default(DEFAULT_REWARDS.seeOne),
+  seeMany: weight.default(DEFAULT_REWARDS.seeMany),
+  steady: weight.default(DEFAULT_REWARDS.steady),
+  teamKill: weight.default(DEFAULT_REWARDS.teamKill),
+  teamLoss: weight.default(DEFAULT_REWARDS.teamLoss),
+  teamZone: weight.default(DEFAULT_REWARDS.teamZone),
 }) satisfies z.ZodType<RewardWeights>;
 
-export const SavedSlotSchema = z.object({ kind: KindSchema, params: z.array(z.number()).max(100_000) }) satisfies z.ZodType<SavedSlot>;
+export const SavedSlotSchema = z.object({ kind: SlotKindSchema, params: z.array(z.number()).max(100_000) }) satisfies z.ZodType<SavedSlot>;
 
 const stat = z.number();
 export const GenerationStatsSchema = z.object({
   generation: z.number().int().min(0),
   meanReward: stat,
   evalReward: stat,
+  commanderReward: stat,
   scoreBlue: stat,
   scoreRed: stat,
   zonesBlue: stat,
@@ -69,16 +73,24 @@ export const GenerationStatsSchema = z.object({
   aliveRed: stat,
   wins: z.number().int().min(0),
   maps: z.number().int().min(0),
-  slots: z.array(z.object({ kind: KindSchema, reward: stat })),
+  slots: z.array(z.object({ kind: SlotKindSchema, reward: stat })),
   ms: stat,
 }) satisfies z.ZodType<GenerationStats>;
 
-export const LiteSaveSchema = z.object({
+const CurrentSaveSchema = z.object({
   version: z.literal(LITE_SAVE_VERSION),
   config: LiteConfigSchema,
   rewards: RewardWeightsSchema,
   generation: z.number().int().min(0),
-  slots: z.array(SavedSlotSchema).max(LITE_MAX_UNITS),
+  // the units' and the commander's
+  slots: z.array(SavedSlotSchema).max(LITE_MAX_UNITS + 1),
   history: z.array(GenerationStatsSchema).max(LITE_HISTORY),
 });
+
+/** A save from before the commander: its settings and weights kept, its networks (and their chart) not. */
+const FirstSaveSchema = z
+  .object({ version: z.literal(1), config: LiteConfigSchema, rewards: RewardWeightsSchema })
+  .transform(({ config, rewards }) => ({ version: LITE_SAVE_VERSION, config, rewards, generation: 0, slots: [], history: [] }) as z.output<typeof CurrentSaveSchema>);
+
+export const LiteSaveSchema = z.union([CurrentSaveSchema, FirstSaveSchema]);
 export type LiteSave = z.output<typeof LiteSaveSchema>;

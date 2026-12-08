@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BUILDINGS, insideBuilding, lineBlocked, makeMap, ZONES } from "./map";
-import { createWorld, DEFAULT_REWARDS, DT, result, step, type Action, type Unit, type World } from "./sim";
+import { createNav } from "./nav";
+import { createWorld, DEFAULT_REWARDS, DT, result, step, wayToGoal, type Action, type Unit, type World } from "./sim";
 import { CAPTURE_S, STATS, type Roster } from "./units";
 
 const NONE: Roster = { infantry: 0, tank: 0, helicopter: 0, transport: 0, artillery: 0 };
@@ -11,6 +12,7 @@ const hold: Action = { mx: 0, mz: 0, ride: 0 };
 function bare(blue: Partial<Roster>, red: Partial<Roster> | null = null): World {
   const world = createWorld({ mapSeed: 1, duration: 600, blue: roster(blue), red: red ? roster(red) : null, rewards: DEFAULT_REWARDS });
   world.map = { ...world.map, buildings: [] };
+  world.nav = createNav(world.map);
   world.zones = [{ x: 100, z: 150, r: 12, owner: null, progress: 0 }];
   return world;
 }
@@ -69,22 +71,22 @@ describe("lite battle", () => {
     run(world, 5, (unit) => (unit.kind === "transport" ? { mx: 0, mz: 1, ride: 0 } : { mx: 0, mz: 0, ride: 1 }));
     expect(transport.z).toBeCloseTo(70, 0);
     expect(soldier.z).toBe(transport.z);
-    // carried 50 m closer to the zone: the soldier's approach and the transport's carry
-    expect(soldier.reward).toBeGreaterThan(45);
+    // carried 50 m closer to where its order sends it (the one zone): paid for following it
+    expect(soldier.reward).toBeGreaterThan(DEFAULT_REWARDS.follow * 45);
     step(world, [{ mx: 0, mz: 0, ride: -1 }, hold]);
     expect(soldier.aboard).toBe(-1);
   });
 
-  it("turns a zone after CAPTURE_S seconds alone in it, rewards who took it, and counts the time held", () => {
+  it("turns a zone after CAPTURE_S seconds alone in it, and counts the time held (the commander's reward)", () => {
     const world = bare({ tank: 1 });
     place(world.units[0]!, 100, 150);
     run(world, CAPTURE_S - 1);
     expect(world.zones[0]!.owner).toBeNull();
     run(world, 1);
     expect(world.zones[0]!.owner).toBe("blue");
-    expect(world.units[0]!.reward).toBeGreaterThanOrEqual(DEFAULT_REWARDS.capture);
     run(world, 10);
     expect(result(world).score.blue).toBeCloseTo(10, 0);
+    expect(world.commanderReward.blue).toBeCloseTo(DEFAULT_REWARDS.teamZone * result(world).score.blue, 5);
   });
 
   it("doesn't turn a contested zone, and helicopters don't take zones", () => {
@@ -190,7 +192,7 @@ describe("lite battle", () => {
   });
 
   it("counts the enemies each unit sees itself, pays for seeing one and charges for each one more", () => {
-    const rewards = { ...DEFAULT_REWARDS, approach: 0, hold: 0, damage: 0, seeOne: 2, seeMany: -3 };
+    const rewards = { ...DEFAULT_REWARDS, follow: 0, damage: 0, seeOne: 2, seeMany: -3 };
     const world = createWorld({ mapSeed: 1, duration: 600, blue: roster({ tank: 1 }), red: roster({ infantry: 2 }), rewards });
     world.map = { ...world.map, buildings: [] };
     const [tank, near, far] = world.units as [Unit, Unit, Unit];
@@ -232,7 +234,7 @@ describe("lite battle", () => {
   });
 
   it("pays artillery for standing still with a target its side sees in range, up to 160 m", () => {
-    const rewards = { ...DEFAULT_REWARDS, approach: 0, hold: 0, damage: 0, seeOne: 0, seeMany: 0, steady: 3 };
+    const rewards = { ...DEFAULT_REWARDS, follow: 0, damage: 0, seeOne: 0, seeMany: 0, steady: 3 };
     const world = createWorld({ mapSeed: 1, duration: 600, blue: roster({ artillery: 1, helicopter: 1 }), red: roster({ tank: 1 }), rewards });
     world.map = { ...world.map, buildings: [] };
     // a roster lists helicopters before artillery
@@ -267,5 +269,62 @@ describe("lite battle", () => {
     step(world, [hold, { mx: 1, mz: 0, ride: 0, hold: 1 }, hold]);
     expect(gun.moved).toBe(0);
     expect(world.shots.filter((shot) => shot.shooter === gun.id)).toHaveLength(1);
+  });
+
+  it("shares a kill between those who hit it, pays attack orders more for it, and tells both commanders", () => {
+    const world = bare({ tank: 2 }, { infantry: 1 });
+    const [tankA, tankB, enemy] = world.units as [Unit, Unit, Unit];
+    world.fog = false;
+    world.rewards = { ...DEFAULT_REWARDS, damage: 0, follow: 0, seeOne: 0, seeMany: 0, kill: 10 };
+    place(tankA, 90, 100);
+    place(tankB, 110, 100);
+    place(enemy, 100, 130);
+    enemy.reload = 1e9;
+    enemy.hp = 40; // two tank shells (30 each) finish it together
+    world.orders.blue[1] = { zone: 0, stance: 1 }; // tanks: attack
+    step(world, world.units.map(() => hold));
+    expect(enemy.alive).toBe(false);
+    // half the kill each, ×1.5 on attack
+    expect(tankA.reward).toBeCloseTo(7.5, 5);
+    expect(tankB.reward).toBeCloseTo(7.5, 5);
+    expect(world.commanderReward.blue).toBe(DEFAULT_REWARDS.teamKill);
+    expect(world.commanderReward.red).toBe(DEFAULT_REWARDS.teamLoss);
+    expect(result(world).rewards).toEqual([tankA.reward, tankB.reward, world.commanderReward.blue]);
+  });
+
+  it("costs a unit on survival orders more to die", () => {
+    const world = bare({ infantry: 2 }, { tank: 1 });
+    const [a, b] = world.units as [Unit, Unit];
+    world.rewards = { ...DEFAULT_REWARDS, follow: 0, seeOne: 0, seeMany: 0 };
+    world.orders.blue[0] = { zone: 0, stance: -1 };
+    a.hp = 0.5;
+    a.reload = 1e9;
+    b.hp = 0.5;
+    place(a, 100, 100);
+    place(b, 150, 150);
+    world.fog = false;
+    // the tank fires on the nearest: a, then b
+    place(world.units[2]!, 100, 120);
+    step(world, world.units.map(() => hold));
+    expect(a.alive).toBe(false);
+    expect(a.reward).toBeCloseTo(DEFAULT_REWARDS.death * 1.5, 5);
+  });
+
+  it("walks a unit round a building to its zone on the computed way, and pays it for each metre on it", () => {
+    const world = bare({ tank: 1 });
+    const [tank] = world.units as [Unit];
+    world.map.buildings = [{ x0: 70, z0: 90, x1: 130, z1: 100, height: 10 }];
+    world.nav = createNav(world.map);
+    place(tank, 100, 60);
+    const way = wayToGoal(world, tank);
+    // the wall is between: the way bends round it, longer than the straight 90 m
+    expect(way.distance).toBeGreaterThan(95);
+    expect(Math.abs(way.dx)).toBeGreaterThan(0.3);
+    run(world, 40, (unit) => {
+      const next = wayToGoal(world, unit);
+      return { mx: next.dx, mz: next.dz, ride: 0 };
+    });
+    expect(Math.hypot(tank.x - 100, tank.z - 150)).toBeLessThan(12);
+    expect(tank.reward).toBeGreaterThan(DEFAULT_REWARDS.follow * 80);
   });
 });

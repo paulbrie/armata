@@ -1,11 +1,13 @@
-import { createBrainRunner, initParams, paramCount, upgradeParams } from "./brain";
+import { createBrainRunner, initParams, paramCount, upgradeParams, UNIT_NET, type NetShape } from "./brain";
+import { commandsNow, COMMANDER_NET, createCommanderRunner } from "./commander";
 import { gaussian, seededRandom } from "./map";
 import { scriptedAction } from "./scripted";
 import { createWorld, result, step, type Action, type BattleResult, type RewardWeights } from "./sim";
 import { rosterKinds, type Roster, type UnitKind } from "./units";
 
 /**
- * #469, the lite trainer: evolution strategies, one network per blue unit. A generation plays `population` battles
+ * #469, the lite trainer: evolution strategies, one network per blue unit and one for its commander (the last slot).
+ * A generation plays `population` battles
  * in antithetic pairs (each unit's weights + σε, then − σε, on the same map); each unit's network then moves along
  * its own noise, weighted by the ranks of its own rewards (Adam). Then the networks as they are now play the
  * evaluation maps: that's the generation's score.
@@ -33,8 +35,17 @@ export { DEFAULT_CONFIG } from "./defaults";
 /** The maps a generation is judged on when training goes over many. */
 export const EVAL_MAPS = [101, 102, 103] as const;
 
+/** What a network plays: a unit of a kind, or the side's commander. */
+export type SlotKind = UnitKind | "commander";
+
+/** A slot's network shape. */
+export const shapeOf = (kind: SlotKind): NetShape => (kind === "commander" ? COMMANDER_NET : UNIT_NET);
+
+/** The slots a roster has: its units (in `rosterKinds`' order), then the commander. */
+export const slotKinds = (config: Pick<LiteConfig, "blue">): SlotKind[] => [...rosterKinds(config.blue), "commander"];
+
 export interface Slot {
-  kind: UnitKind;
+  kind: SlotKind;
   params: Float32Array;
   m: Float32Array;
   v: Float32Array;
@@ -51,7 +62,7 @@ export interface Population {
 }
 
 export interface SlotStats {
-  kind: UnitKind;
+  kind: SlotKind;
   /** its reward on the evaluation maps (mean) */
   reward: number;
 }
@@ -60,15 +71,17 @@ export interface GenerationStats {
   generation: number;
   /** the battles' mean reward per unit */
   meanReward: number;
-  /** the evaluation, as the networks are now (means over its maps) */
+  /** the evaluation, as the networks are now (means over its maps): per unit */
   evalReward: number;
+  /** and the commander's */
+  commanderReward: number;
   scoreBlue: number;
   scoreRed: number;
   zonesBlue: number;
   zonesRed: number;
   aliveBlue: number;
   aliveRed: number;
-  /** evaluation maps where blue held zones longer than red */
+  /** evaluation maps blue won: destroyed more than it lost (even: held zones longer) */
   wins: number;
   maps: number;
   slots: SlotStats[];
@@ -77,7 +90,7 @@ export interface GenerationStats {
 }
 
 export interface SavedSlot {
-  kind: UnitKind;
+  kind: SlotKind;
   params: number[];
 }
 
@@ -86,17 +99,25 @@ export interface SavedSlot {
  * every other unit's), the others start fresh; any of another size (hidden layer) starts fresh.
  */
 export function createSlots(config: LiteConfig, random: () => number, saved?: SavedSlot[]): Slot[] {
-  const size = paramCount(config.hidden);
-  const seen = new Map<UnitKind, number>();
-  return rosterKinds(config.blue).map((kind) => {
+  const seen = new Map<SlotKind, number>();
+  return slotKinds(config).map((kind) => {
     const nth = seen.get(kind) ?? 0;
     seen.set(kind, nth + 1);
+    const shape = shapeOf(kind);
+    const size = paramCount(config.hidden, shape);
     const kept = saved?.filter((slot) => slot.kind === kind)[nth];
     // a network from before an input was added keeps its weights (the new input's 0)
-    const upgraded = kept ? upgradeParams(kept.params, config.hidden) : null;
-    const params = upgraded ? Float32Array.from(upgraded) : initParams(config.hidden, random);
+    const upgraded = kept ? upgradeParams(kept.params, config.hidden, shape) : null;
+    const params = upgraded ? Float32Array.from(upgraded) : freshParams(kind, config.hidden, random);
     return { kind, params, m: new Float32Array(size), v: new Float32Array(size) };
   });
+}
+
+/** Fresh weights; a unit's start out going its way at about half speed (its "go" leans on), rather than standing. */
+function freshParams(kind: SlotKind, hidden: number, random: () => number): Float32Array {
+  const params = initParams(hidden, random, shapeOf(kind));
+  if (kind !== "commander") params[UNIT_NET.inputs * hidden + hidden] = 0.55;
+  return params;
 }
 
 export function createPopulation(config: LiteConfig, rewards: RewardWeights, options: { seed?: number; saved?: SavedSlot[]; generation?: number } = {}): Population {
@@ -116,10 +137,14 @@ export function createMatch(config: LiteConfig, rewards: RewardWeights, brains: 
     fog: config.fog,
   });
   const decide = createBrainRunner(config.hidden);
+  const command = createCommanderRunner(config.hidden);
+  // the commander's network: the slot after the units'
+  const commander = brains[world.units.filter((unit) => unit.side === "blue").length];
   const actions: Action[] = world.units.map(() => ({ mx: 0, mz: 0, ride: 0 }));
   return {
     world,
     advance(): void {
+      if (commander && commandsNow(world)) world.orders.blue = command(world, "blue", commander);
       for (const unit of world.units) {
         if (!unit.alive) continue;
         actions[unit.id] = unit.side === "blue" ? decide(world, unit, brains[unit.slot]!) : scriptedAction(world, unit);
@@ -176,13 +201,12 @@ export interface GenerationPlan {
 export function planGeneration(population: Population): GenerationPlan {
   const { config, rewards, slots, random } = population;
   const pairs = Math.max(1, Math.floor(config.population / 2));
-  const size = slots[0]?.params.length ?? 0;
   const noise: Float32Array[][] = [];
   const jobs: BattleJob[] = [];
   for (let pair = 0; pair < pairs; pair += 1) {
-    const eps = slots.map(() => {
-      const values = new Float32Array(size);
-      for (let i = 0; i < size; i += 1) values[i] = gaussian(random);
+    const eps = slots.map((slot) => {
+      const values = new Float32Array(slot.params.length);
+      for (let i = 0; i < values.length; i += 1) values[i] = gaussian(random);
       return values;
     });
     noise.push(eps);
@@ -190,9 +214,9 @@ export function planGeneration(population: Population): GenerationPlan {
     const seed = Math.floor(random() * 1_000_000);
     for (const sign of [1, -1]) {
       const brains = slots.map((slot, index) => {
-        const params = new Float32Array(size);
+        const params = new Float32Array(slot.params.length);
         const e = eps[index]!;
-        for (let i = 0; i < size; i += 1) params[i] = slot.params[i]! + sign * config.sigma * e[i]!;
+        for (let i = 0; i < params.length; i += 1) params[i] = slot.params[i]! + sign * config.sigma * e[i]!;
         return params;
       });
       jobs.push({ brains, mapSeed, seed });
@@ -203,18 +227,19 @@ export function planGeneration(population: Population): GenerationPlan {
 
 /**
  * The plan's battles played (`results[k]` for `plan.jobs[k]`): every unit's network moves along its own noise,
- * weighted by the ranks of its own rewards (Adam). Returns the battles' mean reward per unit.
+ * weighted by the ranks of its own rewards (Adam); the commander's along its own, by its reward. Returns the battles'
+ * mean reward per unit.
  */
 export function applyGeneration(population: Population, plan: GenerationPlan, results: BattleResult[]): number {
   const { slots } = population;
   const { pairs, noise, config } = plan;
-  const size = slots[0]?.params.length ?? 0;
   const rewardsBySlot: number[][] = slots.map(() => []);
   let total = 0;
   let count = 0;
   for (const battle of results) {
     battle.rewards.forEach((reward, index) => {
       rewardsBySlot[index]?.push(reward);
+      if (slots[index]?.kind === "commander") return;
       total += reward;
       count += 1;
     });
@@ -222,6 +247,7 @@ export function applyGeneration(population: Population, plan: GenerationPlan, re
   population.steps += 1;
   const t = population.steps;
   slots.forEach((slot, index) => {
+    const size = slot.params.length;
     const ranks = centredRanks(rewardsBySlot[index]!);
     const gradient = new Float32Array(size);
     for (let pair = 0; pair < pairs; pair += 1) {
@@ -255,18 +281,28 @@ export function summarizeEvaluation(population: Population, results: BattleResul
   const { slots } = population;
   const mean = (pick: (r: BattleResult) => number) => results.reduce((sum, r) => sum + pick(r), 0) / Math.max(1, results.length);
   const perSlot = slots.map((_, index) => mean((r) => r.rewards[index] ?? 0));
+  const units = perSlot.filter((_, index) => slots[index]!.kind !== "commander");
+  const commander = slots.findIndex((slot) => slot.kind === "commander");
   return {
-    evalReward: perSlot.reduce((sum, value) => sum + value, 0) / Math.max(1, perSlot.length),
+    evalReward: units.reduce((sum, value) => sum + value, 0) / Math.max(1, units.length),
+    commanderReward: commander >= 0 ? perSlot[commander]! : 0,
     scoreBlue: mean((r) => r.score.blue),
     scoreRed: mean((r) => r.score.red),
     zonesBlue: mean((r) => r.zones.blue),
     zonesRed: mean((r) => r.zones.red),
     aliveBlue: mean((r) => r.alive.blue),
     aliveRed: mean((r) => r.alive.red),
-    wins: results.filter((r) => r.score.blue > r.score.red).length,
+    wins: results.filter((r) => won(r)).length,
     maps: results.length,
     slots: slots.map((slot, index) => ({ kind: slot.kind, reward: perSlot[index]! })),
   };
+}
+
+/** Blue won a battle: it destroyed more than it lost; even, it held zones longer. */
+export function won(r: BattleResult): boolean {
+  const destroyed = r.start.red - r.alive.red;
+  const lost = r.start.blue - r.alive.blue;
+  return destroyed !== lost ? destroyed > lost : r.score.blue > r.score.red;
 }
 
 export function evaluate(population: Population, maps?: readonly number[]): EvaluationStats {

@@ -24,6 +24,7 @@ import {
   type LeadWorker,
 } from "@/store/actions/lite";
 import { INPUTS, OUTPUTS, paramCount } from "@/lib/lite/brain";
+import { COMMANDER_NET } from "@/lib/lite/commander";
 import { createLead } from "@/lib/lite/lead";
 import type { FromLead, PortLike, ToBattleWorker, ToLead } from "@/lib/lite/protocol";
 import { playJob } from "@/lib/lite/trainer";
@@ -164,7 +165,7 @@ describe("lite actions", () => {
     expect(liteWatchWorld()?.units).toHaveLength(18);
     await exportLite();
     const file = LiteSaveSchema.parse(JSON.parse(downloads[0]!.text));
-    expect(file.slots).toHaveLength(9);
+    expect(file.slots).toHaveLength(10); // 9 units and the commander
     expect(file.slots[0]!.params).toHaveLength(paramCount(16));
   });
 
@@ -277,12 +278,14 @@ describe("lite actions", () => {
     await exportLite();
     const first = LiteSaveSchema.parse(JSON.parse(downloads[0]!.text)).slots;
     expect(updateLiteConfig({ sigma: 0.05 })).toBeNull();
-    expect(updateLiteRewards({ capture: 50 })).toBeNull();
-    expect($lite.getValue().rewards.capture).toBe(50);
+    expect(updateLiteRewards({ kill: 50 })).toBeNull();
+    expect($lite.getValue().rewards.kill).toBe(50);
     updateLiteConfig({ blue: { tank: 3 } });
     await exportLite();
     const reshaped = LiteSaveSchema.parse(JSON.parse(downloads[1]!.text)).slots;
-    expect(reshaped).toHaveLength(10);
+    // 10 units and the commander
+    expect(reshaped).toHaveLength(11);
+    expect(reshaped.at(-1)).toEqual(first.at(-1));
     // the two tanks kept theirs; the third is new
     expect(reshaped.filter((slot) => slot.kind === "tank").slice(0, 2)).toEqual(first.filter((slot) => slot.kind === "tank"));
     expect(liteWatchWorld()?.units.filter((unit) => unit.side === "blue")).toHaveLength(10);
@@ -353,8 +356,20 @@ describe("lite actions", () => {
     expect(view.activity!.input).toHaveLength(INPUTS);
     expect(view.activity!.output).toHaveLength(OUTPUTS);
     for (const value of view.activity!.output) expect(Math.abs(value)).toBeLessThanOrEqual(1);
-    // a smaller roster: the unit shown is gone, the first one is shown
-    updateLiteConfig({ blue: { tank: 0, helicopter: 0, transport: 0, artillery: 0 } });
+    // the commander's: the slot after the units', its own inputs and outputs, the orders it gave
+    selectLiteUnit(9);
+    const commander = liteNetwork(9)!;
+    expect(commander.kind).toBe("commander");
+    expect(commander.params).toHaveLength(paramCount(16, COMMANDER_NET));
+    expect(commander.activity!.input).toHaveLength(COMMANDER_NET.inputs);
+    expect(commander.orders).toHaveLength(5);
+    // a smaller roster: the commander shown stays shown
+    updateLiteConfig({ blue: { helicopter: 0 } });
+    expect($lite.getValue().selected).toBe(8);
+    expect(liteNetwork(8)!.kind).toBe("commander");
+    // and a unit shown that's gone: the first one is shown
+    selectLiteUnit(7);
+    updateLiteConfig({ blue: { tank: 0, transport: 0, artillery: 0 } });
     expect($lite.getValue().selected).toBe(0);
   });
 });
@@ -369,9 +384,9 @@ describe("lite over the bridge", () => {
     const state = liteCommand({ do: "state", history: 0 }) as { open: boolean; generation: number; cores: number };
     expect(state).toMatchObject({ open: true, generation: 0, cores: 7 });
     expect(() => liteCommand({ do: "set", config: { population: 3 } })).toThrow(/population/);
-    liteCommand({ do: "set", config: { population: 4, duration: 10 }, rewards: { hold: 2 }, cores: 2 });
+    liteCommand({ do: "set", config: { population: 4, duration: 10 }, rewards: { follow: 2 }, cores: 2 });
     expect($lite.getValue().config.population).toBe(4);
-    expect($lite.getValue().rewards.hold).toBe(2);
+    expect($lite.getValue().rewards.follow).toBe(2);
     expect($lite.getValue().cores).toBe(2);
     expect(liteCommand({ do: "train", generations: 1 })).toMatchObject({ training: "running", runUntil: 1 });
     await until(() => $lite.getValue().training === "paused");

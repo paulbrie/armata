@@ -6,14 +6,16 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { $lite } from "@/store/subjects";
 import { advanceLiteWatch, liteWatchAlpha, liteWatchShots, liteWatchWorld, selectLiteUnit } from "@/store/actions/lite";
 import { FIELD } from "@/lib/lite/map";
-import type { Unit, World } from "@/lib/lite/sim";
+import { pathTo } from "@/lib/lite/nav";
+import { goalOf, type Unit, type World } from "@/lib/lite/sim";
 import { FLIGHT_HEIGHT, STATS, type Side, type UnitKind } from "@/lib/lite/units";
 
 /**
  * #469, the lite battle in 3D (three.js): the field, its buildings as grey blocks, the three zones as discs tinted by
  * who holds them (and how far it has turned), and every unit, one shape per kind in its side's colour. Shots are
  * lines that fade; shells leave a ring their blast's size. Drag to turn round the field, scroll or pinch to zoom.
- * The blue unit whose network is shown has an amber ring; clicking a blue unit shows its network. Under fog of war,
+ * The blue unit whose network is shown has an amber ring, and an amber line along its way to where its order sends it
+ * (the simulator's way round the buildings); clicking a blue unit shows its network. Under fog of war,
  * "what blue sees" darkens the ground but where blue's units see (a lit disc each, buildings don't cut it here) and
  * draws only the red units blue sees, and the shots of those.
  * The battle is stepped here, each frame, by `advanceLiteWatch`.
@@ -145,6 +147,15 @@ export function Battlefield({ label }: { label: string }) {
     );
     marker.visible = false;
     scene.add(marker);
+    // its way to where its order sends it, as the simulator finds it
+    const PATH_POINTS = 128;
+    const pathPositions = new Float32Array(PATH_POINTS * 3);
+    const pathGeometry = new THREE.BufferGeometry();
+    pathGeometry.setAttribute("position", new THREE.BufferAttribute(pathPositions, 3));
+    const pathLine = new THREE.Line(pathGeometry, new THREE.LineBasicMaterial({ color: "#f5c542", transparent: true, opacity: 0.8 }));
+    pathLine.frustumCulled = false;
+    pathLine.visible = false;
+    scene.add(pathLine);
     const sideColors: Record<Side, THREE.Color> = { blue: new THREE.Color(SIDE_COLOR.blue), red: new THREE.Color(SIDE_COLOR.red) };
     const sky = new THREE.Color(SKY);
 
@@ -250,6 +261,16 @@ export function Battlefield({ label }: { label: string }) {
       const chosen = marks.find(({ unit }) => unit.side === "blue" && unit.slot === selected);
       marker.visible = Boolean(chosen?.unit.alive);
       if (chosen) marker.position.set(chosen.group.position.x, chosen.unit.aboard >= 0 ? 3.2 : 0.35, chosen.group.position.z);
+      pathLine.visible = Boolean(chosen?.unit.alive && chosen.unit.aboard < 0);
+      if (chosen && pathLine.visible) {
+        const goal = goalOf(world, chosen.unit);
+        const air = STATS[chosen.unit.kind].air;
+        const points = air ? [[chosen.unit.x, chosen.unit.z], [goal.x, goal.z]] : pathTo(world.map, world.nav, chosen.unit.x, chosen.unit.z, goal.x, goal.z, PATH_POINTS - 2);
+        const count = Math.min(points.length, PATH_POINTS);
+        for (let i = 0; i < count; i += 1) pathPositions.set([sx(points[i]![0]!), air ? FLIGHT_HEIGHT : 0.6, sz(points[i]![1]!)], i * 3);
+        pathGeometry.attributes.position!.needsUpdate = true;
+        pathGeometry.setDrawRange(0, count);
+      }
 
       let lines = 0;
       let rings = 0;
