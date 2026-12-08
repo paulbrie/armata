@@ -367,6 +367,8 @@ export interface LiteWatchState {
   blueView: boolean;
   /** battle seconds per real second */
   speed: number;
+  /** #470: firing and explosion sounds (this browser's choice, `armata_lite_sound`) */
+  sound: boolean;
   mapSeed: number;
   time: number;
   duration: number;

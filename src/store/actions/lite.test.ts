@@ -17,6 +17,8 @@ import {
   selectLiteUnit,
   setLiteCores,
   setLiteEngine,
+  setLiteSound,
+  LITE_SOUND_KEY,
   setLiteDeps,
   setLiteRunFor,
   startLiteTraining,
@@ -476,5 +478,19 @@ describe("lite on the GPU (#470)", () => {
     expect($lite.getValue().engineNote).toMatch(/no WebGPU/);
     expect(setLiteEngine("gpu")).toMatch(/no WebGPU/);
     expect($lite.getValue().engine).toBe("cpu");
+  });
+});
+
+describe("lite sounds (#470)", () => {
+  it("makes sounds unless this browser was told not to, and remembers it", () => {
+    openLite();
+    expect($lite.getValue().watch.sound).toBe(true);
+    setLiteSound(false);
+    expect($lite.getValue().watch.sound).toBe(false);
+    expect(stored.get(LITE_SOUND_KEY)).toBe("off");
+    closeLite();
+    $lite.next(initialLiteState());
+    openLite();
+    expect($lite.getValue().watch.sound).toBe(false);
   });
 });

@@ -324,6 +324,15 @@ export function openLite(): void {
   tab.savedAt = deps.now();
   handleLiteTraining("idle");
   initLead(tab.networks);
+  // the battle's sounds, as this browser was told (on unless "off")
+  const sound = (() => {
+    try {
+      return deps.storage()?.getItem(LITE_SOUND_KEY) ?? null;
+    } catch {
+      return null;
+    }
+  })();
+  handleLiteWatch({ sound: sound !== "off" });
   // the GPU when this browser has one, unless this browser was told otherwise
   const gpuAvailable = deps.webgpu();
   const chosen = (() => {
@@ -762,4 +771,17 @@ export function liteNetwork(slot: number): LiteNetworkView | null {
 /** Under fog of war: the battle drawn as blue sees it, or everything. */
 export function setLiteBlueView(blueView: boolean): void {
   handleLiteWatch({ blueView });
+}
+
+/** #470: where this browser keeps whether the battle on screen makes sounds ("on" / "off") */
+export const LITE_SOUND_KEY = "armata_lite_sound";
+
+/** The battle's sounds on or off (kept in this browser). */
+export function setLiteSound(sound: boolean): void {
+  handleLiteWatch({ sound });
+  try {
+    deps.storage()?.setItem(LITE_SOUND_KEY, sound ? "on" : "off");
+  } catch {
+    // storage blocked: the choice lasts as long as the page
+  }
 }

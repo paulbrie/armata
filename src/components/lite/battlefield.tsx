@@ -9,9 +9,10 @@ import { advanceLiteWatch, liteWatchAlpha, liteWatchShots, liteWatchWorld, selec
 import { buildModel, type Model } from "@/components/lite/models";
 import { FIELD, heightAt, HEIGHT_POINTS, type LiteMap } from "@/lib/lite/map";
 import { pathTo } from "@/lib/lite/nav";
-import { altitude, goalOf, onField, statsOf, type Unit, type World } from "@/lib/lite/sim";
+import { altitude, DT, goalOf, onField, statsOf, type Flight, type Shot, type Unit, type World } from "@/lib/lite/sim";
+import { createBattleSounds, type FireSound } from "@/components/lite/sounds";
 import { VIEW_CELLS, viewshed } from "@/lib/lite/viewshed";
-import { FLIGHT_HEIGHT, type Side, type UnitKind } from "@/lib/lite/units";
+import { FLIGHT_HEIGHT, type Side, type UnitKind, type Weapon } from "@/lib/lite/units";
 
 /**
  * #470, the lite battle in 3D (three.js): the 2 km field's relief (shaded, greener low, sandier high), its village
@@ -98,6 +99,46 @@ const ICON = 0.022;
 /** a damage number's life on screen (ms) and rise (m) */
 const POP_MS = 1600;
 const POP_RISE = 60;
+
+/** What a weapon sounds like when it fires. */
+function fireSoundOf(weapon: Weapon): FireSound {
+  if (weapon.indirect) return "howitzer";
+  if (weapon.guidance !== "none") return "missile";
+  if (weapon.class === "bullet") return "machinegun";
+  return weapon.damage >= 100 || weapon.splash >= 10 ? "cannon" : "autocannon";
+}
+
+/** How big an explosion a landing makes: 0 none (a bullet), up to 1 (a heavy shell, a unit destroyed). */
+function blastSizeOf(weapon: Weapon, hit: boolean): number {
+  if (weapon.splash >= 20) return Math.min(1, weapon.splash / 40);
+  if (!hit || weapon.class === "bullet") return 0;
+  return weapon.damage >= 100 ? 0.5 : weapon.splash > 0 ? 0.3 : 0.15;
+}
+
+/** A soft round glow (projectiles, flashes). */
+function glowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const context = canvas.getContext("2d");
+  if (context) {
+    const gradient = context.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gradient.addColorStop(0, "rgba(255,255,240,1)");
+    gradient.addColorStop(0.35, "rgba(255,210,120,0.9)");
+    gradient.addColorStop(1, "rgba(255,140,40,0)");
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, 64, 64);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+const MAX_PROJECTILES = 96;
+const MAX_TRACERS = 96;
+const MAX_BURSTS = 96;
+/** a gun round's tracer streaks from the gun to where it lands in this long (ms) */
+const TRACER_MS = 220;
 
 /** Shows a bar's share (0…1): the fill keeps its left edge on the background's. */
 function setBar(bar: Bar, share: number) {
@@ -290,6 +331,174 @@ export function Battlefield({ label }: { label: string }) {
       entry.sprite.visible = true;
     }
 
+    // —— #470: what flies, fires and blows up, and its sounds ——
+    const sounds = createBattleSounds();
+    const seenFlights = new WeakSet<Flight>();
+    const seenShots = new WeakSet<Shot>();
+    const glow = glowTexture();
+    // missiles and shells in the air: a glow each, and a short trail behind
+    const projectiles = Array.from({ length: MAX_PROJECTILES }, () => {
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, transparent: true, depthWrite: false, sizeAttenuation: false, blending: THREE.AdditiveBlending }));
+      sprite.scale.setScalar(0.009);
+      sprite.renderOrder = 6;
+      sprite.visible = false;
+      scene.add(sprite);
+      return sprite;
+    });
+    const trailPositions = new Float32Array(MAX_PROJECTILES * 6);
+    const trailGeometry = new THREE.BufferGeometry();
+    trailGeometry.setAttribute("position", new THREE.BufferAttribute(trailPositions, 3));
+    const trails = new THREE.LineSegments(trailGeometry, new THREE.LineBasicMaterial({ color: "#ffd9a0", transparent: true, opacity: 0.85 }));
+    trails.frustumCulled = false;
+    scene.add(trails);
+    // gun rounds: a streak flying from the gun to where it landed
+    const tracers: { from: THREE.Vector3; to: THREE.Vector3; born: number; color: THREE.Color }[] = [];
+    const tracerPositions = new Float32Array(MAX_TRACERS * 6);
+    const tracerColors = new Float32Array(MAX_TRACERS * 6);
+    const tracerGeometry = new THREE.BufferGeometry();
+    tracerGeometry.setAttribute("position", new THREE.BufferAttribute(tracerPositions, 3));
+    tracerGeometry.setAttribute("color", new THREE.BufferAttribute(tracerColors, 3));
+    const tracerLines = new THREE.LineSegments(tracerGeometry, new THREE.LineBasicMaterial({ vertexColors: true }));
+    tracerLines.frustumCulled = false;
+    scene.add(tracerLines);
+    // flashes, fireballs and smoke: spheres that grow and fade (a few reused)
+    const ball = new THREE.IcosahedronGeometry(1, 2);
+    const bursts: { mesh: THREE.Mesh<THREE.IcosahedronGeometry, THREE.MeshBasicMaterial>; born: number; life: number; from: number; to: number; rise: number; y: number; opacity: number }[] = [];
+    function burst(at: THREE.Vector3, color: string, from: number, to: number, life: number, opacity: number, rise = 0, additive = true) {
+      const now = performance.now();
+      let entry = bursts.find((each) => now - each.born > each.life);
+      if (!entry) {
+        if (bursts.length >= MAX_BURSTS) return;
+        const mesh = new THREE.Mesh(ball, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
+        mesh.renderOrder = 5;
+        scene.add(mesh);
+        entry = { mesh, born: 0, life: 0, from: 0, to: 0, rise: 0, y: 0, opacity: 0 };
+        bursts.push(entry);
+      }
+      entry.mesh.material.color.set(color);
+      entry.mesh.material.blending = additive ? THREE.AdditiveBlending : THREE.NormalBlending;
+      entry.mesh.position.copy(at);
+      Object.assign(entry, { born: now, life, from, to, rise, y: at.y, opacity });
+      entry.mesh.visible = true;
+    }
+    /** an explosion of `size` (0…1) at a point: a flash, a fireball, smoke rising */
+    function explosion(at: THREE.Vector3, size: number) {
+      if (size <= 0) return;
+      // (sized for units drawn 5 times life size)
+      burst(at, "#fff3c4", 3 + 5 * size, 8 + 16 * size, 160, 1);
+      burst(at, "#ff8a2a", 3 + 5 * size, 10 + 25 * size, 500 + 500 * size, 0.9);
+      burst(at, "#4a4a46", 5 + 6 * size, 14 + 30 * size, 1600 + 1400 * size, 0.45, 20 + 40 * size, false);
+    }
+    /** a shot that missed: a puff of dust */
+    const dust = (at: THREE.Vector3) => burst(at, "#8f8566", 2, 9, 700, 0.45, 5, false);
+    /** a gun's flash */
+    const flash = (at: THREE.Vector3, size: number) => burst(at, "#ffe9a8", 2 + 3 * size, 6 + 12 * size, 120, 1);
+    /** a point of the battle (its height above sea level, `y`, kept above the ground drawn taller) */
+    function point(world: World, x: number, z: number, y: number | null, above = 0): THREE.Vector3 {
+      const ground = heightAt(world.map, x, z);
+      return new THREE.Vector3(sx(x), sy(ground) + (y === null ? above : y - ground), sz(z));
+    }
+    const hearing = (at: THREE.Vector3) => camera.position.distanceTo(at);
+
+    /** What fired and what landed since the last frame: flashes, tracers, explosions, sounds. */
+    function events(world: World, fogged: boolean) {
+      const unseen = (side: Side, shooter: number) => fogged && side === "red" && world.seen.blue[shooter] !== 1;
+      // missiles and shells that left: a flash, a sound
+      for (const flight of world.flights) {
+        if (seenFlights.has(flight)) continue;
+        seenFlights.add(flight);
+        const shooter = world.units[flight.shooter];
+        const weapon = shooter && statsOf(shooter).weapons[flight.weapon];
+        if (!weapon || unseen(flight.side, flight.shooter)) continue;
+        const from = point(world, flight.fromX, flight.fromZ, flight.fromY);
+        flash(from, weapon.indirect ? 1 : 0.5);
+        sounds.fire(fireSoundOf(weapon), hearing(from));
+      }
+      // what landed: a gun's round fired and landed in the same step (a tracer, its sound); then its effect
+      for (const shot of world.shots) {
+        if (seenShots.has(shot)) continue;
+        seenShots.add(shot);
+        const shooter = world.units[shot.shooter];
+        const weapon = shooter && statsOf(shooter).weapons.find((each) => each.name === shot.weapon);
+        if (!weapon) continue;
+        const from = point(world, shot.fromX, shot.fromZ, shot.fromY);
+        const to = point(world, shot.toX, shot.toZ, shot.toY);
+        if (shot.flight < DT && !unseen(shot.side, shot.shooter)) {
+          flash(from, weapon.damage >= 100 ? 0.6 : 0.2);
+          sounds.fire(fireSoundOf(weapon), hearing(from));
+          if (tracers.length >= MAX_TRACERS) tracers.shift();
+          tracers.push({ from, to, born: performance.now(), color: new THREE.Color(shot.side === "blue" ? "#bfe0ff" : "#ffc4b8") });
+        }
+        const size = blastSizeOf(weapon, shot.hit);
+        if (size > 0) {
+          explosion(to, size);
+          if (size >= 0.3) sounds.explode(size, hearing(to));
+        } else if (!shot.hit && weapon.class !== "bullet") dust(to);
+      }
+    }
+
+    /** Missiles and shells where they are now, tracers, and the bursts growing and fading. */
+    function animateEffects(world: World, alpha: number, fogged: boolean) {
+      const now = performance.now();
+      // battle time now, between the last step and the next (as the units are drawn)
+      const t = world.time - DT * (1 - alpha);
+      let shown = 0;
+      for (const flight of world.flights) {
+        if (shown >= MAX_PROJECTILES) break;
+        if (fogged && flight.side === "red" && world.seen.blue[flight.shooter] !== 1) continue;
+        const shooter = world.units[flight.shooter];
+        const weapon = shooter && statsOf(shooter).weapons[flight.weapon];
+        if (!weapon) continue;
+        const span = Math.max(1e-6, flight.arrives - flight.launched);
+        const p = Math.min(1, Math.max(0, (t - flight.launched) / span));
+        const from = point(world, flight.fromX, flight.fromZ, flight.fromY);
+        const target = flight.target >= 0 ? world.units[flight.target] : undefined;
+        const to = target ? point(world, target.x, target.z, null, statsOf(target).air ? FLIGHT_HEIGHT + 2 : 2) : point(world, flight.x, flight.z, null, 1);
+        const d = from.distanceTo(to);
+        // a shell arcs high (a howitzer fires up), a missile a little
+        const arc = weapon.indirect ? d * 0.35 : weapon.guidance !== "none" ? 4 + d * 0.015 : 0;
+        const at = (q: number) => new THREE.Vector3().lerpVectors(from, to, q).add(new THREE.Vector3(0, arc * 4 * q * (1 - q), 0));
+        const here = at(p);
+        const behind = at(Math.max(0, p - (weapon.indirect ? 0.03 : 0.06)));
+        const sprite = projectiles[shown]!;
+        sprite.visible = true;
+        sprite.position.copy(here);
+        sprite.scale.setScalar(weapon.indirect ? 0.007 : 0.009);
+        trailPositions.set([behind.x, behind.y, behind.z, here.x, here.y, here.z], shown * 6);
+        shown += 1;
+      }
+      for (let index = shown; index < MAX_PROJECTILES; index += 1) projectiles[index]!.visible = false;
+      trailGeometry.setDrawRange(0, shown * 2);
+      trails.visible = shown > 0;
+      trailGeometry.attributes.position!.needsUpdate = true;
+
+      let streaks = 0;
+      for (const tracer of tracers) {
+        const age = (now - tracer.born) / TRACER_MS;
+        if (age >= 1 || streaks >= MAX_TRACERS) continue;
+        const head = new THREE.Vector3().lerpVectors(tracer.from, tracer.to, Math.min(1, age * 1.2));
+        const tail = new THREE.Vector3().lerpVectors(tracer.from, tracer.to, Math.max(0, age * 1.2 - 0.25));
+        tracerPositions.set([tail.x, tail.y, tail.z, head.x, head.y, head.z], streaks * 6);
+        tracerColors.set([tracer.color.r * 0.4, tracer.color.g * 0.4, tracer.color.b * 0.4, tracer.color.r, tracer.color.g, tracer.color.b], streaks * 6);
+        streaks += 1;
+      }
+      while (tracers.length && now - tracers[0]!.born > TRACER_MS) tracers.shift();
+      tracerGeometry.setDrawRange(0, streaks * 2);
+      tracerLines.visible = streaks > 0;
+      tracerGeometry.attributes.position!.needsUpdate = true;
+      tracerGeometry.attributes.color!.needsUpdate = true;
+
+      for (const entry of bursts) {
+        const age = (now - entry.born) / entry.life;
+        entry.mesh.visible = age < 1;
+        if (age >= 1) continue;
+        const grow = 1 - (1 - age) * (1 - age);
+        entry.mesh.scale.setScalar(entry.from + (entry.to - entry.from) * grow);
+        entry.mesh.position.y = entry.y + entry.rise * age;
+        entry.mesh.material.opacity = entry.opacity * (1 - age);
+      }
+    }
+
     function buildMap(world: World) {
       disposeTree(mapGroup);
       mapGroup.clear();
@@ -418,6 +627,10 @@ export function Battlefield({ label }: { label: string }) {
         sightAt = now;
         drawSight(world);
       }
+      const { sound, playing } = $lite.getValue().watch;
+      sounds.setEnabled(sound && playing);
+      events(world, fogged);
+      animateEffects(world, alpha, fogged);
 
       world.zones.forEach((zone, index) => {
         const wall = zoneWalls[index];
@@ -449,7 +662,13 @@ export function Battlefield({ label }: { label: string }) {
           const taken = Math.round(mark.hp - Math.max(0, unit.hp));
           const top = group.position.y + icon.position.y;
           if (unit.alive) pop(`−${taken}`, unit.side === "blue" ? "#ff9b9b" : "#ffd27a", group.position.x, top, group.position.z);
-          else pop(taken > 0 ? `−${taken} destroyed` : "destroyed", "#ffffff", group.position.x, top, group.position.z);
+          else {
+            pop(taken > 0 ? `−${taken} destroyed` : "destroyed", "#ffffff", group.position.x, top, group.position.z);
+            // a unit destroyed: the biggest explosion, and its sound
+            const at = new THREE.Vector3(group.position.x, group.position.y + (statsOf(unit).air ? FLIGHT_HEIGHT : 3), group.position.z);
+            explosion(at, 1);
+            sounds.explode(1, hearing(at));
+          }
         }
         mark.hp = unit.hp;
         group.rotation.y = -unit.heading;
@@ -501,7 +720,8 @@ export function Battlefield({ label }: { label: string }) {
       for (const { shot, age } of liteWatchShots()) {
         // a red shot blue doesn't see the shooter of: only its blast shows
         const unseen = fogged && shot.side === "red" && world.seen.blue[shot.shooter] !== 1;
-        const color = new THREE.Color().copy(sideColors[shot.side]).lerp(sky, age);
+        // faint: the projectile and its tracer show the shot, the line where it came from
+        const color = new THREE.Color().copy(sideColors[shot.side]).lerp(sky, 0.45 + 0.55 * age);
         if (shot.hit) color.lerp(white, 0.3 * (1 - age));
         if (lines < MAX_SHOTS && !unseen) {
           const o = lines * 6;
@@ -598,6 +818,9 @@ export function Battlefield({ label }: { label: string }) {
       controls.dispose();
       disposeTree(scene);
       sightTexture.dispose();
+      glow.dispose();
+      ball.dispose();
+      sounds.dispose();
       for (const entry of pops) entry.texture.dispose();
       renderer.dispose();
     };
