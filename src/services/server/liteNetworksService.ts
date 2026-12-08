@@ -6,7 +6,7 @@ import { withAuditLog } from "@/lib/audit";
 import { ConflictError, NotFoundError } from "@/lib/errors";
 import type { SessionClaims } from "@/schemas/common/auth";
 import { LiteNetworkSummarySchema, type LiteNetworkResponse, type LiteNetworkSummary } from "@/schemas/api/lite";
-import { CurrentLiteSaveSchema, type LiteSave } from "@/schemas/entities/lite";
+import { LiteSaveSchema, type LiteSave } from "@/schemas/entities/lite";
 
 /**
  * /lite's networks saved on the server: the save the page's Export writes, kept under a name, so it follows its owner
@@ -55,10 +55,10 @@ async function ownRow(viewer: Viewer, id: string): Promise<LiteNetworkRow> {
   return row;
 }
 
-/** One save, whole: what the page loads. */
+/** One save, whole: what the page loads (one kept before a newer save version, brought up to it as Import does). */
 export async function getLiteNetwork(viewer: Viewer, id: string): Promise<LiteNetworkResponse> {
   const row = await ownRow(viewer, id);
-  return { network: await summaryById(row.id), save: CurrentLiteSaveSchema.parse(row.save) };
+  return { network: await summaryById(row.id), save: LiteSaveSchema.parse(row.save) };
 }
 
 export const saveLiteNetwork = withAuditLog(

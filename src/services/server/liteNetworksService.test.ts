@@ -71,6 +71,16 @@ describe("liteNetworksService (/lite's networks on the server)", () => {
     expect(await lite.listLiteNetworks(bob)).toEqual([]);
   });
 
+  it("loads a save kept under an older save version as Import would (its settings, no networks)", async () => {
+    const [old] = await db
+      .insert(liteNetworks)
+      .values({ ownerId: ana.sub, name: "Before the armies", generation: 50, hidden: 16, save: { version: 1, config: { ...DEFAULT_CONFIG } } })
+      .returning({ id: liteNetworks.id });
+    const { save: back } = await lite.getLiteNetwork(ana, old!.id);
+    expect(back).toMatchObject({ version: LITE_SAVE_VERSION, generation: 0, slots: [] });
+    await lite.deleteLiteNetwork(ana, old!.id);
+  });
+
   it("deletes it for its owner only", async () => {
     await expect(lite.deleteLiteNetwork(bob, id)).rejects.toBeInstanceOf(NotFoundError);
     await lite.deleteLiteNetwork(ana, id);
