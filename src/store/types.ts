@@ -332,10 +332,25 @@ export interface LiteState {
   runUntil: number | null;
   /** the blue unit (its slot) whose network is shown, and ringed on the field */
   selected: number;
+  /** the cards that float (and where); the others are docked (this browser's, `armata_lite_layout`) */
+  layout: Partial<Record<LitePanelId, LitePanelPlace>>;
   /** when the networks were last kept in this browser (ms since the epoch) */
   savedAt: number | null;
   notice: string | null;
   error: string | null;
+}
+
+/** #469: the /lite page's cards, each docked in the columns or floating where the person put it (large screens). */
+export type LitePanelId = "battle" | "training" | "network" | "progress" | "rewards" | "settings" | "bridge";
+export interface LitePanelPlace {
+  floating: boolean;
+  /** where it floats (px from the window's top left) and its size */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** stacking: the one clicked last is on top */
+  z: number;
 }
 
 /** The battle shown in 3D: the networks as they are, against the opponent. */

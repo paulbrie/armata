@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useDeepSubject } from "subjecto/react";
 import { formatDistanceToNowStrict } from "date-fns";
-import { Download, Pause, Play, RotateCcw, SkipForward, Upload } from "lucide-react";
+import { Download, Pause, Play, RotateCcw, SkipForward, Upload, PanelTopClose } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,6 +12,9 @@ import { Label } from "@/components/ui/label";
 import { Battlefield, SIDE_COLOR } from "@/components/lite/battlefield";
 import { LiteChart } from "@/components/lite/lite-chart";
 import { NetworkCard } from "@/components/lite/network-card";
+import { LitePanel } from "@/components/lite/lite-panel";
+import { dockAllLitePanels, readLiteLayout } from "@/store/actions/lite-layout";
+import type { LitePanelId } from "@/store/types";
 import { BridgeCard } from "@/components/lab/bridge-card";
 import { $lite } from "@/store/subjects";
 import { loadCurrentUser } from "@/store/actions/auth";
@@ -111,9 +114,13 @@ export function LiteView() {
   const coresId = useId();
   const [cores] = useDeepSubject($lite, "cores");
   const [coresMax] = useDeepSubject($lite, "coresMax");
+  const [layout] = useDeepSubject($lite, "layout");
+  const docked = (id: LitePanelId) => !layout[id];
+  const anyFloating = Object.keys(layout).length > 0;
 
   useEffect(() => {
     void loadCurrentUser();
+    readLiteLayout();
     openLite();
     return () => closeLite();
   }, []);
@@ -122,7 +129,7 @@ export function LiteView() {
   const file = useRef<HTMLInputElement>(null);
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6">
+    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 2xl:max-w-[1600px]">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Lite</h1>
@@ -135,7 +142,16 @@ export function LiteView() {
             </Link>
             .
           </p>
+          <p className="hidden text-xs text-muted-foreground lg:block">
+            Each card floats with its corner button: drag it by its title bar, resize it by its bottom-right corner; this browser
+            remembers where.
+          </p>
         </div>
+        {anyFloating && (
+          <Button variant="outline" size="sm" className="hidden lg:inline-flex" onClick={dockAllLitePanels}>
+            <PanelTopClose aria-hidden /> Dock all
+          </Button>
+        )}
       </div>
 
       {(error || notice) && (
@@ -144,139 +160,152 @@ export function LiteView() {
         </p>
       )}
 
-      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-        <WatchCard />
+      {/* docked cards in 6 columns from lg: pairs side by side, a card whose partner floats takes the whole row */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-6">
+        <LitePanel id="battle" title="The battle" className={docked("training") ? "lg:col-span-4" : "lg:col-span-6"}>
+          <WatchCard />
+        </LitePanel>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Training</CardTitle>
-            <CardDescription>
-              Generation {generation}
-              {last ? ` · ${Math.round(last.ms)} ms each` : ""}
-              {savedAt ? ` · kept in this browser ${formatDistanceToNowStrict(savedAt, { addSuffix: true })}` : ""}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <Label htmlFor={runForId} className="font-normal">
-                {training === "running" ? "Next time, train" : "Train"} for
-              </Label>
-              <div className="w-20">
-                <NumberField id={runForId} value={runFor} step={10} min={0} onCommit={setLiteRunFor} />
+        <LitePanel id="training" title="Training" className={docked("battle") ? "lg:col-span-2" : "lg:col-span-6"}>
+          <Card>
+            <CardHeader>
+              <CardTitle>Training</CardTitle>
+              <CardDescription>
+                Generation {generation}
+                {last ? ` · ${Math.round(last.ms)} ms each` : ""}
+                {savedAt ? ` · kept in this browser ${formatDistanceToNowStrict(savedAt, { addSuffix: true })}` : ""}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <Label htmlFor={runForId} className="font-normal">
+                  {training === "running" ? "Next time, train" : "Train"} for
+                </Label>
+                <div className="w-20">
+                  <NumberField id={runForId} value={runFor} step={10} min={0} onCommit={setLiteRunFor} />
+                </div>
+                <span>generations</span>
+                <span className="text-xs text-muted-foreground">
+                  {training === "running"
+                    ? runUntil !== null
+                      ? `(this run pauses at generation ${runUntil})`
+                      : "(this run goes on until Pause)"
+                    : runFor === 0
+                      ? "(0: until Pause)"
+                      : `(to generation ${generation + runFor})`}
+                </span>
               </div>
-              <span>generations</span>
-              <span className="text-xs text-muted-foreground">
-                {training === "running"
-                  ? runUntil !== null
-                    ? `(this run pauses at generation ${runUntil})`
-                    : "(this run goes on until Pause)"
-                  : runFor === 0
-                    ? "(0: until Pause)"
-                    : `(to generation ${generation + runFor})`}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <Label htmlFor={coresId} className="font-normal">
-                on
-              </Label>
-              <div className="w-20">
-                <NumberField id={coresId} value={cores} step={1} min={1} max={coresMax} onCommit={(value) => void setLiteCores(value)} />
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <Label htmlFor={coresId} className="font-normal">
+                  on
+                </Label>
+                <div className="w-20">
+                  <NumberField id={coresId} value={cores} step={1} min={1} max={coresMax} onCommit={(value) => void setLiteCores(value)} />
+                </div>
+                <span>
+                  of this computer&apos;s {coresMax} cores
+                </span>
+                <span className="text-xs text-muted-foreground">(each plays its share of a generation&apos;s battles)</span>
               </div>
-              <span>
-                of this computer&apos;s {coresMax} cores
-              </span>
-              <span className="text-xs text-muted-foreground">(each plays its share of a generation&apos;s battles)</span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {training === "running" ? (
-                <Button onClick={pauseLiteTraining}>
-                  <Pause aria-hidden /> Pause
+              <div className="flex flex-wrap gap-2">
+                {training === "running" ? (
+                  <Button onClick={pauseLiteTraining}>
+                    <Pause aria-hidden /> Pause
+                  </Button>
+                ) : (
+                  <Button onClick={startLiteTraining}>
+                    <Play aria-hidden /> {training === "paused" || generation > 0 ? "Go on" : "Train"}
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    if (window.confirm("Start every unit's network afresh? The chart starts again too.")) resetLiteTraining();
+                  }}
+                >
+                  <RotateCcw aria-hidden /> Reset
                 </Button>
+                <Button variant="outline" onClick={() => void exportLite()}>
+                  <Download aria-hidden /> Export
+                </Button>
+                <Button variant="outline" onClick={() => file.current?.click()}>
+                  <Upload aria-hidden /> Import
+                </Button>
+                <input
+                  ref={file}
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  aria-label="A lite save to import"
+                  onChange={(event) => {
+                    const chosen = event.target.files?.[0];
+                    event.target.value = "";
+                    if (chosen) void importLite(chosen);
+                  }}
+                />
+              </div>
+              {last ? (
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm tabular-nums">
+                  <dt className="text-muted-foreground">Evaluation</dt>
+                  <dd>{last.evalReward.toFixed(1)} per unit</dd>
+                  <dt className="text-muted-foreground">Won</dt>
+                  <dd>
+                    {last.wins}/{last.maps} maps
+                  </dd>
+                  <dt className="text-muted-foreground">Zones at the end</dt>
+                  <dd>
+                    {last.zonesBlue.toFixed(1)} blue · {last.zonesRed.toFixed(1)} red
+                  </dd>
+                  <dt className="text-muted-foreground">Units left</dt>
+                  <dd>
+                    {last.aliveBlue.toFixed(1)} blue · {last.aliveRed.toFixed(1)} red
+                  </dd>
+                </dl>
               ) : (
-                <Button onClick={startLiteTraining}>
-                  <Play aria-hidden /> {training === "paused" || generation > 0 ? "Go on" : "Train"}
-                </Button>
+                <p className="text-sm text-muted-foreground">Train: every generation plays its battles in a few hundred milliseconds.</p>
               )}
-              <Button
-                variant="outline"
-                onClick={() => {
-                  if (window.confirm("Start every unit's network afresh? The chart starts again too.")) resetLiteTraining();
-                }}
-              >
-                <RotateCcw aria-hidden /> Reset
-              </Button>
-              <Button variant="outline" onClick={() => void exportLite()}>
-                <Download aria-hidden /> Export
-              </Button>
-              <Button variant="outline" onClick={() => file.current?.click()}>
-                <Upload aria-hidden /> Import
-              </Button>
-              <input
-                ref={file}
-                type="file"
-                accept="application/json,.json"
-                className="hidden"
-                aria-label="A lite save to import"
-                onChange={(event) => {
-                  const chosen = event.target.files?.[0];
-                  event.target.value = "";
-                  if (chosen) void importLite(chosen);
-                }}
-              />
-            </div>
-            {last ? (
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm tabular-nums">
-                <dt className="text-muted-foreground">Evaluation</dt>
-                <dd>{last.evalReward.toFixed(1)} per unit</dd>
-                <dt className="text-muted-foreground">Won</dt>
-                <dd>
-                  {last.wins}/{last.maps} maps
-                </dd>
-                <dt className="text-muted-foreground">Zones at the end</dt>
-                <dd>
-                  {last.zonesBlue.toFixed(1)} blue · {last.zonesRed.toFixed(1)} red
-                </dd>
-                <dt className="text-muted-foreground">Units left</dt>
-                <dd>
-                  {last.aliveBlue.toFixed(1)} blue · {last.aliveRed.toFixed(1)} red
-                </dd>
-              </dl>
-            ) : (
-              <p className="text-sm text-muted-foreground">Train: every generation plays its battles in a few hundred milliseconds.</p>
-            )}
-            {last && <UnitTable slots={last.slots} />}
-          </CardContent>
-        </Card>
+              {last && <UnitTable slots={last.slots} />}
+            </CardContent>
+          </Card>
+        </LitePanel>
+
+        <LitePanel id="network" title="The network" className="lg:col-span-6">
+          <NetworkCard />
+        </LitePanel>
+
+        <LitePanel id="progress" title="Progress" className="lg:col-span-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Progress</CardTitle>
+              <CardDescription>
+                The evaluation is the networks as they are, on the same maps every generation; the mean is that generation&apos;s
+                battles (each unit&apos;s weights nudged).
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <LiteChart history={history} />
+            </CardContent>
+          </Card>
+        </LitePanel>
+
+        <LitePanel id="rewards" title="Rewards" className={docked("settings") ? "lg:col-span-3" : "lg:col-span-6"}>
+          <RewardsCard />
+        </LitePanel>
+        <LitePanel id="settings" title="Settings" className={docked("rewards") ? "lg:col-span-3" : "lg:col-span-6"}>
+          <SettingsCard />
+        </LitePanel>
+
+        <LitePanel id="bridge" title="Bridge" className="lg:col-span-6">
+          <BridgeCard
+            description={
+              <>
+                Let an agent (Claude, on the server) train these networks on this computer: it reads the training, changes its
+                settings, starts and pauses it. Its steps show in the floating bridge window. One pairing serves the Lab too.
+              </>
+            }
+          />
+        </LitePanel>
       </div>
-
-      <NetworkCard />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Progress</CardTitle>
-          <CardDescription>
-            The evaluation is the networks as they are, on the same maps every generation; the mean is that generation&apos;s
-            battles (each unit&apos;s weights nudged).
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <LiteChart history={history} />
-        </CardContent>
-      </Card>
-
-      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-2">
-        <RewardsCard />
-        <SettingsCard />
-      </div>
-
-      <BridgeCard
-        description={
-          <>
-            Let an agent (Claude, on the server) train these networks on this computer: it reads the training, changes its settings,
-            starts and pauses it. Its steps show in the floating bridge window. One pairing serves the Lab too.
-          </>
-        }
-      />
     </main>
   );
 }

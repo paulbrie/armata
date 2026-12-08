@@ -77,6 +77,9 @@ file (Export / Import, `LiteSaveSchema`).
 
 ## The page
 
+- The layout (large screens): each card (`LitePanel`, `components/lite/lite-panel.tsx`) is docked in 6 columns from
+  lg, or floats: a window over the page, dragged by its title bar, resized by its corner, the one touched last on top
+  (`store/actions/lite-layout.ts`; this browser's, `armata_lite_layout`; "Dock all"). Below lg every card is docked.
 - `src/store/actions/lite.ts` holds the worker, the latest networks (not in `$lite`: thousands of numbers) and
   the watched battle.
 - The battle is stepped each frame by `advanceLiteWatch`, with the networks as they were when it began. It
