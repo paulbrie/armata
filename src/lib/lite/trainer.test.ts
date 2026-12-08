@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createBrainRunner, FEATURES, features, initParams, INPUTS, paramCount } from "./brain";
+import { createBrainRunner, FEATURES, features, initParams, INPUTS, paramCount, upgradeParams } from "./brain";
 import { seededRandom } from "./map";
 import { createWorld, DEFAULT_REWARDS } from "./sim";
 import { centredRanks, createPopulation, createSlots, DEFAULT_CONFIG, evaluate, runGeneration, saveSlots, type LiteConfig } from "./trainer";
@@ -34,6 +34,23 @@ describe("lite brain", () => {
     const clear = createWorld({ mapSeed: 2, duration: 60, blue: DEFAULT_CONFIG.blue, red: DEFAULT_CONFIG.blue, rewards: DEFAULT_REWARDS, fog: false });
     features(clear, clear.units[0]!, out);
     expect(out[FEATURES.indexOf("enemy distance")]).toBeLessThan(2);
+  });
+
+  it("keeps a network from before an input was added, the new input's weights 0", () => {
+    const hidden = 8;
+    const before = INPUTS - 1;
+    const old = Array.from({ length: before * hidden + (hidden + 1) * 3 }, (_, index) => index + 1);
+    const upgraded = upgradeParams(old, hidden)!;
+    expect(upgraded).toHaveLength(paramCount(hidden));
+    for (let h = 0; h < hidden; h += 1) {
+      expect(upgraded.slice(h * INPUTS, h * INPUTS + before)).toEqual(old.slice(h * before, (h + 1) * before));
+      expect(upgraded[h * INPUTS + before]).toBe(0);
+    }
+    expect(upgraded.slice(INPUTS * hidden)).toEqual(old.slice(before * hidden));
+    expect(upgradeParams([1, 2, 3], hidden)).toBeNull();
+    // and a save of then trains on: its weights kept
+    const slots = createSlots({ ...small, hidden }, seededRandom(1), [{ kind: "infantry", params: old }]);
+    expect(Array.from(slots[0]!.params)).toEqual(upgraded);
   });
 
   it("answers moves within [-1, 1]", () => {

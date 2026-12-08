@@ -36,11 +36,13 @@ export function handleLiteRunFor(generations: number): void {
   $lite.getValue().runFor = generations;
 }
 
-export function handleLiteGeneration(stats: GenerationStats): void {
+/** The generations that came in since the last time (a few at once: the page redraws once for them). */
+export function handleLiteGenerations(list: GenerationStats[]): void {
+  if (list.length === 0) return;
   batch(() => {
     const state = $lite.getValue();
-    state.generation = stats.generation;
-    state.history.push(stats);
+    state.generation = list.at(-1)!.generation;
+    state.history.push(...list);
     if (state.history.length > LITE_HISTORY) state.history.splice(0, state.history.length - LITE_HISTORY);
   });
 }

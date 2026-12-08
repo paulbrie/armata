@@ -20,38 +20,95 @@ import {
   startLiteTraining,
   updateLiteConfig,
   updateLiteRewards,
-  type LiteWorker,
+  type BattleWorker,
+  type LeadWorker,
 } from "@/store/actions/lite";
 import { INPUTS, OUTPUTS, paramCount } from "@/lib/lite/brain";
-import type { FromBattleWorker, ToBattleWorker } from "@/lib/lite/protocol";
+import { createLead } from "@/lib/lite/lead";
+import type { FromLead, PortLike, ToBattleWorker, ToLead } from "@/lib/lite/protocol";
 import { playJob } from "@/lib/lite/trainer";
 import { LiteSaveSchema, type LiteSave } from "@/schemas/entities/lite";
 
-/** A battle worker played here: it answers each batch a moment later, with the real battles' results. */
-class FakeWorker implements LiteWorker {
-  sent: ToBattleWorker[] = [];
-  terminated = false;
+/** A MessageChannel's end, here: what's posted arrives at the other end a moment later. */
+class FakePort implements PortLike {
+  peer: FakePort | null = null;
+  closed = false;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  postMessage(message: unknown) {
+    if (this.closed) return;
+    const data = structuredClone(message);
+    setTimeout(() => {
+      if (this.peer && !this.peer.closed) this.peer.onmessage?.({ data } as MessageEvent);
+    }, 0);
+  }
+  close() {
+    this.closed = true;
+  }
+}
+
+function channel() {
+  const port1 = new FakePort();
+  const port2 = new FakePort();
+  port1.peer = port2;
+  port2.peer = port1;
+  return { port1, port2 };
+}
+
+/** A battle worker, here: plays the battles that come through its port (`fail`: answers that it failed). */
+class FakeBattle implements BattleWorker {
+  port: FakePort | null = null;
+  played = 0;
   fail: string | null = null;
-  onmessage: ((event: MessageEvent<FromBattleWorker>) => void) | null = null;
+  terminated = false;
+  onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
   onerror: ((event: ErrorEvent) => void) | null = null;
   postMessage(message: ToBattleWorker) {
-    // what a real worker gets (and refuses for a proxy)
-    const copy = structuredClone(message);
-    this.sent.push(copy);
+    if (message.type !== "port") return;
+    const port = message.port as FakePort;
+    this.port = port;
+    port.onmessage = (event) => {
+      const play = event.data as ToBattleWorker;
+      if (play.type !== "play" || this.terminated) return;
+      this.played += 1;
+      port.postMessage(
+        this.fail
+          ? { type: "error", id: play.id, message: this.fail }
+          : { type: "played", id: play.id, results: play.jobs.map((job) => playJob(play.config, play.rewards, job)) },
+      );
+    };
+  }
+  terminate() {
+    this.terminated = true;
+    this.port?.close();
+  }
+}
+
+/** The lead worker, here: the real lead (lead.ts), its messages as a worker's (copied, a moment later). */
+class FakeLead implements LeadWorker {
+  terminated = false;
+  onmessage: ((event: MessageEvent<FromLead>) => void) | null = null;
+  onerror: ((event: ErrorEvent) => void) | null = null;
+  lead = createLead((message) => {
+    const data = structuredClone(message);
     setTimeout(() => {
-      if (this.terminated) return;
-      const answer: FromBattleWorker = this.fail
-        ? { type: "error", id: copy.id, message: this.fail }
-        : { type: "played", id: copy.id, results: copy.jobs.map((job) => playJob(copy.config, copy.rewards, job)) };
-      this.onmessage?.({ data: answer } as MessageEvent<FromBattleWorker>);
+      if (!this.terminated) this.onmessage?.({ data } as MessageEvent<FromLead>);
+    }, 0);
+  });
+  postMessage(message: ToLead) {
+    // ports travel as they are (transferred); the rest is copied, as a worker's message is (a proxy would throw)
+    const data = message.type === "helpers" ? message : structuredClone(message);
+    setTimeout(() => {
+      if (!this.terminated) this.lead.receive(data);
     }, 0);
   }
   terminate() {
     this.terminated = true;
+    this.lead.receive({ type: "helpers", ports: [] });
   }
 }
 
-let workers: FakeWorker[];
+let battles: FakeBattle[];
+let leads: FakeLead[];
 let stored: Map<string, string>;
 let downloads: { name: string; text: string }[];
 
@@ -59,24 +116,36 @@ let downloads: { name: string; text: string }[];
 const quick = () => updateLiteConfig({ population: 4, duration: 10 });
 const saved = (): LiteSave => LiteSaveSchema.parse(JSON.parse(stored.get(LITE_STORAGE_KEY)!));
 const until = (done: () => boolean) => vi.waitFor(() => expect(done()).toBe(true), { timeout: 20_000, interval: 5 });
+const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 
-beforeEach(() => {
-  $lite.next(initialLiteState());
-  workers = [];
-  stored = new Map();
-  downloads = [];
-  let seed = 1;
+function fakes(seedFrom = 1) {
+  let seed = seedFrom;
   setLiteDeps({
-    spawn: () => {
-      const worker = new FakeWorker();
-      workers.push(worker);
-      return worker;
+    spawnLead: () => {
+      const lead = new FakeLead();
+      leads.push(lead);
+      return lead;
     },
+    spawnBattle: () => {
+      const battle = new FakeBattle();
+      battles.push(battle);
+      return battle;
+    },
+    channel,
     storage: () => ({ getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => void stored.set(key, value) }),
     seed: () => seed++,
     download: (name, text) => void downloads.push({ name, text }),
     hardware: () => 8,
   });
+}
+
+beforeEach(() => {
+  $lite.next(initialLiteState());
+  battles = [];
+  leads = [];
+  stored = new Map();
+  downloads = [];
+  fakes();
 });
 
 afterEach(() => {
@@ -85,14 +154,15 @@ afterEach(() => {
 });
 
 describe("lite actions", () => {
-  it("opens with fresh networks, all cores but one, no worker yet, and a battle to watch", () => {
+  it("opens with fresh networks, all cores but one, the lead and no battle worker yet, and a battle to watch", async () => {
     openLite();
     expect($lite.getValue().training).toBe("idle");
     expect($lite.getValue().cores).toBe(7);
     expect($lite.getValue().coresMax).toBe(8);
-    expect(workers).toHaveLength(0);
+    expect(leads).toHaveLength(1);
+    expect(battles).toHaveLength(0);
     expect(liteWatchWorld()?.units).toHaveLength(18);
-    exportLite();
+    await exportLite();
     const file = LiteSaveSchema.parse(JSON.parse(downloads[0]!.text));
     expect(file.slots).toHaveLength(9);
     expect(file.slots[0]!.params).toHaveLength(paramCount(16));
@@ -111,10 +181,11 @@ describe("lite actions", () => {
     expect($lite.getValue().history.map((line) => line.generation)).toEqual([1, 2]);
     expect($lite.getValue().notice).toMatch(/generation 2/);
     expect(saved().generation).toBe(2);
-    // three workers, each played some of the 2 × (4 battles + 3 evaluation ones)
-    expect(workers).toHaveLength(3);
-    expect(workers.every((worker) => worker.sent.length > 0)).toBe(true);
-    expect(workers.reduce((sum, worker) => sum + worker.sent.length, 0)).toBe(14);
+    // three battle workers, each played some of the 2 × (4 battles + 3 evaluation ones); idle, they're gone
+    expect(battles).toHaveLength(3);
+    expect(battles.every((battle) => battle.played > 0)).toBe(true);
+    expect(battles.reduce((sum, battle) => sum + battle.played, 0)).toBe(14);
+    expect(battles.every((battle) => battle.terminated)).toBe(true);
     expect(stored.get(LITE_CORES_KEY)).toBe("3");
   });
 
@@ -122,13 +193,7 @@ describe("lite actions", () => {
     const run = async (cores: number) => {
       $lite.next(initialLiteState());
       stored.clear();
-      let seed = 1;
-      setLiteDeps({
-        spawn: () => new FakeWorker(),
-        storage: () => ({ getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => void stored.set(key, value) }),
-        seed: () => seed++,
-        hardware: () => 8,
-      });
+      fakes();
       openLite();
       quick();
       setLiteCores(cores);
@@ -150,10 +215,12 @@ describe("lite actions", () => {
     await until(() => $lite.getValue().generation >= 1);
     pauseLiteTraining();
     expect($lite.getValue().training).toBe("paused");
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await until(() => battles.every((battle) => battle.terminated));
+    await settle();
     const after = $lite.getValue().generation;
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect($lite.getValue().generation).toBe(after);
+    expect(saved().generation).toBe(after);
   });
 
   it("pauses the same training from a copy of this module reloaded in the tab (hot reload)", async () => {
@@ -167,14 +234,12 @@ describe("lite actions", () => {
     const subjects = await import("@/store/subjects");
     reloaded.pauseLiteTraining();
     expect(subjects.$lite.getValue().training).toBe("paused");
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    const after = $lite.getValue().generation;
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect($lite.getValue().generation).toBe(after);
-    // opening the page again from the reloaded copy doesn't start a second one
+    await until(() => battles.every((battle) => battle.terminated));
+    // opening the page again from the reloaded copy doesn't start a second lead
     reloaded.openLite();
+    expect(leads).toHaveLength(1);
     reloaded.closeLite();
-    expect(workers.every((worker) => worker.terminated)).toBe(true);
+    expect(leads[0]!.terminated).toBe(true);
   });
 
   it("stops with the reason when a battle worker fails", async () => {
@@ -183,8 +248,8 @@ describe("lite actions", () => {
     setLiteCores(1);
     setLiteRunFor(0);
     startLiteTraining();
-    await until(() => workers.length === 1);
-    workers[0]!.fail = "out of memory";
+    await until(() => battles.length === 1);
+    battles[0]!.fail = "out of memory";
     await until(() => $lite.getValue().error !== null);
     expect($lite.getValue().error).toMatch(/out of memory/);
     expect($lite.getValue().training).toBe("paused");
@@ -196,25 +261,26 @@ describe("lite actions", () => {
     setLiteRunFor(1);
     startLiteTraining();
     await until(() => $lite.getValue().training === "paused");
-    exportLite();
+    await settle();
+    await exportLite();
     closeLite();
     $lite.next(initialLiteState());
     openLite();
     expect($lite.getValue().generation).toBe(1);
     expect($lite.getValue().notice).toMatch(/generation 1/);
-    exportLite();
+    await exportLite();
     expect(downloads[1]!.text).toBe(downloads[0]!.text);
   });
 
-  it("keeps the networks for settings of the same shape, and re-shapes them for a new roster", () => {
+  it("keeps the networks for settings of the same shape, and re-shapes them for a new roster", async () => {
     openLite();
-    exportLite();
+    await exportLite();
     const first = LiteSaveSchema.parse(JSON.parse(downloads[0]!.text)).slots;
     expect(updateLiteConfig({ sigma: 0.05 })).toBeNull();
     expect(updateLiteRewards({ capture: 50 })).toBeNull();
     expect($lite.getValue().rewards.capture).toBe(50);
     updateLiteConfig({ blue: { tank: 3 } });
-    exportLite();
+    await exportLite();
     const reshaped = LiteSaveSchema.parse(JSON.parse(downloads[1]!.text)).slots;
     expect(reshaped).toHaveLength(10);
     // the two tanks kept theirs; the third is new
@@ -249,12 +315,12 @@ describe("lite actions", () => {
     setLiteRunFor(1);
     startLiteTraining();
     await until(() => $lite.getValue().training === "paused");
-    exportLite();
+    await exportLite();
     expect(downloads[0]!.name).toBe("armata-lite-gen1.json");
     resetLiteTraining();
     await importLite({ name: "nets.json", text: async () => downloads[0]!.text });
     expect($lite.getValue().generation).toBe(1);
-    exportLite();
+    await exportLite();
     expect(LiteSaveSchema.parse(JSON.parse(downloads[1]!.text)).slots).toEqual(LiteSaveSchema.parse(JSON.parse(downloads[0]!.text)).slots);
     await importLite({ name: "other.json", text: async () => '{"hello":1}' });
     expect($lite.getValue().notice).toMatch(/other\.json isn't a lite save/);

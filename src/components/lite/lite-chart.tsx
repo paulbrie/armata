@@ -31,6 +31,8 @@ function niceTicks(min: number, max: number, count = 4): number[] {
 
 export function LiteChart({ history }: { history: GenerationStats[] }) {
   const [hover, setHover] = useState<number | null>(null);
+  // the table only while open: a thousand rows redrawn at each update otherwise
+  const [tableOpen, setTableOpen] = useState(false);
   const titleId = useId();
 
   const geometry = useMemo(() => {
@@ -161,46 +163,48 @@ export function LiteChart({ history }: { history: GenerationStats[] }) {
           </div>
         )}
       </div>
-      <details className="text-xs">
+      <details className="text-xs" onToggle={(event) => setTableOpen(event.currentTarget.open)}>
         <summary className="cursor-pointer text-muted-foreground">The numbers</summary>
-        <div className="max-h-56 overflow-auto">
-          <table className="mt-2 w-full text-left tabular-nums">
-            <thead className="text-muted-foreground">
-              <tr>
-                <th className="pr-3 font-normal">Gen</th>
-                <th className="pr-3 font-normal">Evaluation</th>
-                <th className="pr-3 font-normal">Mean</th>
-                <th className="pr-3 font-normal">Won</th>
-                <th className="pr-3 font-normal" title="Seconds of zones held, blue – red (evaluation, mean per map)">
-                  Held s
-                </th>
-                <th className="pr-3 font-normal" title="Units left at the end, blue – red (evaluation, mean per map)">
-                  Left
-                </th>
-                <th className="font-normal">Took</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[...history].reverse().slice(0, 200).map((line) => (
-                <tr key={line.generation}>
-                  <td className="pr-3">{line.generation}</td>
-                  <td className="pr-3">{fmt(line.evalReward)}</td>
-                  <td className="pr-3">{fmt(line.meanReward)}</td>
-                  <td className="pr-3">
-                    {line.wins}/{line.maps}
-                  </td>
-                  <td className="pr-3">
-                    {Math.round(line.scoreBlue)} – {Math.round(line.scoreRed)}
-                  </td>
-                  <td className="pr-3">
-                    {fmt(line.aliveBlue)} – {fmt(line.aliveRed)}
-                  </td>
-                  <td>{Math.round(line.ms)} ms</td>
+        {tableOpen && (
+          <div className="max-h-56 overflow-auto">
+            <table className="mt-2 w-full text-left tabular-nums">
+              <thead className="text-muted-foreground">
+                <tr>
+                  <th className="pr-3 font-normal">Gen</th>
+                  <th className="pr-3 font-normal">Evaluation</th>
+                  <th className="pr-3 font-normal">Mean</th>
+                  <th className="pr-3 font-normal">Won</th>
+                  <th className="pr-3 font-normal" title="Seconds of zones held, blue – red (evaluation, mean per map)">
+                    Held s
+                  </th>
+                  <th className="pr-3 font-normal" title="Units left at the end, blue – red (evaluation, mean per map)">
+                    Left
+                  </th>
+                  <th className="font-normal">Took</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {[...history].reverse().slice(0, 200).map((line) => (
+                  <tr key={line.generation}>
+                    <td className="pr-3">{line.generation}</td>
+                    <td className="pr-3">{fmt(line.evalReward)}</td>
+                    <td className="pr-3">{fmt(line.meanReward)}</td>
+                    <td className="pr-3">
+                      {line.wins}/{line.maps}
+                    </td>
+                    <td className="pr-3">
+                      {Math.round(line.scoreBlue)} – {Math.round(line.scoreRed)}
+                    </td>
+                    <td className="pr-3">
+                      {fmt(line.aliveBlue)} – {fmt(line.aliveRed)}
+                    </td>
+                    <td>{Math.round(line.ms)} ms</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </details>
     </figure>
   );

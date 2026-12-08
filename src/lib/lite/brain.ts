@@ -31,6 +31,8 @@ export const FEATURES = [
   "building distance",
   "last mx",
   "last mz",
+  // #469: how many enemies it sees itself (/ 5); networks from before get a 0 weight for it (`upgradeParams`)
+  "enemies in sight",
 ] as const;
 
 export const INPUTS = FEATURES.length;
@@ -133,6 +135,24 @@ export function features(world: World, unit: Unit, out: Float32Array) {
   }
   put(unit.mx);
   put(unit.mz);
+  put(world.sight[unit.id]! / 5);
+}
+
+/**
+ * Weights kept from a network with fewer inputs (inputs are only ever added at the end) made to fit these: the new
+ * inputs' weights 0, so it plays as it did until training finds them. Null if they fit no smaller network.
+ */
+export function upgradeParams(params: readonly number[], hidden: number): number[] | null {
+  if (params.length === paramCount(hidden)) return [...params];
+  const before = (params.length - (hidden + 1) * OUTPUTS) / hidden;
+  if (!Number.isInteger(before) || before < 1 || before >= INPUTS) return null;
+  const upgraded: number[] = [];
+  for (let h = 0; h < hidden; h += 1) {
+    upgraded.push(...params.slice(h * before, (h + 1) * before));
+    for (let i = before; i < INPUTS; i += 1) upgraded.push(0);
+  }
+  upgraded.push(...params.slice(before * hidden));
+  return upgraded;
 }
 
 /** The outputs for `input` (scratch: a hidden-sized buffer, to allocate nothing per step). */

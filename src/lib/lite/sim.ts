@@ -22,6 +22,10 @@ export interface RewardWeights {
   death: number;
   /** a transport: per metre its passengers come closer */
   carry: number;
+  /** per second it sees exactly one enemy itself (a scout's job: find one, not walk into many) */
+  seeOne: number;
+  /** per second, for each enemy beyond the first it sees itself (negative: seeing many is being seen by many) */
+  seeMany: number;
 }
 
 export { DEFAULT_REWARDS } from "./defaults";
@@ -100,6 +104,8 @@ export interface World {
   fog: boolean;
   /** by side, by unit id: 1 when that side sees the unit now (its own always; everyone's without fog) */
   seen: Record<Side, Uint8Array>;
+  /** by unit id: how many enemies that unit sees itself now */
+  sight: Uint16Array;
 }
 
 export interface WorldOptions {
@@ -169,6 +175,7 @@ export function createWorld(options: WorldOptions): World {
     random: seededRandom((options.seed ?? options.mapSeed) * 31 + 7),
     fog: options.fog ?? true,
     seen: { blue: new Uint8Array(count), red: new Uint8Array(count) },
+    sight: new Uint16Array(count),
   };
   updateSight(world);
   return world;
@@ -268,26 +275,27 @@ function hitFactor(world: World, attacker: UnitKind, target: Unit): number {
 }
 
 /**
- * Fog of war: what each side sees now. An enemy on the field is seen when one of the side's units on the field is
- * within its sight of it (infantry next to a building: within SEEN_IN_COVER at most) and no building stands between
- * them (unless one of the two flies). Without fog, everyone sees everything.
+ * Who sees whom now. An enemy on the field is in a unit's sight when it's within the unit's sight (infantry next to a
+ * building: within SEEN_IN_COVER at most) and no building stands between them (unless one of the two flies).
+ * `world.sight[id]`: how many enemies that unit sees itself (fog or not). Under fog of war a side sees what any of its
+ * units sees (`world.seen`); without fog, everyone sees everything.
  */
 export function updateSight(world: World) {
+  world.sight.fill(0);
   for (const side of ["blue", "red"] as const) {
     const seen = world.seen[side];
     for (const unit of world.units) seen[unit.id] = !world.fog || unit.side === side ? 1 : 0;
-    if (!world.fog) continue;
-    for (const target of world.units) {
-      if (target.side === side || !onField(target)) continue;
-      const hidden = inCover(world, target);
-      for (const spotter of world.units) {
-        if (spotter.side !== side || !onField(spotter)) continue;
-        const reach = hidden ? Math.min(STATS[spotter.kind].sight, SEEN_IN_COVER) : STATS[spotter.kind].sight;
-        if (distance(spotter.x, spotter.z, target.x, target.z) > reach) continue;
-        if (!STATS[spotter.kind].air && !STATS[target.kind].air && lineBlocked(world.map, spotter.x, spotter.z, target.x, target.z)) continue;
-        seen[target.id] = 1;
-        break;
-      }
+  }
+  for (const target of world.units) {
+    if (!onField(target)) continue;
+    const hidden = inCover(world, target);
+    for (const spotter of world.units) {
+      if (spotter.side === target.side || !onField(spotter)) continue;
+      const reach = hidden ? Math.min(STATS[spotter.kind].sight, SEEN_IN_COVER) : STATS[spotter.kind].sight;
+      if (distance(spotter.x, spotter.z, target.x, target.z) > reach) continue;
+      if (!STATS[spotter.kind].air && !STATS[target.kind].air && lineBlocked(world.map, spotter.x, spotter.z, target.x, target.z)) continue;
+      world.sight[spotter.id] = world.sight[spotter.id]! + 1;
+      world.seen[spotter.side][target.id] = 1;
     }
   }
 }
@@ -428,6 +436,11 @@ export function step(world: World, actions: Action[]) {
     unit.reward += w.approach * closer;
     if (unit.aboard >= 0) units[unit.aboard]!.reward += w.carry * closer;
     if (onField(unit) && world.zones.some((each) => inZone(each, unit.x, unit.z))) unit.reward += w.hold * DT;
+    if (onField(unit)) {
+      const enemies = world.sight[unit.id]!;
+      if (enemies === 1) unit.reward += w.seeOne * DT;
+      else if (enemies > 1) unit.reward += w.seeMany * (enemies - 1) * DT;
+    }
   });
 
   const blueLeft = units.some((unit) => unit.side === "blue" && unit.alive);

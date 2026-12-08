@@ -2,7 +2,7 @@ import { $lite } from "@/store/subjects";
 import {
   handleLiteCores,
   handleLiteFailed,
-  handleLiteGeneration,
+  handleLiteGenerations,
   handleLiteNotice,
   handleLiteReset,
   handleLiteRestored,
@@ -15,44 +15,39 @@ import {
 } from "@/store/handlers/lite";
 import { tellAgent } from "@/store/actions/lab-bridge";
 import { LITE_SAVE_VERSION, LiteConfigSchema, LiteSaveSchema, RewardWeightsSchema, type LiteSave } from "@/schemas/entities/lite";
-import { features, forward, INPUTS, OUTPUTS } from "@/lib/lite/brain";
-import type { FromBattleWorker, ToBattleWorker } from "@/lib/lite/protocol";
-import { DT, type BattleResult, type RewardWeights, type Shot, type World } from "@/lib/lite/sim";
-import {
-  applyGeneration,
-  createMatch,
-  createPopulation,
-  evaluationJobs,
-  planGeneration,
-  saveSlots,
-  summarizeEvaluation,
-  type BattleJob,
-  type GenerationStats,
-  type LiteConfig,
-  type Population,
-} from "@/lib/lite/trainer";
-import { KINDS, type UnitKind } from "@/lib/lite/units";
+import { features, forward, INPUTS, OUTPUTS, paramCount } from "@/lib/lite/brain";
+import { seededRandom } from "@/lib/lite/map";
+import type { FromLead, PortLike, ToBattleWorker, ToLead } from "@/lib/lite/protocol";
+import { DT, type RewardWeights, type Shot, type World } from "@/lib/lite/sim";
+import { createMatch, createSlots, saveSlots, type GenerationStats, type LiteConfig, type SavedSlot } from "@/lib/lite/trainer";
+import { KINDS, rosterKinds, type UnitKind } from "@/lib/lite/units";
 
 /**
  * #469, the /lite page: a toy battle simulator whose blue units each learn their own network, all in this browser.
- * The training runs here (the networks, their noise, the update: little work); each generation's battles are shared
- * between battle workers (`battle.worker.ts`), one per core it's given, which play them and send back their results.
- * The networks are kept in this browser's storage every few generations, and in a file on Export. The battle on
- * screen ("watch") is played here, step by step, by the networks as they were when it began. The lab's bridge drives
- * it too (`liteCommand`, #469): an agent reads, sets, trains and pauses it.
+ * Nothing of the training runs on the page's thread: a lead worker (`lead.worker.ts`) holds the networks and updates
+ * them, battle workers (`battle.worker.ts`, one per core it's given) play the battles it hands them straight, and the
+ * page only connects them and hears the numbers (at most 4 times a second into $lite) and, now and then, the networks.
+ * Those are kept in this browser's storage and in a file on Export. The battle on screen ("watch") is played here,
+ * step by step, by the networks as they were when it began. The lab's bridge drives it too (`liteCommand`).
  */
 
-export interface LiteWorker {
-  postMessage(message: ToBattleWorker): void;
+/** A worker, as the page uses it (tests: an in-process stand-in). */
+export interface LiteWorker<In, Out> {
+  postMessage(message: In, transfer?: Transferable[]): void;
   terminate(): void;
-  onmessage: ((event: MessageEvent<FromBattleWorker>) => void) | null;
+  onmessage: ((event: MessageEvent<Out>) => void) | null;
   onerror: ((event: ErrorEvent) => void) | null;
 }
+export type LeadWorker = LiteWorker<ToLead, FromLead>;
+export type BattleWorker = LiteWorker<ToBattleWorker, unknown>;
 
 type SaveStorage = Pick<Storage, "getItem" | "setItem">;
 
 export interface LiteDeps {
-  spawn: () => LiteWorker;
+  spawnLead: () => LeadWorker;
+  spawnBattle: () => BattleWorker;
+  /** a channel between the lead and a battle worker */
+  channel: () => { port1: PortLike; port2: PortLike };
   storage: () => SaveStorage | null;
   /** a seed for fresh networks */
   seed: () => number;
@@ -60,12 +55,12 @@ export interface LiteDeps {
   /** this computer's cores */
   hardware: () => number;
   now: () => number;
-  /** lets the page breathe between two generations */
-  yieldToPage: () => Promise<void>;
 }
 
 const browserDeps: LiteDeps = {
-  spawn: () => new Worker(new URL("../../lib/lite/battle.worker.ts", import.meta.url), { type: "module", name: "armata-lite" }) as unknown as LiteWorker,
+  spawnLead: () => new Worker(new URL("../../lib/lite/lead.worker.ts", import.meta.url), { type: "module", name: "armata-lite-lead" }) as unknown as LeadWorker,
+  spawnBattle: () => new Worker(new URL("../../lib/lite/battle.worker.ts", import.meta.url), { type: "module", name: "armata-lite-battles" }) as unknown as BattleWorker,
+  channel: () => new MessageChannel() as unknown as { port1: PortLike; port2: PortLike },
   storage: () => {
     try {
       return typeof localStorage === "undefined" ? null : localStorage;
@@ -83,8 +78,7 @@ const browserDeps: LiteDeps = {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
   hardware: () => (typeof navigator === "undefined" ? 1 : navigator.hardwareConcurrency || 2),
-  now: () => (typeof performance === "undefined" ? Date.now() : performance.now()),
-  yieldToPage: () => new Promise((resolve) => setTimeout(resolve, 0)),
+  now: () => Date.now(),
 };
 
 let deps: LiteDeps = browserDeps;
@@ -97,8 +91,10 @@ export function setLiteDeps(next: Partial<LiteDeps> | null): void {
 export const LITE_STORAGE_KEY = "armata_lite";
 /** The cores this browser trains on (its own key: a choice for this computer, not part of a save). */
 export const LITE_CORES_KEY = "armata_lite_cores";
-/** generations between two copies in this browser's storage */
-const SAVE_EVERY = 10;
+/** How often the generations that came in reach $lite (the page redraws then: not at every one) */
+export const LITE_FLUSH_MS = 250;
+/** How often a running training's networks go to this browser's storage */
+const SAVE_EVERY_MS = 30_000;
 /** seconds the end of a battle stays on screen before the next one */
 const WATCH_PAUSE_S = 3;
 /** battle seconds a shot stays drawn */
@@ -117,53 +113,57 @@ interface WatchRun {
   hidden: number;
 }
 
-/** A battle worker and the batch it's playing. */
-interface Lane {
-  worker: LiteWorker;
-  pending: { id: number; done: (results: BattleResult[]) => void; fail: (error: Error) => void } | null;
-}
-
 /**
- * This tab's training, workers and battle on screen. Kept on the window, not in module variables: the dev server's
- * hot reload re-runs this file in an open tab, and a trainer held only by the old copy went on training out of reach
- * of Pause (#469). Every copy of the module shares this one.
+ * This tab's workers, the networks they last sent and the battle on screen. Kept on the window, not in module
+ * variables: the dev server's hot reload re-runs this file in an open tab, and a trainer held only by the old copy went
+ * on training out of reach of Pause (#469). Every copy of the module shares this one.
  */
 interface LiteTab {
   open: boolean;
-  /** the networks being trained (and their optimiser's state) */
-  population: Population | null;
-  lanes: Lane[];
-  /** the run under way: `stop` ends it once its generation is in; `remaining` generations to play (null: until Pause) */
-  run: { stop: boolean; remaining: number | null } | null;
-  /** generations since the last copy in this browser's storage */
-  unsaved: number;
+  lead: LeadWorker | null;
+  battles: BattleWorker[];
+  /** the networks as the lead last sent them (or as the page gave them to it) */
+  networks: SavedSlot[];
+  /** generations heard and not yet in $lite */
+  heard: GenerationStats[];
+  flushTimer: ReturnType<typeof setTimeout> | null;
+  savedAt: number;
+  /** Export waiting for the lead's networks, by request */
+  waiting: Map<number, (slots: SavedSlot[]) => void>;
+  requests: number;
+  /** the lead's starts (`init`): what it says about an earlier one is dropped */
+  epoch: number;
   watch: WatchRun | null;
-  messages: number;
 }
-const tab: LiteTab = ((globalThis as typeof globalThis & { __armataLiteTab?: LiteTab }).__armataLiteTab ??= {
+const tab: LiteTab = ((globalThis as typeof globalThis & { __armataLiteTab2?: LiteTab }).__armataLiteTab2 ??= {
   open: false,
-  population: null,
-  lanes: [],
-  run: null,
-  unsaved: 0,
+  lead: null,
+  battles: [],
+  networks: [],
+  heard: [],
+  flushTimer: null,
+  savedAt: 0,
+  waiting: new Map(),
+  requests: 0,
+  epoch: 0,
   watch: null,
-  messages: 0,
 });
 
 /** $lite's settings are proxies: the workers (and the battles) take plain copies. */
 const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
-const networks = () => (tab.population ? saveSlots(tab.population.slots) : []);
+/** Networks that fit these settings: the n-th of each kind kept from `saved` where its size fits, fresh otherwise. */
+const fitted = (config: LiteConfig, saved?: SavedSlot[]) => saveSlots(createSlots(config, seededRandom(deps.seed()), saved));
+
+const fits = (config: LiteConfig, slots: SavedSlot[]) => {
+  const kinds = rosterKinds(config.blue);
+  const size = paramCount(config.hidden);
+  return slots.length === kinds.length && slots.every((slot, index) => slot.kind === kinds[index] && slot.params.length === size);
+};
 
 function snapshot(): LiteSave {
   const { config, rewards, generation, history } = $lite.getValue();
-  return { version: LITE_SAVE_VERSION, config, rewards, generation, slots: networks(), history };
-}
-
-/** New networks for these settings: from `saved` where they fit (the n-th tank keeps the n-th tank's), else fresh. */
-function populate(saved?: LiteSave["slots"]) {
-  const { config, rewards, generation } = $lite.getValue();
-  tab.population = createPopulation(plain(config), plain(rewards), { seed: deps.seed(), saved, generation });
+  return { version: LITE_SAVE_VERSION, config, rewards, generation, slots: tab.networks, history };
 }
 
 function safeJson(text: string): unknown {
@@ -176,9 +176,103 @@ function safeJson(text: string): unknown {
 
 const coresAllowed = () => Math.max(1, Math.min(64, Math.floor(deps.hardware())));
 
-/** The page opens: picks up this browser's networks (or fresh ones) and its cores, and starts a battle to watch. */
+function toLead(message: ToLead, transfer?: Transferable[]) {
+  tab.lead?.postMessage(message, transfer);
+}
+
+/** The lead starts again from `slots` (null and `keep`: its own, reshaped to the settings). */
+function initLead(slots: SavedSlot[] | null, keep = false) {
+  const { config, rewards, generation } = $lite.getValue();
+  tab.epoch += 1;
+  // generations heard of the networks before, not yet shown: gone with them
+  tab.heard = [];
+  toLead({ type: "init", epoch: tab.epoch, config: plain(config), rewards: plain(rewards), slots, keep, generation, seed: deps.seed() });
+}
+
+// —— the workers ——
+
+/** `count` battle workers, each connected to the lead by a channel of its own (those before go). */
+function connectBattles(count: number) {
+  for (const worker of tab.battles) worker.terminate();
+  tab.battles = [];
+  const ports: PortLike[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const worker = deps.spawnBattle();
+    const { port1, port2 } = deps.channel();
+    worker.postMessage({ type: "port", port: port1 }, [port1 as unknown as Transferable]);
+    worker.onerror = (event) => {
+      // a battle worker died (the browser took its memory back…): new ones take its battles over
+      handleLiteNotice(`A battle worker failed (${event.message || "no reason given"}): starting them again`);
+      if ($lite.getValue().training === "running") connectBattles($lite.getValue().cores);
+    };
+    tab.battles.push(worker);
+    ports.push(port2);
+  }
+  toLead({ type: "helpers", ports }, ports as unknown as Transferable[]);
+}
+
+function flush() {
+  if (tab.flushTimer) clearTimeout(tab.flushTimer);
+  tab.flushTimer = null;
+  if (tab.heard.length === 0) return;
+  handleLiteGenerations(tab.heard);
+  tab.heard = [];
+}
+
+function heard(message: FromLead) {
+  if (message.epoch !== tab.epoch) return; // about networks the page has replaced since
+  switch (message.type) {
+    case "generation":
+      tab.heard.push(message.stats);
+      tab.flushTimer ??= setTimeout(flush, LITE_FLUSH_MS);
+      break;
+    case "networks": {
+      tab.networks = message.slots;
+      if (message.request !== undefined) {
+        tab.waiting.get(message.request)?.(message.slots);
+        tab.waiting.delete(message.request);
+      }
+      if ($lite.getValue().training === "running" && deps.now() - tab.savedAt >= SAVE_EVERY_MS) saveLite();
+      break;
+    }
+    case "paused": {
+      tab.networks = message.slots;
+      flush();
+      connectBattles(0); // the cores are free again
+      if (message.finished) {
+        handleLiteTraining("paused");
+        handleLiteNotice(`Paused at generation ${message.generation}, as asked.`);
+        const last = $lite.getValue().history.at(-1);
+        void tellAgent({
+          kind: "lite",
+          text: `Lite: paused at generation ${message.generation}, as asked${last ? ` (evaluation ${last.evalReward.toFixed(1)}, won ${last.wins}/${last.maps})` : ""}`,
+          data: { finished: true, generation: message.generation, last },
+        });
+      }
+      saveLite();
+      break;
+    }
+    case "error":
+      flush();
+      connectBattles(0);
+      handleLiteFailed(`Training stopped: ${message.message}`);
+      void tellAgent({ kind: "lite", text: `Lite: training stopped (${message.message})`, data: { finished: false, error: message.message } });
+      break;
+  }
+}
+
+function listen(lead: LeadWorker) {
+  lead.onmessage = (event) => heard(event.data);
+  lead.onerror = (event) => handleLiteFailed(`The training's worker failed: ${event.message || "it could not start"}`);
+}
+
+/** The page opens: picks up this browser's networks (or fresh ones) and its cores, starts the lead, a battle to watch. */
 export function openLite(): void {
-  if (tab.open) return; // a copy of this module reloaded in the tab: the same training goes on
+  if (tab.open) {
+    // a copy of this module reloaded in the tab (hot reload): the same workers, their news comes here now
+    if (tab.lead) listen(tab.lead);
+    return;
+  }
   const raw = (() => {
     try {
       return deps.storage()?.getItem(LITE_STORAGE_KEY) ?? null;
@@ -190,161 +284,63 @@ export function openLite(): void {
   const parsed = saved === null ? null : LiteSaveSchema.safeParse(saved);
   if (parsed?.success) {
     handleLiteRestored(parsed.data, parsed.data.generation > 0 ? `Picked up at generation ${parsed.data.generation}, as this browser kept it.` : null);
-    populate(parsed.data.slots);
+    tab.networks = fitted(parsed.data.config, parsed.data.slots);
   } else {
-    populate();
+    tab.networks = fitted($lite.getValue().config);
     if (parsed) handleLiteNotice("This browser's copy couldn't be read: fresh networks.");
   }
-  const kept = Number((() => {
-    try {
-      return deps.storage()?.getItem(LITE_CORES_KEY) ?? "";
-    } catch {
-      return "";
-    }
-  })());
+  const kept = Number(
+    (() => {
+      try {
+        return deps.storage()?.getItem(LITE_CORES_KEY) ?? "";
+      } catch {
+        return "";
+      }
+    })(),
+  );
   const max = coresAllowed();
   // all but one by default (the page and the 3D view keep one), at most 16
   handleLiteCores(Number.isInteger(kept) && kept >= 1 ? Math.min(kept, max) : Math.max(1, Math.min(16, max - 1)), max);
+  try {
+    tab.lead = deps.spawnLead();
+  } catch (error) {
+    handleLiteFailed(`The training's worker couldn't start here: ${error instanceof Error ? error.message : String(error)}`);
+    return;
+  }
+  listen(tab.lead);
   tab.open = true;
+  tab.savedAt = deps.now();
   handleLiteTraining("idle");
+  initLead(tab.networks);
   newLiteWatchBattle(false);
 }
 
 /** The page closes: keeps the networks in this browser, stops the training and its workers. */
 export function closeLite(): void {
   if (!tab.open) return;
+  flush();
   saveLite();
-  if (tab.run) tab.run.stop = true;
-  tab.run = null;
-  resizeLanes(0);
+  for (const worker of tab.battles) worker.terminate();
+  tab.battles = [];
+  tab.lead?.terminate();
+  tab.lead = null;
   tab.open = false;
-  tab.population = null;
   tab.watch = null;
+  for (const resolve of tab.waiting.values()) resolve(tab.networks);
+  tab.waiting.clear();
   handleLiteTraining("idle");
-}
-
-// —— the workers ——
-
-function resizeLanes(count: number) {
-  while (tab.lanes.length > count) {
-    const lane = tab.lanes.pop()!;
-    lane.pending?.fail(new Error("Stopped"));
-    lane.worker.terminate();
-  }
-  while (tab.lanes.length < count) {
-    const lane: Lane = { worker: deps.spawn(), pending: null };
-    lane.worker.onmessage = (event) => {
-      const pending = lane.pending;
-      if (!pending || event.data.id !== pending.id) return;
-      lane.pending = null;
-      if (event.data.type === "played") pending.done(event.data.results);
-      else pending.fail(new Error(event.data.message));
-    };
-    lane.worker.onerror = (event) => {
-      const pending = lane.pending;
-      lane.pending = null;
-      pending?.fail(new Error(event.message || "a battle worker failed"));
-    };
-    tab.lanes.push(lane);
-  }
-}
-
-/** Plays the battles on the workers, each taking the next one as it's free; their results in the jobs' order. */
-function playAll(config: LiteConfig, rewards: RewardWeights, jobs: BattleJob[]): Promise<BattleResult[]> {
-  const results = new Array<BattleResult>(jobs.length);
-  if (jobs.length === 0) return Promise.resolve(results);
-  return new Promise((resolve, reject) => {
-    let next = 0;
-    let done = 0;
-    let failed = false;
-    const feed = (lane: Lane) => {
-      if (failed || next >= jobs.length) return;
-      const index = next;
-      next += 1;
-      tab.messages += 1;
-      const id = tab.messages;
-      lane.pending = {
-        id,
-        done: ([result]) => {
-          results[index] = result!;
-          done += 1;
-          if (done === jobs.length) resolve(results);
-          else feed(lane);
-        },
-        fail: (error) => {
-          failed = true;
-          reject(error);
-        },
-      };
-      lane.worker.postMessage({ type: "play", id, config, rewards, jobs: [jobs[index]!] });
-    };
-    for (const lane of tab.lanes) feed(lane);
-  });
 }
 
 // —— training ——
 
-/** One generation on the workers: its battles, the update, the evaluation. Null when the networks changed meanwhile. */
-async function generationOnWorkers(population: Population): Promise<GenerationStats | null> {
-  const started = deps.now();
-  const plan = planGeneration(population);
-  const results = await playAll(plan.config, plan.rewards, plan.jobs);
-  if (tab.population !== population) return null;
-  const meanReward = applyGeneration(population, plan, results);
-  const evaluation = await playAll(plan.config, plan.rewards, evaluationJobs(population));
-  if (tab.population !== population) return null;
-  return { generation: population.generation, meanReward, ...summarizeEvaluation(population, evaluation), ms: Math.round(deps.now() - started) };
-}
-
-async function train(run: NonNullable<LiteTab["run"]>): Promise<void> {
-  try {
-    while (!run.stop) {
-      const population = tab.population;
-      if (!population) return;
-      resizeLanes($lite.getValue().cores);
-      const stats = await generationOnWorkers(population);
-      if (!stats) continue;
-      handleLiteGeneration(stats);
-      tab.unsaved += 1;
-      if (tab.unsaved >= SAVE_EVERY) saveLite();
-      if (run.remaining !== null) {
-        run.remaining -= 1;
-        if (run.remaining <= 0) {
-          if (tab.run === run) tab.run = null;
-          handleLiteTraining("paused");
-          handleLiteNotice(`Paused at generation ${stats.generation}, as asked.`);
-          saveLite();
-          void tellAgent({
-            kind: "lite",
-            text: `Lite: paused at generation ${stats.generation}, as asked (evaluation ${stats.evalReward.toFixed(1)}, won ${stats.wins}/${stats.maps})`,
-            data: { finished: true, generation: stats.generation, last: stats },
-          });
-          return;
-        }
-      }
-      await deps.yieldToPage();
-    }
-  } catch (error) {
-    if (run.stop) return; // stopped (the page closed): its workers went with it
-    if (tab.run === run) tab.run = null;
-    const message = error instanceof Error ? error.message : String(error);
-    handleLiteFailed(`Training stopped: ${message}`);
-    void tellAgent({ kind: "lite", text: `Lite: training stopped (${message})`, data: { finished: false, error: message } });
-  }
-}
-
 /** Trains: `runFor` generations more, then pauses by itself (0: until Pause). */
 export function startLiteTraining(): void {
-  if (!tab.open || !tab.population) return;
-  if (tab.run && !tab.run.stop) return;
-  const { runFor, generation } = $lite.getValue();
-  // a run still finishing its last generation after a Pause ends there; this one starts afresh
-  if (tab.run) tab.run.stop = true;
-  const run = { stop: false, remaining: runFor > 0 ? runFor : null };
-  tab.run = run;
+  if (!tab.open || $lite.getValue().training === "running") return;
+  const { runFor, generation, cores } = $lite.getValue();
+  connectBattles(cores);
+  toLead({ type: "run", generations: runFor > 0 ? runFor : null });
   handleLiteTraining("running", runFor > 0 ? generation + runFor : null);
   handleLiteNotice(null);
-  void train(run);
 }
 
 /** How many generations "Train" / "Go on" plays (0: until Pause); from the next start. */
@@ -353,15 +349,13 @@ export function setLiteRunFor(generations: number): void {
   else handleLiteNotice("A whole number of generations, 0 for until Pause");
 }
 
-/** Stops once the generation under way is in (a fraction of a second). */
+/** Stops once the generation under way is in (a fraction of a second); the lead then sends the networks. */
 export function pauseLiteTraining(): void {
-  if (tab.run) tab.run.stop = true;
-  tab.run = null;
+  toLead({ type: "pause" });
   handleLiteTraining("paused");
-  saveLite();
 }
 
-/** The cores the battles are shared over (one worker each), from the next generation. */
+/** The cores the battles are shared over (one worker each), at once (a battle under way is handed over). */
 export function setLiteCores(count: number): string | null {
   const max = coresAllowed();
   if (!Number.isInteger(count) || count < 1 || count > max) {
@@ -375,14 +369,15 @@ export function setLiteCores(count: number): string | null {
   } catch {
     // storage blocked: the choice lasts as long as the page
   }
-  if (!tab.run) resizeLanes(0); // idle: none kept; a run takes as many as it needs at its next generation
+  if ($lite.getValue().training === "running") connectBattles(count);
   return null;
 }
 
 /** New networks for every unit; the chart starts again. */
 export function resetLiteTraining(): void {
   handleLiteReset("Fresh networks: generation 0.");
-  populate();
+  tab.networks = fitted($lite.getValue().config);
+  initLead(tab.networks);
   saveLite();
   newLiteWatchBattle(false);
 }
@@ -390,9 +385,9 @@ export function resetLiteTraining(): void {
 const sameShape = (a: LiteConfig, b: LiteConfig) => a.hidden === b.hidden && KINDS.every((kind) => a.blue[kind] === b.blue[kind]);
 
 /**
- * New settings (null, or what's wrong with them). Population, σ, learning rate, battle length, opponent and map apply
- * from the next generation; a new roster keeps each unit's network that still has a place (the n-th tank keeps the
- * n-th tank's), a new hidden size starts every network afresh.
+ * New settings (null, or what's wrong with them). Population, σ, learning rate, battle length, opponent, map and fog
+ * apply from the next generation; a new roster keeps each unit's network that still has a place (the n-th tank keeps
+ * the n-th tank's), a new hidden size starts every network afresh.
  */
 export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { blue?: Partial<LiteConfig["blue"]> }): string | null {
   const { config, rewards } = $lite.getValue();
@@ -407,14 +402,19 @@ export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { bl
   handleLiteSettings(next, rewards);
   handleLiteNotice(null);
   if (sameShape(config, next)) {
-    if (tab.population) tab.population.config = plain(next);
+    toLead({ type: "tune", config: plain(next), rewards: plain(rewards) });
     if (next.duration !== config.duration || next.opponent !== config.opponent || next.fog !== config.fog) newLiteWatchBattle(false);
     return null;
   }
   if (next.hidden !== config.hidden) {
     handleLiteReset(`A hidden layer of ${next.hidden}: fresh networks.`);
-    populate();
-  } else populate(networks());
+    tab.networks = fitted(next);
+    initLead(tab.networks);
+  } else {
+    // the lead reshapes its own (the latest) and sends them; meanwhile the page's copy, reshaped the same way
+    tab.networks = fitted(next, tab.networks);
+    initLead(null, true);
+  }
   saveLite();
   newLiteWatchBattle(false);
   return null;
@@ -431,14 +431,14 @@ export function updateLiteRewards(patch: Partial<RewardWeights>): string | null 
     return problem;
   }
   handleLiteSettings(config, parsed.data);
-  if (tab.population) tab.population.rewards = plain(parsed.data);
+  toLead({ type: "tune", config: plain(config), rewards: plain(parsed.data) });
   return null;
 }
 
 /** Keeps the networks, the settings and the chart in this browser's storage. */
 export function saveLite(): void {
-  tab.unsaved = 0;
-  if (!tab.population) return;
+  if (!tab.open) return;
+  tab.savedAt = deps.now();
   const storage = deps.storage();
   if (!storage) return;
   try {
@@ -449,8 +449,28 @@ export function saveLite(): void {
   }
 }
 
-/** Downloads the networks, settings and chart as a file. */
-export function exportLite(): void {
+/** The networks as the lead has them now (its last ones if it doesn't answer within 2 s). */
+function latestNetworks(): Promise<SavedSlot[]> {
+  if (!tab.lead) return Promise.resolve(tab.networks);
+  tab.requests += 1;
+  const request = tab.requests;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      tab.waiting.delete(request);
+      resolve(tab.networks);
+    }, 2000);
+    tab.waiting.set(request, (slots) => {
+      clearTimeout(timer);
+      resolve(slots);
+    });
+    toLead({ type: "networks", request });
+  });
+}
+
+/** Downloads the networks (as they are this moment), settings and chart as a file. */
+export async function exportLite(): Promise<void> {
+  await latestNetworks();
+  flush();
   const save = snapshot();
   deps.download(`armata-lite-gen${save.generation}.json`, JSON.stringify(save));
 }
@@ -463,7 +483,8 @@ export async function importLite(file: Pick<File, "text" | "name">): Promise<voi
     return;
   }
   handleLiteRestored(parsed.data, `Loaded ${file.name}: generation ${parsed.data.generation}.`);
-  populate(parsed.data.slots);
+  tab.networks = fitted(parsed.data.config, parsed.data.slots);
+  initLead(tab.networks);
   saveLite();
   newLiteWatchBattle(false);
 }
@@ -472,6 +493,7 @@ export async function importLite(file: Pick<File, "text" | "name">): Promise<voi
 
 /** What the agent reads of this page: the training, its settings, the last generations (`history` of them). */
 export function liteBridgeState(history = 5) {
+  flush();
   const state = $lite.getValue();
   return {
     open: tab.open,
@@ -562,7 +584,9 @@ function publishWatch(force = false) {
 export function newLiteWatchBattle(nextMap = true): void {
   const { config, rewards, watch: state } = $lite.getValue();
   const mapSeed = config.sameMap ? config.mapSeed : nextMap ? state.mapSeed + 1 : state.mapSeed;
-  const brains = (tab.population?.slots ?? []).map((slot) => Float32Array.from(slot.params));
+  // the networks as last heard (a new roster's not in yet: the page's copy reshaped)
+  if (!fits(config, tab.networks)) tab.networks = fitted(config, tab.networks);
+  const brains = tab.networks.map((slot) => Float32Array.from(slot.params));
   // plain copies: the battle reads them every step, $lite's proxies are slower
   const plainConfig = JSON.parse(JSON.stringify(config)) as LiteConfig;
   tab.watch = { match: createMatch(plainConfig, { ...rewards }, brains, mapSeed), carry: 0, endedFor: 0, shots: [], publishedAt: 0, brains, hidden: plainConfig.hidden };

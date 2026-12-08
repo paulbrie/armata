@@ -30,6 +30,8 @@ file (Export / Import, `LiteSaveSchema`).
   - damage done (minus friendly fire)
   - dying
   - for a transport, its passengers' progress
+  - seeing exactly one enemy itself (+1 a second), and each enemy beyond the first (−1 a second each): find one,
+    don't walk into many
 - Fog of war (`config.fog`, on by default; `updateSight`, `world.seen`): a side sees an enemy on the field when one
   of its units is within its sight and no building stands between them, unless one of them flies:
   - sight: infantry 45 m, tanks 50, transports 40, artillery 35, helicopters 80
@@ -49,6 +51,8 @@ file (Export / Import, `LiteSaveSchema`).
   - the nearest friend, how many are within 15 m (one shell gets both)
   - the nearest free transport, the nearest building
   - its last move
+  - how many enemies it sees itself (`world.sight`, / 5; the last input, added later: networks from before get a 0
+    weight for it, `upgradeParams`, and play as they did)
 - One tanh hidden layer (8/16/32). Outputs: move x, z (the length is the throttle) and ride.
 - Evolution strategies per unit:
   - `population` battles in antithetic pairs, each pair on one map.
@@ -70,11 +74,17 @@ file (Export / Import, `LiteSaveSchema`).
 - `src/components/lite/battlefield.tsx` draws `liteWatchWorld()`, positions interpolated between steps.
   - Shapes: one per kind. Colours: blue / red, hurt units greying.
   - Shots: lines that fade. Shells: rings their blast's size.
-- The training runs on the page's thread (`train` in `actions/lite.ts`): the noise and the update are little work.
-  Each generation's battles go to battle workers (`battle.worker.ts`, one per core: the Cores field, all but one by
-  default, kept in `armata_lite_cores`), one battle at a time, to whichever is free. The workers are
-  `new Worker(new URL("../../lib/lite/battle.worker.ts", import.meta.url))`, bundled by Turbopack under `/_next/`
-  (outside the proxy); they're spawned when training starts and dropped when it's idle.
+- Nothing of the training runs on the page's thread (it froze the page with several cores, #469):
+  - the lead worker (`lead.worker.ts` → `lead.ts`, pure, tested in-process) holds the networks, plans each
+    generation, updates the networks, and hands out the battles one at a time to whichever battle worker is free;
+  - the battle workers (`battle.worker.ts`, one per core: the Cores field, all but one by default, kept in
+    `armata_lite_cores`) get their battles from the lead straight, over a MessageChannel the page sets up, and are
+    dropped when training is idle. A worker replaced mid-generation hands its battle back to the others.
+  - The page hears each generation's numbers, put into $lite at most every 250 ms (one redraw for several), and the
+    networks every 2 s while running, at a pause, and when Export asks. Every start (`init`) has an `epoch`; news of
+    an earlier one is dropped.
+  The workers are `new Worker(new URL("../../lib/lite/….worker.ts", import.meta.url))`, bundled by Turbopack under
+  `/_next/` (outside the proxy).
 - "Train" / "Go on" plays `runFor` generations (100 by default; 0 runs until Pause), then pauses by itself.
 - The run, the workers, the networks and the watched battle live on the window (`globalThis.__armataLiteTab`), not
   in module variables. The dev server's hot reload re-runs `actions/lite.ts` in an open tab. With a module variable, the old

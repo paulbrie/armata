@@ -1,4 +1,4 @@
-import { createBrainRunner, initParams, paramCount } from "./brain";
+import { createBrainRunner, initParams, paramCount, upgradeParams } from "./brain";
 import { gaussian, seededRandom } from "./map";
 import { scriptedAction } from "./scripted";
 import { createWorld, result, step, type Action, type BattleResult, type RewardWeights } from "./sim";
@@ -92,7 +92,9 @@ export function createSlots(config: LiteConfig, random: () => number, saved?: Sa
     const nth = seen.get(kind) ?? 0;
     seen.set(kind, nth + 1);
     const kept = saved?.filter((slot) => slot.kind === kind)[nth];
-    const params = kept && kept.params.length === size ? Float32Array.from(kept.params) : initParams(config.hidden, random);
+    // a network from before an input was added keeps its weights (the new input's 0)
+    const upgraded = kept ? upgradeParams(kept.params, config.hidden) : null;
+    const params = upgraded ? Float32Array.from(upgraded) : initParams(config.hidden, random);
     return { kind, params, m: new Float32Array(size), v: new Float32Array(size) };
   });
 }

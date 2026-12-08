@@ -188,4 +188,22 @@ describe("lite battle", () => {
     expect(world.seen.blue[soldier.id]).toBe(1);
     expect(world.shots.filter((shot) => shot.shooter === gun.id)).toHaveLength(1);
   });
+
+  it("counts the enemies each unit sees itself, pays for seeing one and charges for each one more", () => {
+    const rewards = { ...DEFAULT_REWARDS, approach: 0, hold: 0, damage: 0, seeOne: 2, seeMany: -3 };
+    const world = createWorld({ mapSeed: 1, duration: 600, blue: roster({ tank: 1 }), red: roster({ infantry: 2 }), rewards });
+    world.map = { ...world.map, buildings: [] };
+    const [tank, near, far] = world.units as [Unit, Unit, Unit];
+    for (const unit of world.units) unit.reload = 1e9;
+    place(tank, 100, 100);
+    place(near, 100, 130);
+    place(far, 100, 190); // 90 m: out of a tank's 50 m sight
+    run(world, 1);
+    expect(world.sight[tank.id]).toBe(1);
+    expect(tank.reward).toBeCloseTo(2, 5);
+    place(far, 110, 130);
+    run(world, 1);
+    expect(world.sight[tank.id]).toBe(2);
+    expect(tank.reward).toBeCloseTo(2 - 3, 5);
+  });
 });

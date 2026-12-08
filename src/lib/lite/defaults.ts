@@ -3,7 +3,7 @@ import type { LiteConfig } from "./trainer";
 
 /** #469, the lite simulator's starting settings (apart, so the store gets them without the simulator). */
 
-export const DEFAULT_REWARDS: RewardWeights = { approach: 1, hold: 0.5, capture: 20, damage: 10, death: -20, carry: 1 };
+export const DEFAULT_REWARDS: RewardWeights = { approach: 1, hold: 0.5, capture: 20, damage: 10, death: -20, carry: 1, seeOne: 1, seeMany: -1 };
 
 export const DEFAULT_CONFIG: LiteConfig = {
   population: 24,

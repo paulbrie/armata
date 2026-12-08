@@ -51,6 +51,8 @@ const REWARDS: { key: keyof RewardWeights; label: string; hint: string }[] = [
   { key: "damage", label: "Damage", hint: "per 100 hp done to enemies (friends: minus)" },
   { key: "death", label: "Death", hint: "once, when it's destroyed" },
   { key: "carry", label: "Carrying", hint: "a transport: per metre its passengers come closer" },
+  { key: "seeOne", label: "Seeing one enemy", hint: "per second it sees exactly one enemy itself" },
+  { key: "seeMany", label: "Seeing more", hint: "per second, for each enemy it sees beyond the first (negative: discouraged)" },
 ];
 
 const SHAPE: Record<UnitKind, string> = { infantry: "●", tank: "■", helicopter: "▲", transport: "▬", artillery: "⬢" };
@@ -202,7 +204,7 @@ export function LiteView() {
               >
                 <RotateCcw aria-hidden /> Reset
               </Button>
-              <Button variant="outline" onClick={exportLite}>
+              <Button variant="outline" onClick={() => void exportLite()}>
                 <Download aria-hidden /> Export
               </Button>
               <Button variant="outline" onClick={() => file.current?.click()}>
