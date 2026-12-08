@@ -228,7 +228,8 @@ function flush() {
 function heard(message: FromLead) {
   if (message.type === "engine") {
     // where the battles are played (whatever the networks): the GPU's name, or why not there
-    handleLiteEngine({ engineActive: message.engine, engineLabel: message.label, engineNote: message.problem, ...(message.problem ? { engine: "cpu" } : {}) });
+    // (the choice stays: a GPU that couldn't start is tried again by the lead)
+    handleLiteEngine({ engineActive: message.engine, engineLabel: message.label, engineNote: message.problem });
     if (message.problem) void tellAgent({ kind: "lite", text: `Lite: ${message.problem}`, data: { engine: message.engine, problem: message.problem } });
     return;
   }

@@ -22,6 +22,8 @@ import {
 
 /** How often a running training sends the networks (the page keeps them for the view and the browser's copy). */
 export const NETWORKS_EVERY_MS = 2000;
+/** How long the battles stay on the workers after the GPU couldn't start or failed, before it's tried again. */
+export const GPU_RETRY_MS = 30_000;
 
 interface Helper {
   port: PortLike;
@@ -61,8 +63,14 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
   let networksAt = 0;
   let engine: LiteEngine = "cpu";
   let gpu: Promise<GpuEngine | null> | null = null;
+  /** when the GPU last couldn't start or failed: the workers play until GPU_RETRY_MS later, then it's tried again */
+  let gpuFailedAt = Number.NEGATIVE_INFINITY;
 
-  /** The GPU engine, started the first time it's wanted (null, said once, when it can't be). */
+  /**
+   * The GPU engine, started the first time it's wanted. Null when it can't be: for good without WebGPU (the
+   * workers then), else for now (a hidden tab may be refused an adapter, a device may be lost): tried again later,
+   * the person's choice kept.
+   */
   function gpuEngine(): Promise<GpuEngine | null> {
     gpu ??= (async () => {
       try {
@@ -71,12 +79,23 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
         post({ type: "engine", engine: "gpu", label: started.label, problem: null });
         return started;
       } catch (error) {
-        engine = "cpu";
-        post({ type: "engine", engine: "cpu", label: null, problem: `No GPU: ${error instanceof Error ? error.message : String(error)}` });
+        const reason = error instanceof Error ? error.message : String(error);
+        if (!startGpu) {
+          engine = "cpu";
+          post({ type: "engine", engine: "cpu", label: null, problem: `No GPU: ${reason}` });
+        } else {
+          gpuFailedAt = now();
+          post({ type: "engine", engine: "cpu", label: null, problem: `The GPU couldn't start (${reason}): on the CPU, trying it again in ${GPU_RETRY_MS / 1000} s` });
+        }
         return null;
       }
     })();
-    return gpu;
+    const attempt = gpu;
+    // (a start that failed is forgotten, so a later one tries again)
+    void attempt.then((started) => {
+      if (!started && gpu === attempt) gpu = null;
+    });
+    return attempt;
   }
 
   const networks = () => (population ? saveSlots(population.slots) : []);
@@ -126,17 +145,17 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
 
   /** The battles played on the GPU, or on the workers; their results in the jobs' order. */
   async function playAll(config: LiteConfig, rewards: RewardWeights, jobs: BattleJob[]): Promise<BattleResult[]> {
-    if (engine === "gpu") {
+    if (engine === "gpu" && (gpu || now() - gpuFailedAt >= GPU_RETRY_MS)) {
       const started = await gpuEngine();
       if (started && engine === "gpu") {
         try {
           return await started.play(config, rewards, jobs);
         } catch (error) {
-          // the GPU failed (lost, out of memory…): the workers carry on
-          engine = "cpu";
+          // the GPU failed (lost, out of memory…): the workers carry on, the GPU is tried again later
           gpu = null;
+          gpuFailedAt = now();
           started.destroy();
-          post({ type: "engine", engine: "cpu", label: null, problem: `The GPU failed (${error instanceof Error ? error.message : String(error)}): back on the CPU` });
+          post({ type: "engine", engine: "cpu", label: null, problem: `The GPU failed (${error instanceof Error ? error.message : String(error)}): on the CPU, trying it again in ${GPU_RETRY_MS / 1000} s` });
         }
       }
     }
