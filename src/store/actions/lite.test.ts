@@ -21,6 +21,7 @@ import {
   LITE_SOUND_KEY,
   setLiteDeps,
   setLiteShowOrders,
+  setLiteAgainst,
   setLiteRunFor,
   startLiteTraining,
   updateLiteConfig,
@@ -444,6 +445,10 @@ describe("lite actions", () => {
     expect(commander.params).toHaveLength(paramCount(16, COMMANDER_NET));
     expect(commander.activity!.input).toHaveLength(COMMANDER_NET.inputs);
     expect(commander.orders).toHaveLength(5);
+    // #470: the credits and purchases, on every network; what the commander would buy, on its own
+    expect(commander.economy).toMatchObject({ cap: 30, sides: { blue: { credits: 1000, fielded: 10 }, red: { credits: 1000 } }, bought: [] });
+    expect(commander.economy!.wants).not.toBeNull();
+    expect(view.economy!.wants).toBeNull();
     // a smaller roster: the commander shown stays shown
     updateLiteConfig({ blue: { helicopter: 0 } });
     expect($lite.getValue().selected).toBe(14);
@@ -597,6 +602,36 @@ describe("lite networks saved on the server (#474)", () => {
     await deleteLiteServerSave($lite.getValue().serverSaves![0]!.id);
     expect($lite.getValue().serverSaves).toEqual([]);
     expect($lite.getValue().serverBusy).toBeNull();
+  });
+
+  it("plays red as a save, blue's own networks or the rules in the evaluation and the battle shown", async () => {
+    const api = fakeServer();
+    openLite();
+    expect(await saveLiteToServer("Rival")).toBe(true);
+    const id = $lite.getValue().serverSaves![0]!.id;
+    const sent = vi.spyOn(leads[0]!, "postMessage");
+    const against = () => sent.mock.calls.map(([message]) => message).filter((message): message is Extract<ToLead, { type: "against" }> => message.type === "against");
+
+    await setLiteAgainst(`save:${id}`);
+    expect(api.load).toHaveBeenCalledWith(id);
+    expect($lite.getValue().against).toEqual({ choice: "save", saveId: id, name: "Rival", busy: false });
+    expect($lite.getValue().notice).toMatch(/Red plays “Rival”/);
+    // the save as kept: 10 units, a reinforcement network per kind, the commander
+    expect(against().at(-1)!.against).toHaveLength(16);
+    // the battle shown: red's commander by the save's network (its rules leave the default order)
+    advanceLiteWatch(0.25);
+    expect(liteWatchWorld()!.orders.red.some((order) => order.zone !== 1 || order.stance !== 0)).toBe(true);
+
+    await setLiteAgainst("mirror");
+    expect(against().at(-1)!.against).toBe("mirror");
+    await setLiteAgainst("rules");
+    expect(against().at(-1)!.against).toBeNull();
+    advanceLiteWatch(0.25);
+    expect(liteWatchWorld()!.orders.red.every((order) => order.zone === 1 && order.stance === 0)).toBe(true);
+
+    await setLiteAgainst("save:00000000-0000-4000-8000-000000000099");
+    expect($lite.getValue().notice).toMatch(/Not loaded/);
+    expect($lite.getValue().against).toMatchObject({ choice: "rules", busy: false });
   });
 
   it("says what went wrong, and stays usable", async () => {

@@ -5,10 +5,10 @@ import { useDeepSubject } from "subjecto/react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { $lite } from "@/store/subjects";
-import { liteNetwork, selectLiteUnit } from "@/store/actions/lite";
+import { liteNetwork, selectLiteUnit, type LiteEconomyView, type LiteSideEconomy } from "@/store/actions/lite";
 import { ZONE_NAMES } from "@/lib/lite/commander";
 import type { Order } from "@/lib/lite/sim";
-import { ARMY, KINDS, rosterKinds, type Roster, type UnitKind } from "@/lib/lite/units";
+import { ARMY, KINDS, rosterKinds, type Roster, type Side, type UnitKind } from "@/lib/lite/units";
 
 /**
  * #469, one blue unit's network, or its commander's, as it plays the battle on screen. Links: blue for a positive weight, red for a
@@ -110,6 +110,7 @@ export function NetworkCard() {
                   : `${ARMY.blue[view.kind].name.split(" (")[0]} → ${ZONE_NAMES[view.orders[KINDS.indexOf(view.kind)]?.zone ?? 1]} zone; ${view.aboard ? "aboard an IFV; " : ""}${describe(view.activity!.output, view.kind)}.`}
           </p>
         </div>
+        {view?.economy && <EconomyPanel economy={view.economy} />}
         {view && <NetworkDrawing params={view.params} hidden={view.hidden} activity={view.activity} features={view.features} outputs={view.outputs} />}
         <p className="text-xs text-muted-foreground">
           {view?.kind === "commander"
@@ -119,6 +120,58 @@ export function NetworkCard() {
         </p>
       </CardContent>
     </Card>
+  );
+}
+
+const clock = (seconds: number) => {
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+};
+const shortName = (side: Side, kind: UnitKind) => ARMY[side][kind].name.split(" (")[0];
+/** purchases shown, newest first */
+const LAST_BOUGHT = 6;
+
+/**
+ * #470: the credits and purchases in the battle on screen: each side's credits, income and units on the field, what
+ * it bought (by kind, then the latest in order); on the commander's network, what it would buy now.
+ */
+function EconomyPanel({ economy }: { economy: LiteEconomyView }) {
+  const side = (which: Side, own: LiteSideEconomy) => {
+    const kinds = KINDS.filter((each) => own.byKind[each] > 0);
+    return (
+      <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-1.5">
+        <dt className="shrink-0 text-muted-foreground">{which === "blue" ? "West (blue)" : "East (red)"}</dt>
+        <dd>
+          {own.credits.toLocaleString("en")} credits (+{own.income}/min) · {own.fielded}/{economy.cap} on the field · bought{" "}
+          {kinds.length ? kinds.map((each) => `${shortName(which, each)} ×${own.byKind[each]}`).join(", ") : "nothing yet"}
+        </dd>
+      </div>
+    );
+  };
+  const latest = economy.bought.slice(-LAST_BOUGHT).reverse();
+  return (
+    <section aria-label="Credits and purchases" className="flex flex-col gap-1.5 rounded-lg border px-3 py-2 text-sm tabular-nums">
+      <dl className="flex flex-col gap-0.5">
+        {side("blue", economy.sides.blue)}
+        {economy.sides.red && side("red", economy.sides.red)}
+      </dl>
+      {economy.wants && (
+        <p>
+          <span className="text-muted-foreground">Would buy now: </span>
+          {economy.wants.kind
+            ? `${shortName("blue", economy.wants.kind)} (its highest buy score it can afford; spend ${economy.wants.spend.toFixed(2)})`
+            : economy.wants.spend <= 0
+              ? `nothing, it saves (spend ${economy.wants.spend.toFixed(2)})`
+              : "nothing it can: too few credits, no room (30 units), or no reinforcement left"}
+          <span className="text-muted-foreground"> · it decides every 5 s</span>
+        </p>
+      )}
+      <p className="text-xs text-muted-foreground">
+        {latest.length
+          ? `Latest purchases: ${latest.map((each) => `${clock(each.time)} ${each.side === "blue" ? "West" : "East"} ${shortName(each.side, each.kind)}`).join(" · ")}`
+          : "No purchase yet in this battle."}
+      </p>
+    </section>
   );
 }
 

@@ -32,7 +32,9 @@ export type ToLead =
   /** send the networks as they are now (the answer carries `request`) */
   | { type: "networks"; request: number }
   /** #470: play the battles on the GPU (WebGPU, `gpu/engine.ts`) or on the battle workers */
-  | { type: "engine"; engine: LiteEngine };
+  | { type: "engine"; engine: LiteEngine }
+  /** who red is in the evaluation: its rules (null), blue's networks as they are ("mirror"), or kept ones (a save's) */
+  | { type: "against"; against: SavedSlot[] | "mirror" | null };
 
 /** Where the battles are played: the GPU, or the battle workers (one per core). */
 export type LiteEngine = "gpu" | "cpu";

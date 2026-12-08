@@ -146,7 +146,8 @@ export function createPopulation(config: LiteConfig, rewards: RewardWeights, opt
 /**
  * A battle's world and how to advance it: blue by `brains` (one per slot); red by its rules, by nobody, or under
  * self-play by `rivals` (blue's layout: the same roster, its reinforcements, its commander). `rivals` left out: under
- * self-play blue's own `brains` (the battle watched); null: red by its rules whatever the settings (the evaluation).
+ * self-play blue's own `brains` (the battle watched); null: red by its rules whatever the settings (the evaluation's
+ * yardstick); given: red plays them whatever the settings (self-play's copy, or the networks the evaluation is against).
  */
 export function createMatch(config: LiteConfig, rewards: RewardWeights, brains: Float32Array[], mapSeed: number, seed = mapSeed, rivals?: Float32Array[] | null) {
   const world = createWorld({
@@ -164,7 +165,8 @@ export function createMatch(config: LiteConfig, rewards: RewardWeights, brains: 
   const command = createCommanderRunner(config.hidden);
   // the commander's network: the slot after the units' and the reinforcements'
   const commander = brains[world.roster.blue + KINDS.length];
-  const redBrains = config.opponent === "self" ? (rivals === undefined ? brains : rivals) : null;
+  // red by networks: those given (self-play's copy, or the evaluation's chosen ones), or under self-play blue's own
+  const redBrains = config.opponent === "none" ? null : rivals ? rivals : rivals === undefined && config.opponent === "self" ? brains : null;
   const redCommander = redBrains?.[world.roster.red + KINDS.length];
   const actions: Action[] = world.units.map(() => ({ mx: 0, mz: 0, ride: 0 }));
   return {
@@ -332,12 +334,41 @@ export function applyGeneration(population: Population, plan: GenerationPlan, re
 }
 
 /**
- * The evaluation's battles: the networks as they are now, on the evaluation maps (or the one training map), against
- * red's rules even under self-play (#474: a yardstick that doesn't move; against its own copy it would be even).
+ * Who red is in the evaluation: its rules (null), blue's networks as they are now ("mirror"), or networks kept
+ * before (a save's, fitted to these settings by `rivalsFrom`).
  */
-export function evaluationJobs(population: Population, maps: readonly number[] = population.config.sameMap ? [population.config.mapSeed] : EVAL_MAPS): BattleJob[] {
+export type EvaluationRivals = Float32Array[] | "mirror" | null;
+
+/**
+ * The evaluation's battles: the networks as they are now, on the evaluation maps (or the one training map), against
+ * red's rules even under self-play (#474: a yardstick that doesn't move; against its own copy it would be even), or
+ * against the networks chosen for it (`against`).
+ */
+export function evaluationJobs(
+  population: Population,
+  maps: readonly number[] = population.config.sameMap ? [population.config.mapSeed] : EVAL_MAPS,
+  against: EvaluationRivals = null,
+): BattleJob[] {
   const brains = population.slots.map((slot) => Float32Array.from(slot.params));
-  return maps.map((mapSeed) => ({ brains, mapSeed, seed: mapSeed, rivals: null }));
+  const rivals = against === "mirror" ? population.slots.map((slot) => Float32Array.from(slot.params)) : against;
+  return maps.map((mapSeed) => ({ brains, mapSeed, seed: mapSeed, rivals }));
+}
+
+/**
+ * Kept networks (a save's) as red's, in these settings' layout: the n-th of each kind where its size fits (as a
+ * loaded save keeps them), a fresh one (seeded: the same every time) where none does. `fitted`: how many fit.
+ */
+export function rivalsFrom(config: LiteConfig, saved: SavedSlot[]): { rivals: Float32Array[]; fitted: number; of: number } {
+  const slots = createSlots(config, seededRandom(474), saved);
+  const seen = new Map<SlotKind, number>();
+  let fitted = 0;
+  for (const slot of slots) {
+    const nth = seen.get(slot.kind) ?? 0;
+    seen.set(slot.kind, nth + 1);
+    const kept = saved.filter((each) => each.kind === slot.kind)[nth];
+    if (kept && upgradeParams(kept.params, config.hidden, shapeOf(slot.kind))) fitted += 1;
+  }
+  return { rivals: slots.map((slot) => Float32Array.from(slot.params)), fitted, of: slots.length };
 }
 
 export type EvaluationStats = Omit<GenerationStats, "generation" | "meanReward" | "ms">;

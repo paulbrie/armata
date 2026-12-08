@@ -6,11 +6,14 @@ import {
   createPopulation,
   evaluationJobs,
   planGeneration,
+  rivalsFrom,
   saveSlots,
   summarizeEvaluation,
   type BattleJob,
+  type EvaluationRivals,
   type LiteConfig,
   type Population,
+  type SavedSlot,
 } from "./trainer";
 
 /**
@@ -65,6 +68,15 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
   let gpu: Promise<GpuEngine | null> | null = null;
   /** when the GPU last couldn't start or failed: the workers play until GPU_RETRY_MS later, then it's tried again */
   let gpuFailedAt = Number.NEGATIVE_INFINITY;
+  /** who red is in the evaluation (the page's choice), and kept networks fitted to the settings they were fitted for */
+  let against: SavedSlot[] | "mirror" | null = null;
+  let fitted: { shape: string; rivals: Float32Array[] } | null = null;
+  const evaluationRivals = (config: LiteConfig): EvaluationRivals => {
+    if (against === null || against === "mirror") return against;
+    const shape = JSON.stringify([config.hidden, config.blue]);
+    if (fitted?.shape !== shape) fitted = { shape, rivals: rivalsFrom(config, against).rivals };
+    return fitted.rivals;
+  };
 
   /**
    * The GPU engine, started the first time it's wanted. Null when it can't be: for good without WebGPU (the
@@ -187,7 +199,7 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
         const results = await playAll(plan.config, plan.rewards, plan.jobs);
         if (population !== current) continue; // new networks meanwhile: start over with them
         const meanReward = applyGeneration(current, plan, results);
-        const evaluation = await playAll(plan.config, plan.rewards, evaluationJobs(current));
+        const evaluation = await playAll(plan.config, plan.rewards, evaluationJobs(current, undefined, evaluationRivals(current.config)));
         if (population !== current) continue;
         post({
           type: "generation",
@@ -259,6 +271,10 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
           break;
         case "networks":
           post({ type: "networks", slots: networks(), generation: population?.generation ?? 0, request: message.request });
+          break;
+        case "against":
+          against = message.against;
+          fitted = null;
           break;
         case "engine":
           engine = message.engine;

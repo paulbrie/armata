@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Battlefield, SIDE_COLOR } from "@/components/lite/battlefield";
 import { LiteChart } from "@/components/lite/lite-chart";
 import { NetworkCard } from "@/components/lite/network-card";
+import { AgainstSelect, againstLabel } from "@/components/lite/against-select";
 import { OrdersCard } from "@/components/lite/orders-card";
 import { SavedCard } from "@/components/lite/saved-card";
 import { LitePanel } from "@/components/lite/lite-panel";
@@ -84,6 +85,7 @@ export function LiteView() {
   const [notice] = useDeepSubject($lite, "notice");
   const [error] = useDeepSubject($lite, "error");
   const [savedAt] = useDeepSubject($lite, "savedAt");
+  const [against] = useDeepSubject($lite, "against");
   const [runFor] = useDeepSubject($lite, "runFor");
   const [runUntil] = useDeepSubject($lite, "runUntil");
   const runForId = useId();
@@ -225,7 +227,9 @@ export function LiteView() {
               {last ? (
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm tabular-nums">
                   <dt className="text-muted-foreground">Evaluation</dt>
-                  <dd>{last.evalReward.toFixed(1)} per unit</dd>
+                  <dd>
+                    {last.evalReward.toFixed(1)} per unit · red: {againstLabel(against, "scripted")}
+                  </dd>
                   <dt className="text-muted-foreground">Commander</dt>
                   <dd>{(last.commanderReward ?? 0).toFixed(1)}</dd>
                   <dt className="text-muted-foreground">Won</dt>
@@ -264,8 +268,8 @@ export function LiteView() {
             <CardHeader>
               <CardTitle>Progress</CardTitle>
               <CardDescription>
-                The evaluation is the networks as they are, on the same maps every generation; the mean is that generation&apos;s
-                battles (each unit&apos;s weights nudged).
+                The evaluation is the networks as they are, on the same maps every generation, against red as chosen on the battle
+                card (&quot;Red plays&quot;; a new choice moves the line); the mean is that generation&apos;s battles (each unit&apos;s weights nudged).
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -360,6 +364,7 @@ function UnitTable({ slots }: { slots: { kind: SlotKind; reward: number }[] }) {
 
 function WatchCard() {
   const [watch] = useDeepSubject($lite, "watch");
+  const [against] = useDeepSubject($lite, "against");
   const [opponent] = useDeepSubject($lite, "config/opponent");
   const [fog] = useDeepSubject($lite, "config/fog");
   const label = `The battle on map ${watch.mapSeed} at ${clock(watch.time)}: zones held ${watch.zones.filter((zone) => zone === "blue").length} blue, ${watch.zones.filter((zone) => zone === "red").length} red; ${watch.alive.blue} blue and ${watch.alive.red} red units left`;
@@ -394,6 +399,7 @@ function WatchCard() {
           <Button size="sm" variant="outline" onClick={() => newLiteWatchBattle(true)}>
             <SkipForward aria-hidden /> Next map
           </Button>
+          <AgainstSelect />
           <Button
             size="sm"
             variant="outline"
@@ -468,7 +474,7 @@ function WatchCard() {
             <span aria-hidden style={{ color: SIDE_COLOR.red }}>
               ■
             </span>{" "}
-            red: East, {opponent === "self" ? "these networks (self-play)" : "plain rules"}
+            red: East, {againstLabel(against, opponent)}
           </li>
           <li>grey: hurt, then wrecked; lines: shots and missiles as they land; rings: shells</li>
           <li>

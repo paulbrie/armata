@@ -206,6 +206,36 @@ describe("lite lead", () => {
     expect(of("engine").at(-1)).toMatchObject({ engine: "gpu", problem: null });
   });
 
+  it("plays the evaluation against the networks the page chose (blue's own, or a save's fitted to the settings)", async () => {
+    const evaluations: (Float32Array[] | null | undefined)[][] = [];
+    const fake: GpuEngine = {
+      label: "a fake GPU",
+      play: async (playConfig, rewards, jobs) => {
+        // the evaluation's battles: on maps 101…
+        if (jobs.every((job) => job.mapSeed >= 101 && job.mapSeed <= 103)) evaluations.push(jobs.map((job) => job.rivals));
+        return jobs.map((job) => playJob(playConfig, rewards, job));
+      },
+      destroy: () => {},
+    };
+    const { lead: it, until, of } = lead(async () => fake);
+    it.receive({ type: "init", epoch: 1, config, rewards: DEFAULT_REWARDS, slots: null, keep: false, generation: 0, seed: 4 });
+    it.receive({ type: "engine", engine: "gpu" });
+    await until(() => of("engine").length === 1);
+    it.receive({ type: "run", generations: 1 });
+    await until(() => of("paused").length === 1);
+    it.receive({ type: "against", against: "mirror" });
+    it.receive({ type: "run", generations: 1 });
+    await until(() => of("paused").length === 2);
+    const saved = saveSlots(createPopulation(config, DEFAULT_REWARDS, { seed: 8 }).slots);
+    it.receive({ type: "against", against: saved });
+    it.receive({ type: "run", generations: 1 });
+    await until(() => of("paused").length === 3);
+    expect(evaluations).toHaveLength(3);
+    expect(evaluations[0]!.every((rivals) => rivals === null)).toBe(true);
+    expect(evaluations[1]!.every((rivals) => rivals?.length === saved.length)).toBe(true);
+    expect([...evaluations[2]![0]![0]!]).toEqual(saved[0]!.params.map((value) => Math.fround(value)));
+  });
+
   it("plays self-play's battles (red by networks) on the GPU too", async () => {
     const played: (boolean | undefined)[] = [];
     const fake: GpuEngine = {

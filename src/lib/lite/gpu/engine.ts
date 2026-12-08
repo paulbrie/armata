@@ -89,8 +89,8 @@ export async function createGpuEngine(gpu: Gpu): Promise<GpuEngine> {
     worlds.forEach((world, index) => {
       // the commander's network: after the roster's and the reinforcements' (one per kind)
       const hasCommander = jobs[index]!.brains.length > world.roster.blue + KINDS.length;
-      // red by networks under self-play when the job brings them (the evaluation's don't: red's rules)
-      const rivals = config.opponent === "self" ? jobs[index]!.rivals : null;
+      // red by networks when the job brings them (self-play's copy, or those the evaluation is against); else its rules
+      const rivals = config.opponent === "none" ? null : jobs[index]!.rivals;
       packBattle(world, mapIndex.get(world.map.seed)!, paramsAt[index]!, hasCommander, state, index * STATE_STRIDE, marks, index * MARKS_STRIDE, jobs[index]!.seed, rivals ? rivalsAt.get(rivals)! : -1);
     });
 

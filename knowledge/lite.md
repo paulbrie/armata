@@ -185,6 +185,13 @@ networks stay in the browser's storage (`armata_lite`, every 10 generations and 
     commander's the same, by its reward.
   - Then the evaluation: the networks as they are, on maps 101–103 (or the training map). A map is won when blue
     destroyed more than it lost (even: held zones longer, `won`).
+  - Red in the evaluation is the page's choice ("Red plays" on the battle card, `setLiteAgainst`, `$lite.against`;
+    this tab's, not saved): East's rules (the default, "as in training"), blue's networks as they are ("mirror"),
+    or a save kept on the server. The lead gets it as `{ type: "against" }` and passes it to `evaluationJobs` as
+    `BattleJob.rivals` (any opponent but "none": `createMatch` and the GPU play red by `rivals` when given). A
+    save's networks are fitted to the settings as a load fits them (`rivalsFrom`: the n-th of each kind, a fresh
+    one where none fits; the notice says how many fit). The battle on screen plays red the same way ("as in
+    training": the training's opponent). A new choice moves the chart's evaluation line.
 - A new roster keeps the n-th network of each kind; a new hidden size starts afresh.
 - In Node: about 80 ms per 5 min battle with 10 against 10 (#470: lines of sight over the ground, every pair, every
   step), so a generation of 24 battles plus the evaluation takes about 2–2.5 s on one core, 0.3 s on eight.
@@ -310,6 +317,9 @@ networks stay in the browser's storage (`armata_lite`, every 10 generations and 
   the battle on screen, 5 times a second (`liteNetwork(slot)`):
   - links by weight: blue positive, red negative, thicker the larger
   - nodes by what they carry now: its inputs, hidden layer and outputs
+  - #470: under it, the credits and purchases of the battle on screen (`LiteNetworkView.economy`): each side's
+    credits, income, units on the field of 30, what it bought by kind and the latest purchases; on the
+    commander's, what it would buy now (`purchaseOf` on its outputs) or that it saves.
   The unit is picked from a list, or by clicking it in 3D. An amber ring marks it on the field, and an amber line
   shows its way to its zone.
 

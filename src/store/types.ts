@@ -348,8 +348,23 @@ export interface LiteState {
   /** the networks this person saved on the server (null: not read yet), and what's under way with them */
   serverSaves: LiteNetworkSummary[] | null;
   serverBusy: "list" | "save" | "load" | "delete" | null;
+  /** who red is in the evaluation and the battle shown (this tab's choice) */
+  against: LiteAgainst;
   notice: string | null;
   error: string | null;
+}
+
+/**
+ * Red in the evaluation and the battle shown: as in training (the evaluation against East's rules, the battle shown
+ * against the training's opponent), East's rules, blue's networks as they are now (mirror), or a save kept on the
+ * server (`saveId`, its `name`).
+ */
+export interface LiteAgainst {
+  choice: "training" | "rules" | "mirror" | "save";
+  saveId: string | null;
+  name: string | null;
+  /** a save being read */
+  busy: boolean;
 }
 
 /** #469: the /lite page's cards, each docked in the columns or floating where the person put it (large screens). */

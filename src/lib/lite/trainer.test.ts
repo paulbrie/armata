@@ -3,7 +3,7 @@ import { actionOf, createBrainRunner, FEATURES, features, initParams, INPUTS, pa
 import { seededRandom } from "./map";
 import { commanderFeatures, COMMANDER_FEATURES, COMMANDER_NET, COMMAND_STEPS, ordersOf } from "./commander";
 import { createWorld, DEFAULT_REWARDS, updateSight, wayToGoal } from "./sim";
-import { centredRanks, createMatch, createPopulation, createSlots, DEFAULT_CONFIG, evaluate, runGeneration, saveSlots, type LiteConfig } from "./trainer";
+import { centredRanks, createMatch, createPopulation, createSlots, DEFAULT_CONFIG, evaluate, evaluationJobs, rivalsFrom, runGeneration, saveSlots, type LiteConfig } from "./trainer";
 
 const small: LiteConfig = {
   ...DEFAULT_CONFIG,
@@ -219,6 +219,32 @@ describe("lite self-play (#474)", () => {
     const ruled = createMatch(selfPlay, DEFAULT_REWARDS, slots, 3, 3, null);
     for (let step = 0; step < COMMAND_STEPS + 1; step += 1) ruled.advance();
     expect(ruled.world.orders.red.every((order) => order.zone === 1 && order.stance === 0)).toBe(true);
+  });
+
+  it("evaluates against the networks chosen for it: red's rules, blue's own (mirror), or kept ones, whatever the opponent", () => {
+    const scripted: LiteConfig = { ...small, opponent: "scripted" };
+    const population = createPopulation(scripted, DEFAULT_REWARDS, { seed: 2 });
+    expect(evaluationJobs(population).every((job) => job.rivals === null)).toBe(true);
+    const mirror = evaluationJobs(population, [101], "mirror")[0]!;
+    expect(mirror.rivals!.map((params) => [...params])).toEqual(mirror.brains.map((params) => [...params]));
+    const kept = createSlots(scripted, seededRandom(8)).map((slot) => slot.params);
+    expect(evaluationJobs(population, [101, 102], kept).every((job) => job.rivals === kept)).toBe(true);
+    // red plays them though the training's red plays its rules: its commander speaks
+    const played = createMatch(scripted, DEFAULT_REWARDS, mirror.brains, 3, 3, kept);
+    for (let step = 0; step < COMMAND_STEPS + 1; step += 1) played.advance();
+    expect(played.world.orders.red.some((order) => order.zone !== 1 || order.stance !== 0)).toBe(true);
+  });
+
+  it("fits a save's networks to these settings as red's: the n-th of each kind, fresh where none fits", () => {
+    const bigger: LiteConfig = { ...small, blue: { ...small.blue, tank: 2 } };
+    const saved = saveSlots(createSlots(small, seededRandom(3)));
+    const { rivals, fitted, of } = rivalsFrom(bigger, saved);
+    expect(of).toBe(rivals.length);
+    // the second tank's network is new: the rest kept
+    expect(fitted).toBe(of - 1);
+    expect([...rivals[0]!]).toEqual(saved[0]!.params.map((value) => Math.fround(value)));
+    // another hidden size: (almost) none fits (a size may happen to read as a smaller network's, as a load takes it)
+    expect(rivalsFrom({ ...small, hidden: 16 }, saved).fitted).toBeLessThan(2);
   });
 
   it("trains against a copy of its own networks, taken afresh every selfEvery generations", () => {

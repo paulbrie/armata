@@ -4,7 +4,7 @@ import { LITE_HISTORY, type LiteSave } from "@/schemas/entities/lite";
 import type { LiteNetworkSummary } from "@/schemas/api/lite";
 import type { RewardWeights } from "@/lib/lite/sim";
 import type { GenerationStats, LiteConfig } from "@/lib/lite/trainer";
-import type { LitePanelId, LitePanelPlace, LiteState, LiteWatchState } from "@/store/types";
+import type { LiteAgainst, LitePanelId, LitePanelPlace, LiteState, LiteWatchState } from "@/store/types";
 
 // $lite: the /lite page (#469). No I/O here.
 
@@ -108,6 +108,13 @@ export function handleLiteServerSaves(patch: { serverSaves?: LiteNetworkSummary[
     const state = $lite.getValue();
     if (patch.serverSaves) state.serverSaves = patch.serverSaves;
     state.serverBusy = patch.serverBusy;
+  });
+}
+
+export function handleLiteAgainst(patch: Partial<LiteAgainst>): void {
+  batch(() => {
+    const state = $lite.getValue();
+    state.against = { ...state.against, ...patch };
   });
 }
 
