@@ -88,6 +88,8 @@ describe("lite on Armata (#733)", () => {
     const first = game.sent.flatMap((step) => step.orders.map((each) => each.order.kind));
     expect(first).toContain("confirm_purchase");
     expect(first).toContain("ready");
+    // what the game refused is counted (here: purchases it couldn't afford, if any)
+    expect(result.refused).toBeGreaterThanOrEqual(0);
     // never more than Armata takes a second (a look a second)
     for (const step of game.sent) expect(step.orders.length).toBeLessThanOrEqual(8);
     const moves = game.sent.flatMap((step) => step.orders).filter((each) => each.order.kind === "move");

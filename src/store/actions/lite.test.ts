@@ -83,6 +83,7 @@ function fakeResult(job: BattleJob): ArmataBattleResult {
     time: 10,
     bought: { infantry: 2, tank: 1, helicopter: 0, transport: 1, artillery: 0 },
     ticks: 100,
+    refused: 0,
   };
 }
 
@@ -118,6 +119,8 @@ function fakeFrames(): WatchFrame[] {
           bought: { infantry: 0, tank: tanks, helicopter: 0, transport: 0, artillery: 0 },
           destroyed: 0,
           lost: 0,
+          refused: 1,
+          refusals: { "move: blocked": 1 },
           commander: { input: new Array<number>(ARMATA_COMMANDER_NET.inputs).fill(0.1), output: new Array<number>(ARMATA_COMMANDER_NET.outputs).fill(0) },
           units: tanks ? { 7: { kind: "tank", goal: [888, 900], input: new Array<number>(ARMATA_UNIT_NET.inputs).fill(0.2), output: [0.5, 0, 0, 0, 0, 0], intent: "go" } } : {},
         },
@@ -449,6 +452,7 @@ describe("lite actions (#733: Armata's battles)", () => {
     const watch = $lite.getValue().watch;
     expect(liteWatchScene()?.size).toEqual([2000, 1500]);
     expect(liteWatchFrames()).toHaveLength(12);
+    expect(watch.refused).toEqual({ "move: blocked": 1 });
     expect(watch).toMatchObject({ ready: true, frames: 12, time: 11, score: { blue: 11, red: 0 }, zones: [null, "blue", null], alive: { blue: 1, red: 1 }, credits: { blue: 520 }, bought: { blue: 1, red: 0 } });
     // the commander's word every 5 s: its zones (the middle, then the right) and what it bought
     expect(watch.orders.map((entry) => entry.time)).toEqual([0, 5, 10]);

@@ -24,6 +24,9 @@ export interface WatchSide {
   bought: Record<UnitKind, number>;
   destroyed: number;
   lost: number;
+  /** orders the game refused so far, by kind of order and reason */
+  refused: number;
+  refusals: Record<string, number>;
   commander: { input: number[]; output: number[] };
   /** by unit id: its kind (lite's), its goal, and its network's last inputs, outputs and choice */
   units: Record<number, { kind: UnitKind; goal: Point | null; input: number[]; output: number[]; intent: string }>;
@@ -62,6 +65,8 @@ function sideOf(seat: LiteSeat): WatchSide {
     bought: { ...seat.bought },
     destroyed: seat.destroyed,
     lost: seat.lost,
+    refused: seat.refused,
+    refusals: { ...seat.refusals },
     commander: { input: Array.from(seat.commanderInput), output: Array.from(seat.commanderOutput) },
     units,
   };

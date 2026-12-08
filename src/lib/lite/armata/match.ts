@@ -73,6 +73,8 @@ export interface ArmataBattleResult {
   bought: Record<UnitKind, number>;
   /** ticks played */
   ticks: number;
+  /** blue's orders the game refused */
+  refused: number;
 }
 
 const DEFAULT_EVERY_S = 1;
@@ -143,12 +145,16 @@ export async function playArmataMatch(options: MatchOptions): Promise<ArmataBatt
     if (over) break;
 
     const orders: { player: string; order: WireOrder; side?: string }[] = [];
-    for (const order of toWireOrders(blueSeat.decide(blueLook), ++gesture.blue)) orders.push({ player: blue.player, order });
-    if (red && redSeat && redLook) {
-      for (const order of toWireOrders(redSeat.decide(redLook), ++gesture.red)) orders.push({ player: red.player, order, side: redSide });
-    }
+    const blueOrders = toWireOrders(blueSeat.decide(blueLook), ++gesture.blue);
+    for (const order of blueOrders) orders.push({ player: blue.player, order });
+    const redOrders = red && redSeat && redLook ? toWireOrders(redSeat.decide(redLook), ++gesture.red) : [];
+    for (const order of redOrders) orders.push({ player: red!.player, order, side: redSide });
     const stepped = await options.game.step(orders, ticks, options.signal);
     finished = stepped.finished;
+    // what the game made of each side's orders (the acks come in the orders' order)
+    const acks = stepped.acks.map((each) => each.ack);
+    blueSeat.settle(blueOrders, acks.slice(0, blueOrders.length));
+    redSeat?.settle(redOrders, acks.slice(blueOrders.length));
   }
 
   const held = (side: string) => (views[blueSide]?.skirmish?.objectives ?? []).filter((objective) => objective.owner === side).length;
@@ -167,6 +173,7 @@ export async function playArmataMatch(options: MatchOptions): Promise<ArmataBatt
     time: blueSeat.fightingS(finalTime),
     bought: { ...blueSeat.bought },
     ticks: tick,
+    refused: blueSeat.refused,
   };
 }
 

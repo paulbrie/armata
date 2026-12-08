@@ -778,6 +778,7 @@ function publishWatch(force = false) {
     bought: { blue: run.purchases.filter((each) => each.side === "blue").length, red: run.purchases.filter((each) => each.side === "red").length },
     frames: run.frames.length,
     ready: run.scene !== null,
+    refused: blue?.refusals ?? {},
     // a new array only when the commander spoke (the card redraws then)
     ...(run.orders.length !== $lite.getValue().watch.orders.length ? { orders: run.orders.slice() } : {}),
   });

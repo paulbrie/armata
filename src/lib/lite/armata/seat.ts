@@ -118,6 +118,9 @@ export class LiteSeat {
   readonly enemyFielded = new Set<number>();
   destroyed = 0;
   lost = 0;
+  /** orders the game refused, and the latest reasons (by kind of order) */
+  refused = 0;
+  readonly refusals: Record<string, number> = {};
   /** seconds of battle when the fighting started (the preparation over); null: not yet */
   startS: number | null = null;
   situation: Situation | null = null;
@@ -145,6 +148,20 @@ export class LiteSeat {
     this.side = options.context.me.side;
     this.frame = sideFrame(options.context);
     this.scratch = new Float32Array(options.hidden);
+  }
+
+  /** What the game made of this side's orders (`match.ts` passes it the step's acks, in the orders' order). */
+  settle(orders: readonly { kind: string }[], acks: readonly { error?: { reason: string } | null; refused?: readonly { reason: { reason: string } }[] }[]): void {
+    const count = (index: number, reason: string) => {
+      this.refused += 1;
+      const key = `${orders[index]?.kind ?? "order"}: ${reason}`;
+      this.refusals[key] = (this.refusals[key] ?? 0) + 1;
+    };
+    acks.forEach((ack, index) => {
+      // the whole order, or some of its units
+      if (ack.error) count(index, ack.error.reason);
+      for (const unit of ack.refused ?? []) count(index, unit.reason.reason);
+    });
   }
 
   /** a unit's kind (lite's) as this side knows it; null: not one of its own */

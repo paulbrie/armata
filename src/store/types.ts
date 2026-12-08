@@ -409,6 +409,8 @@ export interface LiteWatchState {
   frames: number;
   ready: boolean;
   problem: string | null;
+  /** West's orders Armata refused so far in this battle, by kind of order and reason (the bridge reads them) */
+  refused: Record<string, number>;
 }
 
 /** #669: who plays a side of the home page's battle: a save picked at random (two different), the plain rules, or a save's id */

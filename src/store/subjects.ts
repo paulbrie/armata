@@ -213,6 +213,7 @@ export const initialLiteState = (): LiteState => ({
     frames: 0,
     ready: false,
     problem: null,
+    refused: {},
   },
   cores: 1,
   coresMax: 1,

@@ -112,7 +112,8 @@ export class FakeArmata implements ArmataGame {
 
   async step(orders: { player: string; order: WireOrder; side?: string }[], ticks: number): Promise<SimTickResult> {
     this.sent.push({ tick: this.tick, orders });
-    for (const { order } of orders) this.apply(order);
+    // an ack per order, in order: a purchase it can't afford is refused
+    const acks = orders.map(({ player, order }) => ({ player, ack: { error: this.apply(order) ? null : { reason: "insufficient_credits" }, refused: [] } }));
     const dt = 1 / this.tickHz;
     for (let n = 0; n < ticks; n += 1) {
       this.tick += 1;
@@ -153,10 +154,11 @@ export class FakeArmata implements ArmataGame {
         }
       }
     }
-    return { tick: this.tick, digest: "fake", finished: false, acks: [], observation: this.view("blue") };
+    return { tick: this.tick, digest: "fake", finished: false, acks, observation: this.view("blue") };
   }
 
-  private apply(order: WireOrder): void {
+  /** false: refused */
+  private apply(order: WireOrder): boolean {
     const units = ((order.units as number[] | undefined) ?? []).map((id) => this.units.find((unit) => unit.id === id)).filter((unit): unit is FakeUnit => !!unit);
     switch (order.kind) {
       case "ready":
@@ -164,7 +166,7 @@ export class FakeArmata implements ArmataGame {
         break;
       case "confirm_purchase": {
         const cost = this.context.units[order.variant as string]?.cost ?? Infinity;
-        if (cost > this.credits) break;
+        if (cost > this.credits) return false;
         this.credits -= cost;
         this.spawn("blue", 0, order.variant as string, [1000, 1490]);
         break;
@@ -180,6 +182,7 @@ export class FakeArmata implements ArmataGame {
         for (const unit of units) unit.engagement = order.policy as string;
         break;
     }
+    return true;
   }
 
   view(side: string): unknown {
