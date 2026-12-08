@@ -47,7 +47,7 @@ function describe(output: Float32Array, kind: UnitKind): string {
   return parts.join("; ");
 }
 
-const stanceName = (stance: number) => (stance > 0.2 ? `attack ${stance.toFixed(1)}` : stance < -0.2 ? `survival ${stance.toFixed(1)}` : `balanced ${stance.toFixed(1)}`);
+export const stanceName = (stance: number) => (stance > 0.2 ? `attack ${stance.toFixed(1)}` : stance < -0.2 ? `survival ${stance.toFixed(1)}` : `balanced ${stance.toFixed(1)}`);
 
 /** The commander's orders as they stand, for the kinds blue fields. */
 function describeOrders(orders: Order[], blue: Roster): string {

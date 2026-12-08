@@ -348,7 +348,7 @@ export interface LiteState {
 }
 
 /** #469: the /lite page's cards, each docked in the columns or floating where the person put it (large screens). */
-export type LitePanelId = "battle" | "training" | "network" | "progress" | "rewards" | "settings" | "units" | "bridge";
+export type LitePanelId = "battle" | "training" | "network" | "orders" | "progress" | "rewards" | "settings" | "units" | "bridge";
 export interface LitePanelPlace {
   floating: boolean;
   /** where it floats (px from the window's top left) and its size */
@@ -361,6 +361,12 @@ export interface LitePanelPlace {
 }
 
 /** The battle shown in 3D: the networks as they are, against the opponent. */
+/** One word of blue's commander in the battle watched: when, and its orders by kind (`KINDS`' order). */
+export interface LiteOrderEntry {
+  time: number;
+  orders: { zone: number; stance: number }[];
+}
+
 export interface LiteWatchState {
   playing: boolean;
   /** under fog of war: draw only what blue sees (and the ground its units see), not everything */
@@ -374,4 +380,6 @@ export interface LiteWatchState {
   zones: ("blue" | "red" | null)[];
   alive: { blue: number; red: number };
   over: boolean;
+  /** every order blue's commander gave in this battle so far, oldest first (the Orders card) */
+  orders: LiteOrderEntry[];
 }

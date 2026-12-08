@@ -376,6 +376,27 @@ describe("lite actions", () => {
     expect($lite.getValue().watch.mapSeed).toBe(102);
   });
 
+  it("logs every order the commander gives in the battle on screen, and starts afresh with the next battle", () => {
+    openLite();
+    updateLiteConfig({ duration: 12 });
+    expect($lite.getValue().watch.orders).toEqual([]);
+    // 4×: 12 s of battle in 3 s, published as it ends
+    for (let frame = 0; frame < 12; frame += 1) advanceLiteWatch(0.25);
+    const orders = $lite.getValue().watch.orders;
+    expect(orders.map((entry) => entry.time)).toEqual([0, 5, 10]);
+    for (const entry of orders) {
+      expect(entry.orders).toHaveLength(5);
+      for (const order of entry.orders) {
+        expect([0, 1, 2]).toContain(order.zone);
+        expect(Math.abs(order.stance)).toBeLessThanOrEqual(1);
+      }
+    }
+    expect(orders.at(-1)!.orders).toEqual(liteWatchWorld()!.orders.blue);
+    for (let frame = 0; frame < 13; frame += 1) advanceLiteWatch(0.25);
+    expect($lite.getValue().watch.mapSeed).toBe(102);
+    expect($lite.getValue().watch.orders.length).toBeLessThanOrEqual(1);
+  });
+
   it("shows a unit's network and what it does in the battle on screen", () => {
     openLite();
     selectLiteUnit(4);

@@ -17,9 +17,10 @@ import {
 import { tellAgent } from "@/store/actions/lab-bridge";
 import { LITE_SAVE_VERSION, LiteConfigSchema, LiteSaveSchema, RewardWeightsSchema, type LiteSave } from "@/schemas/entities/lite";
 import { FEATURES, features, forward, INPUTS, OUTPUT_NAMES, OUTPUTS, paramCount } from "@/lib/lite/brain";
-import { COMMANDER_FEATURES, COMMANDER_NET, COMMANDER_OUTPUT_NAMES, commanderFeatures } from "@/lib/lite/commander";
+import { COMMANDER_FEATURES, COMMANDER_NET, COMMANDER_OUTPUT_NAMES, commanderFeatures, commandsNow } from "@/lib/lite/commander";
 import { seededRandom } from "@/lib/lite/map";
 import type { FromLead, PortLike, ToBattleWorker, ToLead } from "@/lib/lite/protocol";
+import type { LiteOrderEntry } from "@/store/types";
 import { DT, type Order, type RewardWeights, type Shot, type World } from "@/lib/lite/sim";
 import { createMatch, createSlots, saveSlots, shapeOf, slotKinds, type GenerationStats, type LiteConfig, type SavedSlot, type SlotKind } from "@/lib/lite/trainer";
 import { changeAbilities, KINDS, type Abilities, type Side, type UnitKind } from "@/lib/lite/units";
@@ -114,6 +115,8 @@ interface WatchRun {
   /** real seconds since it ended */
   endedFor: number;
   shots: { shot: Shot; time: number }[];
+  /** blue's commander's orders so far (published to $lite.watch.orders) */
+  orders: LiteOrderEntry[];
   publishedAt: number;
   /** the networks playing it (blue's, by slot) and their hidden size */
   brains: Float32Array[];
@@ -651,6 +654,8 @@ function publishWatch(force = false) {
       red: world.units.filter((unit) => unit.side === "red" && unit.alive).length,
     },
     over: world.over,
+    // a new array only when the commander spoke (the card redraws then)
+    ...(tab.watch.orders.length !== $lite.getValue().watch.orders.length ? { orders: tab.watch.orders.slice() } : {}),
   });
 }
 
@@ -663,8 +668,8 @@ export function newLiteWatchBattle(nextMap = true): void {
   const brains = tab.networks.map((slot) => Float32Array.from(slot.params));
   // plain copies: the battle reads them every step, $lite's proxies are slower
   const plainConfig = JSON.parse(JSON.stringify(config)) as LiteConfig;
-  tab.watch = { match: createMatch(plainConfig, { ...rewards }, brains, mapSeed), carry: 0, endedFor: 0, shots: [], publishedAt: 0, brains, hidden: plainConfig.hidden };
-  handleLiteWatch({ mapSeed });
+  tab.watch = { match: createMatch(plainConfig, { ...rewards }, brains, mapSeed), carry: 0, endedFor: 0, shots: [], orders: [], publishedAt: 0, brains, hidden: plainConfig.hidden };
+  handleLiteWatch({ mapSeed, orders: [] });
   publishWatch(true);
 }
 
@@ -683,7 +688,10 @@ export function advanceLiteWatch(realSeconds: number): void {
   tab.watch.carry += Math.min(realSeconds, 0.25) * speed;
   let steps = 0;
   while (tab.watch.carry >= DT && !world.over && steps < 400) {
+    const time = world.time;
+    const ordering = commandsNow(world);
     tab.watch.match.advance();
+    if (ordering) tab.watch.orders.push({ time, orders: world.orders.blue.map((order) => ({ zone: order.zone, stance: order.stance })) });
     for (const shot of world.shots) tab.watch.shots.push({ shot, time: world.time });
     tab.watch.carry -= DT;
     steps += 1;
