@@ -2,7 +2,7 @@ import { homeLiteApiClient, type HomeLiteApiClient } from "@/services/client/lit
 import { handleHomeFailed, handleHomeLoaded, handleHomeLoading, handleHomePick, handleHomeSpeed } from "@/store/handlers/home";
 import { $home } from "@/store/subjects";
 import type { HomePick, HomeState } from "@/store/types";
-import type { LiteSave } from "@/schemas/entities/lite";
+import type { TinyLiteSave as LiteSave } from "@/schemas/entities/lite";
 
 /**
  * #667, the home page's battle: the saves admins show there, listed once per page. #669: each battle, two of them fight

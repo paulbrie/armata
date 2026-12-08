@@ -328,13 +328,6 @@ export interface LiteState {
   /** the cores a generation's battles are shared over (one worker each), and this computer's */
   cores: number;
   coresMax: number;
-  /** #470: where the battles are played as chosen here (this browser's, `armata_lite_engine`), where they are now, the GPU's name, and why not on the GPU */
-  engine: "gpu" | "cpu";
-  engineActive: "gpu" | "cpu" | null;
-  engineLabel: string | null;
-  engineNote: string | null;
-  /** whether this browser has WebGPU */
-  gpuAvailable: boolean;
   /** generations "Train" / "Go on" plays before pausing by itself (0: until paused) */
   runFor: number;
   /** while running: the generation it pauses at (null: until paused) */
@@ -368,7 +361,7 @@ export interface LiteAgainst {
 }
 
 /** #469: the /lite page's cards, each docked in the columns or floating where the person put it (large screens). */
-export type LitePanelId = "battle" | "training" | "network" | "orders" | "saved" | "progress" | "rewards" | "settings" | "units" | "bridge";
+export type LitePanelId = "battle" | "training" | "network" | "orders" | "saved" | "progress" | "rewards" | "settings" | "bridge";
 export interface LitePanelPlace {
   floating: boolean;
   /** where it floats (px from the window's top left) and its size */
@@ -412,6 +405,10 @@ export interface LiteWatchState {
   /** #470: each side's credits and the units it bought, in the battle on screen (null: no economy) */
   credits: { blue: number; red: number } | null;
   bought: { blue: number; red: number };
+  /** #733: the frames of Armata's battle in so far (the view redraws as they come), whether its map is in, and why it stopped */
+  frames: number;
+  ready: boolean;
+  problem: string | null;
 }
 
 /** #669: who plays a side of the home page's battle: a save picked at random (two different), the plain rules, or a save's id */

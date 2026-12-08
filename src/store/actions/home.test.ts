@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
-import { LITE_SAVE_VERSION, type LiteSave } from "@/schemas/entities/lite";
+import { TINY_SAVE_VERSION as LITE_SAVE_VERSION, type TinyLiteSave as LiteSave } from "@/schemas/entities/lite";
 import { $home, initialHomeState } from "@/store/subjects";
 import { homeMatchIds, loadHomeNetworks, nextHomeMatch, setHomeDeps, setHomePick, setHomeSpeed } from "@/store/actions/home";
 

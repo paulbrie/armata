@@ -130,18 +130,6 @@ export function handleLiteCores(cores: number, coresMax: number): void {
   });
 }
 
-/** #470: where the battles are played (what's given is changed, the rest kept). */
-export function handleLiteEngine(patch: Partial<Pick<LiteState, "engine" | "engineActive" | "engineLabel" | "engineNote" | "gpuAvailable">>): void {
-  batch(() => {
-    const state = $lite.getValue();
-    if (patch.engine !== undefined) state.engine = patch.engine;
-    if (patch.engineActive !== undefined) state.engineActive = patch.engineActive;
-    if (patch.engineLabel !== undefined) state.engineLabel = patch.engineLabel;
-    if (patch.engineNote !== undefined) state.engineNote = patch.engineNote;
-    if (patch.gpuAvailable !== undefined) state.gpuAvailable = patch.gpuAvailable;
-  });
-}
-
 /** The whole layout (this browser's, read back). */
 export function handleLiteLayout(layout: LiteState["layout"]): void {
   $lite.getValue().layout = layout;

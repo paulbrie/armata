@@ -147,6 +147,10 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
 - The lab's bridge (#415, `knowledge/tnn.md`): a /lab tab pairs with an agent by a one-use code; the agent's token
   (`/api/lab/agent/*` only) acts as the tab's person, as a plain user, on the lab alone; its commands for the tab go
   through the in-memory `bridgeHub` (one process). On the box: `npm run bridge -- claim <code>`.
-- `/lite` (#469, `knowledge/lite.md`): West against East (#470: 5 kinds per army from public figures, a 2 km field with hills, 10 village blocks, 3 zones), one network per unit
-  and a commander's (zone and stance per kind; the simulator finds units their way, `nav.ts`) trained in the page, its battles shared between Web Workers (one per core) or played on the GPU (#470, WebGPU: `gpu/shader.ts` is `sim.ts`' twin, keep them in step), drawn with three.js' WebGPU renderer (WebGL 2 without WebGPU); the lab's bridge
-  drives it too (`lite` command). `src/lib/lite/*` stays pure; nothing of it reaches the server but the saves a person keeps there (#474, `lite_networks`).
+- `/lite` (#469, `knowledge/lite.md`): West's networks learn Armata's own battles (#733): its engine in the page's Web Workers
+  (`public/lab/lite-worker.js`, built by `lab:build` from `src/lib/lite/armata/battle-worker.ts`, one battle per core), the
+  server's maps (`/api/lab/maps/:seed`), its built-in AI as East. A commander's network (buys the army, a zone and a stance per
+  kind) and one per kind of unit (Armata's orders, within its orders a second: `armata/seat.ts`); the evolution is lite's
+  (`trainer.ts`, `ARMATA_LAYOUT`). The battle on screen is played by a worker of its own. The lab's bridge drives it too
+  (`lite` command). `src/lib/lite/*` stays pure; nothing of it reaches the server but the saves a person keeps there (#474,
+  `lite_networks`). Lite's own simulator (`sim.ts`, `nav.ts`…) is left only for the home page's battle until it plays Armata.

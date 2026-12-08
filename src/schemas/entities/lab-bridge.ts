@@ -177,8 +177,6 @@ export const LiteCommandSchema = z.discriminatedUnion("do", [
     rewards: z.record(z.string(), z.number()).optional(),
     cores: z.number().int().min(1).max(64).optional(),
     runFor: z.number().int().min(0).max(100_000).optional(),
-    // #470: the battles on the GPU or the CPU
-    engine: z.enum(["gpu", "cpu"]).optional(),
   }),
 ]);
 export type LiteCommand = z.output<typeof LiteCommandSchema>;

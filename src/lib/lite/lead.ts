@@ -1,5 +1,7 @@
-import type { GpuEngine } from "./gpu/engine";
-import type { FromBattleWorker, FromLead, LiteEngine, PortLike, ToLead } from "./protocol";
+import type { WasmMapSource } from "@/lib/armata/sim/wasm";
+import { ARMATA_LAYOUT } from "./armata/trainer";
+import { mapKeyOf, mapOfJob, MAPS_PER_WORKER, type FromArmataWorker, type MapRef } from "./armata/protocol";
+import type { FromLead, PortLike, ToLead } from "./protocol";
 import type { BattleResult, RewardWeights } from "./sim";
 import {
   applyGeneration,
@@ -21,17 +23,21 @@ import {
  * hands its battles out to the battle workers (one at a time, to whichever is free), updates the networks, has the
  * evaluation played, and tells the page the numbers. Nothing of it runs on the page's thread. Pure: no `self`, so a
  * test drives it in-process.
+ *
+ * #733: the battles are Armata's, played by its engine in the battle workers (`armata/battle-worker.ts`), on maps the
+ * server makes. The lead loads each map once (`loadMap`) and sends it to a worker with the first battle it plays
+ * there (a worker keeps `MAPS_PER_WORKER`).
  */
 
 /** How often a running training sends the networks (the page keeps them for the view and the browser's copy). */
 export const NETWORKS_EVERY_MS = 2000;
-/** How long the battles stay on the workers after the GPU couldn't start or failed, before it's tried again. */
-export const GPU_RETRY_MS = 30_000;
 
 interface Helper {
   port: PortLike;
   /** the battle it's playing: the message's id and the job's index in the batch */
   pending: { id: number; index: number } | null;
+  /** the maps it has, the latest used last */
+  maps: string[];
 }
 
 interface Batch {
@@ -49,11 +55,8 @@ interface Batch {
 /** What the lead says, before it's stamped with its epoch. */
 type Said = FromLead extends infer Message ? (Message extends unknown ? Omit<Message, "epoch"> : never) : never;
 
-/**
- * `startGpu`: the GPU engine, when the lead's worker has WebGPU (#470: the battles played there instead of on the
- * battle workers; any failure of it falls back on them, and says so).
- */
-export function createLead(postStamped: (message: FromLead) => void, now: () => number = () => Date.now(), startGpu?: () => Promise<GpuEngine>) {
+/** `loadMap`: a map's tick-0 state from the server (`/api/lab/maps/:seed`). */
+export function createLead(postStamped: (message: FromLead) => void, now: () => number = () => Date.now(), loadMap?: (map: MapRef) => Promise<WasmMapSource>) {
   let epoch = 0;
   const post = (message: Said) => postStamped({ ...message, epoch } as FromLead);
   let population: Population | null = null;
@@ -64,66 +67,69 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
   let remaining: number | null = null;
   let looping = false;
   let networksAt = 0;
-  let engine: LiteEngine = "cpu";
-  let gpu: Promise<GpuEngine | null> | null = null;
-  /** when the GPU last couldn't start or failed: the workers play until GPU_RETRY_MS later, then it's tried again */
-  let gpuFailedAt = Number.NEGATIVE_INFINITY;
+  /** the maps loaded (or loading), by key: each loaded once for every worker */
+  const maps = new Map<string, Promise<WasmMapSource>>();
   /** who red is in the evaluation (the page's choice), and kept networks fitted to the settings they were fitted for */
   let against: SavedSlot[] | "mirror" | null = null;
   let fitted: { shape: string; rivals: Float32Array[] } | null = null;
   const evaluationRivals = (config: LiteConfig): EvaluationRivals => {
     if (against === null || against === "mirror") return against;
-    const shape = JSON.stringify([config.hidden, config.blue]);
-    if (fitted?.shape !== shape) fitted = { shape, rivals: rivalsFrom(config, against).rivals };
+    const shape = JSON.stringify([config.hidden]);
+    if (fitted?.shape !== shape) fitted = { shape, rivals: rivalsFrom(config, against, ARMATA_LAYOUT).rivals };
     return fitted.rivals;
   };
 
-  /**
-   * The GPU engine, started the first time it's wanted. Null when it can't be: for good without WebGPU (the
-   * workers then), else for now (a hidden tab may be refused an adapter, a device may be lost): tried again later,
-   * the person's choice kept.
-   */
-  function gpuEngine(): Promise<GpuEngine | null> {
-    gpu ??= (async () => {
-      try {
-        if (!startGpu) throw new Error("this browser has no WebGPU");
-        const started = await startGpu();
-        post({ type: "engine", engine: "gpu", label: started.label, problem: null });
-        return started;
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        if (!startGpu) {
-          engine = "cpu";
-          post({ type: "engine", engine: "cpu", label: null, problem: `No GPU: ${reason}` });
-        } else {
-          gpuFailedAt = now();
-          post({ type: "engine", engine: "cpu", label: null, problem: `The GPU couldn't start (${reason}): on the CPU, trying it again in ${GPU_RETRY_MS / 1000} s` });
-        }
-        return null;
-      }
-    })();
-    const attempt = gpu;
-    // (a start that failed is forgotten, so a later one tries again)
-    void attempt.then((started) => {
-      if (!started && gpu === attempt) gpu = null;
-    });
-    return attempt;
-  }
-
   const networks = () => (population ? saveSlots(population.slots) : []);
+
+  function mapFor(ref: MapRef): Promise<WasmMapSource> {
+    const key = mapKeyOf(ref);
+    let map = maps.get(key);
+    if (!map) {
+      if (!loadMap) return Promise.reject(new Error("No maps to play on"));
+      map = loadMap(ref);
+      // a map that couldn't be had is asked for again next time
+      map.catch(() => maps.delete(key));
+      maps.set(key, map);
+    }
+    return map;
+  }
 
   function feed(helper: Helper) {
     if (!batch || helper.pending) return;
     const index = batch.queue.shift();
     if (index === undefined) return;
+    const current = batch;
     messages += 1;
-    helper.pending = { id: messages, index };
-    helper.port.postMessage({ type: "play", id: messages, config: batch.config, rewards: batch.rewards, jobs: [batch.jobs[index]!] });
+    const id = messages;
+    helper.pending = { id, index };
+    const job = current.jobs[index]!;
+    const key = mapKeyOf(mapOfJob(current.config, job));
+    const message = { type: "play" as const, id, config: current.config, rewards: current.rewards, jobs: [job], mapKey: key };
+    if (helper.maps.includes(key)) {
+      helper.maps = [...helper.maps.filter((each) => each !== key), key];
+      helper.port.postMessage(message);
+      return;
+    }
+    mapFor(mapOfJob(current.config, job)).then(
+      (map) => {
+        // the batch or the worker changed meanwhile: this battle is someone else's now
+        if (batch !== current || helper.pending?.id !== id || !helpers.includes(helper)) return;
+        const drop = helper.maps.length >= MAPS_PER_WORKER ? helper.maps.slice(0, helper.maps.length - MAPS_PER_WORKER + 1) : [];
+        helper.maps = [...helper.maps.filter((each) => !drop.includes(each)), key];
+        helper.port.postMessage({ ...message, map, ...(drop.length ? { drop } : {}) });
+      },
+      (error: unknown) => {
+        if (batch !== current) return;
+        batch = null;
+        current.reject(new Error(`The map ${key} couldn't be had: ${error instanceof Error ? error.message : String(error)}`));
+      },
+    );
   }
 
   function listen(helper: Helper) {
     helper.port.onmessage = (event: MessageEvent) => {
-      const answer = event.data as FromBattleWorker;
+      const answer = event.data as FromArmataWorker;
+      if (answer.type !== "played" && answer.type !== "error") return;
       const pending = helper.pending;
       if (!pending || answer.id !== pending.id || !batch) return;
       helper.pending = null;
@@ -150,32 +156,13 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
       helper.port.onmessage = null;
       helper.port.close();
     }
-    helpers = ports.map((port) => ({ port, pending: null }));
+    helpers = ports.map((port) => ({ port, pending: null, maps: [] }));
     for (const helper of helpers) listen(helper);
     for (const helper of helpers) feed(helper);
   }
 
-  /** The battles played on the GPU, or on the workers; their results in the jobs' order. */
-  async function playAll(config: LiteConfig, rewards: RewardWeights, jobs: BattleJob[]): Promise<BattleResult[]> {
-    if (engine === "gpu" && (gpu || now() - gpuFailedAt >= GPU_RETRY_MS)) {
-      const started = await gpuEngine();
-      if (started && engine === "gpu") {
-        try {
-          return await started.play(config, rewards, jobs);
-        } catch (error) {
-          // the GPU failed (lost, out of memory…): the workers carry on, the GPU is tried again later
-          gpu = null;
-          gpuFailedAt = now();
-          started.destroy();
-          post({ type: "engine", engine: "cpu", label: null, problem: `The GPU failed (${error instanceof Error ? error.message : String(error)}): on the CPU, trying it again in ${GPU_RETRY_MS / 1000} s` });
-        }
-      }
-    }
-    return playOnWorkers(config, rewards, jobs);
-  }
-
-  /** The battles played on the battle workers. */
-  function playOnWorkers(config: LiteConfig, rewards: RewardWeights, jobs: BattleJob[]): Promise<BattleResult[]> {
+  /** The battles played on the battle workers; their results in the jobs' order. */
+  function playAll(config: LiteConfig, rewards: RewardWeights, jobs: BattleJob[]): Promise<BattleResult[]> {
     if (jobs.length === 0) return Promise.resolve([]);
     if (helpers.length === 0) return Promise.reject(new Error("No battle worker to play on"));
     return new Promise((resolve, reject) => {
@@ -237,7 +224,7 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
         case "init": {
           epoch = message.epoch;
           const kept = message.keep ? networks() : (message.slots ?? undefined);
-          population = createPopulation(message.config, message.rewards, { seed: message.seed, saved: kept, generation: message.generation });
+          population = createPopulation(message.config, message.rewards, { seed: message.seed, saved: kept, generation: message.generation, layout: ARMATA_LAYOUT });
           // a generation under way for the networks before is dropped: its batch with them
           if (batch) {
             const dropped = batch;
@@ -275,16 +262,6 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
         case "against":
           against = message.against;
           fitted = null;
-          break;
-        case "engine":
-          engine = message.engine;
-          if (engine === "gpu") {
-            // started before: say so again (the first start says it itself; a GPU that failed is tried again)
-            const before = gpu;
-            void gpuEngine().then((started) => {
-              if (before && started && engine === "gpu") post({ type: "engine", engine: "gpu", label: started.label, problem: null });
-            });
-          } else post({ type: "engine", engine: "cpu", label: null, problem: null });
           break;
       }
     },

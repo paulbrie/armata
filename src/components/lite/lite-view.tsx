@@ -4,12 +4,12 @@ import { useEffect, useId, useRef } from "react";
 import Link from "next/link";
 import { useDeepSubject } from "subjecto/react";
 import { formatDistanceToNowStrict } from "date-fns";
-import { Download, Pause, Play, RotateCcw, SkipForward, Upload, PanelTopClose, Volume2, VolumeX } from "lucide-react";
+import { Download, Pause, Play, RotateCcw, SkipForward, Upload, PanelTopClose } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { Battlefield, SIDE_COLOR } from "@/components/lite/battlefield";
+import { BattleReplay } from "@/components/lab/battle-replay";
 import { LiteChart } from "@/components/lite/lite-chart";
 import { NetworkCard } from "@/components/lite/network-card";
 import { AgainstSelect, againstLabel } from "@/components/lite/against-select";
@@ -17,7 +17,6 @@ import { OrdersCard } from "@/components/lite/orders-card";
 import { SavedCard } from "@/components/lite/saved-card";
 import { LitePanel } from "@/components/lite/lite-panel";
 import { NumberField } from "@/components/lite/number-field";
-import { UnitsCard } from "@/components/lite/units-card";
 import { dockAllLitePanels, readLiteLayout } from "@/store/actions/lite-layout";
 import type { LitePanelId } from "@/store/types";
 import { BridgeCard } from "@/components/lab/bridge-card";
@@ -31,14 +30,11 @@ import {
   openLite,
   pauseLiteTraining,
   resetLiteTraining,
-  setLiteBlueView,
-  setLiteShowOrders,
-  setLiteSound,
-  setLiteWatchPlaying,
+  liteWatchFrames,
+  liteWatchKills,
+  liteWatchScene,
   setLiteCores,
-  setLiteEngine,
   setLiteRunFor,
-  setLiteWatchSpeed,
   startLiteTraining,
   updateLiteConfig,
   updateLiteRewards,
@@ -46,24 +42,31 @@ import {
 import { HIDDEN_SIZES } from "@/lib/lite/brain";
 import type { RewardWeights } from "@/lib/lite/sim";
 import type { SlotKind } from "@/lib/lite/trainer";
-import { ARMY, KIND_LABEL, KINDS, type UnitKind } from "@/lib/lite/units";
+import { KINDS, type UnitKind } from "@/lib/lite/units";
 
 /**
- * #469, /lite: a toy Armata to try ideas on in seconds, all in this browser. Blue's units each learn their own
- * network (evolution strategies, in a Web Worker); red plays plain rules. One layout for every screen: the battle
- * and the training side by side from lg, one above the other on a phone.
+ * #469, /lite: West's networks learn Armata's battles in this browser (#733: Armata's engine, its maps, its built-in
+ * AI as East): a commander's network, and one per kind of unit (evolution strategies, in Web Workers). One layout for
+ * every screen: the battle and the training side by side from lg, one above the other on a phone.
  */
 
-const SPEEDS = [1, 4, 16] as const;
+/** the sides' colours, as the battle's drawing has them */
+const SIDE_COLOR = { blue: "#2a78d6", red: "#e34948" } as const;
+/** West's machine of each kind, as Armata names it */
+const MACHINE: Record<(typeof KINDS)[number], string> = {
+  infantry: "Rifle squad",
+  tank: "M1A2 SEP v3",
+  helicopter: "AH-64E",
+  transport: "M2A4 Bradley",
+  artillery: "M109A7",
+};
 
 const REWARDS: { key: keyof RewardWeights; label: string; hint: string; who: "unit" | "commander" }[] = [
-  { key: "damage", label: "Damage", hint: "per 100 hp done to enemies (friends: minus); ×1.5 on attack orders, ×0.5 on survival", who: "unit" },
-  { key: "kill", label: "Kill", hint: "each enemy it finishes (shared by who hit it); weighted by the stance as damage", who: "unit" },
+  { key: "damage", label: "Damage", hint: "per whole enemy unit's strength it takes off (shared by those aiming at it); ×1.5 on attack orders, ×0.5 on survival", who: "unit" },
+  { key: "kill", label: "Kill", hint: "each enemy Armata credits it with; weighted by the stance as damage", who: "unit" },
   { key: "death", label: "Death", hint: "once, when it's destroyed; ×0.5 on attack orders, ×1.5 on survival", who: "unit" },
-  { key: "follow", label: "Following orders", hint: "per metre closer, along its way, to the zone its commander sends it to", who: "unit" },
-  { key: "seeOne", label: "Seeing one enemy", hint: "per second it sees exactly one enemy itself", who: "unit" },
-  { key: "seeMany", label: "Seeing more", hint: "per second, for each enemy it sees beyond the first (negative: discouraged)", who: "unit" },
-  { key: "steady", label: "Artillery steady", hint: "artillery: per second it stands still with a target its side sees in range", who: "unit" },
+  { key: "follow", label: "Following orders", hint: "per metre closer to its spot in the zone its commander sends it to", who: "unit" },
+  { key: "steady", label: "Artillery steady", hint: "artillery: per second it stands still with an enemy its side has identified in range", who: "unit" },
   { key: "teamKill", label: "Enemy destroyed", hint: "each enemy unit lost, whoever got it", who: "commander" },
   { key: "teamLoss", label: "Unit lost", hint: "each of its own lost", who: "commander" },
   { key: "teamZone", label: "Zone held", hint: "per second, for each zone blue holds", who: "commander" },
@@ -112,10 +115,10 @@ export function LiteView() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Lite</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
-            West against East on a 2 km field with hills, all in this browser: three zones, ten village blocks, five kinds of unit per army (an M1A2 against a T-90M, a Bradley against a BMP-3, an Apache against a Ka-52, a Paladin against a Msta, Javelins against RPGs). Blue&apos;s commander
-            network sends each kind of unit to a zone, to attack or to survive; each unit finds its way there and fights with its own
-            small network, paid above all for kills; red plays plain rules. Not Armata&apos;s
-            engine: for that, the{" "}
+            West against East in Armata&apos;s own battles, played by its engine in this browser, on maps the server makes: West&apos;s
+            commander network buys its army (rifle squads, M1A2s, Bradleys, Apaches, Paladins) and sends each kind to one of the
+            three objectives nearest its entry, to attack or to survive; each kind&apos;s own small network then gives its units their
+            orders, paid above all for kills. East is Armata&apos;s built-in AI. A tiny net commanding alone: the{" "}
             <Link href="/lab" className="underline">
               Lab
             </Link>
@@ -186,7 +189,6 @@ export function LiteView() {
                 </span>
                 <span className="text-xs text-muted-foreground">(each plays its share of a generation&apos;s battles)</span>
               </div>
-              <EngineField />
               <div className="flex flex-wrap gap-2">
                 {training === "running" ? (
                   <Button onClick={pauseLiteTraining}>
@@ -246,7 +248,10 @@ export function LiteView() {
                   </dd>
                 </dl>
               ) : (
-                <p className="text-sm text-muted-foreground">Train: every generation plays its battles in a few hundred milliseconds.</p>
+                <p className="text-sm text-muted-foreground">
+                  Train: each generation plays its battles in Armata&apos;s engine, one per core at a time (a 5-minute battle takes a core
+                  5 to 15 s).
+                </p>
               )}
               {last && <UnitTable slots={last.slots} />}
             </CardContent>
@@ -285,10 +290,6 @@ export function LiteView() {
           <SettingsCard />
         </LitePanel>
 
-        <LitePanel id="units" title="Units" className="lg:col-span-6">
-          <UnitsCard />
-        </LitePanel>
-
         <LitePanel id="bridge" title="Bridge" className="lg:col-span-6">
           <BridgeCard
             description={
@@ -304,32 +305,6 @@ export function LiteView() {
   );
 }
 
-/** #470: where the battles are played: the GPU (WebGPU, all of a generation's at once) or the CPU's cores. */
-function EngineField() {
-  const id = useId();
-  const [engine] = useDeepSubject($lite, "engine");
-  const [active] = useDeepSubject($lite, "engineActive");
-  const [label] = useDeepSubject($lite, "engineLabel");
-  const [note] = useDeepSubject($lite, "engineNote");
-  const [gpuAvailable] = useDeepSubject($lite, "gpuAvailable");
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-sm">
-      <Label htmlFor={id} className="font-normal">
-        Battles played on
-      </Label>
-      <select id={id} className="h-8 rounded-lg border bg-background px-2 text-sm" value={engine} onChange={(event) => void setLiteEngine(event.target.value as "gpu" | "cpu")}>
-        <option value="gpu" disabled={!gpuAvailable}>
-          the GPU (WebGPU){gpuAvailable ? "" : ": not in this browser"}
-        </option>
-        <option value="cpu">the CPU&apos;s cores</option>
-      </select>
-      <span className="text-xs text-muted-foreground" aria-live="polite">
-        {note ?? (engine === "gpu" ? (active === "gpu" ? `on ${label ?? "the GPU"}: a generation's battles all at once` : "starting the GPU…") : "")}
-      </span>
-    </div>
-  );
-}
-
 function UnitTable({ slots }: { slots: { kind: SlotKind; reward: number }[] }) {
   return (
     <table className="w-full text-left text-xs tabular-nums">
@@ -342,19 +317,18 @@ function UnitTable({ slots }: { slots: { kind: SlotKind; reward: number }[] }) {
       </thead>
       <tbody>
         {slots.map((slot, index) => {
-          // a reinforcement network: its kind is its place among them (#470)
-          const reserve = slot.kind === "reserve" ? KINDS[index - slots.findIndex((other) => other.kind === "reserve")]! : null;
-          const kind = slot.kind === "commander" ? null : (reserve ?? (slot.kind as UnitKind));
+          // #733: one network per kind (every unit bought of it plays it), then the commander's
+          const kind = slot.kind === "commander" ? null : (KINDS[index] ?? null);
           return (
-          <tr key={index}>
-            <td className="pr-3">
-              <span aria-hidden className="mr-1" style={{ color: SIDE_COLOR.blue }}>
-                {kind ? SHAPE[kind] : "★"}
-              </span>
-              {!kind ? "Commander" : reserve ? `${ARMY.blue[kind].name.split(" (")[0]}s bought` : `${ARMY.blue[kind].name} ${slots.slice(0, index).filter((other) => other.kind === slot.kind).length + 1}`}
-            </td>
-            <td>{slot.reward.toFixed(1)}</td>
-          </tr>
+            <tr key={index}>
+              <td className="pr-3">
+                <span aria-hidden className="mr-1" style={{ color: SIDE_COLOR.blue }}>
+                  {kind ? SHAPE[kind] : "★"}
+                </span>
+                {kind ? `${MACHINE[kind]}s (all of them)` : "Commander"}
+              </td>
+              <td>{slot.reward.toFixed(1)}</td>
+            </tr>
           );
         })}
       </tbody>
@@ -366,33 +340,33 @@ function WatchCard() {
   const [watch] = useDeepSubject($lite, "watch");
   const [against] = useDeepSubject($lite, "against");
   const [opponent] = useDeepSubject($lite, "config/opponent");
-  const [fog] = useDeepSubject($lite, "config/fog");
-  const label = `The battle on map ${watch.mapSeed} at ${clock(watch.time)}: zones held ${watch.zones.filter((zone) => zone === "blue").length} blue, ${watch.zones.filter((zone) => zone === "red").length} red; ${watch.alive.blue} blue and ${watch.alive.red} red units left`;
+  const [difficulty] = useDeepSubject($lite, "config/difficulty");
+  // the frames so far, a new array as more come ($lite.watch.frames counts them: this card redraws then)
+  const frames = liteWatchFrames().slice();
+  const kills = liteWatchKills().slice();
+  const scene = watch.ready ? liteWatchScene() : null;
   return (
     <Card>
       <CardHeader>
         <CardTitle>The battle</CardTitle>
-        <CardDescription>The networks as they were when it began; the next battle takes the latest. Drag to turn, scroll to zoom, double-click a unit to follow it (the ground: the whole field).</CardDescription>
+        <CardDescription>
+          The networks as they were when it began, in Armata&apos;s engine (a worker of its own plays it as fast as it can; the
+          replay follows). The next battle takes the latest networks.
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <Battlefield label={label} />
+        {watch.problem ? (
+          <p role="alert" className="text-sm text-destructive">
+            {watch.problem}
+          </p>
+        ) : scene ? (
+          <BattleReplay key={`${watch.mapSeed}:${against.choice}`} scene={scene} frames={frames} live={!watch.over} kills={kills} />
+        ) : (
+          <p className="text-sm text-muted-foreground" aria-live="polite">
+            Loading map {watch.mapSeed} and Armata&apos;s engine…
+          </p>
+        )}
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" onClick={() => setLiteWatchPlaying(!watch.playing)} aria-label={watch.playing ? "Pause the battle" : "Play the battle"}>
-            {watch.playing ? <Pause aria-hidden /> : <Play aria-hidden />}
-          </Button>
-          <div role="group" aria-label="Speed" className="inline-flex rounded-lg border p-0.5">
-            {SPEEDS.map((speed) => (
-              <button
-                key={speed}
-                type="button"
-                aria-pressed={watch.speed === speed}
-                onClick={() => setLiteWatchSpeed(speed)}
-                className={cn("rounded-md px-2 py-0.5 text-xs font-medium tabular-nums", watch.speed === speed ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
-              >
-                {speed}×
-              </button>
-            ))}
-          </div>
           <Button size="sm" variant="outline" onClick={() => newLiteWatchBattle(false)}>
             <RotateCcw aria-hidden /> Again
           </Button>
@@ -400,23 +374,6 @@ function WatchCard() {
             <SkipForward aria-hidden /> Next map
           </Button>
           <AgainstSelect />
-          <Button
-            size="sm"
-            variant="outline"
-            aria-pressed={watch.sound}
-            title={watch.sound ? "Sound on (firing, explosions): click to mute" : "Sound off: click to hear the battle"}
-            onClick={() => setLiteSound(!watch.sound)}
-          >
-            {watch.sound ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />} Sound
-          </Button>
-          <label className="flex items-center gap-1.5 text-sm">
-            <input type="checkbox" checked={watch.blueView} onChange={(event) => setLiteBlueView(event.target.checked)} />
-            What blue sees
-          </label>
-          <label className="flex items-center gap-1.5 text-sm">
-            <input type="checkbox" checked={watch.showOrders} onChange={(event) => setLiteShowOrders(event.target.checked)} />
-            Orders over the units
-          </label>
           <span className="ml-auto text-sm text-muted-foreground tabular-nums">
             Map {watch.mapSeed} · {clock(watch.time)} / {clock(watch.duration)}
             {watch.over ? " · over" : ""}
@@ -424,10 +381,10 @@ function WatchCard() {
         </div>
         <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm tabular-nums">
           <div className="flex gap-1.5">
-            <dt className="text-muted-foreground">Held</dt>
+            <dt className="text-muted-foreground">Score</dt>
             <dd>
-              <span style={{ color: SIDE_COLOR.blue }}>■</span> {Math.round(watch.score.blue)} s · <span style={{ color: SIDE_COLOR.red }}>■</span>{" "}
-              {Math.round(watch.score.red)} s
+              <span style={{ color: SIDE_COLOR.blue }}>■</span> {Math.round(watch.score.blue)} · <span style={{ color: SIDE_COLOR.red }}>■</span>{" "}
+              {Math.round(watch.score.red)}
             </dd>
           </div>
           <div className="flex gap-1.5">
@@ -441,56 +398,24 @@ function WatchCard() {
             </dd>
           </div>
           <div className="flex gap-1.5">
-            <dt className="text-muted-foreground">Units left</dt>
+            <dt className="text-muted-foreground">Units on the field</dt>
             <dd>
-              {watch.alive.blue} blue{opponent !== "none" ? ` · ${watch.alive.red} red` : ""}
+              {watch.alive.blue} blue · {watch.alive.red} red
             </dd>
           </div>
           {watch.credits && (
             <div className="flex gap-1.5">
               <dt className="text-muted-foreground">Credits</dt>
               <dd>
-                {watch.credits.blue} blue ({watch.bought.blue} bought){opponent !== "none" ? ` · ${watch.credits.red} red (${watch.bought.red} bought)` : ""}
+                {watch.credits.blue} blue ({watch.bought.blue} bought)
               </dd>
             </div>
           )}
         </dl>
-        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label="Legend">
-          {KINDS.map((kind) => (
-            <li key={kind}>
-              <span aria-hidden className="mr-1 text-foreground">
-                {SHAPE[kind]}
-              </span>
-              {KIND_LABEL[kind]} ({ARMY.blue[kind].name.split(" (")[0]} · {ARMY.red[kind].name.split(" (")[0]})
-            </li>
-          ))}
-          <li>
-            <span aria-hidden style={{ color: SIDE_COLOR.blue }}>
-              ■
-            </span>{" "}
-            blue: West, the networks
-          </li>
-          <li>
-            <span aria-hidden style={{ color: SIDE_COLOR.red }}>
-              ■
-            </span>{" "}
-            red: East, {againstLabel(against, opponent)}
-          </li>
-          <li>grey: hurt, then wrecked; lines: shots and missiles as they land; rings: shells</li>
-          <li>
-            over each unit: its life <span aria-hidden className="inline-block h-1.5 w-4 rounded-sm bg-[#5fd16a] align-middle" /> (red when
-            low), its ammunition <span aria-hidden className="inline-block h-1.5 w-4 rounded-sm bg-[#f5c542] align-middle" /> (missiles, shells,
-            rounds), and each hit&apos;s damage rising (&quot;−35&quot;)
-          </li>
-          {watch.blueView && (
-            <li>
-              <span aria-hidden className="mr-1 inline-block size-2.5 rounded-sm bg-[#5aa0f0]/60" />
-              ground blue&apos;s units see from where they stand (the hills and blocks hide the rest),{" "}
-              <span aria-hidden className="mr-1 inline-block size-2.5 rounded-sm bg-[#f5c542]/70" />
-              the shown unit&apos;s{fog ? "; red units none of them sees aren't drawn" : ""}
-            </li>
-          )}
-        </ul>
+        <p className="text-xs text-muted-foreground">
+          Blue: West, the networks. Red: East, {againstLabel(against, opponent)}
+          {against.choice === "training" && opponent !== "self" ? ` (${difficulty})` : ""}.
+        </p>
       </CardContent>
     </Card>
   );
@@ -533,20 +458,9 @@ function SettingsCard() {
     <Card>
       <CardHeader>
         <CardTitle>Settings</CardTitle>
-        <CardDescription>A new hidden size starts every network afresh; a new roster keeps the units that still have a place.</CardDescription>
+        <CardDescription>A new hidden size starts every network afresh; the rest applies from the next generation.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <fieldset className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <legend className="mb-2 text-sm font-medium">West&apos;s units (East fields the same kinds, its own machines)</legend>
-          {KINDS.map((kind) => (
-            <div key={kind} className="flex flex-col gap-1">
-              <Label htmlFor={`${id}-${kind}`} title={`${ARMY.blue[kind].name} against ${ARMY.red[kind].name}`}>
-                {KIND_LABEL[kind]}
-              </Label>
-              <NumberField id={`${id}-${kind}`} value={config.blue[kind]} step={1} min={0} max={24} onCommit={(value) => updateLiteConfig({ blue: { [kind]: value } })} />
-            </div>
-          ))}
-        </fieldset>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <div className="flex flex-col gap-1">
             <Label htmlFor={`${id}-population`}>Battles / generation</Label>
@@ -561,8 +475,10 @@ function SettingsCard() {
             <NumberField id={`${id}-lr`} value={config.learningRate} step={0.005} min={0.0001} max={1} onCommit={(value) => updateLiteConfig({ learningRate: value })} />
           </div>
           <div className="flex flex-col gap-1">
-            <Label htmlFor={`${id}-duration`}>Battle (s)</Label>
-            <NumberField id={`${id}-duration`} value={config.duration} step={10} min={10} max={600} onCommit={(value) => updateLiteConfig({ duration: value })} />
+            <Label htmlFor={`${id}-duration`} title="Seconds of fighting, after Armata's minute of preparation">
+              Battle (s)
+            </Label>
+            <NumberField id={`${id}-duration`} value={config.duration} step={30} min={10} max={1200} onCommit={(value) => updateLiteConfig({ duration: value })} />
           </div>
           <div className="flex flex-col gap-1">
             <Label htmlFor={`${id}-hidden`}>Hidden layer</Label>
@@ -576,35 +492,37 @@ function SettingsCard() {
           </div>
           <div className="flex flex-col gap-1">
             <Label htmlFor={`${id}-opponent`}>Opponent</Label>
-            <select
-              id={`${id}-opponent`}
-              className={selectClass}
-              value={config.opponent}
-              onChange={(event) => updateLiteConfig({ opponent: event.target.value === "none" ? "none" : event.target.value === "self" ? "self" : "scripted" })}
-            >
-              <option value="scripted">Red, plain rules</option>
-              <option value="self">Red, self-play (these networks)</option>
-              <option value="none">None (the field alone)</option>
+            <select id={`${id}-opponent`} className={selectClass} value={config.opponent === "self" ? "self" : "scripted"} onChange={(event) => updateLiteConfig({ opponent: event.target.value === "self" ? "self" : "scripted" })}>
+              <option value="scripted">East, Armata&apos;s AI</option>
+              <option value="self">East, self-play (these networks)</option>
             </select>
           </div>
-          {config.opponent === "self" && (
+          {config.opponent === "self" ? (
             <div className="flex flex-col gap-1">
-              <Label htmlFor={`${id}-self-every`} title="Red plays a frozen copy of blue's networks, taken afresh this often; the test battles stay against red's rules">
-                Red&apos;s copy every (generations)
+              <Label htmlFor={`${id}-self-every`} title="East plays a frozen copy of West's networks, taken afresh this often; the evaluation stays against Armata's AI">
+                East&apos;s copy every (generations)
               </Label>
               <NumberField id={`${id}-self-every`} value={config.selfEvery} step={5} min={1} max={1000} onCommit={(value) => updateLiteConfig({ selfEvery: value })} />
+            </div>
+          ) : null}
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${id}-difficulty`}>Armata&apos;s AI</Label>
+            <select id={`${id}-difficulty`} className={selectClass} value={config.difficulty} onChange={(event) => updateLiteConfig({ difficulty: event.target.value as typeof config.difficulty })}>
+              <option value="easy">easy</option>
+              <option value="medium">medium</option>
+              <option value="hard">hard</option>
+            </select>
+          </div>
+          {!config.sameMap && (
+            <div className="flex flex-col gap-1">
+              <Label htmlFor={`${id}-maps`} title="Training draws each pair of battles from maps 1 to this; each map is made once by the server and kept by the tab">
+                Maps
+              </Label>
+              <NumberField id={`${id}-maps`} value={config.maps} step={1} min={1} max={32} onCommit={(value) => updateLiteConfig({ maps: value })} />
             </div>
           )}
         </div>
         <div className="flex flex-wrap items-end gap-3">
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={config.fog} onChange={(event) => updateLiteConfig({ fog: event.target.checked })} />
-            Fog of war
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={config.economy} onChange={(event) => updateLiteConfig({ economy: event.target.checked })} />
-            Credits (buy reinforcements)
-          </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={config.sameMap} onChange={(event) => updateLiteConfig({ sameMap: event.target.checked })} />
             Train on one map
@@ -616,11 +534,9 @@ function SettingsCard() {
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            Fog of war: each side knows only what its units see, from their sights (a vehicle made out from 1.2 km for East&apos;s
-            squads to 8 km for the Apache, a squad much nearer); the hills and the blocks hide the rest. A howitzer needs someone to
-            see its target. Credits, as Armata&apos;s skirmishes have them: 1,000 to start, 200 a minute (less as the army grows, more
-            when behind), a quarter of its price for each kill; blue&apos;s commander buys reinforcements, red buys answers to what it
-            has seen, 30 units a side at most. Without one map, a new map per pair of battles, judged on maps 101–103.
+            Armata&apos;s own rules: a minute of preparation, 1,000 credits to start and 200 a minute (less as the army grows, more
+            when behind), 30 units a side at most, fog of war. West&apos;s commander buys every unit; each pair of battles plays one of
+            the training maps, and each generation is judged on maps 101–103.
           </p>
         </div>
       </CardContent>

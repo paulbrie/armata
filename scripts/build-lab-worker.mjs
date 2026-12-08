@@ -2,6 +2,7 @@
  * Builds the lab's game worker (the browser trainer, knowledge/tnn.md "In the browser"):
  *
  *   npm run lab:build   → public/lab/sim-worker.js + public/lab/frame_reader_bg.wasm (gitignored)
+ *                        + public/lab/lite-worker.js: /lite's battles on Armata's engine (#733)
  *                        + public/tnn/armata-tnn.mjs: a network as a player anyone can run (#416, the /networks page)
  *
  * The worker bundles Armata's decoder from vendor/armata-client/ (`npm run armata:fetch`); Armata's engine is
@@ -24,27 +25,32 @@ const needed = ["frame_reader.js", "frame_reader_bg.wasm", "observation.ts", "ob
 const missing = needed.filter((file) => !existsSync(join(vendor, file)));
 if (missing.length) {
   const message = "This app was built without Armata's decoder: run npm run armata:fetch, then npm run lab:build.";
-  await writeFile(
-    join(out, "sim-worker.js"),
-    `self.onmessage = (event) => self.postMessage({ type: "error", id: event.data?.id ?? null, message: ${JSON.stringify(message)} });\n`,
-  );
+  const stub = `self.onmessage = (event) => self.postMessage({ type: "error", id: event.data?.id ?? null, message: ${JSON.stringify(message)} });\n`;
+  await writeFile(join(out, "sim-worker.js"), stub);
+  await writeFile(join(out, "lite-worker.js"), stub);
   console.warn(`lab worker: ${missing.join(", ")} missing in ${vendor}: wrote a stub (${message})`);
 } else {
-  await build({
-    entryPoints: [join(root, "src/lib/armata/lab/sim-worker.ts")],
-    outfile: join(out, "sim-worker.js"),
-    bundle: true,
-    format: "esm",
-    platform: "browser",
-    target: "es2022",
-    minify: true,
-    sourcemap: false,
-    legalComments: "none",
-    tsconfig: join(root, "tsconfig.json"),
-    alias: { "armata-vendor": vendor },
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
-    logLevel: "warning",
-  });
+  const workers = [
+    ["src/lib/armata/lab/sim-worker.ts", "sim-worker.js"],
+    ["src/lib/lite/armata/battle-worker.ts", "lite-worker.js"],
+  ];
+  for (const [entry, file] of workers) {
+    await build({
+      entryPoints: [join(root, entry)],
+      outfile: join(out, file),
+      bundle: true,
+      format: "esm",
+      platform: "browser",
+      target: "es2022",
+      minify: true,
+      sourcemap: false,
+      legalComments: "none",
+      tsconfig: join(root, "tsconfig.json"),
+      alias: { "armata-vendor": vendor },
+      define: { "process.env.NODE_ENV": JSON.stringify("production") },
+      logLevel: "warning",
+    });
+  }
   await copyFile(join(vendor, "frame_reader_bg.wasm"), join(out, "frame_reader_bg.wasm"));
   console.log(`lab worker → ${out}`);
 }

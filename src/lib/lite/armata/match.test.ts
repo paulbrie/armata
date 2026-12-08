@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+import { paramCount } from "../brain";
+import { DEFAULT_REWARDS } from "../defaults";
+import { KINDS, type UnitKind } from "../units";
+import { ARMATA_COMMANDER_NET, ZONES } from "./commander-net";
+import { FakeArmata, fakeContext } from "./fake-armata.test-helper";
+import { place, sideFrame, strengthOf, turn } from "./frame";
+import { kindOfInfo, kindOfKey, variantsOf } from "./kinds";
+import { playArmataMatch } from "./match";
+import { ARMATA_UNIT_NET, intentOf } from "./unit-net";
+
+const HIDDEN = 4;
+
+/** A network that says only its output biases: `biases[o]` (tanh'd), whatever it sees. */
+function biased(shape: { inputs: number; outputs: number }, biases: Record<number, number>): Float32Array {
+  const params = new Float32Array(paramCount(HIDDEN, shape));
+  const base = shape.inputs * HIDDEN;
+  for (const [output, bias] of Object.entries(biases)) params[base + Number(output) * (HIDDEN + 1) + HIDDEN] = bias;
+  return params;
+}
+
+/** Units that go where they're sent; a commander that sends every kind to `zone` and buys `kind` whenever it can. */
+function brains(buy: UnitKind, zone: number): Float32Array[] {
+  const unit = biased(ARMATA_UNIT_NET, { 0: 1 });
+  const commander: Record<number, number> = {};
+  KINDS.forEach((_, k) => (commander[k * (ZONES + 1) + zone] = 1));
+  const buyBase = KINDS.length * (ZONES + 1);
+  commander[buyBase + KINDS.indexOf(buy)] = 1;
+  commander[buyBase + KINDS.length] = 1;
+  return [...KINDS.map(() => unit), biased(ARMATA_COMMANDER_NET, commander)];
+}
+
+describe("lite on Armata (#733)", () => {
+  it("counts any of Armata's units as one of lite's kinds, and buys the faction's own machine of each", () => {
+    expect(kindOfInfo({ category: "veh", roles: ["mbt"], seats: null })).toBe("tank");
+    expect(kindOfInfo({ category: "veh", roles: ["light_vehicle"], seats: 8 })).toBe("transport");
+    expect(kindOfInfo({ category: "sup", roles: ["artillery"], seats: null })).toBe("artillery");
+    expect(kindOfInfo({ category: "sup", roles: ["air_defense"], seats: null })).toBe("transport");
+    expect(kindOfInfo({ category: "air", roles: ["recon"], seats: null })).toBe("helicopter");
+    expect(kindOfInfo({ category: "rec", roles: ["recon"], seats: null })).toBe("infantry");
+    expect(kindOfKey(fakeContext().units, "us_m1_abrams_sep_v3_trophy")).toBe("tank");
+    expect(variantsOf("eastern").tank).toBe("eastern_t_90_t_90m_proryv");
+    expect(variantsOf(null).transport).toBe("us_m2_bradley_ifv_m2a4");
+  });
+
+  it("turns the field so each side looks at it from its own entry", () => {
+    const blue = sideFrame(fakeContext(0));
+    // blue enters at the bottom (y 1490), red at the top: blue's ahead is up the map, its right is +x
+    expect(turn(blue, 0, -1000)).toEqual([0, 1]);
+    expect(turn(blue, 1000, 0)).toEqual([1, 0]);
+    const red = sideFrame({ home: [1000, 10], enemyHome: [1000, 1490], mapSize: [2000, 1500] });
+    const [across, ahead] = turn(red, 0, 1000);
+    expect(across).toBeCloseTo(0);
+    expect(ahead).toBeCloseTo(1);
+    expect(place(red, [0, 10])[0]).toBeCloseTo(1);
+  });
+
+  it("reads a squad's strength from its soldiers and a vehicle's from its hull", () => {
+    expect(strengthOf({ hp: 0, memberHp: [100, 50, 0, 0] }, { maxHp: null, squadSize: 8 })).toBeCloseTo(150 / 800);
+    expect(strengthOf({ hp: 45, memberHp: [] }, { maxHp: 90, squadSize: null })).toBeCloseTo(0.5);
+  });
+
+  it("picks the largest of go, engage, hold and back", () => {
+    expect(intentOf([0.1, 0.5, -1, 0.2, 1, 1])).toBe("engage");
+    expect(intentOf([0, 0, 0, 0.01, 0, 0])).toBe("back");
+  });
+
+  it("buys, says ready, sends its units to the zone, and is paid for what they destroy", async () => {
+    const game = new FakeArmata();
+    // the crossroads is the right-hand zone as blue faces red (hill, bridge, crossroads: left to right)
+    const result = await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: brains("infantry", 2) }, red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 120 });
+
+    const first = game.sent.flatMap((step) => step.orders.map((each) => each.order.kind));
+    expect(first).toContain("confirm_purchase");
+    expect(first).toContain("ready");
+    // never more than Armata takes a second (a look a second)
+    for (const step of game.sent) expect(step.orders.length).toBeLessThanOrEqual(8);
+    const moves = game.sent.flatMap((step) => step.orders).filter((each) => each.order.kind === "move");
+    expect(moves.length).toBeGreaterThan(0);
+    for (const each of moves) expect(Math.hypot((each.order.goal as number[])[0]! - 888, (each.order.goal as number[])[1]! - 900)).toBeLessThanOrEqual(50);
+
+    expect(result.bought.infantry).toBeGreaterThan(0);
+    expect(result.start).toEqual({ blue: result.bought.infantry, red: 1 });
+    expect(result.alive.red).toBe(0);
+    expect(result.time).toBeGreaterThanOrEqual(119);
+    const infantry = result.rewards[KINDS.indexOf("infantry")]!;
+    // the kill (10) and the squad's whole strength in damage (10), and metres walked towards the zone
+    expect(infantry).toBeGreaterThan(DEFAULT_REWARDS.kill + DEFAULT_REWARDS.damage * 0.99);
+    expect(result.rewards[KINDS.indexOf("tank")]).toBe(0);
+    expect(result.rewards[KINDS.length]).toBeGreaterThanOrEqual(DEFAULT_REWARDS.teamKill);
+  });
+
+  it("plays both sides of a duel with networks, each from its own entry", async () => {
+    const game = new FakeArmata([]);
+    const red = fakeContext(1);
+    expect(red.me.side).toBe("red");
+    const result = await playArmataMatch({
+      game,
+      blue: { context: fakeContext(), player: "blue-1", brains: brains("infantry", 1) },
+      red: { context: red, player: "red-1", brains: brains("infantry", 1) },
+      hidden: HIDDEN,
+      rewards: DEFAULT_REWARDS,
+      duration: 20,
+    });
+    const redOrders = game.sent.flatMap((step) => step.orders).filter((each) => each.side === "red");
+    expect(redOrders.some((each) => each.order.kind === "confirm_purchase" && each.order.variant === "eastern_rifle_squad")).toBe(true);
+    expect(result.rewards).toHaveLength(KINDS.length + 1);
+  });
+});

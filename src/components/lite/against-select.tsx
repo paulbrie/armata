@@ -14,13 +14,13 @@ const valueOf = (against: LiteAgainst) => (against.choice === "save" ? `save:${a
 export function againstLabel(against: LiteAgainst, opponent: string): string {
   switch (against.choice) {
     case "rules":
-      return "plain rules";
+      return "Armata's AI";
     case "mirror":
       return "these networks (mirror)";
     case "save":
       return `“${against.name ?? "a save"}”`;
     default:
-      return opponent === "self" ? "these networks (self-play)" : "plain rules";
+      return opponent === "self" ? "these networks (self-play)" : "Armata's AI";
   }
 }
 
@@ -49,8 +49,8 @@ export function AgainstSelect() {
         }}
         onChange={(event) => void setLiteAgainst(event.target.value)}
       >
-        <option value="training">As in training{opponent === "self" ? " (self-play; evaluation: rules)" : " (rules)"}</option>
-        <option value="rules">East&apos;s rules</option>
+        <option value="training">As in training{opponent === "self" ? " (self-play; evaluation: Armata's AI)" : " (Armata's AI)"}</option>
+        <option value="rules">Armata&apos;s AI</option>
         <option value="mirror">These networks (mirror)</option>
         {(listed.length > 0 || missing) && (
           <optgroup label="Saved on the server">

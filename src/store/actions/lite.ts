@@ -2,7 +2,6 @@ import { $lite } from "@/store/subjects";
 import {
   handleLiteAgainst,
   handleLiteCores,
-  handleLiteEngine,
   handleLiteFailed,
   handleLiteGenerations,
   handleLiteNotice,
@@ -19,23 +18,32 @@ import {
 import { liteNetworksApiClient, type LiteNetworksApiClient } from "@/services/client/lite-networks-api-client";
 import { tellAgent } from "@/store/actions/lab-bridge";
 import { LITE_SAVE_VERSION, LiteConfigSchema, LiteSaveSchema, RewardWeightsSchema, type LiteSave } from "@/schemas/entities/lite";
-import { FEATURES, features, forward, INPUTS, OUTPUT_NAMES, OUTPUTS, paramCount } from "@/lib/lite/brain";
-import { BUY_OUTPUTS, COMMANDER_FEATURES, COMMANDER_NET, COMMANDER_OUTPUT_NAMES, commanderFeatures, commandsNow, purchaseOf } from "@/lib/lite/commander";
-import { ECONOMY, incomePerMinute } from "@/lib/lite/economy";
+import { labMapsApiClient } from "@/services/client/tnn-api-client";
+import { withBasePath } from "@/lib/base-path";
+import type { BattleKill, BattleScene } from "@/lib/armata/sim/frames";
+import type { WasmMapSource } from "@/lib/armata/sim/wasm";
+import { forward, paramCount } from "@/lib/lite/brain";
+import { ARMATA_COMMANDER_NET, COMMAND_EVERY_S, COMMANDER_FEATURES, COMMANDER_OUTPUT_NAMES, purchaseOf, type KindOrder } from "@/lib/lite/armata/commander-net";
+import { mapKeyOf, type FromArmataWorker, type MapRef, type ToArmataWorker } from "@/lib/lite/armata/protocol";
+import { ARMATA_LAYOUT } from "@/lib/lite/armata/trainer";
+import { ARMATA_UNIT_NET, UNIT_FEATURES, UNIT_OUTPUTS } from "@/lib/lite/armata/unit-net";
+import type { WatchFrame, WatchSide } from "@/lib/lite/armata/watch";
 import { seededRandom } from "@/lib/lite/map";
-import type { FromLead, PortLike, ToBattleWorker, ToLead } from "@/lib/lite/protocol";
+import type { FromLead, PortLike, ToLead } from "@/lib/lite/protocol";
 import type { LiteOrderEntry } from "@/store/types";
-import { DT, fieldedCount, fieldedValue, type Order, type RewardWeights, type Shot, type World } from "@/lib/lite/sim";
-import { createMatch, createSlots, rivalsFrom, saveSlots, shapeOf, slotKinds, type GenerationStats, type LiteConfig, type SavedSlot, type SlotKind } from "@/lib/lite/trainer";
-import { changeAbilities, KINDS, type Abilities, type Side, type UnitKind } from "@/lib/lite/units";
+import type { RewardWeights } from "@/lib/lite/sim";
+import { createSlots, rivalsFrom, saveSlots, type GenerationStats, type LiteConfig, type SavedSlot, type SlotKind } from "@/lib/lite/trainer";
+import { KINDS, type Side, type UnitKind } from "@/lib/lite/units";
 
 /**
- * #469, the /lite page: a toy battle simulator whose blue units each learn their own network, all in this browser.
- * Nothing of the training runs on the page's thread: a lead worker (`lead.worker.ts`) holds the networks and updates
- * them, battle workers (`battle.worker.ts`, one per core it's given) play the battles it hands them straight, and the
- * page only connects them and hears the numbers (at most 4 times a second into $lite) and, now and then, the networks.
- * Those are kept in this browser's storage and in a file on Export. The battle on screen ("watch") is played here,
- * step by step, by the networks as they were when it began. The lab's bridge drives it too (`liteCommand`).
+ * #469, the /lite page: West's networks (a commander's and one per kind of unit) learn to play Armata's battles (#733:
+ * its engine, its maps, its built-in AI as East), all in this browser. Nothing of the training runs on the page's
+ * thread: a lead worker (`lead.worker.ts`) holds the networks and updates them, battle workers (Armata's engine,
+ * public/lab/lite-worker.js, one per core it's given) play the battles it hands them straight, and the page only
+ * connects them and hears the numbers (at most 4 times a second into $lite) and, now and then, the networks. Those
+ * are kept in this browser's storage and in a file on Export. The battle on screen ("watch") is played by a worker
+ * of its own with the networks as they were when it began, and shown as it comes. The lab's bridge drives it too
+ * (`liteCommand`).
  */
 
 /** A worker, as the page uses it (tests: an in-process stand-in). */
@@ -46,7 +54,7 @@ export interface LiteWorker<In, Out> {
   onerror: ((event: ErrorEvent) => void) | null;
 }
 export type LeadWorker = LiteWorker<ToLead, FromLead>;
-export type BattleWorker = LiteWorker<ToBattleWorker, unknown>;
+export type BattleWorker = LiteWorker<ToArmataWorker, FromArmataWorker>;
 
 type SaveStorage = Pick<Storage, "getItem" | "setItem">;
 
@@ -54,7 +62,10 @@ export interface LiteDeps {
   /** #474: the server's saves */
   api: () => Pick<LiteNetworksApiClient, "list" | "save" | "load" | "remove" | "setHome">;
   spawnLead: () => LeadWorker;
+  /** a worker with Armata's engine: a battle worker for the lead, or the one that plays the battle shown */
   spawnBattle: () => BattleWorker;
+  /** #733: a map's tick-0 state from the server (the battle shown's: the lead loads its own) */
+  loadMap: (map: MapRef) => Promise<WasmMapSource>;
   /** a channel between the lead and a battle worker */
   channel: () => { port1: PortLike; port2: PortLike };
   storage: () => SaveStorage | null;
@@ -63,14 +74,13 @@ export interface LiteDeps {
   download: (name: string, text: string) => void;
   /** this computer's cores */
   hardware: () => number;
-  /** #470: whether this browser has WebGPU (the lead's worker plays the battles on the GPU then) */
-  webgpu: () => boolean;
   now: () => number;
 }
 
 const browserDeps: LiteDeps = {
   spawnLead: () => new Worker(new URL("../../lib/lite/lead.worker.ts", import.meta.url), { type: "module", name: "armata-lite-lead" }) as unknown as LeadWorker,
-  spawnBattle: () => new Worker(new URL("../../lib/lite/battle.worker.ts", import.meta.url), { type: "module", name: "armata-lite-battles" }) as unknown as BattleWorker,
+  spawnBattle: () => new Worker(withBasePath("/lab/lite-worker.js"), { type: "module", name: "armata-lite-battles" }) as unknown as BattleWorker,
+  loadMap: async (map) => (await labMapsApiClient.map(String(map.seed), map.duel ? undefined : map.difficulty, map.duel)).map,
   channel: () => new MessageChannel() as unknown as { port1: PortLike; port2: PortLike },
   storage: () => {
     try {
@@ -89,7 +99,6 @@ const browserDeps: LiteDeps = {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
   hardware: () => (typeof navigator === "undefined" ? 1 : navigator.hardwareConcurrency || 2),
-  webgpu: () => typeof navigator !== "undefined" && "gpu" in navigator && Boolean((navigator as unknown as { gpu?: unknown }).gpu),
   now: () => Date.now(),
   api: () => liteNetworksApiClient,
 };
@@ -104,26 +113,24 @@ export function setLiteDeps(next: Partial<LiteDeps> | null): void {
 export const LITE_STORAGE_KEY = "armata_lite";
 /** The cores this browser trains on (its own key: a choice for this computer, not part of a save). */
 export const LITE_CORES_KEY = "armata_lite_cores";
-/** #470: where this browser plays the battles ("gpu" or "cpu"; a choice for this computer, not part of a save) */
-export const LITE_ENGINE_KEY = "armata_lite_engine";
 /** How often the generations that came in reach $lite (the page redraws then: not at every one) */
 export const LITE_FLUSH_MS = 250;
 /** How often a running training's networks go to this browser's storage */
 const SAVE_EVERY_MS = 30_000;
-/** seconds the end of a battle stays on screen before the next one */
-const WATCH_PAUSE_S = 3;
-/** battle seconds a shot stays drawn */
-const SHOT_S = 2;
-
+/** The battle on screen (#733: played by a worker of its own, its frames shown as they come). */
 interface WatchRun {
-  match: ReturnType<typeof createMatch>;
-  /** battle time not yet stepped */
-  carry: number;
-  /** real seconds since it ended */
-  endedFor: number;
-  shots: { shot: Shot; time: number }[];
+  /** its id with the watching worker (a new battle: a new id; news of another is dropped) */
+  id: number;
+  mapSeed: number;
+  scene: BattleScene | null;
+  frames: WatchFrame[];
+  kills: BattleKill[];
+  /** played to its end */
+  done: boolean;
   /** blue's commander's orders so far (published to $lite.watch.orders) */
   orders: LiteOrderEntry[];
+  /** every purchase so far, oldest first (from the frames' counts) */
+  purchases: { side: Side; kind: UnitKind; time: number }[];
   publishedAt: number;
   /** the networks playing it (blue's, by slot) and their hidden size */
   brains: Float32Array[];
@@ -151,6 +158,9 @@ interface LiteTab {
   /** the lead's starts (`init`): what it says about an earlier one is dropped */
   epoch: number;
   watch: WatchRun | null;
+  /** the worker that plays the battle on screen, and the last battle's id */
+  watcher: BattleWorker | null;
+  watches: number;
   /** the save red plays in the evaluation and the battle shown (its networks as kept), when one is chosen */
   against: SavedSlot[] | null;
 }
@@ -166,6 +176,8 @@ const tab: LiteTab = ((globalThis as typeof globalThis & { __armataLiteTab2?: Li
   requests: 0,
   epoch: 0,
   watch: null,
+  watcher: null,
+  watches: 0,
   against: null,
 });
 
@@ -173,11 +185,11 @@ const tab: LiteTab = ((globalThis as typeof globalThis & { __armataLiteTab2?: Li
 const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 /** Networks that fit these settings: the n-th of each kind kept from `saved` where its size fits, fresh otherwise. */
-const fitted = (config: LiteConfig, saved?: SavedSlot[]) => saveSlots(createSlots(config, seededRandom(deps.seed()), saved));
+const fitted = (config: LiteConfig, saved?: SavedSlot[]) => saveSlots(createSlots(config, seededRandom(deps.seed()), saved, ARMATA_LAYOUT));
 
 const fits = (config: LiteConfig, slots: SavedSlot[]) => {
-  const kinds = slotKinds(config);
-  return slots.length === kinds.length && slots.every((slot, index) => slot.kind === kinds[index] && slot.params.length === paramCount(config.hidden, shapeOf(slot.kind)));
+  const kinds = ARMATA_LAYOUT.slotKinds(config);
+  return slots.length === kinds.length && slots.every((slot, index) => slot.kind === kinds[index] && slot.params.length === paramCount(config.hidden, ARMATA_LAYOUT.shapeOf(slot.kind)));
 };
 
 function snapshot(): LiteSave {
@@ -225,7 +237,12 @@ function connectBattles(count: number) {
   for (let index = 0; index < count; index += 1) {
     const worker = deps.spawnBattle();
     const { port1, port2 } = deps.channel();
-    worker.postMessage({ type: "port", port: port1 }, [port1 as unknown as Transferable]);
+    worker.postMessage({ type: "init" });
+    worker.postMessage({ type: "port", port: port1 as unknown as MessagePort }, [port1 as unknown as Transferable]);
+    worker.onmessage = (event) => {
+      // Armata's engine couldn't load here (the site changed, or this browser refused it): say why, once
+      if (event.data.type === "error" && event.data.id === null) handleLiteNotice(`Armata's engine couldn't start: ${event.data.message}`);
+    };
     worker.onerror = (event) => {
       // a battle worker died (the browser took its memory back…): new ones take its battles over
       handleLiteNotice(`A battle worker failed (${event.message || "no reason given"}): starting them again`);
@@ -246,13 +263,6 @@ function flush() {
 }
 
 function heard(message: FromLead) {
-  if (message.type === "engine") {
-    // where the battles are played (whatever the networks): the GPU's name, or why not there
-    // (the choice stays: a GPU that couldn't start is tried again by the lead)
-    handleLiteEngine({ engineActive: message.engine, engineLabel: message.label, engineNote: message.problem });
-    if (message.problem) void tellAgent({ kind: "lite", text: `Lite: ${message.problem}`, data: { engine: message.engine, problem: message.problem } });
-    return;
-  }
   if (message.epoch !== tab.epoch) return; // about networks the page has replaced since
   switch (message.type) {
     case "generation":
@@ -354,18 +364,15 @@ export function openLite(): void {
     }
   })();
   handleLiteWatch({ sound: sound !== "off" });
-  // the GPU when this browser has one, unless this browser was told otherwise
-  const gpuAvailable = deps.webgpu();
-  const chosen = (() => {
-    try {
-      return deps.storage()?.getItem(LITE_ENGINE_KEY) ?? null;
-    } catch {
-      return null;
-    }
-  })();
-  const engine = gpuAvailable && chosen !== "cpu" ? "gpu" : "cpu";
-  handleLiteEngine({ engine, engineActive: engine === "cpu" ? "cpu" : null, engineLabel: null, engineNote: gpuAvailable ? null : "This browser has no WebGPU: the battles are played on the CPU.", gpuAvailable });
-  toLead({ type: "engine", engine });
+  // the battle on screen: a worker of its own, Armata's engine loaded once
+  try {
+    tab.watcher = deps.spawnBattle();
+    tab.watcher.onmessage = (event) => watched(event.data);
+    tab.watcher.onerror = (event) => handleLiteWatch({ problem: `The battle's worker failed: ${event.message || "no reason given"}` });
+    tab.watcher.postMessage({ type: "init" });
+  } catch (error) {
+    handleLiteWatch({ problem: `The battle's worker couldn't start: ${problemOf(error)}` });
+  }
   newLiteWatchBattle(false);
 }
 
@@ -378,6 +385,8 @@ export function closeLite(): void {
   tab.battles = [];
   tab.lead?.terminate();
   tab.lead = null;
+  tab.watcher?.terminate();
+  tab.watcher = null;
   tab.open = false;
   tab.watch = null;
   tab.against = null;
@@ -412,23 +421,6 @@ export function pauseLiteTraining(): void {
 }
 
 /** The cores the battles are shared over (one worker each), at once (a battle under way is handed over). */
-/** #470: the battles on the GPU (WebGPU) or on the CPU's cores, from the next batch (null, or why not). */
-export function setLiteEngine(engine: "gpu" | "cpu"): string | null {
-  if (engine === "gpu" && !$lite.getValue().gpuAvailable) {
-    const problem = "This browser has no WebGPU: the battles stay on the CPU";
-    handleLiteNotice(problem);
-    return problem;
-  }
-  handleLiteEngine({ engine, engineActive: engine === "cpu" ? "cpu" : $lite.getValue().engineActive, engineNote: null });
-  try {
-    deps.storage()?.setItem(LITE_ENGINE_KEY, engine);
-  } catch {
-    // storage blocked: the choice lasts as long as the page
-  }
-  toLead({ type: "engine", engine });
-  return null;
-}
-
 export function setLiteCores(count: number): string | null {
   const max = coresAllowed();
   if (!Number.isInteger(count) || count < 1 || count > max) {
@@ -455,12 +447,11 @@ export function resetLiteTraining(): void {
   newLiteWatchBattle(false);
 }
 
-const sameShape = (a: LiteConfig, b: LiteConfig) => a.hidden === b.hidden && KINDS.every((kind) => a.blue[kind] === b.blue[kind]);
+const sameShape = (a: LiteConfig, b: LiteConfig) => a.hidden === b.hidden;
 
 /**
- * New settings (null, or what's wrong with them). Population, σ, learning rate, battle length, opponent, map and fog
- * apply from the next generation; a new roster keeps each unit's network that still has a place (the n-th tank keeps
- * the n-th tank's), a new hidden size starts every network afresh.
+ * New settings (null, or what's wrong with them). Population, σ, learning rate, battle length, opponent, East's level
+ * and the maps apply from the next generation; a new hidden size starts every network afresh.
  */
 export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { blue?: Partial<LiteConfig["blue"]> }): string | null {
   const { config, rewards } = $lite.getValue();
@@ -476,9 +467,8 @@ export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { bl
   handleLiteNotice(null);
   if (sameShape(config, next)) {
     toLead({ type: "tune", config: plain(next), rewards: plain(rewards) });
-    const unitsChanged = JSON.stringify(next.units) !== JSON.stringify(config.units);
-    if (unitsChanged) saveLite();
-    if (unitsChanged || next.duration !== config.duration || next.opponent !== config.opponent || next.fog !== config.fog) newLiteWatchBattle(false);
+    const battleChanged = (["duration", "opponent", "difficulty", "maps", "sameMap", "mapSeed"] as const).some((key) => next[key] !== config[key]);
+    if (battleChanged) newLiteWatchBattle(false);
     return null;
   }
   if (next.hidden !== config.hidden) {
@@ -494,17 +484,6 @@ export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { bl
   newLiteWatchBattle(false);
   return null;
 }
-
-/**
- * #473: one kind's abilities in one army changed (`null`: back to its machine's), from the next generation on and in
- * the battle watched (null, or what's wrong with them).
- */
-export function updateLiteUnits(army: Side, kind: UnitKind, change: Partial<Abilities> | null): string | null {
-  return updateLiteConfig({ units: changeAbilities($lite.getValue().config.units, army, kind, change) });
-}
-
-/** #473: every machine as it was. */
-export const resetLiteUnits = (): string | null => updateLiteConfig({ units: {} });
 
 /** New reward weights, from the next generation on (null, or what's wrong with them). */
 export function updateLiteRewards(patch: Partial<RewardWeights>): string | null {
@@ -680,7 +659,7 @@ export async function setLiteAgainst(choice: string): Promise<void> {
   try {
     const { network, save } = await deps.api().load(id);
     tab.against = save.slots;
-    const { fitted, of } = rivalsFrom(plain($lite.getValue().config), save.slots);
+    const { fitted, of } = rivalsFrom(plain($lite.getValue().config), save.slots, ARMATA_LAYOUT);
     handleLiteAgainst({ choice: "save", saveId: id, name: network.name, busy: false });
     handleLiteNotice(
       `Red plays “${network.name}” (generation ${network.generation}) in the evaluation and the battle shown${fitted < of ? `: ${fitted} of the ${of} networks these settings need fit, the others start fresh` : ""}.`,
@@ -707,7 +686,7 @@ export function liteBridgeState(history = 5) {
     runUntil: state.runUntil,
     cores: state.cores,
     coresMax: state.coresMax,
-    engine: { chosen: state.engine, active: state.engineActive, gpu: state.engineLabel, note: state.engineNote },
+    engine: "armata",
     config: plain(state.config),
     rewards: plain(state.rewards),
     last: plain(state.history.slice(-Math.max(0, history))),
@@ -723,7 +702,7 @@ export type LiteBridgeCommand =
   /** #474: the save Export writes (networks, settings, chart), and one put back as Import does */
   | { do: "export" }
   | { do: "import"; save: unknown }
-  | { do: "set"; config?: Record<string, unknown>; rewards?: Record<string, unknown>; cores?: number; runFor?: number; engine?: "gpu" | "cpu" };
+  | { do: "set"; config?: Record<string, unknown>; rewards?: Record<string, unknown>; cores?: number; runFor?: number };
 
 /** An agent's command for this page (the bridge's `lite`): its answer, or an error to send back. */
 export function liteCommand(command: LiteBridgeCommand): unknown {
@@ -759,7 +738,6 @@ export function liteCommand(command: LiteBridgeCommand): unknown {
         command.config ? updateLiteConfig(command.config as Parameters<typeof updateLiteConfig>[0]) : null,
         command.rewards ? updateLiteRewards(command.rewards as Partial<RewardWeights>) : null,
         command.cores !== undefined ? setLiteCores(command.cores) : null,
-        command.engine !== undefined ? setLiteEngine(command.engine) : null,
       ].filter(Boolean);
       if (command.runFor !== undefined) setLiteRunFor(command.runFor);
       if (problems.length) throw new Error(problems.join("; "));
@@ -768,129 +746,166 @@ export function liteCommand(command: LiteBridgeCommand): unknown {
   }
 }
 
-// —— the battle on screen ——
+// —— the battle on screen (#733: Armata's, played by a worker of its own and shown as its frames come) ——
 
-/** The battle on screen, for the view (null before the page opens). */
-export const liteWatchWorld = (): World | null => tab.watch?.match.world ?? null;
-/** How far between the last step and the next one the view is (0…1): positions are drawn in between. */
-export const liteWatchAlpha = (): number => (tab.watch ? Math.min(1, tab.watch.carry / DT) : 0);
-/** The recent shots, with how old each is (0 new … 1 gone). */
-export function liteWatchShots(): { shot: Shot; age: number }[] {
-  if (!tab.watch) return [];
-  const now = tab.watch.match.world.time;
-  return tab.watch.shots.map(({ shot, time }) => ({ shot, age: Math.min(1, (now - time) / SHOT_S) }));
-}
+/** The battle on screen: its map (null until the worker has it), its frames so far and the kills. */
+export const liteWatchScene = (): BattleScene | null => tab.watch?.scene ?? null;
+export const liteWatchFrames = (): WatchFrame[] => tab.watch?.frames ?? [];
+export const liteWatchKills = (): BattleKill[] => tab.watch?.kills ?? [];
 
 function publishWatch(force = false) {
-  if (!tab.watch) return;
+  const run = tab.watch;
+  if (!run) return;
   const now = Date.now();
-  if (!force && now - tab.watch.publishedAt < 200) return;
-  tab.watch.publishedAt = now;
-  const world = tab.watch.match.world;
+  if (!force && now - run.publishedAt < 200) return;
+  run.publishedAt = now;
+  const frame = run.frames.at(-1);
+  const blue = frame?.sides.blue;
+  const red = frame?.sides.red;
+  const alive = (side: string) => frame?.units.filter((unit) => unit.side === side).length ?? 0;
+  const zoneOwner = (id: string) => {
+    const holder = frame?.holders[id] ?? null;
+    return holder === "blue" || holder === "red" ? holder : null;
+  };
   handleLiteWatch({
-    time: world.time,
-    duration: world.duration,
-    score: { ...world.score },
-    zones: world.zones.map((zone) => zone.owner),
-    alive: {
-      blue: world.units.filter((unit) => unit.side === "blue" && unit.alive).length,
-      red: world.units.filter((unit) => unit.side === "red" && unit.alive).length,
-    },
-    over: world.over,
-    credits: world.economy ? { blue: Math.floor(world.credits.blue), red: Math.floor(world.credits.red) } : null,
-    bought: { blue: world.bought.filter((each) => each.side === "blue").length, red: world.bought.filter((each) => each.side === "red").length },
+    time: frame?.fightingS ?? 0,
+    duration: $lite.getValue().config.duration,
+    score: { blue: frame?.scores.blue ?? 0, red: frame?.scores.red ?? 0 },
+    zones: (blue?.zones ?? []).map((zone) => zoneOwner(zone.id)),
+    alive: { blue: alive("blue"), red: alive("red") },
+    over: run.done,
+    credits: blue ? { blue: blue.credits, red: red?.credits ?? 0 } : null,
+    bought: { blue: run.purchases.filter((each) => each.side === "blue").length, red: run.purchases.filter((each) => each.side === "red").length },
+    frames: run.frames.length,
+    ready: run.scene !== null,
     // a new array only when the commander spoke (the card redraws then)
-    ...(tab.watch.orders.length !== $lite.getValue().watch.orders.length ? { orders: tab.watch.orders.slice() } : {}),
+    ...(run.orders.length !== $lite.getValue().watch.orders.length ? { orders: run.orders.slice() } : {}),
   });
 }
 
-/** A battle with the networks as they are now: the next map (`nextMap`), or this one again. */
-export function newLiteWatchBattle(nextMap = true): void {
-  const { config, rewards, watch: state } = $lite.getValue();
-  const mapSeed = config.sameMap ? config.mapSeed : nextMap ? state.mapSeed + 1 : state.mapSeed;
-  // the networks as last heard (a new roster's not in yet: the page's copy reshaped)
-  if (!fits(config, tab.networks)) tab.networks = fitted(config, tab.networks);
-  const brains = tab.networks.map((slot) => Float32Array.from(slot.params));
-  // plain copies: the battle reads them every step, $lite's proxies are slower
-  const plainConfig = JSON.parse(JSON.stringify(config)) as LiteConfig;
-  // red as chosen (as in training: its rules, or blue's own networks under self-play)
-  const { choice } = $lite.getValue().against;
-  const rivals = choice === "rules" ? null : choice === "mirror" ? brains : choice === "save" && tab.against ? rivalsFrom(plainConfig, tab.against).rivals : undefined;
-  tab.watch = { match: createMatch(plainConfig, { ...rewards }, brains, mapSeed, mapSeed, rivals), carry: 0, endedFor: 0, shots: [], orders: [], publishedAt: 0, brains, hidden: plainConfig.hidden };
-  handleLiteWatch({ mapSeed, orders: [] });
-  publishWatch(true);
-}
-
-/** The view's clock: `realSeconds` went by since the last frame. Steps the battle as far as the speed says. */
-export function advanceLiteWatch(realSeconds: number): void {
-  if (!tab.watch) return;
-  const { playing, speed } = $lite.getValue().watch;
-  if (!playing) return;
-  const world = tab.watch.match.world;
-  if (world.over) {
-    tab.watch.endedFor += realSeconds;
-    if (tab.watch.endedFor >= WATCH_PAUSE_S) newLiteWatchBattle(true);
+/** What came of the battle shown: its map, its frames (orders and purchases read from them), its end. */
+function watched(message: FromArmataWorker) {
+  const run = tab.watch;
+  if (message.type === "error" && message.id === null) {
+    handleLiteWatch({ problem: `Armata's engine couldn't start: ${message.message}` });
     return;
   }
-  // a frame that took long (a hidden tab) doesn't fast-forward the battle
-  tab.watch.carry += Math.min(realSeconds, 0.25) * speed;
-  let steps = 0;
-  while (tab.watch.carry >= DT && !world.over && steps < 400) {
-    const time = world.time;
-    const ordering = commandsNow(world);
-    tab.watch.match.advance();
-    if (ordering) {
-      const bought = world.bought.find((each) => each.side === "blue" && each.time === time)?.kind ?? null;
-      tab.watch.orders.push({ time, orders: world.orders.blue.map((order) => ({ zone: order.zone, stance: order.stance })), bought, credits: world.economy ? Math.floor(world.credits.blue) : undefined });
-    }
-    for (const shot of world.shots) tab.watch.shots.push({ shot, time: world.time });
-    tab.watch.carry -= DT;
-    steps += 1;
+  if (message.type === "ready" || message.type === "played" || !run || message.id !== run.id) return;
+  switch (message.type) {
+    case "scene":
+      run.scene = message.scene;
+      publishWatch(true);
+      break;
+    case "frames":
+      for (const frame of message.frames) {
+        const before = run.frames.at(-1);
+        run.frames.push(frame);
+        run.kills.push(...frame.kills);
+        for (const [side, info] of Object.entries(frame.sides)) {
+          if (side !== "blue" && side !== "red") continue;
+          const was = before?.sides[side]?.bought;
+          for (const kind of KINDS) for (let n = was?.[kind] ?? 0; n < info.bought[kind]; n += 1) run.purchases.push({ side, kind, time: frame.fightingS });
+        }
+        // the commander speaks every few seconds: its orders then (and what it bought)
+        const blue = frame.sides.blue;
+        const last = run.orders.at(-1);
+        if (blue && frame.phase !== "preparation" && (!last || frame.fightingS - last.time >= COMMAND_EVERY_S - 0.01)) {
+          const bought = KINDS.find((kind) => blue.bought[kind] > (before?.sides.blue?.bought[kind] ?? 0)) ?? null;
+          run.orders.push({ time: frame.fightingS, orders: blue.orders.map((order) => ({ zone: order.zone, stance: order.stance })), bought, credits: blue.credits });
+        }
+      }
+      publishWatch();
+      break;
+    case "watched":
+      run.done = true;
+      publishWatch(true);
+      break;
+    case "error":
+      handleLiteWatch({ problem: `The battle shown stopped: ${message.message}` });
+      break;
   }
-  if (world.over) tab.watch.carry = 0;
-  tab.watch.shots = tab.watch.shots.filter(({ time }) => world.time - time < SHOT_S);
-  publishWatch(world.over);
 }
 
-export function setLiteWatchPlaying(playing: boolean): void {
-  handleLiteWatch({ playing });
-}
-
-export function setLiteWatchSpeed(speed: number): void {
-  if (!Number.isFinite(speed) || speed <= 0 || speed > 64) return;
-  handleLiteWatch({ speed });
+/** A battle with the networks as they are now: the next of the training's maps (`nextMap`), or this one again. */
+export function newLiteWatchBattle(nextMap = true): void {
+  const { config, rewards, watch: state } = $lite.getValue();
+  const maps = Math.max(1, config.maps);
+  const mapSeed = config.sameMap ? config.mapSeed : nextMap ? (state.mapSeed % maps) + 1 : Math.min(Math.max(1, state.mapSeed), maps);
+  // the networks as last heard (new settings not in yet: the page's copy reshaped)
+  if (!fits(config, tab.networks)) tab.networks = fitted(config, tab.networks);
+  const brains = tab.networks.map((slot) => Float32Array.from(slot.params));
+  const plainConfig = plain(config);
+  // red as chosen (as in training: the built-in AI, or blue's own networks under self-play)
+  const { choice } = $lite.getValue().against;
+  const rivals =
+    choice === "rules"
+      ? null
+      : choice === "mirror"
+        ? brains
+        : choice === "save" && tab.against
+          ? rivalsFrom(plainConfig, tab.against, ARMATA_LAYOUT).rivals
+          : plainConfig.opponent === "self"
+            ? brains
+            : null;
+  if (tab.watch && tab.watcher) tab.watcher.postMessage({ type: "unwatch", id: tab.watch.id });
+  tab.watches += 1;
+  const id = tab.watches;
+  tab.watch = { id, mapSeed, scene: null, frames: [], kills: [], done: false, orders: [], purchases: [], publishedAt: 0, brains, hidden: plainConfig.hidden };
+  handleLiteWatch({ mapSeed, orders: [], problem: null, frames: 0, ready: false, over: false });
+  publishWatch(true);
+  const watcher = tab.watcher;
+  if (!watcher) return;
+  const ref: MapRef = { seed: mapSeed, difficulty: plainConfig.difficulty, duel: rivals !== null };
+  deps.loadMap(ref).then(
+    (map) => {
+      if (tab.watch?.id !== id) return;
+      watcher.postMessage({ type: "watch", id, config: plainConfig, rewards: plain(rewards), job: { brains, mapSeed, seed: mapSeed, rivals }, map, mapKey: mapKeyOf(ref) });
+    },
+    (error: unknown) => {
+      if (tab.watch?.id === id) handleLiteWatch({ problem: `The map ${mapSeed} couldn't be had: ${problemOf(error)}` });
+    },
+  );
 }
 
 // —— one unit's network ——
 
-/** Shows this blue unit's network (and rings it on the field), or the commander's (the slot after the units'). */
+/** Shows this blue kind's network (and rings its units on the field), or the commander's (the last slot). */
 export function selectLiteUnit(slot: number): void {
-  const slots = slotKinds($lite.getValue().config).length;
+  const slots = ARMATA_LAYOUT.slotKinds($lite.getValue().config).length;
   if (Number.isInteger(slot) && slot >= 0 && slot < slots) handleLiteSelected(slot);
 }
 
 export interface LiteNetworkView {
-  kind: SlotKind;
+  kind: SlotKind | UnitKind;
+  /** the kind whose network it is (null: the commander's) */
+  unitKind: UnitKind | null;
   /** its inputs' and outputs' names */
   features: readonly string[];
   outputs: readonly string[];
   /** blue's orders now, by kind (`KINDS`' order) */
-  orders: Order[];
+  orders: KindOrder[];
+  /** the zones, left to right as blue faces East: their objectives' ids */
+  zones: string[];
   hidden: number;
   /** its weights, as in `brain.ts` (input → hidden, then hidden + bias → output) */
   params: Float32Array;
   alive: boolean;
   aboard: boolean;
-  /** what it sees now in the battle on screen, its hidden layer and what it decides (null once it's dead) */
+  /** the unit shown (its id in the battle), and how many of its kind are on the field */
+  unitId: number | null;
+  count: number;
+  /** what the unit chose at its last decision (go, engage, hold, back, ride) */
+  intent: string | null;
+  /** what it saw at its last decision in the battle on screen, its hidden layer and what it decided (null: none of its kind on the field) */
   activity: { input: Float32Array; hidden: Float32Array; output: Float32Array } | null;
-  /** #470: the credits and purchases in the battle on screen (null: no economy) */
+  /** #470: the credits and purchases in the battle on screen */
   economy: LiteEconomyView | null;
 }
 
 /** Each side's credits now, its income, its units on the field (of `cap`), what it bought (by kind, and in order). */
 export interface LiteEconomyView {
   cap: number;
-  /** red's (null: no red in this battle) */
+  /** red's (null: the built-in AI's, which this side doesn't see) */
   sides: { blue: LiteSideEconomy; red: LiteSideEconomy | null };
   /** every purchase so far, oldest first */
   bought: { side: Side; kind: UnitKind; time: number }[];
@@ -899,76 +914,88 @@ export interface LiteEconomyView {
 }
 export interface LiteSideEconomy {
   credits: number;
-  /** credits a minute now (upkeep and catch-up applied) */
+  /** credits a minute now */
   income: number;
   fielded: number;
   byKind: Record<UnitKind, number>;
 }
 
-function economyOf(world: World, commanderOutput: Float32Array | null): LiteEconomyView | null {
-  if (!world.economy) return null;
-  const side = (each: Side): LiteSideEconomy => {
-    const own = fieldedValue(world, each);
-    const enemy = fieldedValue(world, each === "blue" ? "red" : "blue");
-    const byKind = Object.fromEntries(KINDS.map((kind) => [kind, 0])) as Record<UnitKind, number>;
-    for (const bought of world.bought) if (bought.side === each) byKind[bought.kind] += 1;
-    return { credits: Math.floor(world.credits[each]), income: Math.round(incomePerMinute(own, enemy)), fielded: fieldedCount(world, each), byKind };
-  };
-  const red = world.units.some((unit) => unit.side === "red");
+const sideEconomy = (side: WatchSide): LiteSideEconomy => ({ credits: side.credits, income: side.incomePerMinute ?? 0, fielded: side.fielded, byKind: { ...side.bought } });
+
+function economyOf(run: WatchRun, frame: WatchFrame, commanderOutput: Float32Array | null): LiteEconomyView | null {
+  const blue = frame.sides.blue;
+  if (!blue) return null;
+  const red = frame.sides.red;
   return {
-    cap: ECONOMY.maxUnits,
-    sides: { blue: side("blue"), red: red ? side("red") : null },
-    bought: world.bought.map((each) => ({ ...each })),
-    wants: commanderOutput ? { kind: purchaseOf(world, "blue", commanderOutput), spend: commanderOutput[BUY_OUTPUTS + KINDS.length]! } : null,
+    cap: blue.cap ?? 30,
+    sides: { blue: sideEconomy(blue), red: red ? sideEconomy(red) : null },
+    bought: run.purchases.slice(),
+    wants: commanderOutput ? { kind: purchaseOf(commanderOutput, () => true), spend: commanderOutput[commanderOutput.length - 1]! } : null,
   };
 }
 
-/** A blue unit's network (or its commander's) as it plays the battle on screen, with its activity now. */
+/** A blue kind's network (or its commander's) as it plays the battle on screen, with its last decision there. */
 export function liteNetwork(slot: number): LiteNetworkView | null {
-  if (!tab.watch) return null;
-  const params = tab.watch.brains[slot];
-  const world = tab.watch.match.world;
-  const orders = world.orders.blue.map((order) => ({ ...order }));
-  const hiddenSize = tab.watch.hidden;
+  const run = tab.watch;
+  if (!run) return null;
+  const params = run.brains[slot];
   if (!params) return null;
-  const blue = world.units.filter((each) => each.side === "blue");
-  if (slot === world.roster.blue + KINDS.length) {
-    // the commander: as it sees the battle now (it decides every few seconds; its orders are those it gave last)
-    const input = new Float32Array(COMMANDER_NET.inputs);
+  const frame = run.frames.at(-1);
+  const blue = frame?.sides.blue;
+  const orders = blue?.orders.map((order) => ({ ...order })) ?? KINDS.map(() => ({ zone: 1, stance: 0 }));
+  const zones = blue?.zones.map((zone) => zone.id) ?? [];
+  const hiddenSize = run.hidden;
+  const activityOf = (input: number[], outputs: number): LiteNetworkView["activity"] => {
+    const values = Float32Array.from(input);
     const hidden = new Float32Array(hiddenSize);
-    const output = new Float32Array(COMMANDER_NET.outputs);
-    commanderFeatures(world, "blue", input);
-    forward(params, hiddenSize, input, hidden, output);
-    const alive = blue.some((each) => each.alive) || world.economy;
+    const output = new Float32Array(outputs);
+    forward(params, hiddenSize, values, hidden, output);
+    return { input: values, hidden, output };
+  };
+  if (slot === KINDS.length) {
+    const activity = blue && blue.commander.input.length === ARMATA_COMMANDER_NET.inputs ? activityOf(blue.commander.input, ARMATA_COMMANDER_NET.outputs) : null;
     return {
       kind: "commander",
+      unitKind: null,
       features: COMMANDER_FEATURES,
       outputs: COMMANDER_OUTPUT_NAMES,
       orders,
+      zones,
       hidden: hiddenSize,
       params,
-      alive,
+      alive: true,
       aboard: false,
-      activity: alive ? { input, hidden, output } : null,
-      economy: economyOf(world, alive ? output : null),
+      unitId: null,
+      count: 0,
+      intent: null,
+      activity,
+      economy: frame ? economyOf(run, frame, activity?.output ?? null) : null,
     };
   }
-  // a reinforcement network (#470): the first of its kind bought that's alive, or the first bought; none yet: its weights alone
-  const unit = blue.find((each) => each.slot === slot && each.alive) ?? blue.find((each) => each.slot === slot);
-  if (!unit)
-    return slot >= world.roster.blue
-      ? { kind: "reserve", features: FEATURES, outputs: OUTPUT_NAMES, orders, hidden: hiddenSize, params, alive: false, aboard: false, activity: null, economy: economyOf(world, null) }
-      : null;
-  let activity: LiteNetworkView["activity"] = null;
-  if (unit.alive) {
-    const input = new Float32Array(INPUTS);
-    const hidden = new Float32Array(hiddenSize);
-    const output = new Float32Array(OUTPUTS);
-    features(world, unit, input);
-    forward(params, hiddenSize, input, hidden, output);
-    activity = { input, hidden, output };
-  }
-  return { kind: unit.kind, features: FEATURES, outputs: OUTPUT_NAMES, orders, hidden: hiddenSize, params, alive: unit.alive, aboard: unit.aboard >= 0, activity, economy: economyOf(world, null) };
+  const kind = KINDS[slot]!;
+  const onField = new Set(frame?.units.filter((unit) => unit.side === "blue").map((unit) => unit.id) ?? []);
+  const units = Object.entries(blue?.units ?? {})
+    .filter(([id, unit]) => unit.kind === kind && onField.has(Number(id)))
+    .sort((a, b) => Number(a[0]) - Number(b[0]));
+  const shown = units[0];
+  const activity = shown && shown[1].input.length === ARMATA_UNIT_NET.inputs ? activityOf(shown[1].input, ARMATA_UNIT_NET.outputs) : null;
+  return {
+    kind,
+    unitKind: kind,
+    features: UNIT_FEATURES,
+    outputs: UNIT_OUTPUTS,
+    orders,
+    zones,
+    hidden: hiddenSize,
+    params,
+    alive: !!shown,
+    aboard: shown ? shown[1].input[UNIT_FEATURES.indexOf("aboard")] === 1 : false,
+    unitId: shown ? Number(shown[0]) : null,
+    count: units.length,
+    intent: shown?.[1].intent ?? null,
+    activity,
+    economy: frame ? economyOf(run, frame, null) : null,
+  };
 }
 
 /** Under fog of war: the battle drawn as blue sees it, or everything. */

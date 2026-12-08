@@ -1,26 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { $lite, initialLiteState } from "@/store/subjects";
 import {
-  advanceLiteWatch,
   closeLite,
   exportLite,
   importLite,
   LITE_CORES_KEY,
-  LITE_ENGINE_KEY,
   LITE_STORAGE_KEY,
   liteCommand,
   liteNetwork,
-  liteWatchWorld,
+  liteWatchFrames,
+  liteWatchScene,
+  newLiteWatchBattle,
   openLite,
   pauseLiteTraining,
   resetLiteTraining,
   selectLiteUnit,
   setLiteCores,
-  setLiteEngine,
   setLiteSound,
   LITE_SOUND_KEY,
   setLiteDeps,
-  setLiteShowOrders,
   setLiteAgainst,
   setLiteRunFor,
   startLiteTraining,
@@ -31,17 +29,21 @@ import {
   setLiteServerSaveHome,
   loadLiteFromServer,
   deleteLiteServerSave,
-  updateLiteUnits,
-  resetLiteUnits,
   type BattleWorker,
   type LiteDeps,
   type LeadWorker,
 } from "@/store/actions/lite";
-import { INPUTS, OUTPUTS, paramCount } from "@/lib/lite/brain";
-import { COMMANDER_NET } from "@/lib/lite/commander";
+import type { WasmMapSource } from "@/lib/armata/sim/wasm";
+import { paramCount } from "@/lib/lite/brain";
+import { ARMATA_COMMANDER_NET, ZONES } from "@/lib/lite/armata/commander-net";
+import type { ArmataBattleResult } from "@/lib/lite/armata/match";
+import { mapKeyOf, type FromArmataWorker, type MapRef, type ToArmataWorker } from "@/lib/lite/armata/protocol";
+import { ARMATA_UNIT_NET } from "@/lib/lite/armata/unit-net";
+import type { WatchFrame } from "@/lib/lite/armata/watch";
 import { createLead } from "@/lib/lite/lead";
-import type { FromLead, PortLike, ToBattleWorker, ToLead } from "@/lib/lite/protocol";
-import { playJob } from "@/lib/lite/trainer";
+import type { FromLead, PortLike, ToLead } from "@/lib/lite/protocol";
+import type { BattleJob } from "@/lib/lite/trainer";
+import { KINDS } from "@/lib/lite/units";
 import { LiteSaveSchema, type LiteSave } from "@/schemas/entities/lite";
 import type { LiteNetworkSummary } from "@/schemas/api/lite";
 
@@ -70,26 +72,97 @@ function channel() {
   return { port1, port2 };
 }
 
-/** A battle worker, here: plays the battles that come through its port (`fail`: answers that it failed). */
+/** A battle's result, made up from its networks (the same on any core). */
+function fakeResult(job: BattleJob): ArmataBattleResult {
+  return {
+    score: { blue: 10, red: 5 },
+    zones: { blue: 1, red: 0 },
+    alive: { blue: 3, red: 1 },
+    start: { blue: 4, red: 3 },
+    rewards: job.brains.map((params) => params.reduce((sum, value) => sum + value, 0) + job.mapSeed),
+    time: 10,
+    bought: { infantry: 2, tank: 1, helicopter: 0, transport: 1, artillery: 0 },
+    ticks: 100,
+  };
+}
+
+/** A battle shown: a few seconds of frames, a tank bought at 3 s, the commander's orders every second. */
+function fakeFrames(): WatchFrame[] {
+  return Array.from({ length: 12 }, (_, second): WatchFrame => {
+    const tanks = second >= 3 ? 1 : 0;
+    return {
+      tick: second * 10,
+      timeS: 60 + second,
+      fightingS: second,
+      phase: "battle",
+      units: [
+        ...(tanks ? [{ id: 7, side: "blue", kind: "us_m1_abrams_sep_v3_trophy", x: 100, y: 200, health: 100 }] : []),
+        { id: 3, side: "red", kind: "eastern_rifle_squad", x: 500, y: 300, health: 80 },
+      ],
+      holders: { hill: null, bridge: "blue", crossroads: null },
+      scores: { blue: second, red: 0 },
+      result: null,
+      kills: [],
+      sides: {
+        blue: {
+          orders: KINDS.map(() => ({ zone: second >= 6 ? 2 : 1, stance: 0.5 })),
+          zones: [
+            { id: "hill", center: [160, 220] },
+            { id: "bridge", center: [794, 294] },
+            { id: "crossroads", center: [888, 900] },
+          ],
+          credits: 1000 - 480 * tanks,
+          incomePerMinute: 200,
+          fielded: tanks,
+          cap: 30,
+          bought: { infantry: 0, tank: tanks, helicopter: 0, transport: 0, artillery: 0 },
+          destroyed: 0,
+          lost: 0,
+          commander: { input: new Array<number>(ARMATA_COMMANDER_NET.inputs).fill(0.1), output: new Array<number>(ARMATA_COMMANDER_NET.outputs).fill(0) },
+          units: tanks ? { 7: { kind: "tank", goal: [888, 900], input: new Array<number>(ARMATA_UNIT_NET.inputs).fill(0.2), output: [0.5, 0, 0, 0, 0, 0], intent: "go" } } : {},
+        },
+      },
+    };
+  });
+}
+
+/**
+ * A worker with Armata's engine, here: it plays the battles that come through its port (`fail`: answers that it
+ * failed), and a battle to show (its scene, its frames, its end).
+ */
 class FakeBattle implements BattleWorker {
   port: FakePort | null = null;
   played = 0;
   fail: string | null = null;
   terminated = false;
-  onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
+  started = false;
+  watches: Extract<ToArmataWorker, { type: "watch" }>[] = [];
+  maps = new Set<string>();
+  onmessage: ((event: MessageEvent<FromArmataWorker>) => void) | null = null;
   onerror: ((event: ErrorEvent) => void) | null = null;
-  postMessage(message: ToBattleWorker) {
+  postMessage(message: ToArmataWorker) {
+    if (message.type === "init") this.started = true;
+    if (message.type === "watch") {
+      this.watches.push(structuredClone(message));
+      const answer = (data: unknown) => setTimeout(() => !this.terminated && this.onmessage?.({ data } as MessageEvent<FromArmataWorker>), 0);
+      answer({ type: "scene", id: message.id, scene: { size: [2000, 1500], roads: [], forests: [], buildings: [], objectives: [], entries: [], sides: ["blue", "red"], kinds: {} } });
+      answer({ type: "frames", id: message.id, frames: fakeFrames() });
+      answer({ type: "watched", id: message.id, result: fakeResult(message.job) });
+    }
     if (message.type !== "port") return;
-    const port = message.port as FakePort;
+    const port = message.port as unknown as FakePort;
     this.port = port;
     port.onmessage = (event) => {
-      const play = event.data as ToBattleWorker;
+      const play = event.data as ToArmataWorker;
       if (play.type !== "play" || this.terminated) return;
+      if (play.map) this.maps.add(play.mapKey);
       this.played += 1;
       port.postMessage(
         this.fail
           ? { type: "error", id: play.id, message: this.fail }
-          : { type: "played", id: play.id, results: play.jobs.map((job) => playJob(play.config, play.rewards, job)) },
+          : !this.maps.has(play.mapKey)
+            ? { type: "error", id: play.id, message: `no map ${play.mapKey}` }
+            : { type: "played", id: play.id, results: play.jobs.map(fakeResult) },
       );
     };
   }
@@ -98,6 +171,8 @@ class FakeBattle implements BattleWorker {
     this.port?.close();
   }
 }
+
+const fakeMap = (map: MapRef): WasmMapSource => ({ key: mapKeyOf(map), side: "blue", player: "blue-1", scenario: "{}", replay: "[]", tick: 0, briefing: {} });
 
 /** The lead worker, here: the real lead (lead.ts), its messages as a worker's (copied, a moment later). */
 class FakeLead implements LeadWorker {
@@ -112,8 +187,7 @@ class FakeLead implements LeadWorker {
       }, 0);
     },
     () => 0,
-    // a GPU here plays the battles on the CPU (the real one needs a browser's WebGPU)
-    gpuInWorkers ? async () => ({ label: "a fake GPU", play: async (config, rewards, jobs) => ((gpuBatches += 1), jobs.map((job) => playJob(config, rewards, job))), destroy: () => {} }) : undefined,
+    async (map) => fakeMap(map),
   );
   postMessage(message: ToLead) {
     // ports travel as they are (transferred); the rest is copied, as a worker's message is (a proxy would throw)
@@ -128,14 +202,18 @@ class FakeLead implements LeadWorker {
   }
 }
 
-let gpuInWorkers = false;
-let gpuBatches = 0;
 let battles: FakeBattle[];
 let leads: FakeLead[];
 let stored: Map<string, string>;
 let downloads: { name: string; text: string }[];
+let mapsLoaded: MapRef[];
 
-/** A small, quick training: 9 against 9 for 10 s, 4 battles a generation. */
+/** The training's battle workers (the battle shown has a worker of its own). */
+const trainers = () => battles.filter((battle) => battle.port !== null);
+/** The worker that plays the battle shown. */
+const watcher = () => battles.find((battle) => battle.port === null && battle.started)!;
+
+/** A small, quick training: 4 battles a generation. */
 const quick = () => updateLiteConfig({ population: 4, duration: 10 });
 const saved = (): LiteSave => LiteSaveSchema.parse(JSON.parse(stored.get(LITE_STORAGE_KEY)!));
 const until = (done: () => boolean) => vi.waitFor(() => expect(done()).toBe(true), { timeout: 20_000, interval: 5 });
@@ -155,23 +233,25 @@ function fakes(seedFrom = 1, extra: Partial<LiteDeps> = {}) {
       battles.push(battle);
       return battle;
     },
+    loadMap: async (map) => {
+      mapsLoaded.push(map);
+      return fakeMap(map);
+    },
     channel,
     storage: () => ({ getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => void stored.set(key, value) }),
     seed: () => seed++,
     download: (name, text) => void downloads.push({ name, text }),
     hardware: () => 8,
-    webgpu: () => gpuInWorkers,
   });
 }
 
 beforeEach(() => {
-  gpuInWorkers = false;
-  gpuBatches = 0;
   $lite.next(initialLiteState());
   battles = [];
   leads = [];
   stored = new Map();
   downloads = [];
+  mapsLoaded = [];
   fakes();
 });
 
@@ -180,20 +260,25 @@ afterEach(() => {
   setLiteDeps(null);
 });
 
-describe("lite actions", () => {
-  it("opens with fresh networks, all cores but one, the lead and no battle worker yet, and a battle to watch", async () => {
+describe("lite actions (#733: Armata's battles)", () => {
+  it("opens with fresh networks for Armata, all cores but one, the lead, and a battle to watch on a worker of its own", async () => {
     openLite();
     expect($lite.getValue().training).toBe("idle");
     expect($lite.getValue().cores).toBe(7);
     expect($lite.getValue().coresMax).toBe(8);
     expect(leads).toHaveLength(1);
-    expect(battles).toHaveLength(0);
-    // 10 a side, and 12 reinforcements a side kept ready (the credits)
-    expect(liteWatchWorld()?.units).toHaveLength(44);
+    expect(trainers()).toHaveLength(0);
+    // the battle shown: its worker started, its map asked for (map 1, against Armata's AI as trained)
+    expect(watcher().started).toBe(true);
+    await until(() => watcher().watches.length === 1);
+    expect(mapsLoaded[0]).toEqual({ seed: 1, difficulty: "easy", duel: false });
+    expect(watcher().watches[0]!.job.rivals).toBeNull();
     await exportLite();
     const file = LiteSaveSchema.parse(JSON.parse(downloads[0]!.text));
-    expect(file.slots).toHaveLength(16); // 10 units, the reinforcements' 5, the commander
-    expect(file.slots[0]!.params).toHaveLength(paramCount(16));
+    // one network per kind, then the commander's
+    expect(file.slots.map((slot) => slot.kind)).toEqual(["reserve", "reserve", "reserve", "reserve", "reserve", "commander"]);
+    expect(file.slots[0]!.params).toHaveLength(paramCount(16, ARMATA_UNIT_NET));
+    expect(file.slots[5]!.params).toHaveLength(paramCount(16, ARMATA_COMMANDER_NET));
   });
 
   it("trains the generations asked for, sharing the battles between its cores, then pauses by itself", async () => {
@@ -209,11 +294,11 @@ describe("lite actions", () => {
     expect($lite.getValue().history.map((line) => line.generation)).toEqual([1, 2]);
     expect($lite.getValue().notice).toMatch(/generation 2/);
     expect(saved().generation).toBe(2);
-    // three battle workers, each played some of the 2 × (4 battles + 3 evaluation ones); idle, they're gone
-    expect(battles).toHaveLength(3);
-    expect(battles.every((battle) => battle.played > 0)).toBe(true);
-    expect(battles.reduce((sum, battle) => sum + battle.played, 0)).toBe(14);
-    expect(battles.every((battle) => battle.terminated)).toBe(true);
+    // three battle workers, Armata's engine loaded in each, each played some of the 2 × (4 battles + 3 evaluation ones); idle, they're gone
+    expect(trainers()).toHaveLength(3);
+    expect(trainers().every((battle) => battle.started && battle.played > 0)).toBe(true);
+    expect(trainers().reduce((sum, battle) => sum + battle.played, 0)).toBe(14);
+    expect(trainers().every((battle) => battle.terminated)).toBe(true);
     expect(stored.get(LITE_CORES_KEY)).toBe("3");
   });
 
@@ -243,7 +328,7 @@ describe("lite actions", () => {
     await until(() => $lite.getValue().generation >= 1);
     pauseLiteTraining();
     expect($lite.getValue().training).toBe("paused");
-    await until(() => battles.every((battle) => battle.terminated));
+    await until(() => trainers().every((battle) => battle.terminated));
     await settle();
     const after = $lite.getValue().generation;
     await new Promise((resolve) => setTimeout(resolve, 200));
@@ -262,12 +347,13 @@ describe("lite actions", () => {
     const subjects = await import("@/store/subjects");
     reloaded.pauseLiteTraining();
     expect(subjects.$lite.getValue().training).toBe("paused");
-    await until(() => battles.every((battle) => battle.terminated));
+    await until(() => trainers().every((battle) => battle.terminated));
     // opening the page again from the reloaded copy doesn't start a second lead
     reloaded.openLite();
     expect(leads).toHaveLength(1);
     reloaded.closeLite();
     expect(leads[0]!.terminated).toBe(true);
+    expect(watcher().terminated).toBe(true);
   });
 
   it("stops with the reason when a battle worker fails", async () => {
@@ -276,8 +362,8 @@ describe("lite actions", () => {
     setLiteCores(1);
     setLiteRunFor(0);
     startLiteTraining();
-    await until(() => battles.length === 1);
-    battles[0]!.fail = "out of memory";
+    await until(() => trainers().length === 1);
+    trainers()[0]!.fail = "out of memory";
     await until(() => $lite.getValue().error !== null);
     expect($lite.getValue().error).toMatch(/out of memory/);
     expect($lite.getValue().training).toBe("paused");
@@ -300,46 +386,28 @@ describe("lite actions", () => {
     expect(downloads[1]!.text).toBe(downloads[0]!.text);
   });
 
-  it("keeps the networks for settings of the same shape, and re-shapes them for a new roster", async () => {
+  it("keeps the networks for settings of the same shape, and starts afresh for a new hidden size", async () => {
     openLite();
     await exportLite();
     const first = LiteSaveSchema.parse(JSON.parse(downloads[0]!.text)).slots;
-    expect(updateLiteConfig({ sigma: 0.05 })).toBeNull();
+    expect(updateLiteConfig({ sigma: 0.05, difficulty: "hard", maps: 4 })).toBeNull();
     expect(updateLiteRewards({ kill: 50 })).toBeNull();
     expect($lite.getValue().rewards.kill).toBe(50);
-    updateLiteConfig({ blue: { tank: 3 } });
     await exportLite();
-    const reshaped = LiteSaveSchema.parse(JSON.parse(downloads[1]!.text)).slots;
-    // 11 units, the reinforcements' 5, the commander
-    expect(reshaped).toHaveLength(17);
-    expect(reshaped.at(-1)).toEqual(first.at(-1));
-    // the two tanks kept theirs; the third is new
-    expect(reshaped.filter((slot) => slot.kind === "tank").slice(0, 2)).toEqual(first.filter((slot) => slot.kind === "tank"));
-    expect(liteWatchWorld()?.units.filter((unit) => unit.side === "blue" && !unit.reserve)).toHaveLength(11);
-  });
-
-  it("changes an army's machine for the training and the battle watched, keeps the networks, and puts it back (#473)", async () => {
-    openLite();
+    expect(LiteSaveSchema.parse(JSON.parse(downloads[1]!.text)).slots).toEqual(first);
+    // the battle shown takes the new level of Armata's AI
+    await until(() => mapsLoaded.some((map) => map.difficulty === "hard"));
+    updateLiteConfig({ hidden: 8 });
+    expect($lite.getValue().generation).toBe(0);
     await exportLite();
-    const before = LiteSaveSchema.parse(JSON.parse(downloads[0]!.text)).slots;
-    expect(updateLiteUnits("blue", "helicopter", { seats: 2 })).toBeNull();
-    expect($lite.getValue().config.units).toEqual({ blue: { helicopter: { seats: 2 } } });
-    expect(liteWatchWorld()?.units.find((unit) => unit.side === "blue" && unit.kind === "helicopter")?.stats.seats).toBe(2);
-    await exportLite();
-    const saved = LiteSaveSchema.parse(JSON.parse(downloads[1]!.text));
-    expect(saved.slots).toEqual(before);
-    expect(saved.config.units).toEqual({ blue: { helicopter: { seats: 2 } } });
-    expect(updateLiteUnits("red", "tank", { seats: 99 })).toMatch(/units/);
-    expect(updateLiteUnits("blue", "helicopter", null)).toBeNull();
-    updateLiteUnits("red", "tank", { hp: 300 });
-    expect(resetLiteUnits()).toBeNull();
-    expect($lite.getValue().config.units).toEqual({});
+    expect(LiteSaveSchema.parse(JSON.parse(downloads[2]!.text)).slots[0]!.params).toHaveLength(paramCount(8, ARMATA_UNIT_NET));
   });
 
   it("refuses a setting out of bounds and says why", () => {
     openLite();
     expect(updateLiteConfig({ population: 7 })).toMatch(/population/);
     expect($lite.getValue().config.population).toBe(24);
+    expect(updateLiteConfig({ maps: 0 })).toMatch(/maps/);
     expect(setLiteCores(9)).toMatch(/Between 1 and 8/);
     expect($lite.getValue().cores).toBe(7);
     setLiteRunFor(-2);
@@ -375,89 +443,59 @@ describe("lite actions", () => {
     expect($lite.getValue().generation).toBe(1);
   });
 
-  it("plays the watched battle at its speed, and the next one after a pause at the end", () => {
+  it("shows the battle as its frames come: its map, the score, the commander's orders and purchases, its end", async () => {
     openLite();
-    updateLiteConfig({ duration: 10 });
-    const world = liteWatchWorld()!;
-    advanceLiteWatch(0.25); // 4×: one second of battle
-    expect(world.time).toBeCloseTo(1, 5);
-    for (let frame = 0; frame < 20; frame += 1) advanceLiteWatch(0.25);
-    expect(world.over).toBe(true);
-    expect($lite.getValue().watch.over).toBe(true);
-    for (let frame = 0; frame < 13; frame += 1) advanceLiteWatch(0.25);
-    expect(liteWatchWorld()).not.toBe(world);
-    expect($lite.getValue().watch.mapSeed).toBe(102);
+    await until(() => $lite.getValue().watch.over);
+    const watch = $lite.getValue().watch;
+    expect(liteWatchScene()?.size).toEqual([2000, 1500]);
+    expect(liteWatchFrames()).toHaveLength(12);
+    expect(watch).toMatchObject({ ready: true, frames: 12, time: 11, score: { blue: 11, red: 0 }, zones: [null, "blue", null], alive: { blue: 1, red: 1 }, credits: { blue: 520 }, bought: { blue: 1, red: 0 } });
+    // the commander's word every 5 s: its zones (the middle, then the right) and what it bought
+    expect(watch.orders.map((entry) => entry.time)).toEqual([0, 5, 10]);
+    expect(watch.orders.map((entry) => entry.orders[0]!.zone)).toEqual([1, 1, 2]);
+    // the next map, among the training's (1 to `maps`), and round again
+    updateLiteConfig({ maps: 2 });
+    newLiteWatchBattle(true);
+    newLiteWatchBattle(true);
+    expect($lite.getValue().watch.mapSeed).toBe(1);
+    expect($lite.getValue().watch.frames).toBe(0);
+    expect($lite.getValue().watch.orders).toEqual([]);
   });
 
-  it("plays red as a copy of these networks under self-play, and says how often the copy is taken (#474)", () => {
+  it("plays East as a copy of these networks under self-play, on a duel's map", async () => {
     openLite();
     expect(updateLiteConfig({ opponent: "self", selfEvery: 5 })).toBeNull();
     expect($lite.getValue().config).toMatchObject({ opponent: "self", selfEvery: 5 });
-    // the battle on screen: red fielded, by networks
-    expect(liteWatchWorld()!.units.some((unit) => unit.side === "red")).toBe(true);
+    // (the first battle's map may still be on its way: only the latest battle is played)
+    await until(() => watcher().watches.at(-1)?.job.rivals?.length === 6);
+    expect(mapsLoaded.at(-1)).toMatchObject({ duel: true });
     expect(updateLiteConfig({ selfEvery: 0 })).toMatch(/selfEvery/);
   });
 
-  it("draws the orders over the units, or not", () => {
-    expect($lite.getValue().watch.showOrders).toBe(true);
-    setLiteShowOrders(false);
-    expect($lite.getValue().watch.showOrders).toBe(false);
-  });
-
-  it("logs every order the commander gives in the battle on screen, and starts afresh with the next battle", () => {
+  it("shows a kind's network and its last decision in the battle on screen, and the commander's", async () => {
     openLite();
-    updateLiteConfig({ duration: 12 });
-    expect($lite.getValue().watch.orders).toEqual([]);
-    // 4×: 12 s of battle in 3 s, published as it ends
-    for (let frame = 0; frame < 12; frame += 1) advanceLiteWatch(0.25);
-    const orders = $lite.getValue().watch.orders;
-    expect(orders.map((entry) => entry.time)).toEqual([0, 5, 10]);
-    for (const entry of orders) {
-      expect(entry.orders).toHaveLength(5);
-      for (const order of entry.orders) {
-        expect([0, 1, 2]).toContain(order.zone);
-        expect(Math.abs(order.stance)).toBeLessThanOrEqual(1);
-      }
-    }
-    expect(orders.at(-1)!.orders).toEqual(liteWatchWorld()!.orders.blue);
-    for (let frame = 0; frame < 13; frame += 1) advanceLiteWatch(0.25);
-    expect($lite.getValue().watch.mapSeed).toBe(102);
-    expect($lite.getValue().watch.orders.length).toBeLessThanOrEqual(1);
-  });
-
-  it("shows a unit's network and what it does in the battle on screen", () => {
-    openLite();
-    selectLiteUnit(4);
-    expect($lite.getValue().selected).toBe(4);
+    await until(() => $lite.getValue().watch.over);
+    selectLiteUnit(1);
+    expect($lite.getValue().selected).toBe(1);
     selectLiteUnit(99);
-    expect($lite.getValue().selected).toBe(4);
-    const view = liteNetwork(4)!;
-    expect(view.kind).toBe("tank");
-    expect(view.params).toHaveLength(paramCount(16));
-    expect(view.activity!.input).toHaveLength(INPUTS);
-    expect(view.activity!.output).toHaveLength(OUTPUTS);
-    for (const value of view.activity!.output) expect(Math.abs(value)).toBeLessThanOrEqual(1);
-    // a reinforcement network (tanks bought): none bought yet, its weights
-    expect(liteNetwork(11)).toMatchObject({ kind: "reserve", activity: null });
-    // the commander's: the slot after the units' and the reinforcements', its own inputs and outputs, the orders it gave
-    selectLiteUnit(15);
-    const commander = liteNetwork(15)!;
+    expect($lite.getValue().selected).toBe(1);
+    const tanks = liteNetwork(1)!;
+    expect(tanks).toMatchObject({ kind: "tank", unitKind: "tank", alive: true, unitId: 7, count: 1, intent: "go" });
+    expect(tanks.params).toHaveLength(paramCount(16, ARMATA_UNIT_NET));
+    expect(tanks.activity!.input).toHaveLength(ARMATA_UNIT_NET.inputs);
+    for (const value of tanks.activity!.output) expect(Math.abs(value)).toBeLessThanOrEqual(1);
+    // a kind with none on the field: its weights alone
+    expect(liteNetwork(0)).toMatchObject({ kind: "infantry", alive: false, activity: null });
+    const commander = liteNetwork(KINDS.length)!;
     expect(commander.kind).toBe("commander");
-    expect(commander.params).toHaveLength(paramCount(16, COMMANDER_NET));
-    expect(commander.activity!.input).toHaveLength(COMMANDER_NET.inputs);
-    expect(commander.orders).toHaveLength(5);
-    // #470: the credits and purchases, on every network; what the commander would buy, on its own
-    expect(commander.economy).toMatchObject({ cap: 30, sides: { blue: { credits: 1000, fielded: 10 }, red: { credits: 1000 } }, bought: [] });
+    expect(commander.params).toHaveLength(paramCount(16, ARMATA_COMMANDER_NET));
+    expect(commander.activity!.output).toHaveLength(ARMATA_COMMANDER_NET.outputs);
+    expect(commander.orders).toHaveLength(KINDS.length);
+    expect(commander.zones).toEqual(["hill", "bridge", "crossroads"]);
+    expect(commander.orders[0]!.zone).toBeLessThan(ZONES);
+    expect(commander.economy).toMatchObject({ cap: 30, sides: { blue: { credits: 520, fielded: 1 }, red: null }, bought: [{ side: "blue", kind: "tank", time: 3 }] });
     expect(commander.economy!.wants).not.toBeNull();
-    expect(view.economy!.wants).toBeNull();
-    // a smaller roster: the commander shown stays shown
-    updateLiteConfig({ blue: { helicopter: 0 } });
-    expect($lite.getValue().selected).toBe(14);
-    expect(liteNetwork(14)!.kind).toBe("commander");
-    // and a unit shown that's gone: the first one is shown
-    selectLiteUnit(7);
-    updateLiteConfig({ blue: { tank: 0, transport: 0, artillery: 0 } });
-    expect($lite.getValue().selected).toBe(0);
+    expect(tanks.economy!.wants).toBeNull();
   });
 });
 
@@ -468,11 +506,11 @@ describe("lite over the bridge", () => {
 
   it("reads, sets, trains and pauses", async () => {
     openLite();
-    const state = liteCommand({ do: "state", history: 0 }) as { open: boolean; generation: number; cores: number };
-    expect(state).toMatchObject({ open: true, generation: 0, cores: 7 });
+    const state = liteCommand({ do: "state", history: 0 }) as { open: boolean; generation: number; cores: number; engine: string };
+    expect(state).toMatchObject({ open: true, generation: 0, cores: 7, engine: "armata" });
     expect(() => liteCommand({ do: "set", config: { population: 3 } })).toThrow(/population/);
-    liteCommand({ do: "set", config: { population: 4, duration: 10 }, rewards: { follow: 2 }, cores: 2 });
-    expect($lite.getValue().config.population).toBe(4);
+    liteCommand({ do: "set", config: { population: 4, duration: 10, difficulty: "medium" }, rewards: { follow: 2 }, cores: 2 });
+    expect($lite.getValue().config).toMatchObject({ population: 4, difficulty: "medium" });
     expect($lite.getValue().rewards.follow).toBe(2);
     expect($lite.getValue().cores).toBe(2);
     expect(liteCommand({ do: "train", generations: 1 })).toMatchObject({ training: "running", runUntil: 1 });
@@ -500,37 +538,6 @@ describe("lite over the bridge", () => {
     expect(liteCommand({ do: "import", save: carried })).toMatchObject({ generation: 1, config: { hidden: 16 } });
     const back = (await liteCommand({ do: "export" })) as typeof save;
     expect(back.slots).toEqual(save.slots);
-  });
-});
-
-describe("lite on the GPU (#470)", () => {
-  it("plays the battles on the GPU when this browser has WebGPU, and remembers a choice of the CPU", async () => {
-    gpuInWorkers = true;
-    fakes();
-    openLite();
-    quick();
-    expect($lite.getValue().engine).toBe("gpu");
-    await until(() => $lite.getValue().engineActive === "gpu");
-    expect($lite.getValue().engineLabel).toBe("a fake GPU");
-    setLiteRunFor(1);
-    startLiteTraining();
-    await until(() => $lite.getValue().training === "paused");
-    expect(gpuBatches).toBe(2);
-    expect(setLiteEngine("cpu")).toBeNull();
-    expect(stored.get(LITE_ENGINE_KEY)).toBe("cpu");
-    expect($lite.getValue().engineActive).toBe("cpu");
-    startLiteTraining();
-    await until(() => $lite.getValue().training === "paused");
-    expect(gpuBatches).toBe(2);
-    expect($lite.getValue().generation).toBe(2);
-  });
-
-  it("stays on the CPU without WebGPU, and says so", async () => {
-    openLite();
-    expect($lite.getValue().engine).toBe("cpu");
-    expect($lite.getValue().engineNote).toMatch(/no WebGPU/);
-    expect(setLiteEngine("gpu")).toMatch(/no WebGPU/);
-    expect($lite.getValue().engine).toBe("cpu");
   });
 });
 
@@ -633,7 +640,7 @@ describe("lite networks saved on the server (#474)", () => {
     expect($lite.getValue().serverBusy).toBeNull();
   });
 
-  it("plays red as a save, blue's own networks or the rules in the evaluation and the battle shown", async () => {
+  it("plays East as a save, West's own networks or Armata's AI in the evaluation and the battle shown", async () => {
     const api = fakeServer();
     openLite();
     expect(await saveLiteToServer("Rival")).toBe(true);
@@ -645,18 +652,17 @@ describe("lite networks saved on the server (#474)", () => {
     expect(api.load).toHaveBeenCalledWith(id);
     expect($lite.getValue().against).toEqual({ choice: "save", saveId: id, name: "Rival", busy: false });
     expect($lite.getValue().notice).toMatch(/Red plays “Rival”/);
-    // the save as kept: 10 units, a reinforcement network per kind, the commander
-    expect(against().at(-1)!.against).toHaveLength(16);
-    // the battle shown: red's commander by the save's network (its rules leave the default order)
-    advanceLiteWatch(0.25);
-    expect(liteWatchWorld()!.orders.red.some((order) => order.zone !== 1 || order.stance !== 0)).toBe(true);
+    // the save as kept: a network per kind, the commander
+    expect(against().at(-1)!.against).toHaveLength(6);
+    // the battle shown: East by the save's networks, on a duel's map
+    await until(() => watcher().watches.at(-1)?.job.rivals?.length === 6);
+    expect(mapsLoaded.at(-1)).toMatchObject({ duel: true });
 
     await setLiteAgainst("mirror");
     expect(against().at(-1)!.against).toBe("mirror");
     await setLiteAgainst("rules");
     expect(against().at(-1)!.against).toBeNull();
-    advanceLiteWatch(0.25);
-    expect(liteWatchWorld()!.orders.red.every((order) => order.zone === 1 && order.stance === 0)).toBe(true);
+    await until(() => watcher().watches.at(-1)?.job.rivals === null);
 
     await setLiteAgainst("save:00000000-0000-4000-8000-000000000099");
     expect($lite.getValue().notice).toMatch(/Not loaded/);

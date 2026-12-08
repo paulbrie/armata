@@ -1,0 +1,225 @@
+import type { WireOrder } from "@/schemas/armata/orders";
+import type { SimTickResult } from "@/schemas/armata/sim";
+import { BriefingSchema } from "@/schemas/armata/briefing";
+import { buildBattleContext, type BattleContext } from "@/lib/armata/situation";
+import { sampleBriefing } from "@/lib/armata/fixtures/briefing";
+import type { ArmataGame } from "./match";
+
+/**
+ * A stand-in for Armata's engine in tests (#733): a few rules, enough for a seat to buy, move, fight and be scored.
+ * Units walk 10 m/s to their goal; a blue unit within 400 m of a red one aims at it and takes 50 of its strength a
+ * second (a squad's soldiers, a vehicle's hp); red stands. The views have the shapes the decoder's `toPlain` gives.
+ */
+
+const catalog = sampleBriefing.rules.catalog[0]!.units;
+
+/** The sample briefing with lite's five West machines in its shop (and red's AI seat), as a duel's red seat when asked. */
+export function fakeBriefing(you = 0) {
+  return {
+    ...sampleBriefing,
+    you,
+    match_rules: { ...sampleBriefing.match_rules, preparation_s: 60 },
+    rules: {
+      ...sampleBriefing.rules,
+      catalog: [
+        {
+          units: {
+            ...catalog,
+            us_m1_abrams_sep_v3_trophy: { name: "M1A2 SEP v3", roles: ["mbt"], cost: 480, roster: { factions: ["us"], category: "veh" }, body: { hull: { hp: 200 } } },
+            ah_64e_guardian: { name: "AH-64E", roles: ["helicopter"], cost: 410, roster: { factions: ["us", "europe"], category: "hel" }, body: { hull: { hp: 150 } } },
+            us_m109_paladin_m109a7: {
+              name: "M109A7",
+              roles: ["artillery"],
+              cost: 350,
+              roster: { factions: ["us"], category: "sup" },
+              body: { hull: { hp: 150 } },
+              capabilities: { deploy: {} },
+            },
+          },
+        },
+      ],
+      weapons: { rifle: { range_m: 400 } },
+    },
+  };
+}
+
+export const fakeContext = (you = 0): BattleContext => buildBattleContext(BriefingSchema.parse(fakeBriefing(you)));
+
+interface FakeUnit {
+  id: number;
+  side: "blue" | "red";
+  owner: number;
+  kind: string;
+  x: number;
+  y: number;
+  hp: number;
+  memberHp: number[];
+  goal: [number, number] | null;
+  target: number | null;
+  engagement: string;
+  hold: { host: { id: number; kind: string }; phase: string } | null;
+}
+
+interface KillEvent {
+  kind: "kill";
+  tick: number;
+  side: string;
+  unitId: number;
+  unitKind: string;
+  killer: { side: string; unitId: number; unitKind: string } | null;
+}
+
+export class FakeArmata implements ArmataGame {
+  tick = 0;
+  readonly tickHz = 10;
+  phase: "preparation" | "battle" = "preparation";
+  credits = 1000;
+  readonly units: FakeUnit[] = [];
+  readonly events: KillEvent[] = [];
+  /** every step's orders, as sent */
+  readonly sent: { tick: number; orders: { player: string; order: WireOrder; side?: string }[] }[] = [];
+  private nextId = 1;
+  private readonly context = fakeContext();
+
+  constructor(red: { kind: string; at: [number, number] }[] = [{ kind: "eastern_rifle_squad", at: [888, 900] }]) {
+    for (const each of red) this.spawn("red", 1, each.kind, each.at);
+  }
+
+  spawn(side: "blue" | "red", owner: number, kind: string, [x, y]: [number, number]): FakeUnit {
+    const info = this.context.units[kind];
+    const squad = info?.squadSize ?? 0;
+    const unit: FakeUnit = {
+      id: this.nextId++,
+      side,
+      owner,
+      kind,
+      x,
+      y,
+      hp: squad ? 0 : (info?.maxHp ?? 100),
+      memberHp: squad ? new Array<number>(squad).fill(100) : [],
+      goal: null,
+      target: null,
+      engagement: "fire_at_will",
+      hold: null,
+    };
+    this.units.push(unit);
+    return unit;
+  }
+
+  private strength(unit: FakeUnit): number {
+    return unit.memberHp.length ? unit.memberHp.reduce((sum, hp) => sum + hp, 0) : unit.hp;
+  }
+
+  async step(orders: { player: string; order: WireOrder; side?: string }[], ticks: number): Promise<SimTickResult> {
+    this.sent.push({ tick: this.tick, orders });
+    for (const { order } of orders) this.apply(order);
+    const dt = 1 / this.tickHz;
+    for (let n = 0; n < ticks; n += 1) {
+      this.tick += 1;
+      if (this.phase === "preparation" && this.tick / this.tickHz >= 60) this.phase = "battle";
+      if (this.phase !== "battle") continue;
+      for (const unit of this.units) {
+        if (!unit.goal || unit.hold) continue;
+        const dx = unit.goal[0] - unit.x;
+        const dy = unit.goal[1] - unit.y;
+        const d = Math.hypot(dx, dy);
+        const move = Math.min(d, 10 * dt);
+        if (d > 0) {
+          unit.x += (dx / d) * move;
+          unit.y += (dy / d) * move;
+        }
+        if (d <= move) unit.goal = null;
+      }
+      for (const unit of this.units.filter((each) => each.side === "blue" && !each.hold)) {
+        const enemies = this.units.filter((each) => each.side === "red").map((each) => ({ each, d: Math.hypot(each.x - unit.x, each.y - unit.y) }));
+        enemies.sort((a, b) => a.d - b.d);
+        const enemy = enemies[0];
+        if (!enemy || enemy.d > 400) {
+          unit.target = null;
+          continue;
+        }
+        unit.target = enemy.each.id;
+        let damage = 50 * dt;
+        if (enemy.each.memberHp.length) {
+          for (let i = 0; i < enemy.each.memberHp.length && damage > 0; i += 1) {
+            const take = Math.min(enemy.each.memberHp[i]!, damage);
+            enemy.each.memberHp[i]! -= take;
+            damage -= take;
+          }
+        } else enemy.each.hp -= damage;
+        if (this.strength(enemy.each) <= 0.001) {
+          this.units.splice(this.units.indexOf(enemy.each), 1);
+          this.events.push({ kind: "kill", tick: this.tick, side: "red", unitId: enemy.each.id, unitKind: enemy.each.kind, killer: { side: "blue", unitId: unit.id, unitKind: unit.kind } });
+        }
+      }
+    }
+    return { tick: this.tick, digest: "fake", finished: false, acks: [], observation: this.view("blue") };
+  }
+
+  private apply(order: WireOrder): void {
+    const units = ((order.units as number[] | undefined) ?? []).map((id) => this.units.find((unit) => unit.id === id)).filter((unit): unit is FakeUnit => !!unit);
+    switch (order.kind) {
+      case "ready":
+        this.phase = "battle";
+        break;
+      case "confirm_purchase": {
+        const cost = this.context.units[order.variant as string]?.cost ?? Infinity;
+        if (cost > this.credits) break;
+        this.credits -= cost;
+        this.spawn("blue", 0, order.variant as string, [1000, 1490]);
+        break;
+      }
+      case "move":
+      case "attack_move":
+        for (const unit of units) unit.goal = order.goal as [number, number];
+        break;
+      case "stop":
+        for (const unit of units) unit.goal = null;
+        break;
+      case "set_engagement":
+        for (const unit of units) unit.engagement = order.policy as string;
+        break;
+    }
+  }
+
+  view(side: string): unknown {
+    const own = this.units.filter((unit) => unit.side === side);
+    const others = this.units.filter((unit) => unit.side !== side);
+    const identified = others.filter((enemy) => own.some((unit) => Math.hypot(unit.x - enemy.x, unit.y - enemy.y) <= 800));
+    const objectives = this.context.objectives.map((objective) => {
+      const near = (s: string) => this.units.some((unit) => unit.side === s && Math.hypot(unit.x - objective.center[0], unit.y - objective.center[1]) <= objective.radius);
+      return { id: objective.id, center: objective.center, radiusM: objective.radius, owner: near("blue") && !near("red") ? "blue" : near("red") && !near("blue") ? "red" : null, capturing: null, captureProgress: 0, contested: false };
+    });
+    return {
+      tick: this.tick,
+      own: own.map((unit) => ({
+        id: unit.id,
+        owner: unit.owner,
+        kind: unit.kind,
+        position: [unit.x, unit.y, 0],
+        hp: unit.hp,
+        memberHp: unit.memberHp,
+        state: unit.goal ? "moving" : "idle",
+        engagement: unit.engagement,
+        suppression: "none",
+        goal: unit.goal,
+        smoke: null,
+        withdrawing: false,
+        hold: unit.hold,
+        steps: [],
+        mounts: [{ ammo: [null], target: unit.target === null ? null : { kind: "identified", id: unit.target } }],
+      })),
+      identified: identified.map((enemy) => ({ id: enemy.id, kind: enemy.kind, position: [enemy.x, enemy.y, 0] })),
+      contacts: [],
+      skirmish: {
+        phase: this.phase,
+        players: [{ index: side === "blue" ? 0 : 1, id: side === "blue" ? "blue-1" : "red-1", credits: this.credits, cap: 30, unitCount: own.length, pending: [] }],
+        scores: [0, 0],
+        result: null,
+        objectives,
+        report: { events: this.events },
+      },
+      notes: [],
+    };
+  }
+}

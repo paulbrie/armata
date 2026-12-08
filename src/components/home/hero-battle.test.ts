@@ -3,7 +3,7 @@ import { COMMANDER_FEATURES, COMMANDER_OUTPUT_NAMES } from "@/lib/lite/commander
 import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
 import { FIELD, seededRandom } from "@/lib/lite/map";
 import { createMatch, createSlots, saveSlots } from "@/lib/lite/trainer";
-import { LITE_SAVE_VERSION, type LiteSave } from "@/schemas/entities/lite";
+import { TINY_SAVE_VERSION as LITE_SAVE_VERSION, type TinyLiteSave as LiteSave } from "@/schemas/entities/lite";
 import {
   createHeroBattle,
   easeCamera,

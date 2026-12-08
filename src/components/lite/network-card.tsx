@@ -6,12 +6,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label";
 import { $lite } from "@/store/subjects";
 import { liteNetwork, selectLiteUnit, type LiteEconomyView, type LiteSideEconomy } from "@/store/actions/lite";
-import { ZONE_NAMES } from "@/lib/lite/commander";
-import type { Order } from "@/lib/lite/sim";
-import { ARMY, KINDS, rosterKinds, type Roster, type Side, type UnitKind } from "@/lib/lite/units";
+import { ZONE_NAMES, type KindOrder } from "@/lib/lite/armata/commander-net";
+import { KINDS, type Side, type UnitKind } from "@/lib/lite/units";
 
 /**
- * #469, one blue unit's network, or its commander's, as it plays the battle on screen. Links: blue for a positive weight, red for a
+ * #469, one blue kind's network (#733: every unit of the kind plays it), or its commander's, as it plays the battle on screen. Links: blue for a positive weight, red for a
  * negative one (the reference palette's diverging poles, as the lab's drawing), thicker and more opaque the larger.
  * Nodes: what each one carries now, the same two colours by sign, fuller the larger (grey once the unit is dead).
  * Names on both sides and the values in each node's tooltip, so colour is never alone. Refreshed 5 times a second.
@@ -30,39 +29,40 @@ const NEGATIVE = "stroke-[#e34948] dark:stroke-[#e66767]";
 const POSITIVE_FILL = "fill-[#2a78d6] dark:fill-[#3987e5]";
 const NEGATIVE_FILL = "fill-[#e34948] dark:fill-[#e66767]";
 
-const unitName = (kinds: UnitKind[], slot: number) =>
-  `${ARMY.blue[kinds[slot]!].name} ${kinds.slice(0, slot).filter((kind) => kind === kinds[slot]).length + 1}`;
+/** West's machine of each kind, as Armata names it (#733) */
+export const MACHINE: Record<UnitKind, string> = {
+  infantry: "Rifle squad",
+  tank: "M1A2 SEP v3",
+  helicopter: "AH-64E",
+  transport: "M2A4 Bradley",
+  artillery: "M109A7",
+};
 
-function describe(output: Float32Array, kind: UnitKind): string {
-  const [go, engage, ride, hold] = [output[0]!, output[1]!, output[2]!, output[3]!];
-  const parts: string[] = [];
-  if (hold > 0) parts.push("holds still (to fire)");
-  else {
-    if (Math.abs(go) < 0.05) parts.push("waits on its way");
-    else parts.push(`${go > 0 ? "goes its way" : "backs off its way"} at ${Math.round(Math.min(1, Math.abs(go)) * 100)}%`);
-    if (engage > 0.2) parts.push(`closes on the nearest enemy (${Math.round(engage * 100)}%)`);
-    else if (engage < -0.2) parts.push(`keeps away from the nearest enemy (${Math.round(-engage * 100)}%)`);
-  }
-  if (kind === "infantry") parts.push(ride > 0 ? "wants to ride" : "stays on foot");
-  return parts.join("; ");
-}
+const INTENT: Record<string, string> = {
+  go: "goes to its spot in its zone",
+  engage: "attacks the nearest enemy its side has identified",
+  hold: "holds where it is (a howitzer sets up)",
+  back: "falls back towards its entry",
+  ride: "boards a carrier near it (a carrier: lets its squad off)",
+};
 
 export const stanceName = (stance: number) => (stance > 0.2 ? `attack ${stance.toFixed(1)}` : stance < -0.2 ? `survival ${stance.toFixed(1)}` : `balanced ${stance.toFixed(1)}`);
 
-/** The commander's orders as they stand, for the kinds blue fields. */
-function describeOrders(orders: Order[], blue: Roster): string {
+/** A zone by its place (left, middle, right as West faces East) and its objective's name. */
+export const zoneName = (zone: number, zones: string[]) => `${ZONE_NAMES[zone] ?? zone}${zones[zone] ? ` (${zones[zone]})` : ""}`;
+
+/** The commander's orders as they stand, every kind's. */
+function describeOrders(orders: KindOrder[], zones: string[]): string {
   return KINDS.map((kind, k) => ({ kind, order: orders[k] }))
-    .filter(({ kind, order }) => blue[kind] > 0 && order)
-    .map(({ kind, order }) => `${ARMY.blue[kind].name.split(" (")[0]} → ${ZONE_NAMES[order!.zone] ?? order!.zone}, ${stanceName(order!.stance)}`)
+    .filter(({ order }) => order)
+    .map(({ kind, order }) => `${MACHINE[kind]} → ${zoneName(order!.zone, zones)}, ${stanceName(order!.stance)}`)
     .join(" · ");
 }
 
 export function NetworkCard() {
   const [selected] = useDeepSubject($lite, "selected");
-  const [blue] = useDeepSubject($lite, "config/blue");
-  const kinds = rosterKinds(blue);
-  // after the units: the reinforcements' networks, one per kind (#470), then the commander
-  const commander = kinds.length + KINDS.length;
+  // the kinds' networks (#733: every unit of a kind plays its kind's), then the commander's
+  const commander = KINDS.length;
   const id = useId();
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -76,8 +76,8 @@ export function NetworkCard() {
       <CardHeader>
         <CardTitle>The network</CardTitle>
         <CardDescription>
-          One unit&apos;s own network, or the commander&apos;s, as it plays the battle above: what it sees on the left, what it decides
-          on the right. Pick one here or click one of blue&apos;s units on the field.
+          A kind&apos;s network (every unit of that kind plays it), or the commander&apos;s, at its last decision in the battle above:
+          what it saw on the left, what it decided on the right.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -86,14 +86,9 @@ export function NetworkCard() {
             <Label htmlFor={`${id}-unit`}>Network</Label>
             <select id={`${id}-unit`} className="h-8 min-w-40 rounded-lg border bg-background px-2 text-sm" value={selected} onChange={(event) => selectLiteUnit(Number(event.target.value))}>
               <option value={commander}>Commander</option>
-              {kinds.map((_, slot) => (
-                <option key={slot} value={slot}>
-                  {unitName(kinds, slot)}
-                </option>
-              ))}
               {KINDS.map((kind, k) => (
-                <option key={kind} value={kinds.length + k}>
-                  {`Bought: ${ARMY.blue[kind].name.split(" (")[0]}s`}
+                <option key={kind} value={k}>
+                  {`${MACHINE[kind]}s`}
                 </option>
               ))}
             </select>
@@ -102,20 +97,18 @@ export function NetworkCard() {
             {!view
               ? ""
               : view.kind === "commander"
-                ? `Orders: ${describeOrders(view.orders, blue)} (every 5 s).`
-                : view.kind === "reserve"
-                  ? "None of this kind bought in this battle yet: its network's weights."
-                : !view.alive
-                  ? "Destroyed in this battle."
-                  : `${ARMY.blue[view.kind].name.split(" (")[0]} → ${ZONE_NAMES[view.orders[KINDS.indexOf(view.kind)]?.zone ?? 1]} zone; ${view.aboard ? "aboard an IFV; " : ""}${describe(view.activity!.output, view.kind)}.`}
+                ? `Orders: ${describeOrders(view.orders, view.zones)} (every 5 s).`
+                : !view.alive || !view.unitKind
+                  ? "None of this kind on the field: its network's weights."
+                  : `${MACHINE[view.unitKind]} ${view.unitId} (of ${view.count} on the field) → ${zoneName(view.orders[KINDS.indexOf(view.unitKind)]?.zone ?? 1, view.zones)}; ${view.aboard ? "aboard; " : ""}${INTENT[view.intent ?? ""] ?? view.intent ?? ""}.`}
           </p>
         </div>
         {view?.economy && <EconomyPanel economy={view.economy} />}
         {view && <NetworkDrawing params={view.params} hidden={view.hidden} activity={view.activity} features={view.features} outputs={view.outputs} />}
         <p className="text-xs text-muted-foreground">
           {view?.kind === "commander"
-            ? "Zones west to east · owner and progress: +1 ours, −1 the enemy's · ours in it, enemies near: counts / 5 · distance: from our units' centre, in km · left: the share of each kind still alive · seen: under fog of war · outputs: each kind's score for each zone (the highest is its order) and its stance (−1 survival … +1 attack)."
-            : "way dx, dz: the direction of its way to its zone (the simulator finds it round buildings and up the easy slopes) · distances in km · height, enemy above: in 50 m · hull down: the enemy sees only its turret · can hurt it: one of its weapons goes through that enemy's front · stance: its order's, −1 survival … +1 attack · enemy: the nearest one its side sees (under fog of war; none: distance 2) · go: along its way (< 0 back), engage: towards the nearest enemy (< 0 away)."}{" "}
+            ? "Zones: the three objectives nearest West's entry, left to right as it faces East · owner and taking: +1 ours, −1 theirs · near: counts / 5 · across, ahead: in km from its entry · ours, theirs: units by kind / 5 (theirs: identified, under fog of war) · outputs: each kind's score for each zone (the highest is its order) and its stance (−1 survival … +1 attack), then a buying score per kind and spend (> 0: buy now)."
+            : "Directions in km as its side faces East (across: to the right, ahead: towards the enemy) · goal: its own spot in its kind's zone · enemy: the nearest its side has identified (none: distance 2) · near: within 600 m, / 5 · stance: its kind's order, −1 survival … +1 attack · outputs: the largest of go, engage, hold and back is what it does; smoke > 0.5 pops smoke; ride > 0.5 boards a carrier near it (a carrier: < −0.5 lets its squad off)."}{" "}
           The hidden layer and the outputs are tanh (−1…1).
         </p>
       </CardContent>
@@ -127,7 +120,7 @@ const clock = (seconds: number) => {
   const whole = Math.max(0, Math.floor(seconds));
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 };
-const shortName = (side: Side, kind: UnitKind) => ARMY[side][kind].name.split(" (")[0];
+const shortName = (side: Side, kind: UnitKind) => (side === "blue" ? MACHINE[kind] : kind);
 /** purchases shown, newest first */
 const LAST_BOUGHT = 6;
 

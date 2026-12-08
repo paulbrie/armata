@@ -14,7 +14,7 @@ import { scriptedAction } from "@/lib/lite/scripted";
 import { buy, createWorld, step, type Action, type Order, type Unit, type World } from "@/lib/lite/sim";
 import { createSlots, shapeOf, slotKinds, type LiteConfig } from "@/lib/lite/trainer";
 import { armyWith, DEFAULT_ROSTER, KINDS, type Side, type UnitKind } from "@/lib/lite/units";
-import type { LiteSave } from "@/schemas/entities/lite";
+import type { TinyLiteSave as LiteSave } from "@/schemas/entities/lite";
 
 /**
  * The home page's battle (#584): the lite simulator (`src/lib/lite`, #469) playing one battle in the visitor's browser,

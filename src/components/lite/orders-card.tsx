@@ -3,9 +3,9 @@
 import { useDeepSubject } from "subjecto/react";
 import { cn } from "@/lib/utils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { stanceName } from "@/components/lite/network-card";
-import { ZONE_NAMES } from "@/lib/lite/commander";
-import { ARMY, KIND_LABEL, KINDS } from "@/lib/lite/units";
+import { MACHINE, stanceName } from "@/components/lite/network-card";
+import { ZONE_NAMES } from "@/lib/lite/armata/commander-net";
+import { KINDS } from "@/lib/lite/units";
 import { $lite } from "@/store/subjects";
 import type { LiteOrderEntry } from "@/store/types";
 
@@ -25,8 +25,7 @@ const stanceMoved = (now: number, before: number | undefined) => before === unde
 
 export function OrdersCard() {
   const [watch] = useDeepSubject($lite, "watch");
-  const [blue] = useDeepSubject($lite, "config/blue");
-  const fielded = KINDS.map((kind, k) => ({ kind, k })).filter(({ kind }) => blue[kind] > 0);
+  const fielded = KINDS.map((kind, k) => ({ kind, k }));
   const orders = watch.orders;
   return (
     <Card>
@@ -68,13 +67,13 @@ function OrderRow({ entry, before, fielded }: { entry: LiteOrderEntry; before: L
           const stanceChanged = !!before && stanceMoved(order.stance, previous?.stance);
           return (
             <span key={kind} className="whitespace-nowrap">
-              {KIND_LABEL[kind]} →{" "}
+              {MACHINE[kind]} →{" "}
               <span className={cn(zoneChanged && "rounded bg-amber-500/20 px-0.5 font-semibold text-amber-700 dark:text-amber-300")}>{ZONE_NAMES[order.zone] ?? order.zone}</span>,{" "}
               <span className={cn(stanceChanged && "rounded bg-amber-500/20 px-0.5 font-semibold text-amber-700 dark:text-amber-300")}>{stanceName(order.stance)}</span>
             </span>
           );
         })}
-        {entry.bought && <span className="whitespace-nowrap rounded bg-emerald-500/15 px-1 text-emerald-700 dark:text-emerald-300">bought {ARMY.blue[entry.bought].name.split(" (")[0]}</span>}
+        {entry.bought && <span className="whitespace-nowrap rounded bg-emerald-500/15 px-1 text-emerald-700 dark:text-emerald-300">bought {MACHINE[entry.bought]}</span>}
         {entry.credits !== undefined && <span className="whitespace-nowrap text-muted-foreground tabular-nums">{entry.credits} credits</span>}
       </span>
     </li>

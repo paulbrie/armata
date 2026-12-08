@@ -1,0 +1,586 @@
+import type { CommanderOrder, Point } from "@/schemas/armata/orders";
+import type { OwnUnit, PlainView } from "@/schemas/armata/view";
+import { buildSituation, type BattleContext, type Situation } from "@/lib/armata/situation";
+import type { BattleFrame, BattleKill } from "@/lib/armata/sim/frames";
+import { addReady, startPreparation } from "@/lib/armata/sim/episode";
+import { spotOf } from "@/lib/armata/tnn/policy";
+import { forward } from "../brain";
+import type { RewardWeights } from "../sim";
+import { KINDS, type UnitKind } from "../units";
+import {
+  ARMATA_COMMANDER_NET,
+  COMMAND_EVERY_S,
+  DEFAULT_KIND_ORDER,
+  kindOrdersOf,
+  purchaseOf,
+  ZONE_NEAR_M,
+  ZONES,
+  type KindOrder,
+} from "./commander-net";
+import { backFrom, distanceM, place, sideFrame, strengthOf, turn, type SideFrame } from "./frame";
+import { kindOfKey, variantsOf } from "./kinds";
+import {
+  ARMATA_UNIT_NET,
+  clampKm,
+  CLOSE_FRIEND_M,
+  FAR_KM,
+  intentOf,
+  NEAR_ENEMY_M,
+  RIDE_OUT,
+  SEAT_M,
+  SMOKE_OUT,
+  type UnitIntent,
+} from "./unit-net";
+
+/**
+ * #733, one side of an Armata battle played by lite's networks: its commander's (zones, stances, purchases) and one
+ * per kind for its units. Each look at the battle (`SeatLook`, every second of it) adds up the networks' rewards
+ * since the last; each decision turns what the networks say into Armata's orders, only those that change, within
+ * the game's orders a second. Pure: the game is the caller's (`match.ts`).
+ */
+
+/** The battle as a side sees it at one tick: its own view, and the other side's when the game gives it. */
+export interface SeatLook {
+  tick: number;
+  /** seconds since tick 0 (preparation included) */
+  timeS: number;
+  view: PlainView;
+  /** the other side's own view (its units' strength: what this side's fire did); null: not known */
+  enemy: PlainView | null;
+  /** both sides' units and what each one's weapons aim at (`frameOf`) */
+  frame: BattleFrame;
+  /** units destroyed since the last look (the match report) */
+  kills: BattleKill[];
+}
+
+/** What a seat plays with: the networks by slot (the kinds' in `KINDS` order, then the commander's). */
+export interface SeatOptions {
+  context: BattleContext;
+  hidden: number;
+  brains: Float32Array[];
+  rewards: RewardWeights;
+  /** seconds of fighting after the preparation */
+  duration: number;
+}
+
+/** slot of a kind's network; the commander's is the last */
+export const COMMANDER_SLOT = KINDS.length;
+/** a unit idle this far from where it was sent is sent again (metres) */
+const ARRIVED_M = 40;
+/** and at most this often (seconds) */
+const RESEND_S = 10;
+/** a unit's smoke, at most this often (seconds) */
+const SMOKE_EVERY_S = 15;
+/** stance below this: the units hold their fire until fired on */
+const HOLD_FIRE_BELOW = -0.3;
+/** stance above this: the units go by attack-move */
+const ATTACK_MOVE_ABOVE = 0.3;
+/** how far "back" takes a unit (metres) */
+const BACK_M = 200;
+
+interface UnitMemory {
+  kind: UnitKind;
+  /** the last order sent it and when */
+  key: string | null;
+  sentS: number;
+  smokeS: number;
+  deployed: boolean;
+  strength: number;
+  goal: Point | null;
+  goalM: number | null;
+}
+
+/** What one unit would be told, and how urgent it is (lower first). */
+interface Wish {
+  key: string;
+  units: number[];
+  order: CommanderOrder;
+  rank: number;
+  /** puts the unit's memory back when the order isn't sent after all */
+  undo?: () => void;
+}
+
+const RANK = { engage: 0, back: 1, ride: 1, smoke: 2, go: 3, hold: 4, engagement: 5 } as const;
+
+const pointKey = (point: readonly number[]) => `${Math.round(point[0]! / 10) * 10},${Math.round(point[1]! / 10) * 10}`;
+
+export class LiteSeat {
+  readonly context: BattleContext;
+  readonly side: string;
+  readonly frame: SideFrame;
+  /** rewards by slot so far */
+  readonly rewards: number[] = new Array<number>(KINDS.length + 1).fill(0);
+  kindOrders: KindOrder[] = KINDS.map(() => ({ ...DEFAULT_KIND_ORDER }));
+  /** what the commander bought, by kind */
+  readonly bought: Record<UnitKind, number> = { infantry: 0, tank: 0, helicopter: 0, transport: 0, artillery: 0 };
+  /** every unit of ours seen, and the other side's */
+  readonly fielded = new Set<number>();
+  readonly enemyFielded = new Set<number>();
+  destroyed = 0;
+  lost = 0;
+  /** seconds of battle when the fighting started (the preparation over); null: not yet */
+  startS: number | null = null;
+  situation: Situation | null = null;
+  /** the commander's last inputs and outputs (the network card draws them) */
+  readonly commanderInput = new Float32Array(ARMATA_COMMANDER_NET.inputs);
+  readonly commanderOutput = new Float32Array(ARMATA_COMMANDER_NET.outputs);
+  /** each unit's last decision: what its network saw and said, and what it chose (the battle watched draws them) */
+  readonly decisions = new Map<number, { input: number[]; output: number[]; intent: UnitIntent | "ride" }>();
+
+  private readonly options: SeatOptions;
+  private readonly units = new Map<number, UnitMemory>();
+  private readonly enemyStrength = new Map<number, number>();
+  private aimedBefore = new Map<number, Set<number>>();
+  private lastLookS: number | null = null;
+  private commandedS = Number.NEGATIVE_INFINITY;
+  private readonly preparation = startPreparation();
+  private readonly unitInput = new Float32Array(ARMATA_UNIT_NET.inputs);
+  private readonly unitOutput = new Float32Array(ARMATA_UNIT_NET.outputs);
+  private readonly scratch: Float32Array;
+  private zonePoints: { id: string; center: Point; radius: number }[] = [];
+
+  constructor(options: SeatOptions) {
+    this.options = options;
+    this.context = options.context;
+    this.side = options.context.me.side;
+    this.frame = sideFrame(options.context);
+    this.scratch = new Float32Array(options.hidden);
+  }
+
+  /** a unit's kind (lite's) as this side knows it; null: not one of its own */
+  kindOf(unitId: number): UnitKind | null {
+    return this.units.get(unitId)?.kind ?? null;
+  }
+
+  /** where a unit is sent now (its kind's zone, its own spot there) */
+  goalFor(unitId: number): Point | null {
+    const kind = this.kindOf(unitId);
+    return kind ? this.goalOf(unitId, kind) : null;
+  }
+
+  /** the zones as this side names them (left, middle, right): their objectives' ids and centres */
+  get zones(): readonly { id: string; center: Point; radius: number }[] {
+    return this.zonePoints;
+  }
+
+  /** seconds of fighting so far (0 in the preparation) */
+  fightingS(timeS: number): number {
+    return this.startS === null ? 0 : Math.max(0, timeS - this.startS);
+  }
+
+  private stanceOf(kind: UnitKind): number {
+    return this.kindOrders[KINDS.indexOf(kind)]!.stance;
+  }
+
+  private mine(view: PlainView): OwnUnit[] {
+    return view.own.filter((unit) => unit.owner === null || unit.owner === this.context.me.index);
+  }
+
+  /** The zones: Armata's objectives nearest the side's entry (at most `ZONES`), left to right as it faces the enemy. */
+  private zonesOf(situation: Situation): { id: string; center: Point; radius: number }[] {
+    const radius = (id: string) => this.context.objectives.find((objective) => objective.id === id)?.radius ?? 50;
+    return [...situation.objectives]
+      .sort((a, b) => a.fromHome - b.fromHome || a.id.localeCompare(b.id))
+      .slice(0, ZONES)
+      .sort((a, b) => place(this.frame, a.at)[0] - place(this.frame, b.at)[0])
+      .map((objective) => ({ id: objective.id, center: objective.at, radius: radius(objective.id) }));
+  }
+
+  /** Where a unit's order sends it: a spot of its own in its kind's zone (the entry when the map has none). */
+  private goalOf(unitId: number, kind: UnitKind): Point {
+    const order = this.kindOrders[KINDS.indexOf(kind)]!;
+    const zone = this.zonePoints[Math.min(order.zone, this.zonePoints.length - 1)];
+    return zone ? spotOf(unitId, zone.center, zone.radius) : [this.frame.home[0], this.frame.home[1]];
+  }
+
+  /** The rewards since the last look: what the units did, and the commander's. */
+  observe(look: SeatLook): void {
+    const weights = this.options.rewards;
+    const dt = this.lastLookS === null ? 0 : look.timeS - this.lastLookS;
+    this.lastLookS = look.timeS;
+    const situation = buildSituation(this.context, look.view);
+    this.situation = situation;
+    this.zonePoints = this.zonesOf(situation);
+    if (this.startS === null && situation.phase !== "preparation" && situation.phase !== "unknown") this.startS = look.timeS;
+    const own = this.mine(look.view);
+    const add = (kind: UnitKind, value: number) => {
+      const slot = KINDS.indexOf(kind);
+      this.rewards[slot] = this.rewards[slot]! + value;
+    };
+    const commander = (value: number) => {
+      this.rewards[COMMANDER_SLOT] = this.rewards[COMMANDER_SLOT]! + value;
+    };
+
+    // who aimed at whom (this look's and the last: a round hits a while after it's fired)
+    const aimed = new Map<number, Set<number>>();
+    for (const unit of look.frame.units) {
+      if (unit.side !== this.side) continue;
+      for (const target of unit.targets ?? []) {
+        if (target.kind !== "unit" || target.side === this.side) continue;
+        const shooters = aimed.get(target.id) ?? new Set<number>();
+        shooters.add(unit.id);
+        aimed.set(target.id, shooters);
+      }
+    }
+
+    // damage done: each enemy's loss of strength, shared by those who aimed at it
+    if (look.enemy) {
+      const enemies = look.enemy.own;
+      for (const enemy of enemies) {
+        this.enemyFielded.add(enemy.id);
+        const now = strengthOf(enemy, this.context.units[enemy.kind]);
+        const before = this.enemyStrength.get(enemy.id);
+        this.enemyStrength.set(enemy.id, now);
+        if (before === undefined || now >= before) continue;
+        const shooters = new Set([...(aimed.get(enemy.id) ?? []), ...(this.aimedBefore.get(enemy.id) ?? [])]);
+        const credited = [...shooters].filter((id) => this.units.has(id));
+        for (const id of credited) {
+          const kind = this.units.get(id)!.kind;
+          add(kind, (weights.damage * (before - now) * (1 + this.stanceOf(kind) / 2)) / credited.length);
+        }
+      }
+    }
+    this.aimedBefore = aimed;
+
+    // kills and losses, as the match report has them
+    for (const kill of look.kills) {
+      if (kill.victim.side === this.side) {
+        this.lost += 1;
+        commander(weights.teamLoss);
+        const victim = kill.victim.id === null ? undefined : this.units.get(kill.victim.id);
+        const kind = victim?.kind ?? kindOfKey(this.context.units, kill.victim.kind);
+        add(kind, weights.death * (1 - this.stanceOf(kind) / 2));
+      } else {
+        this.destroyed += 1;
+        commander(weights.teamKill);
+        if (kill.killer?.side === this.side && kill.killer.id !== null) {
+          const killer = this.units.get(kill.killer.id);
+          if (killer) add(killer.kind, weights.kill * (1 + this.stanceOf(killer.kind) / 2));
+        }
+      }
+    }
+
+    // following orders: metres nearer to where each unit is sent; a howitzer standing with a target in range
+    for (const unit of own) {
+      this.fielded.add(unit.id);
+      let memory = this.units.get(unit.id);
+      if (!memory) {
+        memory = { kind: kindOfKey(this.context.units, unit.kind), key: null, sentS: Number.NEGATIVE_INFINITY, smokeS: Number.NEGATIVE_INFINITY, deployed: false, strength: 1, goal: null, goalM: null };
+        this.units.set(unit.id, memory);
+      }
+      if (this.startS === null) continue;
+      const goal = this.goalOf(unit.id, memory.kind);
+      const metres = distanceM(unit.position, goal);
+      if (memory.goal && memory.goalM !== null && pointKey(memory.goal) === pointKey(goal)) add(memory.kind, weights.follow * (memory.goalM - metres));
+      memory.goal = goal;
+      memory.goalM = metres;
+      if (memory.kind === "artillery" && unit.state === "idle" && dt > 0) {
+        const reach = this.context.units[unit.kind]?.rangeM ?? 0;
+        if (situation.enemies.some((enemy) => distanceM(enemy.at, unit.position) <= reach)) add("artillery", weights.steady * dt);
+      }
+    }
+    // the units gone (destroyed or refunded): forgotten
+    const alive = new Set(own.map((unit) => unit.id));
+    for (const id of [...this.units.keys()]) if (!alive.has(id)) this.units.delete(id);
+    for (const id of [...this.decisions.keys()]) if (!alive.has(id)) this.decisions.delete(id);
+
+    if (dt > 0 && this.startS !== null) commander(weights.teamZone * dt * situation.objectives.filter((objective) => objective.owner === "us").length);
+  }
+
+  /** The orders for now (after `observe` of the same look): the commander's every `COMMAND_EVERY_S`, the units' every look. */
+  decide(look: SeatLook): CommanderOrder[] {
+    const situation = this.situation ?? buildSituation(this.context, look.view);
+    if (situation.result || situation.phase === "finished") return [];
+    const orders: CommanderOrder[] = [];
+    if (look.timeS - this.commandedS >= COMMAND_EVERY_S - 1e-6) {
+      this.commandedS = look.timeS;
+      orders.push(...this.command(look, situation));
+    }
+    addReady(situation, orders, this.preparation);
+    if (situation.phase === "preparation") return orders;
+    const budget = Math.max(1, Math.floor(this.context.rules.ordersPerS)) - orders.length;
+    return [...orders, ...this.unitOrders(look, situation, budget)];
+  }
+
+  /** The commander's word: each kind's zone and stance, and maybe a purchase. */
+  private command(look: SeatLook, situation: Situation): CommanderOrder[] {
+    const params = this.options.brains[COMMANDER_SLOT];
+    if (!params) return [];
+    this.commanderFeatures(look, situation, this.commanderInput);
+    forward(params, this.options.hidden, this.commanderInput, this.scratch, this.commanderOutput);
+    this.kindOrders = kindOrdersOf(this.commanderOutput, Math.max(1, this.zonePoints.length));
+    const wallet = situation.wallet;
+    if (!wallet) return [];
+    const variants = variantsOf(this.context.me.faction);
+    const fielded = (wallet.units ?? situation.own.length) + wallet.pending.length;
+    const cap = wallet.cap ?? this.context.rules.maxUnits ?? Infinity;
+    const shop = new Set(this.context.shop.map((item) => item.key));
+    const costOf = (kind: UnitKind) => this.context.units[variants[kind]]?.cost ?? Infinity;
+    const canBuy = (kind: UnitKind) => fielded < cap && shop.has(variants[kind]) && costOf(kind) <= wallet.credits;
+    const kind = purchaseOf(this.commanderOutput, canBuy);
+    if (!kind) return [];
+    this.bought[kind] += 1;
+    const zone = this.zonePoints[Math.min(this.kindOrders[KINDS.indexOf(kind)]!.zone, this.zonePoints.length - 1)];
+    return [{ kind: "confirm_purchase", variant: variants[kind], carrier: null, destination: zone ? zone.center : [this.frame.home[0], this.frame.home[1]] }];
+  }
+
+  commanderFeatures(look: SeatLook, situation: Situation, out: Float32Array): void {
+    let index = 0;
+    const put = (value: number) => {
+      out[index] = Number.isFinite(value) ? value : 0;
+      index += 1;
+    };
+    const wallet = situation.wallet;
+    const cap = wallet?.cap ?? this.context.rules.maxUnits ?? 30;
+    const own = this.mine(look.view);
+    put(1);
+    put(this.fightingS(look.timeS) / this.options.duration);
+    put(situation.phase === "preparation" ? 1 : 0);
+    put((wallet?.credits ?? 0) / 1000);
+    put((wallet?.incomePerMinute ?? 0) / 400);
+    put((wallet?.units ?? own.length) / Math.max(1, cap));
+    put((wallet?.pending.length ?? 0) / 5);
+    for (let zone = 0; zone < ZONES; zone += 1) {
+      const point = this.zonePoints[zone];
+      const objective = point ? situation.objectives.find((each) => each.id === point.id) : undefined;
+      if (!point || !objective) {
+        for (let i = 0; i < 7; i += 1) put(0);
+        continue;
+      }
+      put(1);
+      put(objective.owner === "us" ? 1 : objective.owner === "them" ? -1 : 0);
+      put(objective.capturing === "us" ? objective.progress : objective.capturing === "them" ? -objective.progress : 0);
+      put(own.filter((unit) => distanceM(unit.position, point.center) <= ZONE_NEAR_M).length / 5);
+      put(situation.enemies.filter((enemy) => distanceM(enemy.at, point.center) <= ZONE_NEAR_M * 1.5).length / 5);
+      const [across, ahead] = place(this.frame, point.center);
+      put(across);
+      put(ahead);
+    }
+    const ours = KINDS.map((kind) => own.filter((unit) => kindOfKey(this.context.units, unit.kind) === kind).length);
+    const theirs = KINDS.map((kind) => situation.enemies.filter((enemy) => kindOfKey(this.context.units, enemy.kind) === kind).length);
+    for (const count of ours) put(count / 5);
+    for (const count of theirs) put(count / 5);
+    put(situation.contacts.length / 10);
+    put(this.destroyed / 10);
+    put(this.lost / 10);
+    put(situation.scores ? (situation.scores.us - situation.scores.them) / 500 : 0);
+  }
+
+  /** Each unit's network: what it'd do, as orders (only what changes, the most urgent first, at most `budget`). */
+  private unitOrders(look: SeatLook, situation: Situation, budget: number): CommanderOrder[] {
+    const own = this.mine(look.view);
+    const passengers = new Map<number, number>();
+    for (const unit of own) if (unit.hold && unit.hold.phase !== "entering") passengers.set(unit.hold.host.id, (passengers.get(unit.hold.host.id) ?? 0) + 1);
+    const carriers = own.filter((unit) => (this.context.units[unit.kind]?.seats ?? 0) > 0 && !passengers.has(unit.id));
+    const wishes: Wish[] = [];
+    // orders many units share (one order for all of them)
+    const wish = (key: string, unit: number, order: CommanderOrder, rank: number, undo?: () => void) => {
+      const same = wishes.find((each) => each.key === key);
+      if (same && "units" in same.order) {
+        same.units.push(unit);
+        (same.order as { units: number[] }).units.push(unit);
+        const before = same.undo;
+        same.undo = () => {
+          before?.();
+          undo?.();
+        };
+        return;
+      }
+      wishes.push({ key, units: [unit], order, rank, undo });
+    };
+
+    for (const unit of own) {
+      const memory = this.units.get(unit.id);
+      if (!memory) continue;
+      const params = this.options.brains[KINDS.indexOf(memory.kind)];
+      if (!params) continue;
+      const aboard = !!unit.hold;
+      // a squad aboard goes where its carrier goes
+      if (aboard && memory.kind === "infantry") continue;
+      const info = this.context.units[unit.kind];
+      const goal = this.goalOf(unit.id, memory.kind);
+      const nearest = this.unitFeatures(look, situation, unit, memory, goal, own, carriers, this.unitInput);
+      forward(params, this.options.hidden, this.unitInput, this.scratch, this.unitOutput);
+      const stance = this.stanceOf(memory.kind);
+      const out = this.unitOutput;
+      const decision: { input: number[]; output: number[]; intent: UnitIntent | "ride" } = { input: Array.from(this.unitInput), output: Array.from(out), intent: intentOf(out) };
+      this.decisions.set(unit.id, decision);
+
+      // fire discipline by the stance
+      const policy = stance < HOLD_FIRE_BELOW ? "return_fire_only" : "fire_at_will";
+      if ((unit.engagement ?? "fire_at_will") !== policy) wish(`engagement:${policy}`, unit.id, { kind: "set_engagement", units: [unit.id], policy }, RANK.engagement);
+
+      // smoke
+      if (out[SMOKE_OUT]! > 0.5 && (unit.smoke ?? 0) > 0 && look.timeS - memory.smokeS >= SMOKE_EVERY_S) {
+        const before = memory.smokeS;
+        memory.smokeS = look.timeS;
+        wish("smoke", unit.id, { kind: "pop_smoke", units: [unit.id] }, RANK.smoke, () => (memory.smokeS = before));
+      }
+
+      // riding: a squad boards a carrier with room near it; a carrier lets its squad off
+      const seat = memory.kind === "infantry" ? nearestOf(carriers, unit.position, SEAT_M) : null;
+      if (seat && out[RIDE_OUT]! > 0.5) {
+        decision.intent = "ride";
+        this.send(wishes, memory, look.timeS, `board:${seat.id}`, unit.id, { kind: "board", units: [unit.id], carrier: seat.id }, RANK.ride);
+        continue;
+      }
+      if (passengers.has(unit.id) && out[RIDE_OUT]! < -0.5) {
+        decision.intent = "ride";
+        this.send(wishes, memory, look.timeS, "unload", unit.id, { kind: "unload", units: [unit.id], goal: null }, RANK.ride);
+        continue;
+      }
+
+      const intent: UnitIntent = intentOf(out);
+      const deploys = !!info?.deploys;
+      const moving = intent !== "hold";
+      if (deploys && moving && memory.deployed) {
+        memory.deployed = false;
+        wish("undeploy", unit.id, { kind: "set_deployment", units: [unit.id], deployed: false }, RANK.go, () => (memory.deployed = true));
+      }
+      switch (intent) {
+        case "go":
+          this.send(wishes, memory, look.timeS, `go:${stance > ATTACK_MOVE_ABOVE ? "a" : "m"}:${pointKey(goal)}`, unit.id, { kind: stance > ATTACK_MOVE_ABOVE ? "attack_move" : "move", units: [unit.id], goal }, RANK.go, unit, goal);
+          break;
+        case "engage":
+          if (nearest) this.send(wishes, memory, look.timeS, `attack:${nearest.id}`, unit.id, { kind: "attack", units: [unit.id], target: { kind: "identified", id: nearest.id } }, RANK.engage);
+          else this.send(wishes, memory, look.timeS, `go:a:${pointKey(goal)}`, unit.id, { kind: "attack_move", units: [unit.id], goal }, RANK.go, unit, goal);
+          break;
+        case "back": {
+          const to = backFrom(this.frame, unit.position, BACK_M);
+          const vehicle = memory.kind !== "infantry" && memory.kind !== "helicopter";
+          // a new "back" each time it's asked (it is relative to where the unit stands): at most every few seconds
+          this.send(wishes, memory, look.timeS, `back:${Math.floor(look.timeS / 4)}`, unit.id, { kind: "move", units: [unit.id], goal: to, ...(vehicle ? { direction: "reverse" as const } : {}) }, RANK.back);
+          break;
+        }
+        case "hold":
+          if (deploys) {
+            if (!memory.deployed) {
+              memory.deployed = true;
+              this.send(wishes, memory, look.timeS, "deploy", unit.id, { kind: "set_deployment", units: [unit.id], deployed: true }, RANK.hold, undefined, undefined, () => (memory.deployed = false));
+            }
+          } else if (unit.state !== "idle" || memory.key !== "stop") this.send(wishes, memory, look.timeS, "stop", unit.id, { kind: "stop", units: [unit.id] }, RANK.hold);
+          break;
+      }
+    }
+
+    // the most urgent first, within the game's orders a second; those left wait for the next look
+    wishes.sort((a, b) => a.rank - b.rank);
+    const sent = wishes.slice(0, Math.max(0, budget));
+    for (const each of wishes.slice(sent.length)) each.undo?.();
+    return sent.map((each) => each.order);
+  }
+
+  /** A unit's order, unless it was told the same already (and isn't idle short of where it was sent). */
+  private send(wishes: Wish[], memory: UnitMemory, timeS: number, key: string, unit: number, order: CommanderOrder, rank: number, own?: OwnUnit, goal?: Point, undo?: () => void): void {
+    if (memory.key === key) {
+      const stuck = own && goal && own.state === "idle" && distanceM(own.position, goal) > ARRIVED_M && timeS - memory.sentS >= RESEND_S;
+      if (!stuck) {
+        undo?.();
+        return;
+      }
+    }
+    const before = { key: memory.key, sentS: memory.sentS };
+    memory.key = key;
+    memory.sentS = timeS;
+    wishes.push({
+      key: `${key}#${unit}`,
+      units: [unit],
+      order,
+      rank,
+      undo: () => {
+        memory.key = before.key;
+        memory.sentS = before.sentS;
+        undo?.();
+      },
+    });
+  }
+
+  /** Fills `out` with what `unit` sees now; returns the nearest enemy its side has identified (null: none). */
+  private unitFeatures(
+    look: SeatLook,
+    situation: Situation,
+    unit: OwnUnit,
+    memory: UnitMemory,
+    goal: Point,
+    own: OwnUnit[],
+    carriers: OwnUnit[],
+    out: Float32Array,
+  ): { id: number; at: Point } | null {
+    let index = 0;
+    const put = (value: number) => {
+      out[index] = Number.isFinite(value) ? value : 0;
+      index += 1;
+    };
+    const info = this.context.units[unit.kind];
+    const strength = strengthOf(unit, info);
+    const hit = Math.max(0, memory.strength - strength);
+    memory.strength = strength;
+    put(1);
+    put(strength);
+    put(unit.hold ? 1 : 0);
+    put(this.fightingS(look.timeS) / this.options.duration);
+    const [goalAcross, goalAhead] = turn(this.frame, goal[0] - unit.position[0], goal[1] - unit.position[1]);
+    put(clampKm(goalAcross));
+    put(clampKm(goalAhead));
+    put(Math.min(FAR_KM, distanceM(unit.position, goal) / 1000));
+    put(this.stanceOf(memory.kind));
+    let nearest: Situation["enemies"][number] | null = null;
+    let nearestM = Infinity;
+    let near = 0;
+    for (const enemy of situation.enemies) {
+      const metres = distanceM(enemy.at, unit.position);
+      if (metres < nearestM) {
+        nearest = enemy;
+        nearestM = metres;
+      }
+      if (metres <= NEAR_ENEMY_M) near += 1;
+    }
+    if (nearest) {
+      const [across, ahead] = turn(this.frame, nearest.at[0] - unit.position[0], nearest.at[1] - unit.position[1]);
+      put(clampKm(across));
+      put(clampKm(ahead));
+      put(Math.min(FAR_KM, nearestM / 1000));
+      put(nearest.category === "hel" || nearest.category === "air" ? 1 : 0);
+    } else {
+      put(0);
+      put(0);
+      put(FAR_KM);
+      put(0);
+    }
+    put(near / 5);
+    put(situation.contacts.filter((contact) => distanceM(contact.at, unit.position) <= NEAR_ENEMY_M).length / 5);
+    put(own.filter((friend) => friend.id !== unit.id && !friend.hold && distanceM(friend.position, unit.position) <= CLOSE_FRIEND_M).length / 5);
+    const seat = memory.kind === "infantry" && !unit.hold ? nearestOf(carriers, unit.position, SEAT_M * 3) : null;
+    if (seat) {
+      const [across, ahead] = turn(this.frame, seat.position[0] - unit.position[0], seat.position[1] - unit.position[1]);
+      put(clampKm(across));
+      put(clampKm(ahead));
+      put(Math.min(FAR_KM, distanceM(seat.position, unit.position) / 1000));
+    } else {
+      put(0);
+      put(0);
+      put(FAR_KM);
+    }
+    const reach = info?.rangeM ?? 0;
+    put(nearest && nearestM <= reach ? 1 : 0);
+    put(Math.min(1, hit * 5));
+    put(unit.suppression && unit.suppression !== "none" ? 1 : 0);
+    put(unit.state === "idle" ? 0 : 1);
+    put(own.some((other) => other.hold?.host.id === unit.id) ? 1 : 0);
+    put((unit.smoke ?? 0) > 0 ? 1 : 0);
+    return nearest ? { id: nearest.id, at: nearest.at } : null;
+  }
+}
+
+function nearestOf(units: OwnUnit[], at: readonly number[], within: number): OwnUnit | null {
+  let best: OwnUnit | null = null;
+  let bestM = within;
+  for (const unit of units) {
+    const metres = distanceM(unit.position, at);
+    if (metres <= bestM) {
+      best = unit;
+      bestM = metres;
+    }
+  }
+  return best;
+}

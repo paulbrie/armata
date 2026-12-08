@@ -1,0 +1,85 @@
+import type { Point } from "@/schemas/armata/orders";
+import type { BattleKill, FrameUnit } from "@/lib/armata/sim/frames";
+import type { UnitKind } from "../units";
+import type { KindOrder } from "./commander-net";
+import type { MatchLook } from "./match";
+import type { LiteSeat } from "./seat";
+
+/**
+ * #733, the battle /lite shows, a second of it at a time: both sides' units where they stand (Armata's frame: health,
+ * what each one aims at), and for each side its networks play, what its commander ordered and bought and what each
+ * of its units' networks saw and chose (the Orders and Network cards draw them).
+ */
+
+export interface WatchSide {
+  /** each kind's zone and stance (`KINDS` order) */
+  orders: KindOrder[];
+  /** the zones, left to right as this side faces the enemy: their objectives' ids and centres */
+  zones: { id: string; center: Point }[];
+  credits: number;
+  incomePerMinute: number | null;
+  /** units on the field, of the cap */
+  fielded: number;
+  cap: number | null;
+  bought: Record<UnitKind, number>;
+  destroyed: number;
+  lost: number;
+  commander: { input: number[]; output: number[] };
+  /** by unit id: its kind (lite's), its goal, and its network's last inputs, outputs and choice */
+  units: Record<number, { kind: UnitKind; goal: Point | null; input: number[]; output: number[]; intent: string }>;
+}
+
+export interface WatchFrame {
+  tick: number;
+  timeS: number;
+  /** seconds of fighting (0 in the preparation) */
+  fightingS: number;
+  phase: string | null;
+  units: FrameUnit[];
+  holders: Record<string, string | null>;
+  scores: Record<string, number>;
+  result: string | null;
+  kills: BattleKill[];
+  /** by side ("blue", "red"): the sides its networks play */
+  sides: Record<string, WatchSide>;
+}
+
+function sideOf(seat: LiteSeat): WatchSide {
+  const situation = seat.situation;
+  const units: WatchSide["units"] = {};
+  for (const [id, decision] of seat.decisions) {
+    const kind = seat.kindOf(id);
+    if (!kind) continue;
+    units[id] = { kind, goal: seat.goalFor(id), input: decision.input, output: decision.output, intent: decision.intent };
+  }
+  return {
+    orders: seat.kindOrders.map((order) => ({ ...order })),
+    zones: seat.zones.map((zone) => ({ id: zone.id, center: zone.center })),
+    credits: situation?.wallet?.credits ?? 0,
+    incomePerMinute: situation?.wallet?.incomePerMinute ?? null,
+    fielded: situation?.wallet?.units ?? situation?.own.length ?? 0,
+    cap: situation?.wallet?.cap ?? null,
+    bought: { ...seat.bought },
+    destroyed: seat.destroyed,
+    lost: seat.lost,
+    commander: { input: Array.from(seat.commanderInput), output: Array.from(seat.commanderOutput) },
+    units,
+  };
+}
+
+export function watchFrameOf(look: MatchLook): WatchFrame {
+  const sides: Record<string, WatchSide> = { [look.seats.blue.side]: sideOf(look.seats.blue) };
+  if (look.seats.red) sides[look.seats.red.side] = sideOf(look.seats.red);
+  return {
+    tick: look.tick,
+    timeS: Math.round(look.timeS * 10) / 10,
+    fightingS: Math.round(look.fightingS * 10) / 10,
+    phase: look.frame.phase,
+    units: look.frame.units,
+    holders: look.frame.holders,
+    scores: look.frame.scores,
+    result: look.frame.result,
+    kills: look.kills,
+    sides,
+  };
+}

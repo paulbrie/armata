@@ -6,7 +6,7 @@ import { withAuditLog } from "@/lib/audit";
 import { ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import type { SessionClaims } from "@/schemas/common/auth";
 import { LiteNetworkSummarySchema, type HomeLiteNetwork, type HomeLiteSaveResponse, type LiteNetworkResponse, type LiteNetworkSummary } from "@/schemas/api/lite";
-import { LiteSaveSchema, type LiteSave } from "@/schemas/entities/lite";
+import { LiteSaveSchema, TinyLiteSaveSchema, type LiteSave } from "@/schemas/entities/lite";
 
 /**
  * /lite's networks saved on the server: the save the page's Export writes, kept under a name, so it follows its owner
@@ -122,6 +122,9 @@ export async function getHomeLiteSave(id: string): Promise<HomeLiteSaveResponse>
   if (!network) throw new NotFoundError("Not on the home page");
   const [row] = await db.select({ save: liteNetworks.save }).from(liteNetworks).where(eq(liteNetworks.id, id)).limit(1);
   if (!row) throw new NotFoundError("Not on the home page");
+  // #733: the home page's battle plays lite's own simulator: a save of Armata's battles isn't one it can play yet
+  const save = TinyLiteSaveSchema.safeParse(row.save);
+  if (!save.success) throw new NotFoundError("This save plays Armata's battles: the home page's battle can't play it yet");
   // its training's history stays out (the battle doesn't need it)
-  return { network, save: { ...LiteSaveSchema.parse(row.save), history: [] } };
+  return { network, save: { ...save.data, history: [] } };
 }

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CurrentLiteSaveSchema, LiteSaveSchema } from "@/schemas/entities/lite";
+import { CurrentLiteSaveSchema, LiteSaveSchema, TinyLiteSaveSchema } from "@/schemas/entities/lite";
 import { UuidSchema } from "@/schemas/common/primitives";
 
 /** /lite's networks saved on the server: what a list shows of each (not the networks themselves). */
@@ -38,6 +38,6 @@ export type HomeLiteNetwork = z.output<typeof HomeLiteNetworkSchema>;
 export const HomeLiteNetworksResponseSchema = z.object({ networks: z.array(HomeLiteNetworkSchema) });
 export type HomeLiteNetworksResponse = z.output<typeof HomeLiteNetworksResponseSchema>;
 
-/** #669: one of them with its networks, read when it plays. */
-export const HomeLiteSaveResponseSchema = z.object({ network: HomeLiteNetworkSchema, save: CurrentLiteSaveSchema });
+/** #669: one of them with its networks, read when it plays (#733: a save of lite's own simulator, which the home page's battle plays). */
+export const HomeLiteSaveResponseSchema = z.object({ network: HomeLiteNetworkSchema, save: TinyLiteSaveSchema });
 export type HomeLiteSaveResponse = z.output<typeof HomeLiteSaveResponseSchema>;

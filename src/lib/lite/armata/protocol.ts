@@ -1,0 +1,55 @@
+import type { BattleScene } from "@/lib/armata/sim/frames";
+import type { WasmMapSource } from "@/lib/armata/sim/wasm";
+import type { RewardWeights } from "../sim";
+import type { BattleJob, LiteConfig } from "../trainer";
+import type { ArmataBattleResult } from "./match";
+import type { WatchFrame } from "./watch";
+
+/**
+ * #733, what /lite says to its Armata battle workers (public/lab/lite-worker.js, built from `battle-worker.ts` by
+ * `npm run lab:build`: it bundles Armata's decoder) and what they answer. The lead hands out the training's battles
+ * through a port per worker; the page starts each worker (`init`) and asks one for the battle it shows (`watch`).
+ */
+
+/** The map a job plays: its seed, against the built-in AI at a level, or a duel's (red by networks). */
+export interface MapRef {
+  seed: number;
+  difficulty: LiteConfig["difficulty"];
+  duel: boolean;
+}
+
+export const mapKeyOf = (map: MapRef) => (map.duel ? `${map.seed}:duel` : `${map.seed}:${map.difficulty}`);
+
+/** The map a battle job plays: a duel's when red is networks. */
+export const mapOfJob = (config: Pick<LiteConfig, "difficulty">, job: Pick<BattleJob, "mapSeed" | "rivals">): MapRef => ({
+  seed: job.mapSeed,
+  difficulty: config.difficulty,
+  duel: !!job.rivals,
+});
+
+/** The maps a worker keeps at most (a few MB each, parsed again for every battle). */
+export const MAPS_PER_WORKER = 12;
+
+export type ToArmataWorker =
+  /** load Armata's engine (from armata.game) and the decoder (`ready` or an `error` with id null when done) */
+  | { type: "init" }
+  /** the lead's end of a channel: the battles come (and go back) through it */
+  | { type: "port"; port: MessagePort }
+  /**
+   * a battle to play (`jobs`: one): its map once per worker (`map`; later only its `mapKey`), `drop`: maps to forget
+   */
+  | { type: "play"; id: number; config: LiteConfig; rewards: RewardWeights; jobs: BattleJob[]; mapKey: string; map?: WasmMapSource; drop?: string[] }
+  /** a battle to show: its frames as they're played, then its result */
+  | { type: "watch"; id: number; config: LiteConfig; rewards: RewardWeights; job: BattleJob; map: WasmMapSource; mapKey: string }
+  /** stop the battle shown */
+  | { type: "unwatch"; id: number };
+
+export type FromArmataWorker =
+  | { type: "ready"; ms: number }
+  | { type: "played"; id: number; results: ArmataBattleResult[]; memoryMB?: number }
+  /** the battle shown: its map once, then its frames as they're played */
+  | { type: "scene"; id: number; scene: BattleScene }
+  | { type: "frames"; id: number; frames: WatchFrame[] }
+  | { type: "watched"; id: number; result: ArmataBattleResult }
+  /** `id` null: the worker itself failed (its engine or its decoder) */
+  | { type: "error"; id: number | null; message: string };

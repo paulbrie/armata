@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/pglite";
 import { ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
-import { LITE_SAVE_VERSION, type LiteSave } from "@/schemas/entities/lite";
+import { LITE_SAVE_VERSION, TINY_SAVE_VERSION, type LiteSave } from "@/schemas/entities/lite";
 import { SaveLiteNetworkRequestSchema } from "@/schemas/api/lite";
 
 vi.mock("@/lib/db", async () => ({ db: await createTestDb() }));
@@ -96,7 +96,9 @@ describe("liteNetworksService (/lite's networks on the server)", () => {
   it("shows an admin's saves on the home page, several at once, to anyone, without their owner (#667, #669)", async () => {
     const admin = { ...ana, role: "admin" as const };
     expect(await lite.listHomeLiteNetworks()).toEqual([]);
-    const first = await lite.saveLiteNetwork(ana, { name: "Home one", save: save(300) });
+    // #733: the home page's battle still plays lite's own simulator: a save of it (version 3), kept from before
+    const [row] = await db.insert(liteNetworks).values({ ownerId: ana.sub, name: "Home one", generation: 300, hidden: 32, save: { ...save(300), version: TINY_SAVE_VERSION } }).returning({ id: liteNetworks.id });
+    const first = (await lite.listLiteNetworks(ana)).find((network) => network.id === row!.id)!;
     const second = await lite.saveLiteNetwork(ana, { name: "Home two", save: save(400) });
     expect(first.home).toBe(false);
 
@@ -117,7 +119,9 @@ describe("liteNetworksService (/lite's networks on the server)", () => {
     expect(shown[0]).not.toHaveProperty("ownerId");
     const one = await lite.getHomeLiteSave(first.id);
     expect(one.network.name).toBe("Home one");
-    expect(one.save).toEqual({ ...save(300), history: [] });
+    expect(one.save).toEqual({ ...save(300), version: TINY_SAVE_VERSION, history: [] });
+    // a save of Armata's battles: shown, but not one the home page's battle can play yet
+    await expect(lite.getHomeLiteSave(second.id)).rejects.toThrow(/Armata's battles/);
     const listed = await lite.listLiteNetworks(ana);
     expect(listed.filter((network) => network.home).map((network) => network.name)).toEqual(["Home two", "Home one"]);
 

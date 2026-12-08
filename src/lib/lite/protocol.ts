@@ -1,12 +1,12 @@
-import type { BattleResult, RewardWeights } from "./sim";
-import type { BattleJob, GenerationStats, LiteConfig, SavedSlot } from "./trainer";
+import type { RewardWeights } from "./sim";
+import type { GenerationStats, LiteConfig, SavedSlot } from "./trainer";
 
 /**
  * #469, what the /lite page and its workers say to each other. Nothing of the training runs on the page's thread:
  * - the lead worker (`lead.worker.ts`) holds the networks, plans each generation, updates the networks, and tells
  *   the page each generation's numbers (and the networks now and then);
- * - the battle workers (`battle.worker.ts`, one per core) play the battles the lead hands them, over a
- *   MessageChannel port each, straight to the lead (the page only connects them).
+ * - the battle workers (#733: `armata/battle-worker.ts`, one per core, Armata's engine) play the battles the lead
+ *   hands them, over a MessageChannel port each, straight to the lead (the page only connects them).
  */
 
 /** A MessagePort, as the lead and the battle workers use it (tests: an in-process stand-in). */
@@ -31,13 +31,8 @@ export type ToLead =
   | { type: "tune"; config: LiteConfig; rewards: RewardWeights }
   /** send the networks as they are now (the answer carries `request`) */
   | { type: "networks"; request: number }
-  /** #470: play the battles on the GPU (WebGPU, `gpu/engine.ts`) or on the battle workers */
-  | { type: "engine"; engine: LiteEngine }
   /** who red is in the evaluation: its rules (null), blue's networks as they are ("mirror"), or kept ones (a save's) */
   | { type: "against"; against: SavedSlot[] | "mirror" | null };
-
-/** Where the battles are played: the GPU, or the battle workers (one per core). */
-export type LiteEngine = "gpu" | "cpu";
 
 export type FromLead = { epoch: number } & (
   | { type: "generation"; stats: GenerationStats }
@@ -46,13 +41,4 @@ export type FromLead = { epoch: number } & (
   /** it stopped (`finished`: it played the generations it was asked for), with the networks as they are */
   | { type: "paused"; finished: boolean; generation: number; slots: SavedSlot[] }
   | { type: "error"; message: string }
-  /** where the battles are played now (`label`: the GPU's name), and why not on the GPU when it was asked for */
-  | { type: "engine"; engine: LiteEngine; label: string | null; problem: string | null }
 );
-
-export type ToBattleWorker =
-  | { type: "play"; id: number; config: LiteConfig; rewards: RewardWeights; jobs: BattleJob[] }
-  /** the lead's end of a channel: the battles come (and go back) through it */
-  | { type: "port"; port: PortLike };
-
-export type FromBattleWorker = { type: "played"; id: number; results: BattleResult[] } | { type: "error"; id: number; message: string };

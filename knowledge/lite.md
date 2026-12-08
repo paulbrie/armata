@@ -1,13 +1,73 @@
-# Lite: West against East, trained in the browser (#469, #470)
+# Lite: West's networks learn Armata's battles, in the browser (#469, #470, #733)
 
-`/lite` (signed-in users) is a small simulator for trying ideas in seconds, without Armata's engine: a modern West
-(blue, trained networks) against a modern East (red, plain rules) on a 2 km field with hills (#470). Everything
-runs in the page: the simulation, the training (its battles shared between Web Workers, one per core), the 3D view
-(three.js). Nothing goes to the server but the bridge's commands and events, and the saves a person keeps there. The
-networks stay in the browser's storage (`armata_lite`, every 10 generations and on pause), in a file (Export / Import,
-`LiteSaveSchema`), and on the server under a name when asked (#474, "Saved on the server").
+`/lite` (signed-in users) trains small networks to play Armata (#733: Armata's own battles, played by its engine in
+the page's Web Workers, on maps the server makes; East is Armata's built-in AI). West's commander network buys the army
+and sends each kind of unit to a zone, to attack or to survive; each kind's own network gives its units their orders.
+Everything runs in the page: the battles (one per core), the training, the battle on screen. Nothing goes to the
+server but the maps it's asked for, the bridge's commands and events, and the saves a person keeps there. The
+networks stay in the browser's storage (`armata_lite`, every 30 s while training and on pause), in a file (Export /
+Import, `LiteSaveSchema`), and on the server under a name when asked (#474, "Saved on the server").
 
-## The battle (`src/lib/lite/`, pure: no DOM, no Node)
+Until #733, lite had a simulator of its own (a 2 km field with hills, its own sight, fire and economy, a GPU twin):
+it stays below ("Lite's own simulator") only for the home page's battle, until that plays Armata too.
+
+## On Armata's engine (#733, `src/lib/lite/armata/`, pure)
+
+- **The engine** is the one the Lab trains on (knowledge/armata-browser-sim.md): Armata's WebAssembly, loaded live
+  from www.armata.game, a battle resumed from a map's tick-0 state and stepped tick by tick, its built-in AI playing
+  East inside `step()`. Each side's view comes out of Armata's decoder (bundled from vendor/). The maps are the
+  Lab's (`GET /api/lab/maps/:seed?difficulty=` or `?duel=1`): made once per seed by the server's command line.
+- **The workers**: `battle-worker.ts`, bundled by `npm run lab:build` into `public/lab/lite-worker.js` (beside the
+  Lab's: it shares its decoder's wasm; a stub without the fetched decoder). The page starts one per core for the
+  training (`init`, then a port to the lead) and one for the battle on screen (`watch` / `unwatch`). The lead
+  (`lead.ts`) loads each map once (`lead.worker.ts` fetches it with the person's session) and sends it to a worker
+  with the first battle it plays there; a worker keeps 12 (`MAPS_PER_WORKER`, `drop` past that).
+- **The units**: lite's five kinds stay, as Armata's machines (`kinds.ts`: #668's, by faction): rifle_squad,
+  M1A2 SEP v3 Trophy, M2A4 Bradley, AH-64E, M109A7 for West; East's when a network plays East (self-play). In
+  Armata a side buys its whole army (1,000 credits, 200 a minute, 30 units at most, a minute of preparation), so
+  every unit is a purchase and plays its kind's network. Any other unit of Armata's (East's AI buys from its whole
+  catalogue) counts as the nearest kind (`kindOfInfo`: category and roles) for what the networks see.
+- **A side's frame** (`frame.ts`): directions in km as the side faces the enemy (`ahead` from its entry towards
+  the enemy's, `across` to its right), so a network plays either side alike. A unit's strength is its hull's hp of
+  the catalogue's, a squad's soldiers together of a full squad's.
+- **The seat** (`seat.ts`, `LiteSeat`): one side played by its networks. Every second of battle (`match.ts`) it
+  looks at the battle (both sides' views: the other side's for what its fire did) and:
+  - adds up each kind's rewards since the last look: damage (each enemy's loss of strength, shared by the units
+    whose weapons aimed at it then or a second before), kills and deaths (the match report, which names the
+    killer), metres nearer to its spot in its zone, a howitzer standing idle with an enemy identified in range; the
+    commander's: enemies destroyed, own lost, seconds × zones held. The stance weighs them as before (×(1 ± s/2)).
+  - the commander decides every 5 s (`commander-net.ts`): it sees the time, credits, income, its army of the cap,
+    the three zones (Armata's objectives nearest its entry, left to right: held, being taken, ours and enemies near,
+    where), its units and the enemy's identified by kind, contacts, destroyed and lost, the score. It says each
+    kind's zone and stance, a buying score per kind and "spend": above 0 it buys the kind it scores highest that it
+    can afford (`confirm_purchase`, to that kind's zone), at most one a decision. "Ready" goes as online, after its
+    first purchase.
+  - each unit's network decides every look (`unit-net.ts`): it sees its strength, aboard, the time, its goal (its
+    own spot in its kind's zone, `spotOf`), its stance, the nearest enemy its side has identified (where, flying),
+    enemies and contacts near, friends close, the nearest carrier with room (a squad), a target in range, hit
+    lately, suppressed, moving, carrying, smoke. The largest of go, engage, hold and back is what it does: go
+    (`move`, or `attack_move` on a stance above 0.3), engage (`attack` the nearest identified enemy, else
+    attack-move), hold (`stop`; a howitzer `set_deployment`), back (200 m towards its entry, a vehicle in reverse).
+    Smoke above 0.5 pops smoke (every 15 s at most); ride above 0.5 boards a carrier near it, a carrier below −0.5
+    lets its squad off. Its kind's stance below −0.3 holds its fire until fired on (`set_engagement`).
+  - Only what changes is sent (the same order isn't sent again, unless the unit stands idle short of where it was
+    sent, every 10 s), the most urgent first, within Armata's orders a second (`ordersPerS`); the rest waits.
+- **The match** (`match.ts`): blue's seat against Armata's AI, or against red's seat (a duel's map: self-play, or
+  networks chosen for East). Cut after the preparation and `duration` seconds of fighting. Its result is lite's
+  (`ArmataBattleResult`: score, zones held, units on the field and fielded, each slot's reward, what it bought).
+- **The networks** (`trainer.ts`' `ARMATA_LAYOUT`): one per kind, then the commander's. Fresh, a unit's "go" leans on
+  (0.55) and the commander's "spend" a little (0.3). The evolution is lite's as it was: antithetic pairs, each
+  network along its own noise by the ranks of its own rewards (Adam), a slot whose kind wasn't bought isn't moved.
+  A pair plays one of maps 1 to `config.maps` (or the one map); the evaluation is maps 101–103 against Armata's AI
+  at `config.difficulty`, or East as chosen on the battle card.
+- **Speed**: Armata's engine is CPU only. A 5-minute battle takes a core about 5–15 s, so a generation of 24 battles
+  and 3 evaluation ones is ~15–20 s on 15 cores of an M5.
+- **Saves**: version 4. A save of lite's own simulator (3) loads with its settings and rewards, its networks fresh.
+- Tested without the engine (`fake-armata.test-helper.ts`: a few rules, the views' shapes the decoder gives).
+
+## Lite's own simulator (the home page's battle, until it plays Armata)
+
+### The battle (`src/lib/lite/`, pure: no DOM, no Node)
 
 - `map.ts`: a 2 km field, made from a seed (#470):
   - The ground is a height map: 25 m squares (81 × 81 points), bilinear between them. Rolling country (two octaves
@@ -139,7 +199,7 @@ networks stay in the browser's storage (`armata_lite`, every 10 generations and 
   1.5 km; the howitzer stays 900 m from its zone and stops to fire. It walks the simulator's way
   (`nav.ts`), as blue does.
 
-## The networks (`brain.ts`, `trainer.ts`)
+### The networks (`brain.ts`, `trainer.ts`)
 
 - One network per blue unit (`slot`: its index in the roster, `rosterKinds` order), then the commander's (the last
   slot, `slotKinds`; its own size, `shapeOf`).
@@ -200,129 +260,56 @@ networks stay in the browser's storage (`armata_lite`, every 10 generations and 
   `summarizeEvaluation`; `runGeneration` does all of it in one go, for Node and the tests). The battles in between
   play anywhere: each one is deterministic, so one core or eight learn exactly the same.
 
-## The battles on the GPU (`src/lib/lite/gpu/`, #470)
+### The battles on the GPU (#470, gone with #733)
 
-- `shader.ts`: the battle as a WebGPU compute shader (WGSL), the twin of `sim.ts` with `brain.ts`', `commander.ts`',
-  `scripted.ts`' and `nav.ts`' parts. **A rule changed in one is changed in the other.**
-  - One workgroup per battle, one thread per unit (64 at most), 20 steps per dispatch (a browser resets a dispatch
-    that holds the GPU long).
-  - Each step runs the simulator's phases in its order, with a barrier between them.
-  - Each unit's thread decides, moves, looks, lands its own missiles and shells, and fires.
-  - What must happen in order is done by one thread, as the CPU does: the commander, boarding, pushing apart,
-    deaths and kills, zones.
-- `layout.ts`: the memory, all from one table of offsets that the shader is written from.
-  - `data` (read only): the machines and weapons tables, the maps (heights, blocks, zones, the flow fields to each
-    zone, which the CPU's `navFor` builds), and the networks of each battle.
-  - `state` (f32): each battle's header, units, what's in the air, and who hit whom this step.
-  - `marks` (u32 atomics): who sees whom, what each side sees, damage this step, each unit's dice.
-  - A battle starts as `createWorld` starts it.
-- `engine.ts`: a batch (a generation's battles, then its evaluation) packed, played, and read back as `BattleResult`s.
-  `webgpu.ts` declares the few WebGPU types it uses (TypeScript has none).
-- What differs from the CPU: f32 instead of f64, and one random stream per unit instead of one per battle. The rules
-  are the same, the dice aren't. With no opponent (no dice) each unit's reward matches the CPU's to 0.01. Against
-  East, over 96 battles, units left, rewards and scores matched within noise (5.24 against 5.14 blue units left,
-  4.14 against 4.16 red).
-- The lead plays on the GPU when asked (`{type: "engine"}`) and its worker has WebGPU.
-  - Without WebGPU it plays on the battle workers for good.
-  - When the GPU can't start for now (a hidden tab can be refused an adapter) or fails (a lost device), the battle
-    workers play and the page says why. The person's choice stays the GPU, and the lead tries it again after
-    `GPU_RETRY_MS` (30 s). The battle on screen is always played on
-  the CPU.
-- The page: "Battles played on" the GPU or the CPU's cores. The GPU is the default where the browser has WebGPU,
-  and the choice is kept per browser (`armata_lite_engine`). The bridge's `lite set` takes `engine`.
-- Testing: vitest has no WebGPU. `layout.test.ts` checks the packing. Headless Chromium runs WebGPU on SwiftShader
-  (`--enable-unsafe-webgpu --enable-features=Vulkan --use-vulkan=swiftshader --use-webgpu-adapter=swiftshader`, on
-  an http://localhost page), which is how the GPU was checked against the CPU. SwiftShader is a CPU emulation: about
-  8 s per generation there, so speed must be measured on a real GPU.
+A WebGPU compute shader played lite's own simulator's battles, the twin of `sim.ts` (`src/lib/lite/gpu/`). Armata's
+engine is CPU only: it went with #733 (git history has it).
 
 ## The page
 
 - The layout (large screens): each card (`LitePanel`, `components/lite/lite-panel.tsx`) is docked in 6 columns from
   lg, or floats: a window over the page, dragged by its title bar, resized by its corner, the one touched last on top
   (`store/actions/lite-layout.ts`; this browser's, `armata_lite_layout`; "Dock all"). Below lg every card is docked.
-- `src/store/actions/lite.ts` holds the worker, the latest networks (not in `$lite`: thousands of numbers) and
-  the watched battle.
-- The battle is stepped each frame by `advanceLiteWatch`, with the networks as they were when it began. It
-  shows the end for 3 s, then the next map.
-- `src/components/lite/battlefield.tsx` draws `liteWatchWorld()`, positions interpolated between steps, with three.js'
-  WebGPU renderer (`three/webgpu`, #470). It falls back to WebGL 2 by itself where the browser has no WebGPU, and
-  says which in the view's corner. It draws once `renderer.init()` has the device; the loop is `setAnimationLoop`.
-- The machines (`components/lite/models.ts`) are built in code to their real sizes and shapes, from side profiles
-  pushed to their width:
-  - tanks: the M1A2's flat angular turret and bustle, the T-90M's rounded turret behind its reactive armour;
-  - IFVs: the Bradley's tall hull and TOW box, the BMP-3's low hull with its two barrels;
-  - helicopters: the Apache's stepped tandem cockpit, Longbow radar and tail rotor; the Ka-52's side-by-side
-    cockpit, stacked rotors and twin fins;
-  - howitzers: the Paladin's and the Msta's big turrets and muzzle brakes;
-  - a squad of five soldiers.
-
-  Their parts are merged per material (paint, dark steel, glass): three draw calls a machine, plus its rotors.
-- A double click on a unit (either side, a wreck too) glides the camera to it and follows it. On the ground, it
-  glides back to the whole field. Turning or zooming by hand lets go.
-- Fire and explosions (#470), from the battle's `flights` and `shots`:
-  - Missiles and shells fly as glows with a short trail: shells on a high arc to where they were aimed, missiles
-    on a flat one to their target.
-  - A gun's round (darts, autocannons, bullets: within a step) streaks as a tracer.
-  - Each shot flashes at the muzzle.
-  - What lands blows up to its size: a flash, a fireball, smoke rising. A shell's blast is bigger, a unit destroyed
-    the biggest. A miss raises dust.
-- Sounds (`components/lite/sounds.ts`): made with Web Audio, no files.
-  - Firing: a gun's boom, an autocannon's burst, a machine gun's cracks, a missile's whoosh, a howitzer's thump.
-  - Explosions, bigger for a heavy shell or a unit destroyed.
-  - Quieter the farther from the camera, at most 5 per 120 ms, silent while paused.
-  - The browser allows sound only after a click on the page.
-  - The "Sound" button turns it off; this browser keeps the choice (`armata_lite_sound`).
-- A reinforcement bought is drawn again as what it is (one not bought isn't drawn). The battle card shows
-  each side's credits and units bought, and the Orders card shows each purchase and the credits left.
-- Over each unit, at a fixed size on screen: its kind's icon, its life bar (green to red) and, when it carries
-  limited ammunition (missiles, shells, a gun's rounds), its ammo bar under it. Each hit it takes rises over it as a
-  number ("−35", "−100 destroyed"): the view compares each unit's hit points from frame to frame. An enemy that
-  blue doesn't see shows nothing under "What blue sees".
-- "What blue sees" (on by default, fog or not) tints the ground blue's units see from where they stand, amber for the
-  unit whose network is shown (`viewshed.ts`). It's a radial sweep from each unit's sights: 512 rays, a sample
-  every 20 m out to its sight's reach. Along each ray the highest horizon so far (the ground, or a block's roof) is
-  kept, and a 20 m square counts as seen when a vehicle's roof there (2.4 m) rises above it. A hill hides the
-  valley behind it, not the far slope facing the unit; a block casts a shadow. The squares' ground and roofs are
-  worked out once per map. All of blue's units take about 5 ms, redone every 400 ms. It's the view's: in a battle,
-  what counts is `sim.ts`' line of sight between two units.
-  - Shapes: one per kind. Colours: blue / red, hurt units greying.
-  - Shots: lines that fade. Shells: rings their blast's size.
+- `src/store/actions/lite.ts` holds the workers, the latest networks (not in `$lite`: thousands of numbers) and
+  the battle on screen.
+- The battle on screen (#733): a worker of its own plays it with the networks as they were when it began, as fast
+  as it can, and sends its map once (`scene`) and its frames as they come (`frames`: `armata/watch.ts`' `WatchFrame`,
+  Armata's frame of both sides' units plus, for each side the networks play, its orders, zones, credits, purchases,
+  the commander's and each unit's last inputs, outputs and choice). They're kept out of `$lite`
+  (`liteWatchScene()`, `liteWatchFrames()`); `$lite.watch` has the summary (score, zones, units, credits, the
+  frames' count). "Again" plays the map again, "Next map" the next of the training's maps.
+- It's drawn from above by the Lab's battle movie (`components/lab/battle-replay.tsx`: the map's ground, forests,
+  roads, buildings and objectives, both sides' units, what they aim at, its own clock and speed), following the
+  edge while the battle is played. (Lite's own 3D view drew lite's simulator: it's to come back for Armata's.)
 - Nothing of the training runs on the page's thread (it froze the page with several cores, #469):
   - the lead worker (`lead.worker.ts` → `lead.ts`, pure, tested in-process) holds the networks, plans each
     generation, updates the networks, and hands out the battles one at a time to whichever battle worker is free;
-  - the battle workers (`battle.worker.ts`, one per core: the Cores field, all but one by default, kept in
-    `armata_lite_cores`) get their battles from the lead straight, over a MessageChannel the page sets up, and are
-    dropped when training is idle. A worker replaced mid-generation hands its battle back to the others.
+  - the battle workers (one per core: the Cores field, all but one by default, kept in `armata_lite_cores`) get
+    their battles from the lead straight, over a MessageChannel the page sets up, and are dropped when training is
+    idle. A worker replaced mid-generation hands its battle back to the others.
   - The page hears each generation's numbers, put into $lite at most every 250 ms (one redraw for several), and the
     networks every 2 s while running, at a pause, and when Export asks. Every start (`init`) has an `epoch`; news of
     an earlier one is dropped.
-  The workers are `new Worker(new URL("../../lib/lite/….worker.ts", import.meta.url))`, bundled by Turbopack under
-  `/_next/` (outside the proxy).
+  The lead is `new Worker(new URL("../../lib/lite/lead.worker.ts", import.meta.url))`, bundled by Turbopack under
+  `/_next/` (outside the proxy); the battle workers are `public/lab/lite-worker.js` (esbuild: Armata's decoder).
 - "Train" / "Go on" plays `runFor` generations (100 by default; 0 runs until Pause), then pauses by itself.
-- The run, the workers, the networks and the watched battle live on the window (`globalThis.__armataLiteTab`), not
+- The run, the workers, the networks and the watched battle live on the window (`globalThis.__armataLiteTab2`), not
   in module variables. The dev server's hot reload re-runs `actions/lite.ts` in an open tab. With a module variable, the old
   copy's worker kept training while the new copy's Pause had no worker to tell.
-- "Units" (`units-card.tsx`, #473): each army's five machines, West or East at a time: seats, speed, hit points,
-  sight, rides / takes zones / flies, each weapon on or off; "changed" marks an army and a machine that differ,
-  each machine has its way back, "Reset all" puts every one back (`updateLiteUnits`, `resetLiteUnits`).
-- Over each blue unit in the 3D view, its commander's order for its kind (the zone, the stance: attack red,
-  survival green, balanced grey), redrawn when it changes; "Orders over the units" on the battle card hides them.
-- "Orders" (`orders-card.tsx`): every order blue's commander gave in the battle on screen (`$lite.watch.orders`, recorded
-  as `advanceLiteWatch` steps it: each kind's zone and stance, every 5 s), newest first, what changed since the one
-  before marked; a new battle starts a new log.
+- "Orders" (`orders-card.tsx`): every order blue's commander gave in the battle on screen (`$lite.watch.orders`, read
+  from the frames every 5 s: each kind's zone and stance, what it bought, its credits), newest first, what changed
+  since the one before marked; a new battle starts a new log.
 - "Saved on the server" (`saved-card.tsx`, #474): the save Export writes, kept under a name in `lite_networks`
   (`liteNetworksService`, `/api/lite/networks`: list without the networks, save, load whole, delete; its owner only,
   100 at most), so the networks follow their person to another computer. Load puts one in place as Import does
   (a running training paused first).
-- "The network" (`network-card.tsx`) draws one blue unit's network, or the commander's (with its orders), as it plays
-  the battle on screen, 5 times a second (`liteNetwork(slot)`):
+- "The network" (`network-card.tsx`) draws a kind's network (every unit of the kind plays it: the first on the field
+  is shown) or the commander's, at its last decision in the battle on screen, 5 times a second (`liteNetwork(slot)`):
   - links by weight: blue positive, red negative, thicker the larger
-  - nodes by what they carry now: its inputs, hidden layer and outputs
-  - #470: under it, the credits and purchases of the battle on screen (`LiteNetworkView.economy`): each side's
-    credits, income, units on the field of 30, what it bought by kind and the latest purchases; on the
-    commander's, what it would buy now (`purchaseOf` on its outputs) or that it saves.
-  The unit is picked from a list, or by clicking it in 3D. An amber ring marks it on the field, and an amber line
-  shows its way to its zone.
+  - nodes by what they carried then: its inputs, hidden layer and outputs
+  - under it, the credits and purchases of the battle on screen (`LiteNetworkView.economy`): West's credits,
+    income, units on the field of 30, what it bought by kind and the latest purchases (East's too when networks play
+    it); on the commander's, what it would buy now (`purchaseOf` on its outputs) or that it saves.
 
 ## The bridge
 
@@ -331,9 +318,8 @@ same Bridge card), and the tab answers the `lite` command while it shows /lite (
 so).
 - `{type: "lite", do: "state", history?}`: the training, its settings, cores, the last `history` generations.
 - `do: "train", generations?` (0: until paused), `do: "pause"`, `do: "reset"`.
-- `do: "set"`, with `config` (any of the page's settings, `blue` by kind; `units` whole: it replaces every change,
-  `{}` puts the machines back), `rewards`, `cores`, `runFor`. Settings it
-  refuses come back as the command's error.
+- `do: "set"`, with `config` (any of the page's settings: `difficulty`, `maps`…), `rewards`, `cores`, `runFor`.
+  Settings it refuses come back as the command's error.
 - `do: "export"`: the save the page's Export writes (networks, settings, chart); `do: "import", save`: one put back,
   as Import does (#474: keep a person's networks on the box before experiments overwrite them, and restore them).
 - A run that ends (its generations played, or a failure) posts a `lite` event with the last generation's numbers.

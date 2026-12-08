@@ -8,7 +8,7 @@ import type { LitePanelId, LitePanelPlace, LiteState } from "@/store/types";
  * (localStorage, `armata_lite_layout`); a phone shows every card docked whatever it says.
  */
 
-export const LITE_PANELS: readonly LitePanelId[] = ["battle", "training", "network", "orders", "saved", "progress", "rewards", "settings", "units", "bridge"];
+export const LITE_PANELS: readonly LitePanelId[] = ["battle", "training", "network", "orders", "saved", "progress", "rewards", "settings", "bridge"];
 export const LITE_LAYOUT_KEY = "armata_lite_layout";
 /** a floating card's least size, and how much of its title bar stays in the window */
 export const PANEL_MIN_W = 320;

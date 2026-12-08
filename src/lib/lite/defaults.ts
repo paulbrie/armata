@@ -31,4 +31,6 @@ export const DEFAULT_CONFIG: LiteConfig = {
   fog: true,
   economy: true,
   units: {},
+  difficulty: "easy",
+  maps: 8,
 };

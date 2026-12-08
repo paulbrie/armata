@@ -14,10 +14,16 @@ import { KINDS, MAX_SEATS, MAX_WEAPONS, type Abilities, type AbilityOverrides, t
  * 2 (#469): a commander, units that no longer steer: networks of 1 don't fit (their settings are kept).
  * 3 (#470): two armies on a 2 km field with hills: networks of before don't fit, nor their battle length and rewards
  * (a 200 m field's): those start at the defaults, the rest of their settings are kept.
+ * 4 (#733): Armata's battles, one network per kind and the commander's, Armata's inputs: networks of before don't fit
+ * (their settings are kept). The home page's battle still plays lite's own simulator with saves of 3 (`TinyLiteSaveSchema`).
  */
-export const LITE_SAVE_VERSION = 3;
+export const LITE_SAVE_VERSION = 4;
+/** #733: the saves lite's own simulator played (the home page's battle, until it plays Armata too) */
+export const TINY_SAVE_VERSION = 3;
 /** generations kept in the chart */
 export const LITE_HISTORY = 1000;
+/** #733: the maps a training on Armata draws from, at most (each one ~7 MB the tab keeps) */
+export const LITE_MAX_MAPS = 32;
 /** units per side at most (each one a network) */
 export const LITE_MAX_UNITS = 24;
 
@@ -66,6 +72,9 @@ export const LiteConfigSchema = z.object({
   economy: z.boolean().default(true),
   // each army's machines as changed (#473): saves from before, as they were
   units: AbilityOverridesSchema.default({}),
+  // #733, on Armata: the built-in AI's level, and the maps training draws from
+  difficulty: z.enum(["easy", "medium", "hard"]).default(DEFAULT_CONFIG.difficulty),
+  maps: z.number().int().min(1).max(LITE_MAX_MAPS).default(DEFAULT_CONFIG.maps),
 }) satisfies z.ZodType<LiteConfig>;
 
 const weight = z.number().min(-1000).max(1000);
@@ -103,6 +112,21 @@ export const GenerationStatsSchema = z.object({
   ms: stat,
 }) satisfies z.ZodType<GenerationStats>;
 
+const saveOf = <V extends number>(version: V) =>
+  z.object({
+    version: z.literal(version),
+    config: LiteConfigSchema,
+    rewards: RewardWeightsSchema,
+    generation: z.number().int().min(0),
+    // the units' and the commander's
+    slots: z.array(SavedSlotSchema).max(LITE_MAX_UNITS + 1),
+    history: z.array(GenerationStatsSchema).max(LITE_HISTORY),
+  });
+
+/** #733: a save of lite's own simulator (version 3), as the home page's battle still plays it. */
+export const TinyLiteSaveSchema = saveOf(TINY_SAVE_VERSION);
+export type TinyLiteSave = z.output<typeof TinyLiteSaveSchema>;
+
 export const CurrentLiteSaveSchema = z.object({
   version: z.literal(LITE_SAVE_VERSION),
   config: LiteConfigSchema,
@@ -118,5 +142,10 @@ const EarlierSaveSchema = z
   .object({ version: z.union([z.literal(1), z.literal(2)]), config: LiteConfigSchema })
   .transform(({ config }) => ({ version: LITE_SAVE_VERSION, config: { ...config, duration: DEFAULT_CONFIG.duration }, rewards: DEFAULT_REWARDS, generation: 0, slots: [], history: [] }) as z.output<typeof CurrentLiteSaveSchema>);
 
-export const LiteSaveSchema = z.union([CurrentLiteSaveSchema, EarlierSaveSchema]);
+/** #733: a save of lite's own simulator: its settings and rewards kept, its networks (another simulator's inputs) and their chart gone. */
+const TinyToArmataSchema = TinyLiteSaveSchema.transform(
+  ({ config, rewards }) => ({ version: LITE_SAVE_VERSION, config, rewards, generation: 0, slots: [], history: [] }) as z.output<typeof CurrentLiteSaveSchema>,
+);
+
+export const LiteSaveSchema = z.union([CurrentLiteSaveSchema, TinyToArmataSchema, EarlierSaveSchema]);
 export type LiteSave = z.output<typeof LiteSaveSchema>;

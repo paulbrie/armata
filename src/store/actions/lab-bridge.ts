@@ -245,7 +245,7 @@ const describeLite = (command: LiteCommand): string => {
     case "import":
       return "Put back lite networks and settings the agent kept";
     case "set":
-      return `Set the lite training's ${[command.config && "settings", command.rewards && "rewards", command.cores !== undefined && `cores (${command.cores})`, command.runFor !== undefined && `generations per run (${command.runFor})`, command.engine !== undefined && `engine (${command.engine.toUpperCase()})`].filter(Boolean).join(", ") || "nothing"}`;
+      return `Set the lite training's ${[command.config && "settings", command.rewards && "rewards", command.cores !== undefined && `cores (${command.cores})`, command.runFor !== undefined && `generations per run (${command.runFor})`].filter(Boolean).join(", ") || "nothing"}`;
   }
 };
 

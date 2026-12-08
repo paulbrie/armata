@@ -34,6 +34,10 @@ export interface LiteConfig {
   mapSeed: number;
   /** #473: each army's machines as the person changed them (only what differs from `ARMY`) */
   units: AbilityOverrides;
+  /** #733, on Armata: the built-in AI's level (East) */
+  difficulty: "easy" | "medium" | "hard";
+  /** #733, on Armata: the maps training draws from (seeds 1 to `maps`; each made once by the server) */
+  maps: number;
 }
 
 export { DEFAULT_CONFIG } from "./defaults";
@@ -59,6 +63,20 @@ export function reserveKindOf(kinds: SlotKind[], slot: number): UnitKind | null 
   return KINDS[slot - kinds.indexOf("reserve")] ?? null;
 }
 
+/**
+ * #733, how a population's networks are laid out and where its battles are played: lite's own simulator (`TINY_LAYOUT`:
+ * the roster's units, the reinforcements, the commander) or Armata's engine (`armata/trainer.ts`: one network per kind,
+ * then the commander). The evolution is the same.
+ */
+export interface SlotLayout {
+  slotKinds(config: LiteConfig): SlotKind[];
+  shapeOf(kind: SlotKind): NetShape;
+  /** a slot's fresh network */
+  fresh(kind: SlotKind, hidden: number, random: () => number): Float32Array;
+  /** the map a training pair plays (one draw of `random` at most) */
+  mapFor(config: LiteConfig, random: () => number): number;
+}
+
 export interface Slot {
   kind: SlotKind;
   params: Float32Array;
@@ -68,6 +86,7 @@ export interface Slot {
 
 export interface Population {
   config: LiteConfig;
+  layout: SlotLayout;
   rewards: RewardWeights;
   slots: Slot[];
   /** self-play (#474): the copy of the networks red plays, and the generation it was taken at */
@@ -116,17 +135,17 @@ export interface SavedSlot {
  * The roster's networks: the n-th unit of a kind keeps the n-th saved network of that kind (so adding a tank keeps
  * every other unit's), the others start fresh; any of another size (hidden layer) starts fresh.
  */
-export function createSlots(config: LiteConfig, random: () => number, saved?: SavedSlot[]): Slot[] {
+export function createSlots(config: LiteConfig, random: () => number, saved?: SavedSlot[], layout: SlotLayout = TINY_LAYOUT): Slot[] {
   const seen = new Map<SlotKind, number>();
-  return slotKinds(config).map((kind) => {
+  return layout.slotKinds(config).map((kind) => {
     const nth = seen.get(kind) ?? 0;
     seen.set(kind, nth + 1);
-    const shape = shapeOf(kind);
+    const shape = layout.shapeOf(kind);
     const size = paramCount(config.hidden, shape);
     const kept = saved?.filter((slot) => slot.kind === kind)[nth];
     // a network from before an input was added keeps its weights (the new input's 0)
     const upgraded = kept ? upgradeParams(kept.params, config.hidden, shape) : null;
-    const params = upgraded ? Float32Array.from(upgraded) : freshParams(kind, config.hidden, random);
+    const params = upgraded ? Float32Array.from(upgraded) : layout.fresh(kind, config.hidden, random);
     return { kind, params, m: new Float32Array(size), v: new Float32Array(size) };
   });
 }
@@ -138,9 +157,22 @@ function freshParams(kind: SlotKind, hidden: number, random: () => number): Floa
   return params;
 }
 
-export function createPopulation(config: LiteConfig, rewards: RewardWeights, options: { seed?: number; saved?: SavedSlot[]; generation?: number } = {}): Population {
+/** Lite's own simulator's layout (the home page's battle, until it plays Armata too). */
+export const TINY_LAYOUT: SlotLayout = {
+  slotKinds,
+  shapeOf,
+  fresh: freshParams,
+  mapFor: (config, random) => (config.sameMap ? config.mapSeed : 1000 + Math.floor(random() * 1_000_000)),
+};
+
+export function createPopulation(
+  config: LiteConfig,
+  rewards: RewardWeights,
+  options: { seed?: number; saved?: SavedSlot[]; generation?: number; layout?: SlotLayout } = {},
+): Population {
   const random = seededRandom(options.seed ?? 1);
-  return { config, rewards, slots: createSlots(config, random, options.saved), rivals: null, rivalsAt: 0, generation: options.generation ?? 0, steps: 0, random };
+  const layout = options.layout ?? TINY_LAYOUT;
+  return { config, layout, rewards, slots: createSlots(config, random, options.saved, layout), rivals: null, rivalsAt: 0, generation: options.generation ?? 0, steps: 0, random };
 }
 
 /**
@@ -271,7 +303,7 @@ export function planGeneration(population: Population): GenerationPlan {
       return values;
     });
     noise.push(eps);
-    const mapSeed = config.sameMap ? config.mapSeed : 1000 + Math.floor(random() * 1_000_000);
+    const mapSeed = population.layout.mapFor(config, random);
     const seed = Math.floor(random() * 1_000_000);
     for (const sign of [1, -1]) {
       const brains = slots.map((slot, index) => {
@@ -358,15 +390,15 @@ export function evaluationJobs(
  * Kept networks (a save's) as red's, in these settings' layout: the n-th of each kind where its size fits (as a
  * loaded save keeps them), a fresh one (seeded: the same every time) where none does. `fitted`: how many fit.
  */
-export function rivalsFrom(config: LiteConfig, saved: SavedSlot[]): { rivals: Float32Array[]; fitted: number; of: number } {
-  const slots = createSlots(config, seededRandom(474), saved);
+export function rivalsFrom(config: LiteConfig, saved: SavedSlot[], layout: SlotLayout = TINY_LAYOUT): { rivals: Float32Array[]; fitted: number; of: number } {
+  const slots = createSlots(config, seededRandom(474), saved, layout);
   const seen = new Map<SlotKind, number>();
   let fitted = 0;
   for (const slot of slots) {
     const nth = seen.get(slot.kind) ?? 0;
     seen.set(slot.kind, nth + 1);
     const kept = saved.filter((each) => each.kind === slot.kind)[nth];
-    if (kept && upgradeParams(kept.params, config.hidden, shapeOf(slot.kind))) fitted += 1;
+    if (kept && upgradeParams(kept.params, config.hidden, layout.shapeOf(slot.kind))) fitted += 1;
   }
   return { rivals: slots.map((slot) => Float32Array.from(slot.params)), fitted, of: slots.length };
 }
