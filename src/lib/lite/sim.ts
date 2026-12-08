@@ -37,6 +37,8 @@ export interface Action {
   mx: number;
   mz: number;
   ride: number;
+  /** > 0: stands still this step (artillery fires only standing still), whatever mx, mz say */
+  hold?: number;
 }
 
 export interface Unit {
@@ -58,6 +60,8 @@ export interface Unit {
   /** its last move, which its network sees again */
   mx: number;
   mz: number;
+  /** metres its own move took it this step (not counting others pushing it): artillery fires at ≤ 0.2 */
+  moved: number;
   reward: number;
   /** the scripted side's way round a building: seconds left and the direction */
   detour: number;
@@ -154,6 +158,7 @@ function spawn(side: Side, kinds: UnitKind[], firstId: number): Unit[] {
       alive: true,
       mx: 0,
       mz: 0,
+      moved: 0,
       reward: 0,
       detour: 0,
       detourX: 0,
@@ -227,8 +232,9 @@ export function freeTransport(world: World, unit: Unit, reach: number): Unit | n
 
 function move(world: World, unit: Unit, action: Action) {
   const stats = STATS[unit.kind];
-  let mx = Number.isFinite(action.mx) ? action.mx : 0;
-  let mz = Number.isFinite(action.mz) ? action.mz : 0;
+  const holds = (action.hold ?? 0) > 0;
+  let mx = Number.isFinite(action.mx) && !holds ? action.mx : 0;
+  let mz = Number.isFinite(action.mz) && !holds ? action.mz : 0;
   const length = Math.hypot(mx, mz);
   if (length > 1) {
     mx /= length;
@@ -239,11 +245,13 @@ function move(world: World, unit: Unit, action: Action) {
   const clamp = (value: number) => Math.min(FIELD - 1, Math.max(1, value));
   const nx = clamp(unit.x + mx * stats.speed * DT);
   const nz = clamp(unit.z + mz * stats.speed * DT);
+  const [fromX, fromZ] = [unit.x, unit.z];
   if (stats.air || !insideBuilding(world.map, nx, nz, stats.radius)) {
     unit.x = nx;
     unit.z = nz;
   } else if (!insideBuilding(world.map, nx, unit.z, stats.radius)) unit.x = nx;
   else if (!insideBuilding(world.map, unit.x, nz, stats.radius)) unit.z = nz;
+  unit.moved = distance(fromX, fromZ, unit.x, unit.z);
 }
 
 /** Moves a unit by (dx, dz) if it may stand there (on the field; out of buildings, on the ground). */
@@ -376,7 +384,7 @@ function fire(world: World, damage: Float64Array) {
     if (unit.reload > 0) continue;
     const stats = STATS[unit.kind];
     // artillery fires only standing still
-    if (unit.kind === "artillery" && distance(unit.x, unit.z, unit.px, unit.pz) > 0.2) continue;
+    if (unit.kind === "artillery" && unit.moved > 0.2) continue;
     const target = pickTarget(world, unit);
     if (!target) continue;
     unit.reload = stats.reload;
@@ -490,7 +498,7 @@ export function step(world: World, actions: Action[]) {
       const enemies = world.sight[unit.id]!;
       if (enemies === 1) unit.reward += w.seeOne * DT;
       else if (enemies > 1) unit.reward += w.seeMany * (enemies - 1) * DT;
-      if (unit.kind === "artillery" && w.steady !== 0 && distance(unit.x, unit.z, unit.px, unit.pz) <= 0.2 && pickTarget(world, unit)) unit.reward += w.steady * DT;
+      if (unit.kind === "artillery" && w.steady !== 0 && unit.moved <= 0.2 && pickTarget(world, unit)) unit.reward += w.steady * DT;
     }
   });
 

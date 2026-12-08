@@ -17,7 +17,8 @@ file (Export / Import, `LiteSaveSchema`).
   - **Transport**: 10 m/s, 4 seats. Infantry within 9.5 m (`BOARD_REACH`) that says "ride" boards it. Losing the transport hurts
     the passengers by half.
   - **Artillery**: 160 m (25 m minimum), over buildings, 9 m blast that hurts friends too; shells fall 1.5 m off
-    at point blank, 6 m at full range. It fires only
+    at point blank, 6 m at full range. It fires only when its own move this step was ≤ 0.2 m (`moved`; being
+    pushed by another unit doesn't count). It fires only
     standing still.
 - `sim.ts`: fixed steps of 0.25 s. Each step: move (sliding along walls), board or leave, fire at the nearest
   enemy in range and sight, turn the zones, then add the rewards.
@@ -60,7 +61,9 @@ file (Export / Import, `LiteSaveSchema`).
     weight for it, `upgradeParams`, and play as they did)
   - whether its side sees an enemy it could hit from where it stands ("target in range", `pickTarget`; added after,
     the same way)
-- One tanh hidden layer (8/16/32). Outputs: move x, z (the length is the throttle) and ride.
+- One tanh hidden layer (8/16/32). Outputs: move x, z (the length is the throttle), ride, and hold (> 0: it stands
+  still this step whatever the move says; added for artillery, which fires only standing still: a network rarely
+  outputs a move small enough by itself, #469). Older networks get "hold" at 0 weight and bias (off).
 - Evolution strategies per unit:
   - `population` battles in antithetic pairs, each pair on one map.
   - Each unit's network moves along its own noise, weighted by the centred ranks of its own rewards (Adam).

@@ -36,7 +36,7 @@ describe("lite brain", () => {
     expect(out[FEATURES.indexOf("enemy distance")]).toBeLessThan(2);
   });
 
-  it("keeps a network from before an input was added, the new input's weights 0", () => {
+  it("keeps a network from before an input and an output were added, the new ones' weights 0", () => {
     const hidden = 8;
     const before = INPUTS - 1;
     const old = Array.from({ length: before * hidden + (hidden + 1) * 3 }, (_, index) => index + 1);
@@ -46,7 +46,8 @@ describe("lite brain", () => {
       expect(upgraded.slice(h * INPUTS, h * INPUTS + before)).toEqual(old.slice(h * before, (h + 1) * before));
       expect(upgraded[h * INPUTS + before]).toBe(0);
     }
-    expect(upgraded.slice(INPUTS * hidden)).toEqual(old.slice(before * hidden));
+    // its 3 outputs as they were, then "hold" (added after) all 0: off
+    expect(upgraded.slice(INPUTS * hidden)).toEqual([...old.slice(before * hidden), ...new Array<number>(hidden + 1).fill(0)]);
     expect(upgradeParams([1, 2, 3], hidden)).toBeNull();
     // two inputs behind (a network from before both): it fits as well
     expect(upgradeParams(Array.from({ length: (INPUTS - 2) * hidden + (hidden + 1) * 3 }, () => 1), hidden)).toHaveLength(paramCount(hidden));

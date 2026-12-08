@@ -253,4 +253,19 @@ describe("lite battle", () => {
     run(world, 1, (unit) => (unit === gun ? { mx: 1, mz: 0, ride: 0 } : hold));
     expect(gun.reward).toBe(before);
   });
+
+  it("holds still when told to, whatever the move says, and fires though a friend pushes it", () => {
+    const world = bare({ artillery: 1, infantry: 1 }, { tank: 1 });
+    // a roster lists infantry before artillery
+    const [soldier, gun, enemy] = world.units as [Unit, Unit, Unit];
+    enemy.reload = 1e9;
+    soldier.reload = 1e9;
+    place(gun, 100, 20);
+    place(soldier, 101, 20); // closer than their spacings: they're pushed apart this step
+    place(enemy, 100, 150);
+    world.fog = false;
+    step(world, [hold, { mx: 1, mz: 0, ride: 0, hold: 1 }, hold]);
+    expect(gun.moved).toBe(0);
+    expect(world.shots.filter((shot) => shot.shooter === gun.id)).toHaveLength(1);
+  });
 });

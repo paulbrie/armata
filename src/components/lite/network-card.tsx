@@ -16,7 +16,7 @@ import { rosterKinds, STATS, type UnitKind } from "@/lib/lite/units";
  * Names on both sides and the values in each node's tooltip, so colour is never alone. Refreshed 5 times a second.
  */
 
-const OUTPUT_NAMES = ["move east", "move north", "ride"] as const;
+const OUTPUT_NAMES = ["move east", "move north", "ride", "hold"] as const;
 const ROW = 14;
 const W = 640;
 const LEFT = 150;
@@ -34,9 +34,10 @@ const unitName = (kinds: UnitKind[], slot: number) =>
   `${STATS[kinds[slot]!].label} ${kinds.slice(0, slot).filter((kind) => kind === kinds[slot]).length + 1}`;
 
 function describe(output: Float32Array, kind: UnitKind): string {
-  const [east, north, ride] = [output[0]!, output[1]!, output[2]!];
+  const [east, north, ride, hold] = [output[0]!, output[1]!, output[2]!, output[3]!];
   const throttle = Math.min(1, Math.hypot(east, north));
   const compass = (() => {
+    if (hold > 0) return "holds still (to fire)";
     if (throttle < 0.05) return "stays put";
     const ns = north > 0.38 * throttle ? "north" : north < -0.38 * throttle ? "south" : "";
     const ew = east > 0.38 * throttle ? "east" : east < -0.38 * throttle ? "west" : "";
