@@ -1,10 +1,12 @@
 import { BaseApiClient, type Fetcher } from "@/services/client/base-api-client";
 import {
-  HomeLiteNetworkResponseSchema,
+  HomeLiteNetworksResponseSchema,
+  HomeLiteSaveResponseSchema,
   LiteNetworkResponseSchema,
   LiteNetworkSummaryResponseSchema,
   LiteNetworksResponseSchema,
-  type HomeLiteNetworkResponse,
+  type HomeLiteNetworksResponse,
+  type HomeLiteSaveResponse,
   type LiteNetworkResponse,
   type LiteNetworkSummary,
 } from "@/schemas/api/lite";
@@ -42,14 +44,18 @@ export class LiteNetworksApiClient extends BaseApiClient {
 
 export const liteNetworksApiClient = new LiteNetworksApiClient();
 
-/** #667, anyone: the save the home page's battle plays (none: plain rules). */
+/** #667, anyone: the saves the home page's battle picks its sides from (none: plain rules), and one's networks (#669). */
 export class HomeLiteApiClient extends BaseApiClient {
   constructor(fetcher?: Fetcher, basePath?: string) {
     super("/api/public/lite", fetcher, basePath);
   }
 
-  home(): Promise<HomeLiteNetworkResponse> {
-    return this.get("/home", HomeLiteNetworkResponseSchema);
+  home(): Promise<HomeLiteNetworksResponse> {
+    return this.get("/home", HomeLiteNetworksResponseSchema);
+  }
+
+  homeSave(id: string): Promise<HomeLiteSaveResponse> {
+    return this.get(`/home/${encodeURIComponent(id)}`, HomeLiteSaveResponseSchema);
   }
 }
 

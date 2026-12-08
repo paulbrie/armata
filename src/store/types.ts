@@ -414,9 +414,16 @@ export interface LiteWatchState {
   bought: { blue: number; red: number };
 }
 
-/** #667: the home page's battle: the save an admin shows there (its networks play West), or none (plain rules) */
+/** #669: who plays a side of the home page's battle: a save picked at random (two different), the plain rules, or a save's id */
+export type HomePick = "random" | "rules" | (string & {});
+
+/** #667: the home page's battle: the saves admins show there (#669: two of them fight), or none (plain rules) */
 export interface HomeState {
   status: "idle" | "loading" | "ready" | "failed";
-  /** the save shown: its name and numbers (null: none, the battle on plain rules) */
-  network: { name: string; generation: number; hidden: number; wins: number | null; maps: number | null } | null;
+  /** the saves shown: their names and numbers (none: the battle on plain rules) */
+  networks: { id: string; name: string; generation: number; hidden: number; wins: number | null; maps: number | null }[];
+  /** #669: what the visitor chose for West (blue) and East (red) */
+  pick: { blue: HomePick; red: HomePick };
+  /** #669: seconds of battle per second on screen */
+  speed: number;
 }

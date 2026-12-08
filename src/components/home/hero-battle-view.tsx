@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDeepSubject } from "subjecto/react";
 import { paramCount } from "@/lib/lite/brain";
 import { COMMANDER_NET } from "@/lib/lite/commander";
@@ -12,7 +12,7 @@ import {
   easeCamera,
   heroNetworksOf,
   HERO_END_HOLD_S,
-  HERO_SPEED,
+  HERO_SPEEDS,
   HERO_STILL_AT_S,
   heroFrame,
   heroTally,
@@ -28,7 +28,7 @@ import {
 } from "@/components/home/hero-battle";
 import { HeroNetwork } from "@/components/home/hero-network";
 import { $home } from "@/store/subjects";
-import { homeSave, loadHomeNetworks } from "@/store/actions/home";
+import { loadHomeNetworks, nextHomeMatch, setHomePick, setHomeSpeed, type HomePlayer } from "@/store/actions/home";
 
 /**
  * The home page's hero picture (#584): a battle playing live, from above, in the page's look (cyan for West, red for
@@ -37,6 +37,8 @@ import { homeSave, loadHomeNetworks } from "@/store/actions/home";
  * Decorative: the label says what it is, the numbers over it aren't read out.
  * #667: with Armata's credits; West's commander's decisions over the battle in green, a terminal's log; and when an
  * admin shows a save on the home page, West plays its networks and its commander's network is drawn under the battle.
+ * #669: two saves fight each other (two different of those shown, at random, or as the visitor picks them), named over
+ * the battle; the visitor chooses the speed; each commander's decisions (and network) under the battle, apart.
  */
 
 const COLOR: Record<Side, string> = { blue: "#73dbff", red: "#ff6152" };
@@ -44,8 +46,8 @@ const GROUND = "#050f17";
 const NEUTRAL = "#a9b0bb";
 /** the commander's log: a terminal's green */
 const LOG = "#5cf08a";
-/** log lines shown over the battle */
-const LOG_SHOWN = 6;
+/** log lines shown per side */
+const LOG_SHOWN = 8;
 /** Seconds of battle a shot stays drawn */
 const SHOT_S = 1.5;
 
@@ -54,15 +56,22 @@ interface Drawn {
   at: number;
 }
 
+interface HudSide {
+  networks: HeroNetworks | null;
+  log: HeroLogLine[];
+  commander: HeroCommander | null;
+  activity: HeroActivity | null;
+}
+
 interface Hud {
   seed: number;
   time: number;
   tally: HeroTally;
   winner: Side | null | undefined;
-  log: HeroLogLine[];
-  commander: HeroCommander | null;
-  activity: HeroActivity | null;
+  sides: Record<Side, HudSide>;
 }
+
+const SIDES = ["blue", "red"] as const;
 
 /** The ground's relief, once per map: a small picture of its heights, lighter the higher (the canvas stretches it). */
 function relief(world: World): HTMLCanvasElement | null {
@@ -291,34 +300,124 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.fl
 
 const credits = (value: number) => value.toLocaleString("en-US");
 
+const networksOf = (player: HomePlayer): HeroNetworks | null => (player ? heroNetworksOf(player.name, player.save) : null);
+
+/** What plays a side, in a word: its save's name, or the rules */
+const playerName = (side: HudSide | undefined) => side?.networks?.name ?? "Plain rules";
+
+const CONTROL = "border border-[#73dbff]/30 bg-[#050f17] font-mono text-[0.65rem] tracking-[0.06em] focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-[#73dbff]";
+
+/** #669: who plays a side: a save shown on the home page picked at random, one of them, or the plain rules */
+function SidePicker({ side, playing }: { side: Side; playing: string | null }) {
+  const [networks] = useDeepSubject($home, "networks");
+  const [pick] = useDeepSubject($home, "pick");
+  const other = pick[side === "blue" ? "red" : "blue"];
+  return (
+    <label className="flex min-w-0 items-center gap-1.5">
+      <span className="text-[0.6rem] tracking-[0.16em] uppercase" style={{ color: COLOR[side] }}>
+        {ARMY_NAME[side]}
+      </span>
+      <select
+        value={pick[side]}
+        onChange={(event) => setHomePick(side, event.target.value)}
+        className={`${CONTROL} min-w-0 max-w-[11rem] truncate px-1.5 py-1`}
+        style={{ color: COLOR[side] }}
+      >
+        <option value="random">{networks.length ? `Random${pick[side] === "random" && playing ? `: ${playing}` : ""}` : "Random"}</option>
+        {networks.map((network) => (
+          <option key={network.id} value={network.id} disabled={network.id === other}>
+            {network.name} · gen {network.generation}
+            {network.wins !== null && network.maps !== null ? ` · won ${network.wins}/${network.maps}` : ""}
+          </option>
+        ))}
+        <option value="rules">Plain rules</option>
+      </select>
+    </label>
+  );
+}
+
+/** #669: the simulation's speed: seconds of battle per second on screen */
+function SpeedPicker() {
+  const [speed] = useDeepSubject($home, "speed");
+  return (
+    <div role="group" aria-label="Simulation speed" className="flex">
+      {HERO_SPEEDS.map((each) => (
+        <button
+          key={each}
+          type="button"
+          aria-pressed={speed === each}
+          onClick={() => setHomeSpeed(each)}
+          className={`${CONTROL} -ml-px px-2 py-1 tabular-nums first:ml-0 ${speed === each ? "bg-[#73dbff]/15 text-[#e6f5ff]" : "text-[#a9b0bb] hover:text-[#e6f5ff]"}`}
+        >
+          {each}×
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** #669: a side's commander's decisions (and its network when it has one), apart from the battle */
+function Decisions({ side, hud }: { side: Side; hud: HudSide | undefined }) {
+  const networks = hud?.networks ?? null;
+  const commander = hud?.commander ?? null;
+  const log = hud?.log ?? [];
+  return (
+    <section aria-label={`${ARMY_NAME[side]}'s commander's decisions`} className="flex min-w-0 flex-col gap-1.5 border border-[#73dbff]/20 bg-[#050f17] p-2">
+      <h3 className="truncate font-mono text-[0.6rem] tracking-[0.08em] uppercase" style={{ color: COLOR[side] }}>
+        {ARMY_NAME[side]}&apos;s commander · {playerName(hud)}
+        {networks ? ` · gen ${networks.generation}` : ""}
+      </h3>
+      {commander && (
+        <div className="flex flex-col gap-0.5">
+          <span className="font-mono text-[0.55rem] tracking-[0.08em] text-[#a9b0bb] uppercase">
+            {commander.features.length} → {commander.hidden} → {commander.outputs.length} · {credits(paramCount(commander.hidden, COMMANDER_NET))} weights
+          </span>
+          <HeroNetwork commander={commander} activity={hud?.activity ?? null} />
+        </div>
+      )}
+      <ol className="flex h-[9.5rem] flex-col justify-end gap-0.5 overflow-hidden font-mono text-[0.6rem] leading-snug sm:text-[0.65rem]" style={{ color: LOG }}>
+        {log.map((line, index) => (
+          <li key={`${line.time}-${index}-${line.text}`} className="truncate" style={{ opacity: 0.4 + (0.6 * (index + 1)) / log.length }}>
+            {`${clock(line.time)}  ${line.text}`}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 export function HeroBattleView({ className = "" }: { className?: string }) {
   const frame = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [hud, setHud] = useState<Hud | null>(null);
   const [status] = useDeepSubject($home, "status");
+  const [pick] = useDeepSubject($home, "pick");
+  const [speed] = useDeepSubject($home, "speed");
+  const pace = useRef(speed);
 
   useEffect(() => {
     void loadHomeNetworks();
   }, []);
 
-  // the save an admin shows here, once read (the battle starts on the rules meanwhile, then plays it from a new map)
-  const networks = useMemo<HeroNetworks | null>(() => {
-    const save = homeSave();
-    const shown = $home.getValue().network;
-    return status === "ready" && save && shown ? heroNetworksOf(shown.name, save) : null;
-  }, [status]);
+  // the speed changes the battle's pace, not the battle
+  useEffect(() => {
+    pace.current = speed;
+  }, [speed]);
 
+  // a new battle once the saves shown are listed, and whenever the visitor picks who plays
   useEffect(() => {
     const box = frame.current;
     const element = canvas.current;
     const context = element?.getContext("2d");
-    if (!box || !element || !context) return;
+    if (!box || !element || !context || (status !== "ready" && status !== "failed")) return;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    let seed = nextHeroSeed(Math.random);
-    let battle: HeroBattle = createHeroBattle(seed, networks);
-    let ground = relief(battle.world);
-    let camera = heroFrame(battle.world);
+    let cancelled = false;
+    let seed: number | undefined;
+    let battle: HeroBattle | null = null;
+    let starting = false;
+    let ground: HTMLCanvasElement | null = null;
+    let camera: HeroCamera = { x: FIELD / 2, z: FIELD / 2, span: FIELD };
     let shots: Drawn[] = [];
     /** seconds of battle owed to the simulator, and how long the end has been on screen */
     let owed = 0;
@@ -330,61 +429,84 @@ export function HeroBattleView({ className = "" }: { className?: string }) {
     let hudAt = -Infinity;
 
     const report = () => {
-      const { world } = battle;
+      if (!battle) return;
+      const { world, sides } = battle;
+      const side = (each: Side): HudSide => ({
+        networks: sides[each].networks,
+        log: sides[each].log.slice(-LOG_SHOWN),
+        commander: sides[each].commander,
+        activity: sides[each].commander?.activity ?? null,
+      });
       setHud({
-        seed,
+        seed: seed!,
         time: world.time,
         tally: heroTally(world),
         winner: world.over ? heroWinner(world) : undefined,
-        log: battle.log.slice(-LOG_SHOWN),
-        commander: battle.commander,
-        activity: battle.commander?.activity ?? null,
+        sides: { blue: side("blue"), red: side("red") },
       });
     };
 
-    const advance = () => {
-      battle.advance();
-      for (const shot of battle.world.shots) shots.push({ shot, at: battle.world.time });
-      if (shots.length > 200 || (shots[0] && battle.world.time - shots[0].at > SHOT_S)) shots = shots.filter((each) => battle.world.time - each.at < SHOT_S);
+    /** the next battle: who plays it (read when first played), on a new map */
+    const begin = async () => {
+      starting = true;
+      const match = await nextHomeMatch();
+      starting = false;
+      if (cancelled) return;
+      seed = nextHeroSeed(Math.random, seed);
+      battle = createHeroBattle(seed, networksOf(match.blue), networksOf(match.red));
+      ground = relief(battle.world);
+      camera = heroFrame(battle.world);
+      shots = [];
+      owed = 0;
+      ended = 0;
+      hudAt = -Infinity;
+    };
+
+    const advance = (playing: HeroBattle) => {
+      playing.advance();
+      const { world } = playing;
+      for (const shot of world.shots) shots.push({ shot, at: world.time });
+      if (shots.length > 200 || (shots[0] && world.time - shots[0].at > SHOT_S)) shots = shots.filter((each) => world.time - each.at < SHOT_S);
+    };
+
+    const paint = (blend: number) => {
+      if (battle) draw(context, pixels, camera, battle.world, ground, shots, blend);
+      else {
+        context.fillStyle = GROUND;
+        context.fillRect(0, 0, pixels, pixels);
+      }
     };
 
     const resize = () => {
       const ratio = Math.min(2, window.devicePixelRatio || 1);
-      const width = box.clientWidth;
-      pixels = Math.round(width * ratio);
+      pixels = Math.round(box.clientWidth * ratio);
       element.width = pixels;
       element.height = pixels;
-      if (still || !raf) draw(context, pixels, camera, battle.world, ground, shots, 1);
+      if (still || !raf) paint(1);
     };
 
     const tick = (now: number) => {
       raf = 0;
-      if (!visible) return;
+      if (!visible || cancelled) return;
       const seconds = last ? Math.min(0.1, (now - last) / 1000) : 0;
       last = now;
-      if (battle.world.over) {
-        ended += seconds;
-        if (ended >= HERO_END_HOLD_S) {
-          seed = nextHeroSeed(Math.random, seed);
-          battle = createHeroBattle(seed, networks);
-          ground = relief(battle.world);
-          camera = heroFrame(battle.world);
-          shots = [];
-          owed = 0;
-          ended = 0;
-          hudAt = -Infinity;
+      const playing = battle;
+      if (playing) {
+        if (playing.world.over) {
+          ended += seconds;
+          if (ended >= HERO_END_HOLD_S && !starting) void begin();
+        } else {
+          owed += seconds * pace.current;
+          while (owed >= DT && !playing.world.over) {
+            advance(playing);
+            owed -= DT;
+          }
         }
-      } else {
-        owed += seconds * HERO_SPEED;
-        while (owed >= DT && !battle.world.over) {
-          advance();
-          owed -= DT;
-        }
+        // the camera glides to hold everyone standing (about a second to get most of the way)
+        camera = easeCamera(camera, heroFrame(playing.world), 1 - Math.exp(-seconds * 2));
       }
-      // the camera glides to hold everyone standing (about a second to get most of the way)
-      camera = easeCamera(camera, heroFrame(battle.world), 1 - Math.exp(-seconds * 2));
-      draw(context, pixels, camera, battle.world, ground, shots, battle.world.over ? 1 : Math.min(1, owed / DT));
-      if (now - hudAt > 250 || battle.world.over) {
+      paint(!playing || playing.world.over ? 1 : Math.min(1, owed / DT));
+      if (playing && (now - hudAt > 250 || playing.world.over)) {
         hudAt = now;
         report();
       }
@@ -396,13 +518,21 @@ export function HeroBattleView({ className = "" }: { className?: string }) {
     resize();
 
     if (still) {
-      while (battle.world.time < HERO_STILL_AT_S && !battle.world.over) advance();
-      camera = heroFrame(battle.world);
-      draw(context, pixels, camera, battle.world, ground, shots, 1);
-      report();
-      return () => observer.disconnect();
+      void begin().then(() => {
+        const playing = battle;
+        if (cancelled || !playing) return;
+        while (playing.world.time < HERO_STILL_AT_S && !playing.world.over) advance(playing);
+        camera = heroFrame(playing.world);
+        paint(1);
+        report();
+      });
+      return () => {
+        cancelled = true;
+        observer.disconnect();
+      };
     }
 
+    void begin();
     // off screen (or a hidden tab): no frames, no battle
     const seen = new IntersectionObserver(([entry]) => {
       visible = Boolean(entry?.isIntersecting);
@@ -414,24 +544,31 @@ export function HeroBattleView({ className = "" }: { className?: string }) {
     seen.observe(box);
     raf = requestAnimationFrame(tick);
     return () => {
+      cancelled = true;
       cancelAnimationFrame(raf);
       seen.disconnect();
       observer.disconnect();
     };
-  }, [networks]);
+  }, [status, pick.blue, pick.red]);
 
-  const commander = hud?.commander ?? null;
+  const west = hud?.sides.blue;
+  const east = hud?.sides.red;
+  const trained = Boolean(west?.networks || east?.networks);
 
   return (
     <figure className={`relative flex flex-col gap-2 ${className}`}>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+          <SidePicker side="blue" playing={west?.networks?.name ?? null} />
+          <span className="text-[0.6rem] tracking-[0.16em] text-[#a9b0bb] uppercase">vs</span>
+          <SidePicker side="red" playing={east?.networks?.name ?? null} />
+        </div>
+        <SpeedPicker />
+      </div>
       <div
         ref={frame}
         role="img"
-        aria-label={
-          networks
-            ? `A battle playing live in this page: West in cyan, played by the trained networks ${networks.name}, against East in red on simple rules, buying reinforcements and fighting over three zones among the buildings; West's commander's orders are logged over it.`
-            : "A battle playing live in this page: West in cyan against East in red, both on simple rules, buying reinforcements and fighting over three zones among the buildings."
-        }
+        aria-label={`A battle playing live in this page: West in cyan (${playerName(west)}) against East in red (${playerName(east)}), buying reinforcements and fighting over three zones among the buildings; each commander's decisions are listed under it.`}
         className="relative aspect-square w-full overflow-hidden border border-[#73dbff]/30 bg-[#050f17]"
       >
         <canvas ref={canvas} className="absolute inset-0 size-full" />
@@ -442,61 +579,41 @@ export function HeroBattleView({ className = "" }: { className?: string }) {
             aria-hidden
             className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-2 text-[0.6rem] tracking-[0.06em] whitespace-nowrap uppercase sm:p-3 sm:text-[0.65rem] sm:tracking-[0.16em]"
           >
-            <span className="flex flex-col gap-1 bg-[#050f17]/75 px-2 py-1">
-              <span className="text-[#73dbff] tabular-nums">
-                {ARMY_NAME.blue} {hud.tally.left.blue}/{hud.tally.start.blue} · zones {hud.tally.zones.blue} · {credits(hud.tally.credits.blue)} cr
-              </span>
-              <span className="text-[#ff6152] tabular-nums">
-                {ARMY_NAME.red} {hud.tally.left.red}/{hud.tally.start.red} · zones {hud.tally.zones.red} · {credits(hud.tally.credits.red)} cr
-              </span>
+            <span className="flex min-w-0 flex-col gap-1 bg-[#050f17]/75 px-2 py-1">
+              {SIDES.map((side) => (
+                <span key={side} className="flex min-w-0 gap-[0.5em] tabular-nums" style={{ color: COLOR[side] }}>
+                  <span className="max-w-[7em] shrink-0 truncate normal-case">{playerName(hud.sides[side])}</span>
+                  <span>
+                    {hud.tally.left[side]}/{hud.tally.start[side]} · zones {hud.tally.zones[side]} · {credits(hud.tally.credits[side])} cr
+                  </span>
+                </span>
+              ))}
             </span>
             <span className="bg-[#050f17]/75 px-2 py-1 text-right text-[#e6f5ff] tabular-nums">
               Map {hud.seed} · {clock(hud.time)}
             </span>
           </div>
         )}
-        {hud && hud.log.length > 0 && (
-          <ol
-            aria-hidden
-            className="pointer-events-none absolute bottom-0 left-0 flex max-w-[85%] flex-col gap-0.5 p-3 font-mono text-[0.6rem] leading-snug sm:text-[0.65rem]"
-            style={{ color: LOG }}
-          >
-            {hud.log.map((line, index) => (
-              <li
-                key={`${line.time}-${index}-${line.text}`}
-                className="w-fit bg-[#050f17]/75 px-1.5 whitespace-pre"
-                style={{ opacity: 0.35 + (0.65 * (index + 1)) / hud.log.length }}
-              >
-                {`${clock(line.time)}  ${line.text}`}
-              </li>
-            ))}
-          </ol>
-        )}
         {hud?.winner !== undefined && (
           <p
             aria-hidden
-            className="pointer-events-none absolute inset-x-0 top-1/2 mx-auto w-fit -translate-y-1/2 bg-[#050f17]/85 px-4 py-1.5 font-[family-name:var(--font-display)] text-xl tracking-[0.22em] uppercase"
+            className="pointer-events-none absolute inset-x-0 top-1/2 mx-auto w-fit max-w-[90%] -translate-y-1/2 truncate bg-[#050f17]/85 px-4 py-1.5 font-[family-name:var(--font-display)] text-xl tracking-[0.22em] uppercase"
             style={{ color: hud.winner ? COLOR[hud.winner] : NEUTRAL }}
           >
             {hud.winner ? `${ARMY_NAME[hud.winner]} wins` : "A draw"}
           </p>
         )}
       </div>
-      {commander && networks && (
-        <div className="flex flex-col gap-1 border border-[#73dbff]/20 bg-[#050f17] p-2">
-          <span className="font-mono text-[0.6rem] tracking-[0.08em] uppercase" style={{ color: LOG }}>
-            West&apos;s commander · {networks.name} · generation {networks.generation} · {commander.features.length} → {commander.hidden} →{" "}
-            {commander.outputs.length} · {credits(paramCount(commander.hidden, COMMANDER_NET))} weights
-          </span>
-          <HeroNetwork commander={commander} activity={hud?.activity ?? null} />
-        </div>
-      )}
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Decisions side="blue" hud={west} />
+        <Decisions side="red" hud={east} />
+      </div>
       <figcaption className="text-[0.7rem] leading-relaxed tracking-[0.06em] text-[#a9b0bb]">
-        {networks ? (
+        {trained ? (
           <>
-            Live, in your browser: the arena&apos;s lite simulator. West plays trained networks (one per unit, and a commander
-            that sends each kind to a zone and buys reinforcements); East plays simple rules. Armata&apos;s credits on both sides,
-            a new map every battle.
+            Live, in your browser: the arena&apos;s lite simulator. Trained networks play (one per unit, and a commander that
+            sends each kind to a zone and buys reinforcements), against each other or against simple rules. Armata&apos;s
+            credits on both sides, a new map every battle.
           </>
         ) : (
           <>Live, in your browser: the arena&apos;s lite simulator, both sides on simple rules, with Armata&apos;s credits. A new map every battle.</>

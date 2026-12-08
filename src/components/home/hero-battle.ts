@@ -1,11 +1,19 @@
-import { paramCount, forward, upgradeParams } from "@/lib/lite/brain";
-import { commanderFeatures, commandsNow, COMMANDER_FEATURES, COMMANDER_NET, COMMANDER_OUTPUT_NAMES, scriptedPurchase } from "@/lib/lite/commander";
+import { createBrainRunner, forward, upgradeParams } from "@/lib/lite/brain";
+import {
+  commanderFeatures,
+  commandsNow,
+  COMMANDER_FEATURES,
+  COMMANDER_NET,
+  COMMANDER_OUTPUT_NAMES,
+  createCommanderRunner,
+  scriptedPurchase,
+} from "@/lib/lite/commander";
 import { DEFAULT_REWARDS } from "@/lib/lite/defaults";
 import { FIELD, seededRandom } from "@/lib/lite/map";
 import { scriptedAction } from "@/lib/lite/scripted";
-import { buy, createWorld, step, type Action, type Order, type World } from "@/lib/lite/sim";
-import { createMatch, createSlots, shapeOf, slotKinds, type LiteConfig } from "@/lib/lite/trainer";
-import { DEFAULT_ROSTER, KINDS, type Side, type UnitKind } from "@/lib/lite/units";
+import { buy, createWorld, step, type Action, type Order, type Unit, type World } from "@/lib/lite/sim";
+import { createSlots, shapeOf, slotKinds, type LiteConfig } from "@/lib/lite/trainer";
+import { armyWith, DEFAULT_ROSTER, KINDS, type Side, type UnitKind } from "@/lib/lite/units";
 import type { LiteSave } from "@/schemas/entities/lite";
 
 /**
@@ -16,10 +24,14 @@ import type { LiteSave } from "@/schemas/entities/lite";
  * the home page (`/api/public/lite/home`): its units' and its commander's, whose decisions (every order that changes,
  * every purchase) are logged and whose network is drawn as it decides. Without one, both sides play the plain rules
  * (and buy as East does).
+ * #669: two saves against each other (West and East), or one against the plain rules; each side's commander's decisions
+ * logged apart; the speed the visitor's (`HERO_SPEEDS`).
  */
 
-/** Seconds of battle per second on screen (a 5 min battle in about 40 s) */
+/** Seconds of battle per second on screen at first (a 5 min battle in about 40 s) */
 export const HERO_SPEED = 8;
+/** #669: the speeds the visitor may choose */
+export const HERO_SPEEDS = [1, 2, 4, 8, 16] as const;
 /** Seconds of battle a battle is played for */
 export const HERO_DURATION = 300;
 /** Seconds the end stays on screen before the next map */
@@ -29,7 +41,7 @@ export const HERO_STILL_AT_S = 120;
 /** Lines of the commander's log kept */
 export const HERO_LOG_LINES = 40;
 
-/** West's networks for the home page's battle: a save's, fitted to it. */
+/** A side's networks for the home page's battle: a save's, fitted to it. */
 export interface HeroNetworks {
   name: string;
   generation: number;
@@ -58,14 +70,14 @@ export function heroNetworksOf(name: string, save: LiteSave): HeroNetworks | nul
   return { name, generation: save.generation, config, rewards: save.rewards, brains };
 }
 
-/** What the commander's network carried at its last decision (each layer's values). */
+/** What a commander's network carried at its last decision (each layer's values). */
 export interface HeroActivity {
   input: Float32Array;
   hidden: Float32Array;
   output: Float32Array;
 }
 
-/** West's commander: its network (null: the plain rules) and what it carried last. */
+/** A side's commander: its network and what it carried last. */
 export interface HeroCommander {
   params: Float32Array;
   hidden: number;
@@ -74,19 +86,24 @@ export interface HeroCommander {
   activity: HeroActivity | null;
 }
 
-/** A line of the commander's log: when (seconds of battle) and what. */
+/** A line of a commander's log: when (seconds of battle) and what. */
 export interface HeroLogLine {
   time: number;
   text: string;
 }
 
-export interface HeroBattle {
-  world: World;
-  /** the networks West plays (null: the plain rules) */
+/** #669: a side of the battle: the networks it plays (null: the plain rules), its commander, its decisions. */
+export interface HeroSide {
   networks: HeroNetworks | null;
   commander: HeroCommander | null;
-  /** West's commander's decisions, oldest first (at most `HERO_LOG_LINES`) */
+  /** its commander's decisions, oldest first (at most `HERO_LOG_LINES`) */
   log: HeroLogLine[];
+}
+
+export interface HeroBattle {
+  world: World;
+  /** West (blue) and East (red) */
+  sides: Record<Side, HeroSide>;
   /** one step of the simulator (`DT` seconds of battle) */
   advance(): void;
 }
@@ -107,8 +124,8 @@ const zoneLetter = (zone: number) => String.fromCharCode(65 + zone);
 export const machineName = (side: Side, kind: UnitKind, world: World) => world.army[side][kind].name.split(" (")[0]!;
 
 /**
- * The log lines for West's new orders: a kind's when its zone changed or its stance moved to another band (attack,
- * balanced, survival); every kind West fields the first time.
+ * The log lines for a side's new orders: a kind's when its zone changed or its stance moved to another band (attack,
+ * balanced, survival); every kind the side fields the first time.
  */
 export function orderLines(before: Order[] | null, after: Order[], fielded: ReadonlySet<UnitKind>): string[] {
   const lines: string[] = [];
@@ -122,82 +139,99 @@ export function orderLines(before: Order[] | null, after: Order[], fielded: Read
   return lines;
 }
 
-export function createHeroBattle(mapSeed: number, networks: HeroNetworks | null = null): HeroBattle {
-  const log: HeroLogLine[] = [];
-  const say = (time: number, text: string) => {
-    log.push({ time, text });
-    if (log.length > HERO_LOG_LINES) log.splice(0, log.length - HERO_LOG_LINES);
+/** How a side plays: by networks (its units', its commander's), or by the plain rules (and buys as East's rules do). */
+interface Player {
+  side: Side;
+  state: HeroSide;
+  brains: Float32Array[] | null;
+  decide: ((world: World, unit: Unit, params: Float32Array) => Action) | null;
+  command: ((world: World, side: Side, params: Float32Array) => { orders: Order[]; bought: UnitKind | null }) | null;
+  input: Float32Array;
+  scratch: Float32Array;
+  out: Float32Array;
+  orders: Order[] | null;
+}
+
+function playerOf(side: Side, networks: HeroNetworks | null, world: World): Player {
+  const hidden = networks?.config.hidden ?? 0;
+  const params = networks?.brains[world.roster[side] + KINDS.length];
+  const commander: HeroCommander | null = params ? { params, hidden, features: COMMANDER_FEATURES, outputs: COMMANDER_OUTPUT_NAMES, activity: null } : null;
+  return {
+    side,
+    state: { networks, commander, log: [] },
+    brains: networks?.brains ?? null,
+    decide: networks ? createBrainRunner(hidden) : null,
+    command: networks ? createCommanderRunner(hidden) : null,
+    input: new Float32Array(COMMANDER_NET.inputs),
+    scratch: new Float32Array(hidden),
+    out: new Float32Array(COMMANDER_NET.outputs),
+    orders: null,
   };
+}
 
-  if (!networks) {
-    const world = createWorld({
-      mapSeed,
-      seed: mapSeed,
-      duration: HERO_DURATION,
-      blue: DEFAULT_ROSTER,
-      red: DEFAULT_ROSTER,
-      rewards: DEFAULT_REWARDS,
-      fog: true,
-      economy: true,
-    });
-    const actions: Action[] = world.units.map(() => ({ mx: 0, mz: 0, ride: 0 }));
-    say(0, "No network: West on plain rules");
-    return {
-      world,
-      networks: null,
-      commander: null,
-      log,
-      advance() {
-        if (world.over) return;
-        if (commandsNow(world)) {
-          // both sides buy as East's rules do: an answer to what they know of the enemy
-          for (const side of ["blue", "red"] as const) {
-            const kind = scriptedPurchase(world, side);
-            if (kind && buy(world, side, kind) && side === "blue") say(world.time, `Buy ${machineName("blue", kind, world)} · ${Math.round(world.credits.blue)} cr left`);
-          }
-        }
-        for (const unit of world.units) actions[unit.id] = scriptedAction(world, unit);
-        step(world, actions);
-      },
-    };
-  }
+/**
+ * A battle on `mapSeed`: West (blue) by `west`'s networks, East (red) by `east`'s (#669: two saves against each other;
+ * a network trained as West plays East seeing the field mirrored, as in self-play), either by the plain rules when null.
+ * Each side fields its own save's roster; the machines are the first save's settings' (West's, else East's).
+ */
+export function createHeroBattle(mapSeed: number, west: HeroNetworks | null = null, east: HeroNetworks | null = null): HeroBattle {
+  const world = createWorld({
+    mapSeed,
+    seed: mapSeed,
+    duration: HERO_DURATION,
+    blue: west?.config.blue ?? DEFAULT_ROSTER,
+    red: east?.config.blue ?? DEFAULT_ROSTER,
+    rewards: west?.rewards ?? east?.rewards ?? DEFAULT_REWARDS,
+    fog: true,
+    army: armyWith((west ?? east)?.config.units),
+    economy: true,
+  });
+  const players: Record<Side, Player> = { blue: playerOf("blue", west, world), red: playerOf("red", east, world) };
+  const actions: Action[] = world.units.map(() => ({ mx: 0, mz: 0, ride: 0 }));
+  const bought = (player: Player, kind: UnitKind) =>
+    say(player, world.time, `Buy ${machineName(player.side, kind, world)} · ${Math.round(world.credits[player.side])} cr`);
 
-  const match = createMatch(networks.config, networks.rewards, networks.brains, mapSeed, mapSeed, null);
-  const { world } = match;
-  const hidden = networks.config.hidden;
-  const params = networks.brains[world.roster.blue + KINDS.length]!;
-  const commander: HeroCommander = { params, hidden, features: COMMANDER_FEATURES, outputs: COMMANDER_OUTPUT_NAMES, activity: null };
-  const input = new Float32Array(COMMANDER_NET.inputs);
-  const scratch = new Float32Array(hidden);
-  const out = new Float32Array(COMMANDER_NET.outputs);
-  let orders: Order[] | null = null;
-  say(0, `${networks.name} · generation ${networks.generation} · ${paramCount(hidden, COMMANDER_NET).toLocaleString("en-US")} weights`);
   return {
     world,
-    networks,
-    commander,
-    log,
+    sides: { blue: players.blue.state, red: players.red.state },
     advance() {
       if (world.over) return;
-      const deciding = commandsNow(world);
-      const time = world.time;
-      const bought = world.bought.length;
-      if (deciding) {
-        // what the commander sees and carries now, as the match's own call will see it (it decides first, below)
-        commanderFeatures(world, "blue", input);
-        forward(params, hidden, input, scratch, out);
-        commander.activity = { input: input.slice(), hidden: scratch.slice(), output: out.slice() };
+      if (commandsNow(world)) {
+        // West decides first, then East (as a /lite match does)
+        for (const player of [players.blue, players.red]) {
+          const { commander } = player.state;
+          if (player.command && commander) {
+            // what the commander sees and carries now (the runner below sees the same)
+            commanderFeatures(world, player.side, player.input);
+            forward(commander.params, commander.hidden, player.input, player.scratch, player.out);
+            commander.activity = { input: player.input.slice(), hidden: player.scratch.slice(), output: player.out.slice() };
+            const decision = player.command(world, player.side, commander.params);
+            world.orders[player.side] = decision.orders;
+            const fielded = new Set(world.units.filter((unit) => unit.side === player.side && unit.alive && !unit.reserve).map((unit) => unit.kind));
+            for (const line of orderLines(player.orders, decision.orders, fielded)) say(player, world.time, line);
+            player.orders = decision.orders.map((order) => ({ ...order }));
+            if (decision.bought) bought(player, decision.bought);
+          } else {
+            // the plain rules buy what answers what they know of the enemy
+            const kind = scriptedPurchase(world, player.side);
+            if (kind && buy(world, player.side, kind)) bought(player, kind);
+          }
+        }
       }
-      match.advance();
-      if (!deciding) return;
-      const fielded = new Set(world.units.filter((unit) => unit.side === "blue" && unit.alive).map((unit) => unit.kind));
-      for (const line of orderLines(orders, world.orders.blue, fielded)) say(time, line);
-      orders = world.orders.blue.map((order) => ({ ...order }));
-      for (const purchase of world.bought.slice(bought)) {
-        if (purchase.side === "blue") say(time, `Buy ${machineName("blue", purchase.kind, world)} · ${Math.round(world.credits.blue)} cr left`);
+      for (const unit of world.units) {
+        if (!unit.alive) continue;
+        const player = players[unit.side];
+        actions[unit.id] = player.decide && player.brains ? player.decide(world, unit, player.brains[unit.slot]!) : scriptedAction(world, unit);
       }
+      step(world, actions);
     },
   };
+}
+
+function say(player: Player, time: number, text: string) {
+  const { log } = player.state;
+  log.push({ time, text });
+  if (log.length > HERO_LOG_LINES) log.splice(0, log.length - HERO_LOG_LINES);
 }
 
 /** A map to play: a seed of the simulator's own maps' range, never the one just played. */

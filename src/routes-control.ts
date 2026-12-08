@@ -328,7 +328,7 @@ export const routesTable: readonly RouteRule[] = [
     methods: ["PUT"],
     roles: ADMIN,
     resourceValidator: tnnIdShape,
-    description: "Show one of the admin's own /lite saves on the home page's battle, or stop (#667; one at a time)",
+    description: "Show one of the admin's own /lite saves on the home page's battle, or stop (#667; #669: several, it picks two)",
   },
   {
     route: "/api/networks/:id",
@@ -363,7 +363,14 @@ export const routesTable: readonly RouteRule[] = [
     methods: ["GET"],
     public: true,
     rateLimit: { limit: 60, windowMs: 60 * 1000 },
-    description: "The /lite save the home page's battle plays for West (its networks, never its owner), or none (#667)",
+    description: "The /lite saves the home page's battle picks its sides from (no networks, never their owner), or none (#667, #669)",
+  },
+  {
+    route: "/api/public/lite/home/:id",
+    methods: ["GET"],
+    public: true,
+    rateLimit: { limit: 60, windowMs: 60 * 1000 },
+    description: "One /lite save shown on the home page, with its networks (never its owner; one not shown is not found) (#669)",
   },
   {
     route: "/api/admin/users",

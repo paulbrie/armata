@@ -375,11 +375,16 @@ speed. A camera follows the units still standing. It's drawn in 2D canvas in the
 It stops while off screen, and with reduced motion it shows a still. A change to the simulator shows there too, so
 `hero-battle.test.ts` checks that a battle still fights and ends.
 
-Who plays West (#667): an admin's save, when one is shown there ("Show on home" on a save of theirs in "Saved on the
-server": `lite_networks.home_at`, one at a time; anyone reads it at `GET /api/public/lite/home`, its networks and name,
-never its owner). West then plays its networks (`heroNetworksOf`: only when every slot fits the save's settings; the
-battle's length, fog, credits and East's rules are the home page's), and its commander's network is drawn under the
-battle (`hero-network.tsx`), lit by what it carried at its last decision. Without one, both sides play the rules and
-buy as East does. Either way West's commander's decisions are logged over the battle in green mono: every order whose
-zone changes or whose stance moves to another band (attack, balanced, survival), every purchase. The save stays out of
-the store (`store/actions/home.ts`, `homeSave()`): the page reads it once, starting on the rules meanwhile.
+Who plays (#667, #669): the saves admins show there ("Show on home" on a save of theirs in "Saved on the server":
+`lite_networks.home_at`, several at once). Anyone lists them at `GET /api/public/lite/home` (the latest 8 shown: names
+and numbers, never their owner, no networks) and reads one's networks at `GET /api/public/lite/home/:id` when it first
+plays (one not shown is not found; its history left out). Each battle two different ones fight, picked at random, or
+as the visitor picks each side over the battle (a save, "Random", or "Plain rules"; `store/actions/home.ts`,
+`homeMatchIds`); where there are too few, or one can't be read or can't play every slot (`heroNetworksOf`), that side
+plays the rules and buys as East does. Each side fields its own save's roster at its own network size; a save playing
+East sees the field mirrored, as in self-play; the machines are the first save's settings'. A save against the rules
+plays exactly as a /lite match does (the test checks it). The visitor also picks the speed (1× to 16×, `HERO_SPEEDS`),
+which changes the pace, not the battle. Under the battle, each side's commander apart: its network drawn
+(`hero-network.tsx`, lit by what it carried at its last decision) and its decisions in green mono (every order whose
+zone changes or whose stance moves to another band, attack, balanced or survival; every purchase). The saves' networks
+stay out of the store (thousands of weights, never rendered).

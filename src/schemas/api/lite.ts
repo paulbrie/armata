@@ -27,12 +27,17 @@ export const LiteNetworkSummaryResponseSchema = z.object({ network: LiteNetworkS
 export const LiteNetworkResponseSchema = z.object({ network: LiteNetworkSummarySchema, save: CurrentLiteSaveSchema });
 export type LiteNetworkResponse = z.output<typeof LiteNetworkResponseSchema>;
 
-/** #667: an admin shows one of their saves on the home page, or stops showing it. */
+/** #667: an admin shows one of their saves on the home page, or stops showing it (#669: several may be shown). */
 export const SetHomeLiteNetworkRequestSchema = z.object({ home: z.boolean() });
 
-/** #667: what the home page's battle plays: a save's name and numbers (never its owner) and its networks; none: plain rules. */
-export const HomeLiteNetworkResponseSchema = z.object({
-  network: LiteNetworkSummarySchema.pick({ name: true, generation: true, hidden: true, wins: true, maps: true }).nullable(),
-  save: CurrentLiteSaveSchema.nullable(),
-});
-export type HomeLiteNetworkResponse = z.output<typeof HomeLiteNetworkResponseSchema>;
+/** #669: a save shown on the home page, as anyone sees it: its name and numbers (never its owner). */
+export const HomeLiteNetworkSchema = LiteNetworkSummarySchema.pick({ id: true, name: true, generation: true, hidden: true, wins: true, maps: true });
+export type HomeLiteNetwork = z.output<typeof HomeLiteNetworkSchema>;
+
+/** #669: the saves the home page's battle picks its two sides from (no networks; none: plain rules). */
+export const HomeLiteNetworksResponseSchema = z.object({ networks: z.array(HomeLiteNetworkSchema) });
+export type HomeLiteNetworksResponse = z.output<typeof HomeLiteNetworksResponseSchema>;
+
+/** #669: one of them with its networks, read when it plays. */
+export const HomeLiteSaveResponseSchema = z.object({ network: HomeLiteNetworkSchema, save: CurrentLiteSaveSchema });
+export type HomeLiteSaveResponse = z.output<typeof HomeLiteSaveResponseSchema>;

@@ -5,14 +5,14 @@ import { liteNetworks, type LiteNetworkRow } from "@/lib/db/schema";
 import { withAuditLog } from "@/lib/audit";
 import { ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import type { SessionClaims } from "@/schemas/common/auth";
-import { LiteNetworkSummarySchema, type HomeLiteNetworkResponse, type LiteNetworkResponse, type LiteNetworkSummary } from "@/schemas/api/lite";
+import { LiteNetworkSummarySchema, type HomeLiteNetwork, type HomeLiteSaveResponse, type LiteNetworkResponse, type LiteNetworkSummary } from "@/schemas/api/lite";
 import { LiteSaveSchema, type LiteSave } from "@/schemas/entities/lite";
 
 /**
  * /lite's networks saved on the server: the save the page's Export writes, kept under a name, so it follows its owner
  * from one computer to another. Only their owner lists, loads or deletes them (another's answers 404).
- * #667: an admin may show one of theirs on the home page (its battle plays those networks for West); one at a time,
- * read by anyone (`getHomeLiteNetwork`).
+ * #667: an admin may show theirs on the home page, read by anyone (`listHomeLiteNetworks`, `getHomeLiteSave`): #669, its
+ * battle picks two of them to fight each other.
  */
 
 type Viewer = Pick<SessionClaims, "sub">;
@@ -87,36 +87,41 @@ export const deleteLiteNetwork = withAuditLog(
   { describe: ([viewer, id]) => ({ userId: viewer.sub, liteNetworkId: id }) },
 );
 
+/** #669: the most saves the home page offers (the latest shown) */
+export const HOME_SAVES_MAX = 8;
+
 /**
- * #667: shows one of an admin's own saves on the home page (`home` true), in place of the one shown before, or stops
- * showing it (false: the home page's battle goes back to plain rules).
+ * #667: shows one of an admin's own saves on the home page (`home` true), or stops showing it. #669: beside the others
+ * shown (the home page's battle picks two of them).
  */
 export const setHomeLiteNetwork = withAuditLog(
   "lite.network.home",
   async (viewer: Pick<SessionClaims, "sub" | "role">, id: string, home: boolean): Promise<LiteNetworkSummary> => {
     if (viewer.role !== "admin") throw new ForbiddenError("Only admins choose the home page's networks");
     const row = await ownRow(viewer, id);
-    await db.transaction(async (tx) => {
-      if (home) await tx.update(liteNetworks).set({ homeAt: null }).where(isNotNull(liteNetworks.homeAt));
-      await tx
-        .update(liteNetworks)
-        .set({ homeAt: home ? new Date() : null })
-        .where(eq(liteNetworks.id, row.id));
-    });
+    await db
+      .update(liteNetworks)
+      .set({ homeAt: home ? new Date() : null })
+      .where(eq(liteNetworks.id, row.id));
     return summaryById(row.id);
   },
   { describe: ([viewer, id, home]) => ({ userId: viewer.sub, liteNetworkId: id, home }) },
 );
 
-/** #667: the save the home page plays (anyone may read it: its name and networks, never its owner), or none. */
-export async function getHomeLiteNetwork(): Promise<HomeLiteNetworkResponse> {
-  const [row] = await db
-    .select({ id: liteNetworks.id, save: liteNetworks.save })
-    .from(liteNetworks)
-    .where(isNotNull(liteNetworks.homeAt))
-    .orderBy(desc(liteNetworks.homeAt))
-    .limit(1);
-  if (!row) return { network: null, save: null };
-  const { name, generation, hidden, wins, maps } = await summaryById(row.id);
-  return { network: { name, generation, hidden, wins, maps }, save: LiteSaveSchema.parse(row.save) };
+const homeOf = ({ id, name, generation, hidden, wins, maps }: LiteNetworkSummary): HomeLiteNetwork => ({ id, name, generation, hidden, wins, maps });
+
+/** #669: the saves the home page shows (anyone may read them: names and numbers, never their owner), latest shown first. */
+export async function listHomeLiteNetworks(): Promise<HomeLiteNetwork[]> {
+  const rows = await db.select(SUMMARY_COLUMNS).from(liteNetworks).where(isNotNull(liteNetworks.homeAt)).orderBy(desc(liteNetworks.homeAt)).limit(HOME_SAVES_MAX);
+  return rows.map((row) => homeOf(summaryOf(row)));
+}
+
+/** #669: one save the home page shows, with its networks (one not shown, or past the latest `HOME_SAVES_MAX`: not found). */
+export async function getHomeLiteSave(id: string): Promise<HomeLiteSaveResponse> {
+  const network = (await listHomeLiteNetworks()).find((each) => each.id === id);
+  if (!network) throw new NotFoundError("Not on the home page");
+  const [row] = await db.select({ save: liteNetworks.save }).from(liteNetworks).where(eq(liteNetworks.id, id)).limit(1);
+  if (!row) throw new NotFoundError("Not on the home page");
+  // its training's history stays out (the battle doesn't need it)
+  return { network, save: { ...LiteSaveSchema.parse(row.save), history: [] } };
 }

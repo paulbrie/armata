@@ -13,7 +13,7 @@ import { deleteLiteServerSave, loadLiteFromServer, refreshLiteServerSaves, saveL
 /**
  * #474, /lite's networks saved on the server: the networks as they are, with the settings and the chart, kept under a
  * name for any computer this person signs in on (the M1, the M5…). Load puts one in place of the page's, as Import does.
- * #667: an admin shows one of theirs on the home page (its battle plays those networks for West).
+ * #667: an admin shows theirs on the home page (#669: its battle picks two of those shown to fight each other).
  */
 export function SavedCard() {
   const [saves] = useDeepSubject($lite, "serverSaves");
@@ -91,7 +91,7 @@ export function SavedCard() {
                       variant={network.home ? "secondary" : "ghost"}
                       size="sm"
                       aria-pressed={network.home}
-                      title={network.home ? "The home page's battle plays these networks: stop (back to plain rules)" : "Play these networks in the home page's battle (in place of the ones there now)"}
+                      title={network.home ? "On the home page: its battle may pick these networks. Take them off" : "Offer these networks to the home page's battle (it picks two of those shown)"}
                       disabled={busy !== null}
                       onClick={() => void setLiteServerSaveHome(network.id, !network.home)}
                     >

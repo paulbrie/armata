@@ -216,6 +216,6 @@ export const initialLiteState = (): LiteState => ({
 
 export const $lite = new DeepSubject<LiteState>(initialLiteState(), { name: "lite" });
 
-export const initialHomeState = (): HomeState => ({ status: "idle", network: null });
+export const initialHomeState = (): HomeState => ({ status: "idle", networks: [], pick: { blue: "random", red: "random" }, speed: 8 });
 
 export const $home = new DeepSubject<HomeState>(initialHomeState(), { name: "home" });

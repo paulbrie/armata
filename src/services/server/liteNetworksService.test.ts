@@ -93,9 +93,9 @@ describe("liteNetworksService (/lite's networks on the server)", () => {
     await expect(lite.saveLiteNetwork(bob, { name: "one more", save: save(1) })).rejects.toBeInstanceOf(ConflictError);
   });
 
-  it("shows one admin's save on the home page at a time, to anyone, without its owner (#667)", async () => {
+  it("shows an admin's saves on the home page, several at once, to anyone, without their owner (#667, #669)", async () => {
     const admin = { ...ana, role: "admin" as const };
-    expect(await lite.getHomeLiteNetwork()).toEqual({ network: null, save: null });
+    expect(await lite.listHomeLiteNetworks()).toEqual([]);
     const first = await lite.saveLiteNetwork(ana, { name: "Home one", save: save(300) });
     const second = await lite.saveLiteNetwork(ana, { name: "Home two", save: save(400) });
     expect(first.home).toBe(false);
@@ -103,21 +103,27 @@ describe("liteNetworksService (/lite's networks on the server)", () => {
     await expect(lite.setHomeLiteNetwork({ ...ana, role: "user" }, first.id, true)).rejects.toBeInstanceOf(ForbiddenError);
     // an admin shows only their own
     await expect(lite.setHomeLiteNetwork({ ...bob, role: "admin" }, first.id, true)).rejects.toBeInstanceOf(NotFoundError);
+    // one not shown isn't anyone's to read
+    await expect(lite.getHomeLiteSave(first.id)).rejects.toBeInstanceOf(NotFoundError);
 
     expect((await lite.setHomeLiteNetwork(admin, first.id, true)).home).toBe(true);
-    const home = await lite.getHomeLiteNetwork();
-    expect(home.network).toEqual({ name: "Home one", generation: 300, hidden: 32, wins: 2, maps: 3 });
-    expect(home.save).toEqual(save(300));
-    expect(home.network).not.toHaveProperty("id");
-
-    // another in its place
     await lite.setHomeLiteNetwork(admin, second.id, true);
-    expect((await lite.getHomeLiteNetwork()).network?.name).toBe("Home two");
+    const shown = await lite.listHomeLiteNetworks();
+    // the latest shown first, both of them
+    expect(shown).toEqual([
+      { id: second.id, name: "Home two", generation: 400, hidden: 32, wins: 2, maps: 3 },
+      { id: first.id, name: "Home one", generation: 300, hidden: 32, wins: 2, maps: 3 },
+    ]);
+    expect(shown[0]).not.toHaveProperty("ownerId");
+    const one = await lite.getHomeLiteSave(first.id);
+    expect(one.network.name).toBe("Home one");
+    expect(one.save).toEqual({ ...save(300), history: [] });
     const listed = await lite.listLiteNetworks(ana);
-    expect(listed.filter((network) => network.home).map((network) => network.name)).toEqual(["Home two"]);
+    expect(listed.filter((network) => network.home).map((network) => network.name)).toEqual(["Home two", "Home one"]);
 
     await lite.setHomeLiteNetwork(admin, second.id, false);
-    expect(await lite.getHomeLiteNetwork()).toEqual({ network: null, save: null });
+    expect((await lite.listHomeLiteNetworks()).map((network) => network.name)).toEqual(["Home one"]);
+    await expect(lite.getHomeLiteSave(second.id)).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it("takes a request's save as the page's Import does (a name trimmed, an old save's networks dropped)", () => {

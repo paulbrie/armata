@@ -647,9 +647,10 @@ export async function setLiteServerSaveHome(id: string, home: boolean): Promise<
   handleLiteServerSaves({ serverBusy: "home" });
   try {
     const { network } = await deps.api().setHome(id, home);
-    const saves = ($lite.getValue().serverSaves ?? []).map((save) => (save.id === id ? network : { ...save, home: home ? false : save.home }));
+    // #669: beside the others shown (the home page's battle picks two of them)
+    const saves = ($lite.getValue().serverSaves ?? []).map((save) => (save.id === id ? network : save));
     handleLiteServerSaves({ serverSaves: saves, serverBusy: null });
-    handleLiteNotice(home ? `“${network.name}” plays on the home page now.` : `“${network.name}” no longer plays on the home page: its battle is on plain rules.`);
+    handleLiteNotice(home ? `“${network.name}” is on the home page now: its battle picks two of those shown.` : `“${network.name}” is off the home page.`);
   } catch (error) {
     handleLiteServerSaves({ serverBusy: null });
     handleLiteNotice(`Not changed: ${problemOf(error)}`);

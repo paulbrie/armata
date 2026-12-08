@@ -571,7 +571,6 @@ describe("lite networks saved on the server (#474)", () => {
         return { ok: true as const };
       }),
       setHome: vi.fn(async (id: string, home: boolean) => {
-        if (home) for (const entry of kept.values()) entry.network = { ...entry.network, home: false };
         const entry = kept.get(id);
         if (!entry) throw new Error("Saved networks not found");
         entry.network = { ...entry.network, home };
@@ -612,7 +611,7 @@ describe("lite networks saved on the server (#474)", () => {
     expect($lite.getValue().serverBusy).toBeNull();
   });
 
-  it("shows one save on the home page at a time, and stops showing it (#667)", async () => {
+  it("shows saves on the home page, several at once, and stops showing one (#667, #669)", async () => {
     const api = fakeServer();
     openLite();
     quick();
@@ -621,11 +620,12 @@ describe("lite networks saved on the server (#474)", () => {
     const [b, a] = $lite.getValue().serverSaves!;
     await setLiteServerSaveHome(a!.id, true);
     expect($lite.getValue().serverSaves!.map((save) => [save.name, save.home])).toEqual([["B", false], ["A", true]]);
-    expect($lite.getValue().notice).toMatch(/“A” plays on the home page now/);
+    expect($lite.getValue().notice).toMatch(/“A” is on the home page now/);
     await setLiteServerSaveHome(b!.id, true);
-    expect($lite.getValue().serverSaves!.map((save) => [save.name, save.home])).toEqual([["B", true], ["A", false]]);
+    expect($lite.getValue().serverSaves!.map((save) => [save.name, save.home])).toEqual([["B", true], ["A", true]]);
     await setLiteServerSaveHome(b!.id, false);
-    expect($lite.getValue().serverSaves!.map((save) => save.home)).toEqual([false, false]);
+    expect($lite.getValue().serverSaves!.map((save) => save.home)).toEqual([false, true]);
+    expect($lite.getValue().notice).toMatch(/“B” is off the home page/);
     expect(api.setHome).toHaveBeenLastCalledWith(b!.id, false);
     api.setHome.mockRejectedValueOnce(new Error("Only admins choose the home page's networks"));
     await setLiteServerSaveHome(a!.id, true);
