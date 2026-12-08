@@ -6,7 +6,7 @@ import { withAuditLog } from "@/lib/audit";
 import { ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import type { SessionClaims } from "@/schemas/common/auth";
 import { LiteNetworkSummarySchema, type HomeLiteNetwork, type HomeLiteSaveResponse, type LiteNetworkResponse, type LiteNetworkSummary } from "@/schemas/api/lite";
-import { LiteSaveSchema, TinyLiteSaveSchema, type LiteSave } from "@/schemas/entities/lite";
+import { LiteSaveSchema, TINY_SAVE_VERSION, TinyLiteSaveSchema, type LiteSave } from "@/schemas/entities/lite";
 
 /**
  * /lite's networks saved on the server: the save the page's Export writes, kept under a name, so it follows its owner
@@ -112,7 +112,14 @@ const homeOf = ({ id, name, generation, hidden, wins, maps }: LiteNetworkSummary
 
 /** #669: the saves the home page shows (anyone may read them: names and numbers, never their owner), latest shown first. */
 export async function listHomeLiteNetworks(): Promise<HomeLiteNetwork[]> {
-  const rows = await db.select(SUMMARY_COLUMNS).from(liteNetworks).where(isNotNull(liteNetworks.homeAt)).orderBy(desc(liteNetworks.homeAt)).limit(HOME_SAVES_MAX);
+  // #733: only saves the home page's battle can play (lite's own simulator's, version 3 and before) are listed
+  const playable = sql`(${liteNetworks.save}->>'version')::int <= ${TINY_SAVE_VERSION}`;
+  const rows = await db
+    .select(SUMMARY_COLUMNS)
+    .from(liteNetworks)
+    .where(and(isNotNull(liteNetworks.homeAt), playable))
+    .orderBy(desc(liteNetworks.homeAt))
+    .limit(HOME_SAVES_MAX);
   return rows.map((row) => homeOf(summaryOf(row)));
 }
 

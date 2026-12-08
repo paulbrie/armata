@@ -111,17 +111,13 @@ describe("liteNetworksService (/lite's networks on the server)", () => {
     expect((await lite.setHomeLiteNetwork(admin, first.id, true)).home).toBe(true);
     await lite.setHomeLiteNetwork(admin, second.id, true);
     const shown = await lite.listHomeLiteNetworks();
-    // the latest shown first, both of them
-    expect(shown).toEqual([
-      { id: second.id, name: "Home two", generation: 400, hidden: 32, wins: 2, maps: 3 },
-      { id: first.id, name: "Home one", generation: 300, hidden: 32, wins: 2, maps: 3 },
-    ]);
+    // #733: a save of Armata's battles (version 4) isn't listed: the home page's battle can't play it yet
+    expect(shown).toEqual([{ id: first.id, name: "Home one", generation: 300, hidden: 32, wins: 2, maps: 3 }]);
     expect(shown[0]).not.toHaveProperty("ownerId");
     const one = await lite.getHomeLiteSave(first.id);
     expect(one.network.name).toBe("Home one");
     expect(one.save).toEqual({ ...save(300), version: TINY_SAVE_VERSION, history: [] });
-    // a save of Armata's battles: shown, but not one the home page's battle can play yet
-    await expect(lite.getHomeLiteSave(second.id)).rejects.toThrow(/Armata's battles/);
+    await expect(lite.getHomeLiteSave(second.id)).rejects.toBeInstanceOf(NotFoundError);
     const listed = await lite.listLiteNetworks(ana);
     expect(listed.filter((network) => network.home).map((network) => network.name)).toEqual(["Home two", "Home one"]);
 
