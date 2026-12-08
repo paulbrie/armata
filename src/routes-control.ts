@@ -98,6 +98,7 @@ export const routesTable: readonly RouteRule[] = [
   },
   { route: "/lab", methods: ["GET"], roles: SIGNED_IN, description: "Train tiny neural networks on Armata's simulation; keep them" },
   { route: "/lab/watch", methods: ["GET"], roles: SIGNED_IN, description: "Watch a kept network play a battle, drawn from above" },
+  { route: "/lite", methods: ["GET"], roles: SIGNED_IN, description: "A toy battle simulator whose units each learn their own network, all in the browser (#469)" },
   {
     route: "/admin/terminal",
     methods: ["GET"],

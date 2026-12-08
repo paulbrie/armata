@@ -1,0 +1,414 @@
+import { closestPoint, FIELD, gaussian, insideBuilding, lineBlocked, makeMap, seededRandom, type LiteMap } from "./map";
+import { CAPTURE_S, COVER, RIFLE_VS_ARMOR, rosterKinds, STATS, type Roster, type Side, type UnitKind } from "./units";
+
+/**
+ * #469, the lite battle: fixed steps of `DT` seconds. Each step every unit moves where its controller says (a
+ * direction, its length the throttle), infantry boards or leaves a transport, everyone fires at the nearest enemy it
+ * can hit, zones turn, and each unit's reward grows (`RewardWeights`). Deterministic: a seed gives the same battle.
+ */
+
+export const DT = 0.25;
+
+export interface RewardWeights {
+  /** per metre closer to the nearest zone its side doesn't hold (the nearest zone once it holds all three) */
+  approach: number;
+  /** per second standing in a zone */
+  hold: number;
+  /** each unit in a zone when it turns to its side */
+  capture: number;
+  /** per 100 hp it does to enemies (minus what it does to friends) */
+  damage: number;
+  /** once, when it dies */
+  death: number;
+  /** a transport: per metre its passengers come closer */
+  carry: number;
+}
+
+export { DEFAULT_REWARDS } from "./defaults";
+
+/** What a controller decides for one unit, each step: move by (mx, mz) (a length over 1 counts as 1), ride > 0 boards / stays aboard. */
+export interface Action {
+  mx: number;
+  mz: number;
+  ride: number;
+}
+
+export interface Unit {
+  id: number;
+  side: Side;
+  kind: UnitKind;
+  /** its index among its side's units (its network, for blue) */
+  slot: number;
+  x: number;
+  z: number;
+  /** where it was a step ago (the view interpolates) */
+  px: number;
+  pz: number;
+  hp: number;
+  reload: number;
+  /** the transport it rides (a unit id), or -1 */
+  aboard: number;
+  alive: boolean;
+  /** its last move, which its network sees again */
+  mx: number;
+  mz: number;
+  reward: number;
+  /** the scripted side's way round a building: seconds left and the direction */
+  detour: number;
+  detourX: number;
+  detourZ: number;
+}
+
+export interface Zone {
+  x: number;
+  z: number;
+  r: number;
+  owner: Side | null;
+  /** -1 (red's) … 1 (blue's) */
+  progress: number;
+}
+
+export interface Shot {
+  side: Side;
+  kind: UnitKind;
+  fromX: number;
+  fromZ: number;
+  toX: number;
+  toZ: number;
+  /** a shell's blast radius, 0 for a direct shot */
+  splash: number;
+  /** the shooter or the target flies */
+  fromAir: boolean;
+  toAir: boolean;
+}
+
+export interface World {
+  map: LiteMap;
+  zones: Zone[];
+  units: Unit[];
+  time: number;
+  duration: number;
+  /** seconds of zones held, per side */
+  score: Record<Side, number>;
+  shots: Shot[];
+  rewards: RewardWeights;
+  over: boolean;
+  random: () => number;
+}
+
+export interface WorldOptions {
+  mapSeed: number;
+  /** seconds */
+  duration: number;
+  blue: Roster;
+  /** null: no opponent */
+  red: Roster | null;
+  rewards: RewardWeights;
+  /** the battle's own randomness (shell scatter); the map's seed when left out */
+  seed?: number;
+}
+
+const START_Z: Record<UnitKind, number> = { infantry: 21, tank: 20, helicopter: 12, transport: 18, artillery: 9 };
+
+function spawn(side: Side, kinds: UnitKind[], firstId: number): Unit[] {
+  const perKind = new Map<UnitKind, number>();
+  return kinds.map((kind, slot) => {
+    const index = perKind.get(kind) ?? 0;
+    perKind.set(kind, index + 1);
+    const count = kinds.filter((other) => other === kind).length;
+    // each kind on its own row, centred; infantry right in front of the transports (they can board at once)
+    const spacing = kind === "infantry" ? 3 : 8;
+    const x = FIELD / 2 + (index - (count - 1) / 2) * spacing;
+    const z = side === "blue" ? START_Z[kind] : FIELD - START_Z[kind];
+    return {
+      id: firstId + slot,
+      side,
+      kind,
+      slot,
+      x,
+      z,
+      px: x,
+      pz: z,
+      hp: STATS[kind].hp,
+      reload: 0,
+      aboard: -1,
+      alive: true,
+      mx: 0,
+      mz: 0,
+      reward: 0,
+      detour: 0,
+      detourX: 0,
+      detourZ: 0,
+    };
+  });
+}
+
+export function createWorld(options: WorldOptions): World {
+  const map = makeMap(options.mapSeed);
+  const blue = spawn("blue", rosterKinds(options.blue), 0);
+  const red = options.red ? spawn("red", rosterKinds(options.red), blue.length) : [];
+  return {
+    map,
+    zones: map.zones.map((zone) => ({ ...zone, owner: null, progress: 0 })),
+    units: [...blue, ...red],
+    time: 0,
+    duration: options.duration,
+    score: { blue: 0, red: 0 },
+    shots: [],
+    rewards: options.rewards,
+    over: false,
+    random: seededRandom((options.seed ?? options.mapSeed) * 31 + 7),
+  };
+}
+
+export const enemyOf = (side: Side): Side => (side === "blue" ? "red" : "blue");
+export const onField = (unit: Unit) => unit.alive && unit.aboard < 0;
+const distance = (ax: number, az: number, bx: number, bz: number) => Math.hypot(ax - bx, az - bz);
+
+/** The zone a unit heads for: the nearest one its side doesn't hold; the nearest one when it holds all three. */
+export function targetZone(world: World, side: Side, x: number, z: number): Zone {
+  let best: Zone | null = null;
+  let bestAny: Zone = world.zones[0]!;
+  for (const zone of world.zones) {
+    const d = distance(x, z, zone.x, zone.z);
+    if (d < distance(x, z, bestAny.x, bestAny.z)) bestAny = zone;
+    if (zone.owner !== side && (!best || d < distance(x, z, best.x, best.z))) best = zone;
+  }
+  return best ?? bestAny;
+}
+
+const inZone = (zone: Zone, x: number, z: number) => distance(x, z, zone.x, zone.z) <= zone.r;
+
+function seatsTaken(world: World, transport: Unit): number {
+  let taken = 0;
+  for (const unit of world.units) if (unit.alive && unit.aboard === transport.id) taken += 1;
+  return taken;
+}
+
+/** The nearest friendly transport with a free seat within `reach` metres, or null. */
+export function freeTransport(world: World, unit: Unit, reach: number): Unit | null {
+  let best: Unit | null = null;
+  let bestD = reach;
+  for (const other of world.units) {
+    if (other.kind !== "transport" || other.side !== unit.side || !other.alive) continue;
+    const d = distance(unit.x, unit.z, other.x, other.z);
+    if (d <= bestD && seatsTaken(world, other) < STATS.transport.seats) {
+      best = other;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+function move(world: World, unit: Unit, action: Action) {
+  const stats = STATS[unit.kind];
+  let mx = Number.isFinite(action.mx) ? action.mx : 0;
+  let mz = Number.isFinite(action.mz) ? action.mz : 0;
+  const length = Math.hypot(mx, mz);
+  if (length > 1) {
+    mx /= length;
+    mz /= length;
+  }
+  unit.mx = mx;
+  unit.mz = mz;
+  const clamp = (value: number) => Math.min(FIELD - 1, Math.max(1, value));
+  const nx = clamp(unit.x + mx * stats.speed * DT);
+  const nz = clamp(unit.z + mz * stats.speed * DT);
+  if (stats.air || !insideBuilding(world.map, nx, nz, stats.radius)) {
+    unit.x = nx;
+    unit.z = nz;
+  } else if (!insideBuilding(world.map, nx, unit.z, stats.radius)) unit.x = nx;
+  else if (!insideBuilding(world.map, unit.x, nz, stats.radius)) unit.z = nz;
+}
+
+function ride(world: World, unit: Unit, action: Action) {
+  if (unit.kind !== "infantry") return;
+  if (unit.aboard >= 0) {
+    const transport = world.units[unit.aboard]!;
+    if (!transport.alive || action.ride <= 0) {
+      unit.aboard = -1;
+      // off at the back of the transport, out of any wall
+      const ox = transport.x + (unit.slot % 2 ? 2.5 : -2.5);
+      if (!insideBuilding(world.map, ox, transport.z, STATS.infantry.radius)) unit.x = ox;
+    }
+    return;
+  }
+  if (action.ride > 0) {
+    const transport = freeTransport(world, unit, 5);
+    if (transport) unit.aboard = transport.id;
+  }
+}
+
+/** Infantry next to a building is in cover. */
+const inCover = (world: World, unit: Unit) =>
+  unit.kind === "infantry" &&
+  world.map.buildings.some((building) => {
+    const [px, pz] = closestPoint(building, unit.x, unit.z);
+    return distance(px, pz, unit.x, unit.z) <= 2.5;
+  });
+
+function hitFactor(world: World, attacker: UnitKind, target: Unit): number {
+  let factor = 1;
+  if (attacker === "infantry" && STATS[target.kind].armored) factor *= RIFLE_VS_ARMOR;
+  if (inCover(world, target)) factor *= COVER;
+  return factor;
+}
+
+/** Who `unit` would fire at now: the nearest enemy on the field it can reach, see and hit, or null. */
+export function pickTarget(world: World, unit: Unit): Unit | null {
+  const stats = STATS[unit.kind];
+  let best: Unit | null = null;
+  let bestD = stats.range;
+  for (const other of world.units) {
+    if (other.side === unit.side || !onField(other)) continue;
+    const targetAir = STATS[other.kind].air;
+    if (targetAir && !stats.antiAir) continue;
+    const d = distance(unit.x, unit.z, other.x, other.z);
+    if (d > bestD || d < stats.minRange) continue;
+    // artillery fires over buildings; anything in the air sees and is seen over them
+    if (unit.kind !== "artillery" && !stats.air && !targetAir && lineBlocked(world.map, unit.x, unit.z, other.x, other.z)) continue;
+    best = other;
+    bestD = d;
+  }
+  return best;
+}
+
+function fire(world: World, damage: Float64Array) {
+  for (const unit of world.units) {
+    if (!onField(unit)) continue;
+    unit.reload = Math.max(0, unit.reload - DT);
+    if (unit.reload > 0) continue;
+    const stats = STATS[unit.kind];
+    // artillery fires only standing still
+    if (unit.kind === "artillery" && distance(unit.x, unit.z, unit.px, unit.pz) > 0.2) continue;
+    const target = pickTarget(world, unit);
+    if (!target) continue;
+    unit.reload = stats.reload;
+    const targetAir = STATS[target.kind].air;
+    let toX = target.x;
+    let toZ = target.z;
+    if (stats.splash > 0) {
+      // a shell lands near where it aimed and hurts everyone on the ground around it
+      toX += gaussian(world.random) * 3;
+      toZ += gaussian(world.random) * 3;
+      for (const other of world.units) {
+        if (!onField(other) || STATS[other.kind].air) continue;
+        const d = distance(toX, toZ, other.x, other.z);
+        if (d >= stats.splash) continue;
+        const dealt = stats.damage * (1 - d / stats.splash) * hitFactor(world, unit.kind, other);
+        damage[other.id] += dealt;
+        unit.reward += (world.rewards.damage * (other.side === unit.side ? -dealt : Math.min(dealt, other.hp))) / 100;
+      }
+    } else {
+      const dealt = stats.damage * hitFactor(world, unit.kind, target);
+      damage[target.id] += dealt;
+      unit.reward += (world.rewards.damage * Math.min(dealt, target.hp)) / 100;
+    }
+    world.shots.push({ side: unit.side, kind: unit.kind, fromX: unit.x, fromZ: unit.z, toX, toZ, splash: stats.splash, fromAir: stats.air, toAir: targetAir });
+  }
+}
+
+function capture(world: World) {
+  for (const zone of world.zones) {
+    let blue = 0;
+    let red = 0;
+    for (const unit of world.units) {
+      if (!onField(unit) || !STATS[unit.kind].captures || !inZone(zone, unit.x, unit.z)) continue;
+      if (unit.side === "blue") blue += 1;
+      else red += 1;
+    }
+    if ((blue > 0) === (red > 0)) continue;
+    const before = zone.owner;
+    zone.progress = Math.min(1, Math.max(-1, zone.progress + ((blue > 0 ? 1 : -1) * DT) / CAPTURE_S));
+    if (zone.progress >= 1) zone.owner = "blue";
+    else if (zone.progress <= -1) zone.owner = "red";
+    else if ((zone.owner === "blue" && zone.progress <= 0) || (zone.owner === "red" && zone.progress >= 0)) zone.owner = null;
+    if (zone.owner && zone.owner !== before) {
+      for (const unit of world.units) if (onField(unit) && unit.side === zone.owner && inZone(zone, unit.x, unit.z)) unit.reward += world.rewards.capture;
+    }
+  }
+}
+
+/** One step: `actions[i]` drives `world.units[i]` (a dead unit's is ignored). */
+export function step(world: World, actions: Action[]) {
+  if (world.over) return;
+  world.shots = [];
+  world.time += DT;
+  const w = world.rewards;
+  const units = world.units;
+  // where each one heads, measured before anyone moves (so a zone turning doesn't count as getting closer)
+  const before = units.map((unit) => {
+    const zone = targetZone(world, unit.side, unit.x, unit.z);
+    return { zone, d: distance(unit.x, unit.z, zone.x, zone.z) };
+  });
+  for (const unit of units) {
+    unit.px = unit.x;
+    unit.pz = unit.z;
+  }
+  for (const unit of units) if (onField(unit)) move(world, unit, actions[unit.id] ?? { mx: 0, mz: 0, ride: 0 });
+  for (const unit of units) if (unit.alive) ride(world, unit, actions[unit.id] ?? { mx: 0, mz: 0, ride: 0 });
+  // passengers go where their transport went
+  for (const unit of units) {
+    if (!unit.alive || unit.aboard < 0) continue;
+    const transport = units[unit.aboard]!;
+    unit.x = transport.x;
+    unit.z = transport.z;
+  }
+
+  const damage = new Float64Array(units.length);
+  fire(world, damage);
+  for (const unit of units) {
+    if (!unit.alive || damage[unit.id] === 0) continue;
+    unit.hp -= damage[unit.id]!;
+    if (unit.hp > 0) continue;
+    unit.alive = false;
+    unit.reward += w.death;
+    if (unit.kind !== "transport") continue;
+    // a transport lost: its passengers get out hurt
+    for (const passenger of units) {
+      if (!passenger.alive || passenger.aboard !== unit.id) continue;
+      passenger.aboard = -1;
+      passenger.hp -= STATS.infantry.hp / 2;
+      if (passenger.hp <= 0) {
+        passenger.alive = false;
+        passenger.reward += w.death;
+      }
+    }
+  }
+
+  capture(world);
+  for (const zone of world.zones) if (zone.owner) world.score[zone.owner] += DT;
+
+  // (the dead don't move or stand in zones: nothing more comes to them)
+  units.forEach((unit, index) => {
+    const { zone, d } = before[index]!;
+    const closer = d - distance(unit.x, unit.z, zone.x, zone.z);
+    unit.reward += w.approach * closer;
+    if (unit.aboard >= 0) units[unit.aboard]!.reward += w.carry * closer;
+    if (onField(unit) && world.zones.some((each) => inZone(each, unit.x, unit.z))) unit.reward += w.hold * DT;
+  });
+
+  const blueLeft = units.some((unit) => unit.side === "blue" && unit.alive);
+  if (world.time >= world.duration - 1e-9 || !blueLeft) world.over = true;
+}
+
+export interface BattleResult {
+  score: Record<Side, number>;
+  /** zones each side holds at the end */
+  zones: Record<Side, number>;
+  alive: Record<Side, number>;
+  /** blue's units' rewards, by slot */
+  rewards: number[];
+  time: number;
+}
+
+export function result(world: World): BattleResult {
+  const count = (side: Side) => world.units.filter((unit) => unit.side === side && unit.alive).length;
+  return {
+    score: { ...world.score },
+    zones: { blue: world.zones.filter((zone) => zone.owner === "blue").length, red: world.zones.filter((zone) => zone.owner === "red").length },
+    alive: { blue: count("blue"), red: count("red") },
+    rewards: world.units.filter((unit) => unit.side === "blue").map((unit) => unit.reward),
+    time: world.time,
+  };
+}

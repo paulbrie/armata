@@ -121,13 +121,22 @@ export function LabView() {
             to play online.
           </p>
         </div>
-        {/* its own page (#416): a battle drawn as it plays doesn't move this one about */}
-        <Link
-          href="/lab/watch"
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          Watch a game
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          {/* its own page (#416): a battle drawn as it plays doesn't move this one about */}
+          <Link
+            href="/lab/watch"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            Watch a game
+          </Link>
+          {/* #469: the toy simulator, for quick ideas */}
+          <Link
+            href="/lite"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            Lite
+          </Link>
+        </div>
       </div>
 
       {error && (

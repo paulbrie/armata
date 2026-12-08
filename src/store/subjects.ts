@@ -9,6 +9,7 @@ import type {
   ConsoleState,
   LabBridgeState,
   LabState,
+  LiteState,
   NetworksPageState,
   NetworksTransferState,
   PlayState,
@@ -16,6 +17,7 @@ import type {
   TokensState,
   WatchState,
 } from "@/store/types";
+import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
 
 // One $subject per domain. Components read them with useDeepSubject / useSubject and never write:
 // actions (src/store/actions) decide, handlers (src/store/handlers) apply results to state.
@@ -184,3 +186,17 @@ export const initialBattleReviewState = (): BattleReviewState => ({
 });
 
 export const $battleReview = new DeepSubject<BattleReviewState>(initialBattleReviewState(), { name: "battleReview" });
+
+export const initialLiteState = (): LiteState => ({
+  training: "idle",
+  generation: 0,
+  config: structuredClone(DEFAULT_CONFIG),
+  rewards: { ...DEFAULT_REWARDS },
+  history: [],
+  watch: { playing: true, speed: 4, mapSeed: 101, time: 0, duration: DEFAULT_CONFIG.duration, score: { blue: 0, red: 0 }, zones: [null, null, null], alive: { blue: 0, red: 0 }, over: false },
+  savedAt: null,
+  notice: null,
+  error: null,
+});
+
+export const $lite = new DeepSubject<LiteState>(initialLiteState(), { name: "lite" });

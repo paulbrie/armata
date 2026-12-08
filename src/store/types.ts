@@ -9,6 +9,8 @@ import type { AgentLogLine, CommanderPayload, DecisionEntry, PublicAgent, Public
 import type { PublicApiToken } from "@/schemas/entities/api-token";
 import type { AdminUser } from "@/schemas/entities/admin-user";
 import type { ExposedNetwork, PublicNetwork, PublicTraining } from "@/schemas/entities/tnn";
+import type { RewardWeights } from "@/lib/lite/sim";
+import type { GenerationStats, LiteConfig } from "@/lib/lite/trainer";
 
 /** "unknown" until the first /api/auth/me answer; "loading" while one is in flight. */
 export type AuthStatus = "unknown" | "loading" | "authenticated" | "anonymous";
@@ -309,4 +311,34 @@ export interface DecisionDetailState {
   /** #465: the general instructions the decision had (only here, not in the list) */
   generalInstructions: string;
   error: string | null;
+}
+
+/** #469, /lite: the toy simulator trained in the page (its networks stay in the action module, not here). */
+export interface LiteState {
+  /** idle: not started since the page opened */
+  training: "idle" | "running" | "paused";
+  generation: number;
+  config: LiteConfig;
+  rewards: RewardWeights;
+  /** oldest first, the last LITE_HISTORY generations */
+  history: GenerationStats[];
+  watch: LiteWatchState;
+  /** when the networks were last kept in this browser (ms since the epoch) */
+  savedAt: number | null;
+  notice: string | null;
+  error: string | null;
+}
+
+/** The battle shown in 3D: the networks as they are, against the opponent. */
+export interface LiteWatchState {
+  playing: boolean;
+  /** battle seconds per real second */
+  speed: number;
+  mapSeed: number;
+  time: number;
+  duration: number;
+  score: { blue: number; red: number };
+  zones: ("blue" | "red" | null)[];
+  alive: { blue: number; red: number };
+  over: boolean;
 }

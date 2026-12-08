@@ -1,0 +1,446 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
+import { useDeepSubject } from "subjecto/react";
+import { formatDistanceToNowStrict } from "date-fns";
+import { Download, Pause, Play, RotateCcw, SkipForward, Upload } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Battlefield, SIDE_COLOR } from "@/components/lite/battlefield";
+import { LiteChart } from "@/components/lite/lite-chart";
+import { $lite } from "@/store/subjects";
+import { loadCurrentUser } from "@/store/actions/auth";
+import {
+  closeLite,
+  exportLite,
+  importLite,
+  newLiteWatchBattle,
+  openLite,
+  pauseLiteTraining,
+  resetLiteTraining,
+  setLiteWatchPlaying,
+  setLiteWatchSpeed,
+  startLiteTraining,
+  updateLiteConfig,
+  updateLiteRewards,
+} from "@/store/actions/lite";
+import { HIDDEN_SIZES } from "@/lib/lite/brain";
+import type { RewardWeights } from "@/lib/lite/sim";
+import { KINDS, STATS, type UnitKind } from "@/lib/lite/units";
+
+/**
+ * #469, /lite: a toy Armata to try ideas on in seconds, all in this browser. Blue's units each learn their own
+ * network (evolution strategies, in a Web Worker); red plays plain rules. One layout for every screen: the battle
+ * and the training side by side from lg, one above the other on a phone.
+ */
+
+const SPEEDS = [1, 4, 16] as const;
+
+const REWARDS: { key: keyof RewardWeights; label: string; hint: string }[] = [
+  { key: "approach", label: "Getting closer", hint: "per metre closer to the nearest zone its side doesn't hold" },
+  { key: "hold", label: "In a zone", hint: "per second standing in one" },
+  { key: "capture", label: "Taking a zone", hint: "each unit in it when it turns blue" },
+  { key: "damage", label: "Damage", hint: "per 100 hp done to enemies (friends: minus)" },
+  { key: "death", label: "Death", hint: "once, when it's destroyed" },
+  { key: "carry", label: "Carrying", hint: "a transport: per metre its passengers come closer" },
+];
+
+const SHAPE: Record<UnitKind, string> = { infantry: "●", tank: "■", helicopter: "▲", transport: "▬", artillery: "⬢" };
+
+const clock = (seconds: number) => {
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+};
+
+const selectClass = "h-8 w-full rounded-lg border bg-background px-2 text-sm";
+const inputClass = "h-8 w-full rounded-lg border bg-background px-2 text-sm tabular-nums";
+
+/** A number typed in, taken on Enter or when it loses focus (so "0." on the way to "0.05" isn't refused). */
+function NumberField({ id, value, step, min, max, onCommit }: { id: string; value: number; step?: number; min?: number; max?: number; onCommit: (value: number) => void }) {
+  const [text, setText] = useState(String(value));
+  const [shown, setShown] = useState(value);
+  if (shown !== value) {
+    setShown(value);
+    setText(String(value));
+  }
+  const commit = () => {
+    const parsed = Number(text);
+    if (text.trim() !== "" && Number.isFinite(parsed) && parsed !== value) onCommit(parsed);
+    else setText(String(value));
+  };
+  return (
+    <input
+      id={id}
+      type="number"
+      inputMode="decimal"
+      className={inputClass}
+      value={text}
+      step={step}
+      min={min}
+      max={max}
+      onChange={(event) => setText(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") commit();
+      }}
+    />
+  );
+}
+
+export function LiteView() {
+  const [training] = useDeepSubject($lite, "training");
+  const [generation] = useDeepSubject($lite, "generation");
+  const [history] = useDeepSubject($lite, "history");
+  const [notice] = useDeepSubject($lite, "notice");
+  const [error] = useDeepSubject($lite, "error");
+  const [savedAt] = useDeepSubject($lite, "savedAt");
+
+  useEffect(() => {
+    void loadCurrentUser();
+    openLite();
+    return () => closeLite();
+  }, []);
+
+  const last = history.at(-1) ?? null;
+  const file = useRef<HTMLInputElement>(null);
+
+  return (
+    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Lite</h1>
+          <p className="max-w-3xl text-sm text-muted-foreground">
+            A toy battle to try ideas on in seconds, all in this browser: three zones, ten buildings, five kinds of unit. Each blue unit
+            drives itself with its own small network, rewarded for getting closer to a zone; red plays plain rules. Not Armata&apos;s
+            engine: for that, the{" "}
+            <Link href="/lab" className="underline">
+              Lab
+            </Link>
+            .
+          </p>
+        </div>
+      </div>
+
+      {(error || notice) && (
+        <p role={error ? "alert" : "status"} className={cn("text-sm", error ? "text-destructive" : "text-muted-foreground")}>
+          {error ?? notice}
+        </p>
+      )}
+
+      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+        <WatchCard />
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Training</CardTitle>
+            <CardDescription>
+              Generation {generation}
+              {last ? ` · ${Math.round(last.ms)} ms each` : ""}
+              {savedAt ? ` · kept in this browser ${formatDistanceToNowStrict(savedAt, { addSuffix: true })}` : ""}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <div className="flex flex-wrap gap-2">
+              {training === "running" ? (
+                <Button onClick={pauseLiteTraining}>
+                  <Pause aria-hidden /> Pause
+                </Button>
+              ) : (
+                <Button onClick={startLiteTraining}>
+                  <Play aria-hidden /> {training === "paused" || generation > 0 ? "Go on" : "Train"}
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                onClick={() => {
+                  if (window.confirm("Start every unit's network afresh? The chart starts again too.")) resetLiteTraining();
+                }}
+              >
+                <RotateCcw aria-hidden /> Reset
+              </Button>
+              <Button variant="outline" onClick={exportLite}>
+                <Download aria-hidden /> Export
+              </Button>
+              <Button variant="outline" onClick={() => file.current?.click()}>
+                <Upload aria-hidden /> Import
+              </Button>
+              <input
+                ref={file}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                aria-label="A lite save to import"
+                onChange={(event) => {
+                  const chosen = event.target.files?.[0];
+                  event.target.value = "";
+                  if (chosen) void importLite(chosen);
+                }}
+              />
+            </div>
+            {last ? (
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm tabular-nums">
+                <dt className="text-muted-foreground">Evaluation</dt>
+                <dd>{last.evalReward.toFixed(1)} per unit</dd>
+                <dt className="text-muted-foreground">Won</dt>
+                <dd>
+                  {last.wins}/{last.maps} maps
+                </dd>
+                <dt className="text-muted-foreground">Zones at the end</dt>
+                <dd>
+                  {last.zonesBlue.toFixed(1)} blue · {last.zonesRed.toFixed(1)} red
+                </dd>
+                <dt className="text-muted-foreground">Units left</dt>
+                <dd>
+                  {last.aliveBlue.toFixed(1)} blue · {last.aliveRed.toFixed(1)} red
+                </dd>
+              </dl>
+            ) : (
+              <p className="text-sm text-muted-foreground">Train: every generation plays its battles in a few hundred milliseconds.</p>
+            )}
+            {last && <UnitTable slots={last.slots} />}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Progress</CardTitle>
+          <CardDescription>
+            The evaluation is the networks as they are, on the same maps every generation; the mean is that generation&apos;s
+            battles (each unit&apos;s weights nudged).
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <LiteChart history={history} />
+        </CardContent>
+      </Card>
+
+      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-2">
+        <RewardsCard />
+        <SettingsCard />
+      </div>
+    </main>
+  );
+}
+
+function UnitTable({ slots }: { slots: { kind: UnitKind; reward: number }[] }) {
+  return (
+    <table className="w-full text-left text-xs tabular-nums">
+      <caption className="mb-1 text-left text-muted-foreground">Each unit&apos;s evaluation reward (its own network)</caption>
+      <thead className="text-muted-foreground">
+        <tr>
+          <th className="pr-3 font-normal">Unit</th>
+          <th className="font-normal">Reward</th>
+        </tr>
+      </thead>
+      <tbody>
+        {slots.map((slot, index) => (
+          <tr key={index}>
+            <td className="pr-3">
+              <span aria-hidden className="mr-1" style={{ color: SIDE_COLOR.blue }}>
+                {SHAPE[slot.kind]}
+              </span>
+              {STATS[slot.kind].label} {slots.slice(0, index).filter((other) => other.kind === slot.kind).length + 1}
+            </td>
+            <td>{slot.reward.toFixed(1)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function WatchCard() {
+  const [watch] = useDeepSubject($lite, "watch");
+  const [opponent] = useDeepSubject($lite, "config/opponent");
+  const label = `The battle on map ${watch.mapSeed} at ${clock(watch.time)}: zones held ${watch.zones.filter((zone) => zone === "blue").length} blue, ${watch.zones.filter((zone) => zone === "red").length} red; ${watch.alive.blue} blue and ${watch.alive.red} red units left`;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>The battle</CardTitle>
+        <CardDescription>The networks as they were when it began; the next battle takes the latest. Drag to turn, scroll to zoom.</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <Battlefield label={label} />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" onClick={() => setLiteWatchPlaying(!watch.playing)} aria-label={watch.playing ? "Pause the battle" : "Play the battle"}>
+            {watch.playing ? <Pause aria-hidden /> : <Play aria-hidden />}
+          </Button>
+          <div role="group" aria-label="Speed" className="inline-flex rounded-lg border p-0.5">
+            {SPEEDS.map((speed) => (
+              <button
+                key={speed}
+                type="button"
+                aria-pressed={watch.speed === speed}
+                onClick={() => setLiteWatchSpeed(speed)}
+                className={cn("rounded-md px-2 py-0.5 text-xs font-medium tabular-nums", watch.speed === speed ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
+              >
+                {speed}×
+              </button>
+            ))}
+          </div>
+          <Button size="sm" variant="outline" onClick={() => newLiteWatchBattle(false)}>
+            <RotateCcw aria-hidden /> Again
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => newLiteWatchBattle(true)}>
+            <SkipForward aria-hidden /> Next map
+          </Button>
+          <span className="ml-auto text-sm text-muted-foreground tabular-nums">
+            Map {watch.mapSeed} · {clock(watch.time)} / {clock(watch.duration)}
+            {watch.over ? " · over" : ""}
+          </span>
+        </div>
+        <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm tabular-nums">
+          <div className="flex gap-1.5">
+            <dt className="text-muted-foreground">Held</dt>
+            <dd>
+              <span style={{ color: SIDE_COLOR.blue }}>■</span> {Math.round(watch.score.blue)} s · <span style={{ color: SIDE_COLOR.red }}>■</span>{" "}
+              {Math.round(watch.score.red)} s
+            </dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="text-muted-foreground">Zones</dt>
+            <dd className="flex gap-1">
+              {watch.zones.map((zone, index) => (
+                <span key={index} className="rounded border px-1.5 text-xs" style={zone ? { borderColor: SIDE_COLOR[zone], color: SIDE_COLOR[zone] } : undefined}>
+                  {zone ?? "free"}
+                </span>
+              ))}
+            </dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="text-muted-foreground">Units left</dt>
+            <dd>
+              {watch.alive.blue} blue{opponent === "scripted" ? ` · ${watch.alive.red} red` : ""}
+            </dd>
+          </div>
+        </dl>
+        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label="Legend">
+          {KINDS.map((kind) => (
+            <li key={kind}>
+              <span aria-hidden className="mr-1 text-foreground">
+                {SHAPE[kind]}
+              </span>
+              {STATS[kind].label}
+            </li>
+          ))}
+          <li>
+            <span aria-hidden style={{ color: SIDE_COLOR.blue }}>
+              ■
+            </span>{" "}
+            blue: the networks
+          </li>
+          <li>
+            <span aria-hidden style={{ color: SIDE_COLOR.red }}>
+              ■
+            </span>{" "}
+            red: plain rules
+          </li>
+          <li>grey: hurt, then wrecked; rings: shells</li>
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
+
+function RewardsCard() {
+  const [rewards] = useDeepSubject($lite, "rewards");
+  const id = useId();
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Rewards</CardTitle>
+        <CardDescription>What each unit is paid for, from the next generation on.</CardDescription>
+      </CardHeader>
+      <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {REWARDS.map((reward) => (
+          <div key={reward.key} className="flex flex-col gap-1">
+            <Label htmlFor={`${id}-${reward.key}`}>{reward.label}</Label>
+            <NumberField id={`${id}-${reward.key}`} value={rewards[reward.key]} step={0.1} onCommit={(value) => updateLiteRewards({ [reward.key]: value })} />
+            <p className="text-xs text-muted-foreground">{reward.hint}</p>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+function SettingsCard() {
+  const [config] = useDeepSubject($lite, "config");
+  const id = useId();
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Settings</CardTitle>
+        <CardDescription>A new hidden size starts every network afresh; a new roster keeps the units that still have a place.</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <fieldset className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <legend className="mb-2 text-sm font-medium">Blue&apos;s units (red fields the same)</legend>
+          {KINDS.map((kind) => (
+            <div key={kind} className="flex flex-col gap-1">
+              <Label htmlFor={`${id}-${kind}`}>{STATS[kind].label}</Label>
+              <NumberField id={`${id}-${kind}`} value={config.blue[kind]} step={1} min={0} max={24} onCommit={(value) => updateLiteConfig({ blue: { [kind]: value } })} />
+            </div>
+          ))}
+        </fieldset>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${id}-population`}>Battles / generation</Label>
+            <NumberField id={`${id}-population`} value={config.population} step={2} min={2} max={200} onCommit={(value) => updateLiteConfig({ population: value })} />
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${id}-sigma`}>Noise σ</Label>
+            <NumberField id={`${id}-sigma`} value={config.sigma} step={0.01} min={0.001} max={2} onCommit={(value) => updateLiteConfig({ sigma: value })} />
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${id}-lr`}>Learning rate</Label>
+            <NumberField id={`${id}-lr`} value={config.learningRate} step={0.005} min={0.0001} max={1} onCommit={(value) => updateLiteConfig({ learningRate: value })} />
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${id}-duration`}>Battle (s)</Label>
+            <NumberField id={`${id}-duration`} value={config.duration} step={10} min={10} max={600} onCommit={(value) => updateLiteConfig({ duration: value })} />
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${id}-hidden`}>Hidden layer</Label>
+            <select id={`${id}-hidden`} className={selectClass} value={config.hidden} onChange={(event) => updateLiteConfig({ hidden: Number(event.target.value) })}>
+              {HIDDEN_SIZES.map((size) => (
+                <option key={size} value={size}>
+                  {size} neurons
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${id}-opponent`}>Opponent</Label>
+            <select
+              id={`${id}-opponent`}
+              className={selectClass}
+              value={config.opponent}
+              onChange={(event) => updateLiteConfig({ opponent: event.target.value === "none" ? "none" : "scripted" })}
+            >
+              <option value="scripted">Red, plain rules</option>
+              <option value="none">None (the field alone)</option>
+            </select>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={config.sameMap} onChange={(event) => updateLiteConfig({ sameMap: event.target.checked })} />
+            Train on one map
+          </label>
+          {config.sameMap && (
+            <div className="flex w-28 flex-col gap-1">
+              <Label htmlFor={`${id}-map`}>Map</Label>
+              <NumberField id={`${id}-map`} value={config.mapSeed} step={1} min={0} onCommit={(value) => updateLiteConfig({ mapSeed: value })} />
+            </div>
+          )}
+          <p className="text-xs text-muted-foreground">Otherwise a new map per pair of battles, judged on maps 101–103.</p>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}

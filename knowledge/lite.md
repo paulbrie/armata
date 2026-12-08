@@ -1,0 +1,65 @@
+# Lite: a toy battle trained in the browser (#469)
+
+`/lite` (signed-in users) is a small simulator for trying ideas in seconds, without Armata's engine. Everything
+runs in the page: the simulation, the training (a Web Worker), the 3D view (three.js). Nothing goes to the
+server. The networks stay in the browser's storage (`armata_lite`, every 10 generations and on pause) and in a
+file (Export / Import, `LiteSaveSchema`).
+
+## The battle (`src/lib/lite/`, pure: no DOM, no Node)
+
+- `map.ts`: a 200 m field, made from a seed. It has 10 buildings (6 m streets between them, none on a zone) and
+  3 zones (12 m, one per third of the width, in the middle band). Blue starts in the south, red in the north.
+- `units.ts`: five kinds, a row of numbers each (`STATS`):
+  - **Infantry**: slow (1.6 m/s). Its rifles do a third against armour. It has cover next to a building.
+  - **Tank**: armoured, 50 m.
+  - **Helicopter**: 14 m/s and flies, so buildings neither stop nor hide it. Only infantry and transports hit it.
+    It can't take a zone.
+  - **Transport**: 10 m/s, 4 seats. Infantry within 5 m that says "ride" boards it. Losing the transport hurts
+    the passengers by half.
+  - **Artillery**: 110 m (25 m minimum), over buildings, 9 m blast that hurts friends too. It fires only
+    standing still.
+- `sim.ts`: fixed steps of 0.25 s. Each step: move (sliding along walls), board or leave, fire at the nearest
+  enemy in range and sight, turn the zones, then add the rewards.
+  - A zone turns after 8 s with only one side's capturing units in it.
+  - Score is the seconds each side held zones.
+  - It's deterministic: same seeds, same battle.
+- Rewards (`RewardWeights`, editable on the page), each unit's own:
+  - getting closer to the nearest zone its side doesn't hold
+  - being in a zone
+  - taking one
+  - damage done (minus friendly fire)
+  - dying
+  - for a transport, its passengers' progress
+- `scripted.ts`: red's rules. Head for the nearest zone not held and stop in it; infantry rides the transport and
+  gets off at the zone; the helicopter hunts; artillery stops once it has a target. Sidestep a wall.
+
+## The networks (`brain.ts`, `trainer.ts`)
+
+- One network per blue unit (`slot`: its index in the roster, `rosterKinds` order).
+- Inputs (`FEATURES`), from the unit's own point, in metres / 100:
+  - its hp, whether it's aboard, the time
+  - the 3 zones, nearest first (offset, distance, owner, progress)
+  - the nearest enemy, how many are within 60 m
+  - the nearest friend, how many are within 15 m (one shell gets both)
+  - the nearest free transport, the nearest building
+  - its last move
+- One tanh hidden layer (8/16/32). Outputs: move x, z (the length is the throttle) and ride.
+- Evolution strategies per unit:
+  - `population` battles in antithetic pairs, each pair on one map.
+  - Each unit's network moves along its own noise, weighted by the centred ranks of its own rewards (Adam).
+  - Then the evaluation: the networks as they are, on maps 101–103 (or the training map).
+- A new roster keeps the n-th network of each kind; a new hidden size starts afresh.
+- In Node: about 10 ms per 120 s battle with 9 against 9, so a generation of 24 battles plus the evaluation
+  takes about 0.3 s.
+
+## The page
+
+- `src/store/actions/lite.ts` holds the worker, the latest networks (not in `$lite`: thousands of numbers) and
+  the watched battle.
+- The battle is stepped each frame by `advanceLiteWatch`, with the networks as they were when it began. It
+  shows the end for 3 s, then the next map.
+- `src/components/lite/battlefield.tsx` draws `liteWatchWorld()`, positions interpolated between steps.
+  - Shapes: one per kind. Colours: blue / red, hurt units greying.
+  - Shots: lines that fade. Shells: rings their blast's size.
+- The worker is `new Worker(new URL("../../lib/lite/trainer.worker.ts", import.meta.url))`, bundled by Turbopack
+  under `/_next/` (outside the proxy).

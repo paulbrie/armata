@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import { createBrainRunner, features, initParams, INPUTS, paramCount } from "./brain";
+import { seededRandom } from "./map";
+import { createWorld, DEFAULT_REWARDS } from "./sim";
+import { centredRanks, createPopulation, createSlots, DEFAULT_CONFIG, evaluate, runGeneration, saveSlots, type LiteConfig } from "./trainer";
+
+const small: LiteConfig = {
+  ...DEFAULT_CONFIG,
+  population: 8,
+  hidden: 8,
+  duration: 40,
+  blue: { infantry: 1, tank: 1, helicopter: 0, transport: 0, artillery: 0 },
+  opponent: "none",
+  sameMap: true,
+  mapSeed: 3,
+};
+
+describe("lite brain", () => {
+  it("fills every input, with numbers", () => {
+    const world = createWorld({ mapSeed: 2, duration: 60, blue: DEFAULT_CONFIG.blue, red: DEFAULT_CONFIG.blue, rewards: DEFAULT_REWARDS });
+    const out = new Float32Array(INPUTS).fill(Number.NaN);
+    for (const unit of world.units) {
+      features(world, unit, out);
+      expect(out.every(Number.isFinite)).toBe(true);
+    }
+  });
+
+  it("answers moves within [-1, 1]", () => {
+    const world = createWorld({ mapSeed: 2, duration: 60, blue: DEFAULT_CONFIG.blue, red: null, rewards: DEFAULT_REWARDS });
+    const params = initParams(16, seededRandom(1));
+    expect(params).toHaveLength(paramCount(16));
+    const action = createBrainRunner(16)(world, world.units[0]!, params);
+    for (const value of [action.mx, action.mz, action.ride]) expect(Math.abs(value)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("lite trainer", () => {
+  it("ranks rewards from -0.5 to 0.5 whatever their scale", () => {
+    centredRanks([10, -3, 1000, 5]).forEach((rank, index) => expect(rank).toBeCloseTo([1 / 6, -0.5, 0.5, -1 / 6][index]!, 9));
+  });
+
+  it("keeps saved networks of the right shape and starts afresh otherwise", () => {
+    const slots = createSlots(small, seededRandom(1));
+    const saved = saveSlots(slots);
+    expect(createSlots(small, seededRandom(9), saved).map((slot) => Array.from(slot.params))).toEqual(saved.map((slot) => slot.params));
+    const bigger = createSlots({ ...small, hidden: 16 }, seededRandom(9), saved);
+    expect(bigger[0]!.params).toHaveLength(paramCount(16));
+    // one more infantry: the tank keeps its network, the second infantry starts fresh
+    const more = createSlots({ ...small, blue: { ...small.blue, infantry: 2 } }, seededRandom(9), saved);
+    expect(more.map((slot) => slot.kind)).toEqual(["infantry", "infantry", "tank"]);
+    expect(Array.from(more[0]!.params)).toEqual(saved[0]!.params);
+    expect(Array.from(more[2]!.params)).toEqual(saved[1]!.params);
+    expect(Array.from(more[1]!.params)).not.toEqual(saved[0]!.params);
+  });
+
+  it("is deterministic from a seed", () => {
+    const once = () => {
+      const population = createPopulation(small, DEFAULT_REWARDS, { seed: 5 });
+      runGeneration(population, () => 0);
+      return runGeneration(population, () => 0);
+    };
+    expect(once()).toEqual(once());
+  });
+
+  it("learns to get closer to the zones", () => {
+    const population = createPopulation(small, DEFAULT_REWARDS, { seed: 2 });
+    const before = evaluate(population).evalReward;
+    let after = before;
+    for (let generation = 0; generation < 12; generation += 1) after = runGeneration(population).evalReward;
+    expect(population.generation).toBe(12);
+    expect(after).toBeGreaterThan(before + 20);
+  });
+});

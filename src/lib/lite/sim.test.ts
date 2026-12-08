@@ -1,0 +1,150 @@
+import { describe, expect, it } from "vitest";
+import { BUILDINGS, insideBuilding, lineBlocked, makeMap, ZONES } from "./map";
+import { createWorld, DEFAULT_REWARDS, DT, result, step, type Action, type Unit, type World } from "./sim";
+import { CAPTURE_S, STATS, type Roster } from "./units";
+
+const NONE: Roster = { infantry: 0, tank: 0, helicopter: 0, transport: 0, artillery: 0 };
+const roster = (partial: Partial<Roster>): Roster => ({ ...NONE, ...partial });
+const hold: Action = { mx: 0, mz: 0, ride: 0 };
+
+/** A world with only the given units and an empty field (buildings added by each test). */
+function bare(blue: Partial<Roster>, red: Partial<Roster> | null = null): World {
+  const world = createWorld({ mapSeed: 1, duration: 600, blue: roster(blue), red: red ? roster(red) : null, rewards: DEFAULT_REWARDS });
+  world.map = { ...world.map, buildings: [] };
+  world.zones = [{ x: 100, z: 150, r: 12, owner: null, progress: 0 }];
+  return world;
+}
+
+function place(unit: Unit, x: number, z: number) {
+  unit.x = unit.px = x;
+  unit.z = unit.pz = z;
+}
+
+function run(world: World, seconds: number, act: (unit: Unit) => Action = () => hold) {
+  for (let t = 0; t < seconds - 1e-9; t += DT) step(world, world.units.map(act));
+}
+
+describe("lite map", () => {
+  it("is the same map for the same seed: 10 buildings, 3 zones, no building on a zone", () => {
+    const map = makeMap(7);
+    expect(makeMap(7)).toEqual(map);
+    expect(map.buildings).toHaveLength(BUILDINGS);
+    expect(map.zones).toHaveLength(ZONES);
+    for (const zone of map.zones) expect(insideBuilding(map, zone.x, zone.z, zone.r - 1)).toBe(false);
+  });
+
+  it("tells a line through a building from one beside it", () => {
+    const map = { seed: 0, zones: [], buildings: [{ x0: 10, z0: 10, x1: 20, z1: 20, height: 5 }] };
+    expect(lineBlocked(map, 0, 15, 30, 15)).toBe(true);
+    expect(lineBlocked(map, 0, 25, 30, 25)).toBe(false);
+    expect(lineBlocked(map, 15, 0, 15, 5)).toBe(false);
+  });
+});
+
+describe("lite battle", () => {
+  it("starts blue in the south and red in the north, one unit per roster entry", () => {
+    const world = createWorld({ mapSeed: 3, duration: 60, blue: roster({ infantry: 2, tank: 1 }), red: roster({ tank: 2 }), rewards: DEFAULT_REWARDS });
+    expect(world.units.map((unit) => `${unit.side}:${unit.kind}:${unit.slot}`)).toEqual(["blue:infantry:0", "blue:infantry:1", "blue:tank:2", "red:tank:0", "red:tank:1"]);
+    expect(world.units.filter((unit) => unit.side === "blue").every((unit) => unit.z < 40)).toBe(true);
+    expect(world.units.filter((unit) => unit.side === "red").every((unit) => unit.z > 160)).toBe(true);
+  });
+
+  it("stops a tank at a wall and lets a helicopter fly over it", () => {
+    const world = bare({ tank: 1, helicopter: 1 });
+    world.map.buildings = [{ x0: 80, z0: 40, x1: 120, z1: 50, height: 10 }];
+    place(world.units[0]!, 95, 30);
+    place(world.units[1]!, 105, 30);
+    run(world, 10, () => ({ mx: 0, mz: 1, ride: 0 }));
+    expect(world.units[0]!.z).toBeLessThan(40 - STATS.tank.radius + 0.01);
+    expect(world.units[1]!.z).toBeGreaterThan(60);
+  });
+
+  it("puts infantry on a transport near it, carries it, and lets it off", () => {
+    const world = bare({ infantry: 1, transport: 1 });
+    const [soldier, transport] = world.units as [Unit, Unit];
+    place(soldier, 100, 23);
+    place(transport, 100, 20);
+    step(world, [{ mx: 0, mz: 0, ride: 1 }, hold]);
+    expect(soldier.aboard).toBe(transport.id);
+    run(world, 5, (unit) => (unit.kind === "transport" ? { mx: 0, mz: 1, ride: 0 } : { mx: 0, mz: 0, ride: 1 }));
+    expect(transport.z).toBeCloseTo(70, 0);
+    expect(soldier.z).toBe(transport.z);
+    // carried 50 m closer to the zone: the soldier's approach and the transport's carry
+    expect(soldier.reward).toBeGreaterThan(45);
+    step(world, [{ mx: 0, mz: 0, ride: -1 }, hold]);
+    expect(soldier.aboard).toBe(-1);
+  });
+
+  it("turns a zone after CAPTURE_S seconds alone in it, rewards who took it, and counts the time held", () => {
+    const world = bare({ tank: 1 });
+    place(world.units[0]!, 100, 150);
+    run(world, CAPTURE_S - 1);
+    expect(world.zones[0]!.owner).toBeNull();
+    run(world, 1);
+    expect(world.zones[0]!.owner).toBe("blue");
+    expect(world.units[0]!.reward).toBeGreaterThanOrEqual(DEFAULT_REWARDS.capture);
+    run(world, 10);
+    expect(result(world).score.blue).toBeCloseTo(10, 0);
+  });
+
+  it("doesn't turn a contested zone, and helicopters don't take zones", () => {
+    const world = bare({ tank: 1, helicopter: 1 }, { tank: 1 });
+    place(world.units[0]!, 95, 150);
+    place(world.units[1]!, 100, 140);
+    place(world.units[2]!, 105, 150);
+    // the tanks would shoot each other: only stand there
+    for (const unit of world.units) unit.reload = 1e9;
+    run(world, 20);
+    expect(world.zones[0]!.progress).toBe(0);
+    world.units[0]!.alive = false;
+    run(world, CAPTURE_S + 1);
+    expect(world.zones[0]!.owner).toBe("red");
+  });
+
+  it("fires artillery only standing still, and its shells hurt friends near the target too", () => {
+    const world = bare({ artillery: 1, infantry: 2 }, { infantry: 1 });
+    // a roster lists infantry before artillery
+    const [friendA, friendB, gun, enemy] = world.units as [Unit, Unit, Unit, Unit];
+    place(gun, 100, 20);
+    place(enemy, 100, 100);
+    place(friendA, 101, 101);
+    place(friendB, 30, 30);
+    for (const unit of [friendA, friendB, enemy]) unit.reload = 1e9;
+    step(world, world.units.map((unit) => (unit === gun ? { mx: 1, mz: 0, ride: 0 } : hold)));
+    expect(world.shots).toHaveLength(0);
+    step(world, world.units.map(() => hold));
+    expect(world.shots).toHaveLength(1);
+    expect(world.shots[0]!.splash).toBe(STATS.artillery.splash);
+    // scatter is seeded: run enough shells that both the enemy and the friend beside it are hit
+    run(world, 60);
+    expect(enemy.hp).toBeLessThan(STATS.infantry.hp);
+    expect(friendA.hp).toBeLessThan(STATS.infantry.hp);
+    expect(friendB.hp).toBe(STATS.infantry.hp);
+  });
+
+  it("hurts the passengers of a transport that's destroyed and puts them on the ground", () => {
+    const world = bare({ infantry: 1, transport: 1 }, { tank: 1 });
+    const [soldier, transport, tank] = world.units as [Unit, Unit, Unit];
+    place(soldier, 100, 23);
+    place(transport, 100, 20);
+    place(tank, 100, 60);
+    tank.reload = 1e9;
+    step(world, [{ mx: 0, mz: 0, ride: 1 }, hold, hold]);
+    expect(soldier.aboard).toBe(transport.id);
+    transport.hp = 1;
+    tank.reload = 0;
+    step(world, [{ mx: 0, mz: 0, ride: 1 }, hold, hold]);
+    expect(transport.alive).toBe(false);
+    expect(soldier.aboard).toBe(-1);
+    expect(soldier.hp).toBe(STATS.infantry.hp / 2);
+  });
+
+  it("plays the same battle twice from the same seeds", () => {
+    const play = () => {
+      const world = createWorld({ mapSeed: 4, duration: 30, blue: roster({ tank: 2, artillery: 1 }), red: roster({ tank: 2, artillery: 1 }), rewards: DEFAULT_REWARDS });
+      run(world, 30, (unit) => ({ mx: unit.side === "blue" ? 0.3 : -0.3, mz: unit.side === "blue" ? 1 : -1, ride: 0 }));
+      return result(world);
+    };
+    expect(play()).toEqual(play());
+  });
+});
