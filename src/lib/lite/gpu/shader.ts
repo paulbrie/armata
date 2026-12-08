@@ -667,11 +667,16 @@ fn nearest_seen_enemy(i: u32) -> i32 {
   }
   return best;
 }
+/** where a side's networks start: blue's; red's copy of them under self-play (#474) */
+fn side_params(side: u32) -> u32 { return u32(hd(select(${u(H.rivals)}, ${u(H.params)}, side == 0u))); }
+/** red plays networks (self-play), not its rules */
+fn red_by_networks() -> bool { return hd(${u(H.rivals)}) >= 0.0; }
 fn unit_params(i: u32) -> u32 {
   let unit = INPUTS * run.hidden + (run.hidden + 1u) * OUTPUTS;
-  return u32(hd(${u(H.params)})) + u32(un(i, ${u(U.slot)})) * unit;
+  return side_params(side_of(i)) + u32(un(i, ${u(U.slot)})) * unit;
 }
-fn decide_blue(i: u32) {
+/** a unit's network decides (brain.ts): blue's, or red's under self-play, which sees the field mirrored front to back */
+fn decide_net(i: u32) {
   var input: array<f32, 48>;
   var out: array<f32, 48>;
   let hp_max = mach(i, ${u(M.hp)});
@@ -682,7 +687,8 @@ fn decide_blue(i: u32) {
   input[4] = select(0.0, un(i, ${u(U.reload)}) / wp(weapon_of(i, 0u), ${u(W.reload)}), weapons_of(i) > 0u);
   let way = way_to_goal(i);
   input[5] = way.x;
-  input[6] = way.y;
+  let ahead = select(-1.0, 1.0, side_of(i) == 0u);
+  input[6] = ahead * way.y;
   input[7] = min(way.z / 1000.0, 2.0);
   input[8] = order_stance(i);
   var nearest = -1;
@@ -702,7 +708,7 @@ fn decide_blue(i: u32) {
   if (nearest >= 0) {
     let e = u32(nearest);
     input[9] = (ux(e) - ux(i)) / 1000.0;
-    input[10] = (uz(e) - uz(i)) / 1000.0;
+    input[10] = ahead * (uz(e) - uz(i)) / 1000.0;
     input[11] = min(enemy_d / 1000.0, 2.0);
     input[12] = select(0.0, 1.0, is_air(e));
   } else { input[9] = 0.0; input[10] = 0.0; input[11] = 2.0; input[12] = 0.0; }
@@ -713,7 +719,7 @@ fn decide_blue(i: u32) {
   if (carrier >= 0) {
     let c = u32(carrier);
     input[15] = (ux(c) - ux(i)) / 1000.0;
-    input[16] = (uz(c) - uz(i)) / 1000.0;
+    input[16] = ahead * (uz(c) - uz(i)) / 1000.0;
     input[17] = min(dist(ux(c), uz(c), ux(i), uz(i)) / 1000.0, 2.0);
   } else { input[15] = 0.0; input[16] = 0.0; input[17] = 2.0; }
   input[18] = sight_count(i) / 5.0;
@@ -805,29 +811,31 @@ fn decide_red(i: u32) {
   }
   if (inside) { set_action(i, 0.0, 0.0, 0.0); } else { toward_zone(i, zone, 0.0); }
 }
-fn command() {
-  // the commander, as blue sees the battle (commander.ts)
+/** a side's commander (commander.ts): the battle as that side sees it, its orders, what it buys (blue's; red's under self-play) */
+fn command(side: u32) {
   var input: array<f32, 48>;
   var out: array<f32, 48>;
+  let enemy = 1u - side;
+  let sign = select(-1.0, 1.0, side == 0u);
   var cx = 0.0;
   var cz = 0.0;
   var standing = 0.0;
-  for (var i = 0u; i < N; i++) { if (side_of(i) == 0u && on_field(i)) { cx += ux(i); cz += uz(i); standing += 1.0; } }
+  for (var i = 0u; i < N; i++) { if (side_of(i) == side && on_field(i)) { cx += ux(i); cz += uz(i); standing += 1.0; } }
   cx /= max(1.0, standing);
   cz /= max(1.0, standing);
   input[0] = 1.0;
   input[1] = hd(${u(H.time)}) / hd(${u(H.duration)});
   for (var z = 0u; z < 3u; z++) {
     let owner = u32(hd(${u(H.zones)} + z * 2u));
-    input[2u + z * 5u] = select(select(-1.0, 1.0, owner == 1u), 0.0, owner == 0u);
-    input[3u + z * 5u] = hd(${u(H.zones)} + z * 2u + 1u);
+    input[2u + z * 5u] = select(select(-1.0, 1.0, owner == side + 1u), 0.0, owner == 0u);
+    input[3u + z * 5u] = hd(${u(H.zones)} + z * 2u + 1u) * sign;
     var ours = 0.0;
     var near = 0.0;
     for (var i = 0u; i < N; i++) {
       if (!on_field(i)) { continue; }
       let d = dist(ux(i), uz(i), zone_x(z), zone_z(z));
-      if (side_of(i) == 0u && mach(i, ${u(M.captures)}) > 0.5 && d <= zone_r(z)) { ours += 1.0; }
-      if (side_of(i) == 1u && sees(0u, i) && d <= zone_r(z) + 250.0) { near += 1.0; }
+      if (side_of(i) == side && mach(i, ${u(M.captures)}) > 0.5 && d <= zone_r(z)) { ours += 1.0; }
+      if (side_of(i) == enemy && sees(side, i) && d <= zone_r(z) + 250.0) { near += 1.0; }
     }
     input[4u + z * 5u] = ours / 5.0;
     input[5u + z * 5u] = near / 5.0;
@@ -844,8 +852,8 @@ fn command() {
     var seen = 0.0;
     for (var i = 0u; i < N; i++) {
       if (u32(kind_of(i)) != k || is_reserve(i)) { continue; }
-      if (side_of(i) == 0u) { all += 1.0; if (alive(i)) { left += 1.0; } }
-      else if (on_field(i) && sees(0u, i)) { seen += 1.0; }
+      if (side_of(i) == side) { all += 1.0; if (alive(i)) { left += 1.0; } }
+      else if (on_field(i) && sees(side, i)) { seen += 1.0; }
     }
     input[17u + k] = select(0.0, left / all, all > 0.0);
     input[22u + k] = seen / 5.0;
@@ -853,47 +861,48 @@ fn command() {
   }
   for (var i = 0u; i < N; i++) {
     if (is_reserve(i)) { continue; }
-    if (side_of(i) == 1u) { theirs += 1.0; if (!alive(i)) { destroyed += 1.0; } }
+    if (side_of(i) == enemy) { theirs += 1.0; if (!alive(i)) { destroyed += 1.0; } }
     else { hp += max(0.0, un(i, ${u(U.hp)})); full += mach(i, ${u(M.hp)}); }
   }
   input[27] = seen_total / 10.0;
   input[28] = select(0.0, destroyed / theirs, theirs > 0.0);
   input[29] = select(0.0, hp / full, full > 0.0);
   // the economy: credits, income, the army's worth, the cap, the enemy it knows of
-  let value = fielded_value(0u);
-  input[30] = hd(${u(H.creditsBlue)}) / 1000.0;
-  input[31] = select(0.0, income_per_minute(value, fielded_value(1u)) / CREDITS_PER_MINUTE, economy_on());
+  let value = fielded_value(side);
+  input[30] = credits(side) / 1000.0;
+  input[31] = select(0.0, income_per_minute(value, fielded_value(enemy)) / CREDITS_PER_MINUTE, economy_on());
   input[32] = value / 2500.0;
-  input[33] = fielded_count(0u) / MAX_FIELDED;
+  input[33] = fielded_count(side) / MAX_FIELDED;
   var known_value = 0.0;
   for (var k = 0u; k < KINDS; k++) {
     var count = 0.0;
     for (var i = 0u; i < N; i++) {
-      if (side_of(i) != 1u || !alive(i) || mk(KNOWN_AT + i) != 1u || u32(kind_of(i)) != k) { continue; }
+      if (side_of(i) != enemy || !alive(i) || mk(KNOWN_AT + side * MAX_UNITS + i) != 1u || u32(kind_of(i)) != k) { continue; }
       count += 1.0;
       known_value += mach(i, ${u(M.cost)});
     }
     input[34u + k] = count / 5.0;
   }
   input[39] = known_value / 2500.0;
+  // its network: after its side's roster's and reinforcements' (blue's, or red's copy of them under self-play)
   let unit_size = INPUTS * run.hidden + (run.hidden + 1u) * OUTPUTS;
-  let params = u32(hd(${u(H.params)})) + (u32(hd(${u(H.rosterBlue)})) + KINDS) * unit_size;
+  let params = side_params(side) + (u32(hd(${u(H.rosterBlue)} + side)) + KINDS) * unit_size;
   forward(params, run.hidden, &input, C_INPUTS, &out, C_OUTPUTS);
   for (var k = 0u; k < KINDS; k++) {
     var zone = 0u;
     for (var z = 1u; z < 3u; z++) { if (out[k * 4u + z] > out[k * 4u + zone]) { zone = z; } }
-    set_hd(${u(H.orders)} + k * 2u, f32(zone));
-    set_hd(${u(H.orders)} + k * 2u + 1u, out[k * 4u + 3u]);
+    set_hd(${u(H.orders)} + side * 10u + k * 2u, f32(zone));
+    set_hd(${u(H.orders)} + side * 10u + k * 2u + 1u, out[k * 4u + 3u]);
   }
   // what it buys: the kind it scores highest among those it can buy, when it spends (purchaseOf)
   if (economy_on() && out[KINDS * 4u + KINDS] > 0.0) {
     var best = -1;
     var best_score = -1e30;
     for (var k = 0u; k < KINDS; k++) {
-      if (!can_buy(0u, k)) { continue; }
+      if (!can_buy(side, k)) { continue; }
       if (out[KINDS * 4u + k] > best_score) { best = i32(k); best_score = out[KINDS * 4u + k]; }
     }
-    if (best >= 0) { buy(0u, u32(best)); }
+    if (best >= 0) { buy(side, u32(best)); }
   }
 }
 
@@ -1108,14 +1117,15 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lo
     let running = hd(${u(H.over)}) < 0.5;
     // the commander's orders (before the step, on the step's time: commandsNow)
     if (running && ME == 0u && (u32(round(hd(${u(H.time)}) / DT)) % COMMAND_STEPS) == 0u) {
-      // blue's commander orders (and buys); red buys what answers what it knows of blue
-      if (hd(${u(H.commander)}) > 0.5) { command(); }
-      scripted_purchase(1u);
+      // blue's commander orders (and buys); red's too under self-play, else red buys what answers what it knows of blue
+      if (hd(${u(H.commander)}) > 0.5) { command(0u); }
+      if (red_by_networks()) { if (hd(${u(H.commander)}) > 0.5) { command(1u); } }
+      else { scripted_purchase(1u); }
     }
     storageBarrier();
     // each unit decides
     if (running && mine && alive(ME)) {
-      if (side_of(ME) == 0u) { decide_blue(ME); } else { decide_red(ME); }
+      if (side_of(ME) == 0u || red_by_networks()) { decide_net(ME); } else { decide_red(ME); }
     }
     storageBarrier();
     // the step: its time, the way left before moving

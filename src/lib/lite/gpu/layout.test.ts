@@ -50,4 +50,17 @@ describe("lite GPU layout", () => {
     expect(source).toContain("@compute @workgroup_size(64)");
     expect(source).not.toMatch(/\$\{/);
   });
+
+  it("says where red's networks start under self-play (#474), −1 when red plays by its rules", () => {
+    const config = { ...DEFAULT_CONFIG, opponent: "self" as const };
+    const world = startWorld(config, DEFAULT_REWARDS, { brains: [], mapSeed: 101, seed: 101 });
+    const state = new Float32Array(STATE_STRIDE);
+    const marks = new Uint32Array(MARKS_STRIDE);
+    packBattle(world, 0, TABLES, true, state, 0, marks, 0, 7, 12345);
+    expect(state[H.rivals]).toBe(12345);
+    packBattle(world, 0, TABLES, true, state, 0, marks, 0, 7);
+    expect(state[H.rivals]).toBe(-1);
+    // red is on the field under self-play
+    expect(world.units.some((unit) => unit.side === "red" && !unit.reserve)).toBe(true);
+  });
 });

@@ -125,8 +125,14 @@ networks stay in the browser's storage (`armata_lite`, every 10 generations and 
   does. Red sees the field mirrored front to back (`brain.ts`: the way's, the nearest enemy's and the carrier's dz ×
   −1; outputs are directions-free), so a network trained as blue plays red as it would blue; the zones keep their
   order (x isn't mirrored). The evaluation stays against red's rules (`rivals: null`): a yardstick that doesn't move.
-  The battle on screen plays the networks against themselves. Self-play's battles are the CPU workers' until the
-  shader plays red's networks (`lead.ts playAll`); the evaluation's still go to the GPU.
+  The battle on screen plays the networks against themselves. On the GPU too (#470): red's copy is packed once
+  per batch after blue's networks (`H.rivals`, −1: red's rules). Red's units take the network path with the dz
+  inputs mirrored (`decide_net`). The commander is one function for either side (`command(side)`: its view, orders,
+  purchases and networks).
+  - Checked against the CPU with every weapon taken off, so no dice: red's purchases match exactly, and so do the
+    units' paths until two units meet at exactly their spacing. There, f32 against f64 decides a push, and paths
+    part slowly from then on; the same happens against red's rules.
+  - Over 48 armed battles on each of two seeds, units fielded and left match within noise.
 - `scripted.ts`: red's rules. Head for the nearest zone not held and stop in it; whatever rides boards what carries
   at the start (which waits 3 s for it) and gets off at the zone; the helicopter hovers to fire when it has a target, else closes in on what it sees within
   1.5 km; the howitzer stays 900 m from its zone and stops to fire. It walks the simulator's way

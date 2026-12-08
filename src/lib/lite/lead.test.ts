@@ -205,4 +205,25 @@ describe("lite lead", () => {
     expect(batches).toBe(2);
     expect(of("engine").at(-1)).toMatchObject({ engine: "gpu", problem: null });
   });
+
+  it("plays self-play's battles (red by networks) on the GPU too", async () => {
+    const played: (boolean | undefined)[] = [];
+    const fake: GpuEngine = {
+      label: "a fake GPU",
+      play: async (playConfig, rewards, jobs) => {
+        played.push(...jobs.map((job) => (job.rivals ? true : job.rivals === null ? false : undefined)));
+        return jobs.map((job) => playJob(playConfig, rewards, job));
+      },
+      destroy: () => {},
+    };
+    const { lead: it, until, of } = lead(async () => fake);
+    it.receive({ type: "init", epoch: 1, config: { ...config, opponent: "self", selfEvery: 5 }, rewards: DEFAULT_REWARDS, slots: null, keep: false, generation: 0, seed: 4 });
+    it.receive({ type: "engine", engine: "gpu" });
+    await until(() => of("engine").length === 1);
+    it.receive({ type: "run", generations: 1 });
+    await until(() => of("paused").length === 1);
+    // the generation's battles with red's networks, the evaluation's with red's rules: all on the GPU
+    expect(played.filter((each) => each === true).length).toBe(config.population);
+    expect(played.filter((each) => each === false).length).toBeGreaterThan(0);
+  });
 });

@@ -54,6 +54,13 @@ export async function createGpuEngine(gpu: Gpu): Promise<GpuEngine> {
       paramsAt.push(size);
       size += job.brains.reduce((sum, brain) => sum + brain.length, 0);
     }
+    // self-play (#474): red's networks, once for all the battles that share them (a generation's do)
+    const rivalsAt = new Map<Float32Array[], number>();
+    for (const job of jobs) {
+      if (!job.rivals || rivalsAt.has(job.rivals)) continue;
+      rivalsAt.set(job.rivals, size);
+      size += job.rivals.reduce((sum, brain) => sum + brain.length, 0);
+    }
     const data = new Float32Array(size);
     data.set(packTables(armyWith(config.units)), 0);
     const packed = new Set<number>();
@@ -70,12 +77,21 @@ export async function createGpuEngine(gpu: Gpu): Promise<GpuEngine> {
         at += brain.length;
       }
     });
+    for (const [rivals, start] of rivalsAt) {
+      let at = start;
+      for (const brain of rivals) {
+        data.set(brain, at);
+        at += brain.length;
+      }
+    }
     const state = new Float32Array(jobs.length * STATE_STRIDE);
     const marks = new Uint32Array(jobs.length * MARKS_STRIDE);
     worlds.forEach((world, index) => {
       // the commander's network: after the roster's and the reinforcements' (one per kind)
       const hasCommander = jobs[index]!.brains.length > world.roster.blue + KINDS.length;
-      packBattle(world, mapIndex.get(world.map.seed)!, paramsAt[index]!, hasCommander, state, index * STATE_STRIDE, marks, index * MARKS_STRIDE, jobs[index]!.seed);
+      // red by networks under self-play when the job brings them (the evaluation's don't: red's rules)
+      const rivals = config.opponent === "self" ? jobs[index]!.rivals : null;
+      packBattle(world, mapIndex.get(world.map.seed)!, paramsAt[index]!, hasCommander, state, index * STATE_STRIDE, marks, index * MARKS_STRIDE, jobs[index]!.seed, rivals ? rivalsAt.get(rivals)! : -1);
     });
 
     const buffers: GpuBuffer[] = [];

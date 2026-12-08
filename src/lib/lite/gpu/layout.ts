@@ -120,6 +120,8 @@ export const H = {
   rosterRed: 53,
   boughtBlue: 54,
   boughtRed: 55,
+  /** #474, self-play: where red's networks (a copy of blue's layout) start in `data`; −1: red by its rules */
+  rivals: 56,
 } as const;
 export const HEADER = 64;
 export const REWARD_KEYS = ["damage", "kill", "death", "follow", "seeOne", "seeMany", "steady", "teamKill", "teamLoss", "teamZone"] as const satisfies readonly (keyof RewardWeights)[];
@@ -278,7 +280,7 @@ export const startWorld = (config: LiteConfig, rewards: RewardWeights, job: Batt
   createWorld({ mapSeed: job.mapSeed, seed: job.seed, duration: config.duration, blue: config.blue, red: config.opponent === "none" ? null : config.blue, rewards, fog: config.fog, army: armyWith(config.units), economy: config.economy });
 
 /** A battle's start in `state` and `marks`. */
-export function packBattle(world: World, mapIndex: number, paramsAt: number, hasCommander: boolean, state: Float32Array, stateAt: number, marks: Uint32Array, marksAt: number, seed: number) {
+export function packBattle(world: World, mapIndex: number, paramsAt: number, hasCommander: boolean, state: Float32Array, stateAt: number, marks: Uint32Array, marksAt: number, seed: number, rivalsAt = -1) {
   if (world.units.length > MAX_UNITS) throw new Error(`At most ${MAX_UNITS} units in a battle on the GPU`);
   const header = [mapIndex, paramsAt, world.duration, flag(world.fog), world.units.length, world.units.filter((unit) => unit.side === "blue").length];
   state.set(header, stateAt);
@@ -294,6 +296,7 @@ export function packBattle(world: World, mapIndex: number, paramsAt: number, has
     }),
   );
   state[stateAt + H.commander] = flag(hasCommander);
+  state[stateAt + H.rivals] = rivalsAt;
   state[stateAt + H.economy] = flag(world.economy);
   state[stateAt + H.creditsBlue] = world.credits.blue;
   state[stateAt + H.creditsRed] = world.credits.red;
