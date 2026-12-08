@@ -196,6 +196,13 @@ file (Export / Import, `LiteSaveSchema`).
 - `src/components/lite/battlefield.tsx` draws `liteWatchWorld()`, positions interpolated between steps, with three.js'
   WebGPU renderer (`three/webgpu`, #470). It falls back to WebGL 2 by itself where the browser has no WebGPU, and
   says which in the view's corner. It draws once `renderer.init()` has the device; the loop is `setAnimationLoop`.
+- "What blue sees" (on by default, fog or not) tints the ground blue's units see from where they stand, amber for the
+  unit whose network is shown (`viewshed.ts`). It's a radial sweep from each unit's sights: 512 rays, a sample
+  every 20 m out to its sight's reach. Along each ray the highest horizon so far (the ground, or a block's roof) is
+  kept, and a 20 m square counts as seen when a vehicle's roof there (2.4 m) rises above it. A hill hides the
+  valley behind it, not the far slope facing the unit; a block casts a shadow. The squares' ground and roofs are
+  worked out once per map. All of blue's units take about 5 ms, redone every 400 ms. It's the view's: in a battle,
+  what counts is `sim.ts`' line of sight between two units.
   - Shapes: one per kind. Colours: blue / red, hurt units greying.
   - Shots: lines that fade. Shells: rings their blast's size.
 - Nothing of the training runs on the page's thread (it froze the page with several cores, #469):

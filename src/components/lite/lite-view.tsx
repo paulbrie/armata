@@ -379,12 +379,10 @@ function WatchCard() {
           <Button size="sm" variant="outline" onClick={() => newLiteWatchBattle(true)}>
             <SkipForward aria-hidden /> Next map
           </Button>
-          {fog && (
-            <label className="flex items-center gap-1.5 text-sm">
-              <input type="checkbox" checked={watch.blueView} onChange={(event) => setLiteBlueView(event.target.checked)} />
-              What blue sees
-            </label>
-          )}
+          <label className="flex items-center gap-1.5 text-sm">
+            <input type="checkbox" checked={watch.blueView} onChange={(event) => setLiteBlueView(event.target.checked)} />
+            What blue sees
+          </label>
           <span className="ml-auto text-sm text-muted-foreground tabular-nums">
             Map {watch.mapSeed} · {clock(watch.time)} / {clock(watch.duration)}
             {watch.over ? " · over" : ""}
@@ -437,7 +435,14 @@ function WatchCard() {
             red: East, plain rules
           </li>
           <li>grey: hurt, then wrecked; lines: shots and missiles as they land; rings: shells</li>
-          {fog && watch.blueView && <li>what blue sees: red units none of blue&apos;s units sees aren&apos;t drawn</li>}
+          {watch.blueView && (
+            <li>
+              <span aria-hidden className="mr-1 inline-block size-2.5 rounded-sm bg-[#5aa0f0]/60" />
+              ground blue&apos;s units see from where they stand (the hills and blocks hide the rest),{" "}
+              <span aria-hidden className="mr-1 inline-block size-2.5 rounded-sm bg-[#f5c542]/70" />
+              the shown unit&apos;s{fog ? "; red units none of them sees aren't drawn" : ""}
+            </li>
+          )}
         </ul>
       </CardContent>
     </Card>

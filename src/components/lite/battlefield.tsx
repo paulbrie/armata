@@ -9,7 +9,8 @@ import { advanceLiteWatch, liteWatchAlpha, liteWatchShots, liteWatchWorld, selec
 import { buildModel, type Model } from "@/components/lite/models";
 import { FIELD, heightAt, HEIGHT_POINTS, type LiteMap } from "@/lib/lite/map";
 import { pathTo } from "@/lib/lite/nav";
-import { goalOf, statsOf, type Unit, type World } from "@/lib/lite/sim";
+import { altitude, goalOf, onField, statsOf, type Unit, type World } from "@/lib/lite/sim";
+import { VIEW_CELLS, viewshed } from "@/lib/lite/viewshed";
 import { FLIGHT_HEIGHT, type Side, type UnitKind } from "@/lib/lite/units";
 
 /**
@@ -20,7 +21,9 @@ import { FLIGHT_HEIGHT, type Side, type UnitKind } from "@/lib/lite/units";
  * shells leave a ring their blast's size. Drag to turn round the field, scroll or pinch to zoom.
  * The blue unit whose network is shown has an amber ring, and an amber line along its way to where its order sends it
  * (the simulator's way round the blocks and up the easy slopes); clicking a blue unit shows its network. Under fog of
- * war, "what blue sees" draws only the red units blue sees, and the shots of those.
+ * war, "what blue sees" draws only the red units blue sees, and the shots of those. It also tints the ground blue's
+ * units see from where they stand (`viewshed.ts`: the hills and the blocks hide what's behind them), amber for the
+ * unit whose network is shown.
  * The battle is stepped here, each frame, by `advanceLiteWatch`.
  * Drawn with WebGPU (three.js' WebGPURenderer, #470), which falls back to WebGL 2 by itself where the browser has no
  * WebGPU; the corner says which.
@@ -150,6 +153,15 @@ export function Battlefield({ label }: { label: string }) {
     const unitGroup = new THREE.Group();
     scene.add(mapGroup, unitGroup);
     let ground: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | null = null;
+    // what blue's units see (#470): a grid of the field's squares, drawn as a tint laid on the ground
+    const sightGrid = new Uint8Array(VIEW_CELLS * VIEW_CELLS);
+    const sightPixels = new Uint8Array(VIEW_CELLS * VIEW_CELLS * 4);
+    const sightTexture = new THREE.DataTexture(sightPixels, VIEW_CELLS, VIEW_CELLS, THREE.RGBAFormat);
+    sightTexture.magFilter = THREE.LinearFilter;
+    sightTexture.minFilter = THREE.LinearFilter;
+    sightTexture.colorSpace = THREE.SRGBColorSpace;
+    let sightLayer: THREE.Mesh | null = null;
+    let sightAt = -Infinity;
     let zoneWalls: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>[] = [];
     let marks: UnitMark[] = [];
     let shownWorld: World | null = null;
@@ -199,6 +211,14 @@ export function Battlefield({ label }: { label: string }) {
       const map = world.map;
       ground = terrain(map);
       mapGroup.add(ground);
+      // the sight's tint: the ground's own shape (so it follows the slopes), drawn over it
+      sightLayer = new THREE.Mesh(
+        ground.geometry.clone(),
+        new THREE.MeshBasicMaterial({ map: sightTexture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+      );
+      sightLayer.renderOrder = 1;
+      mapGroup.add(sightLayer);
+      sightAt = -Infinity;
       for (const building of map.buildings) {
         const width = building.x1 - building.x0;
         const depth = building.z1 - building.z0;
@@ -256,14 +276,44 @@ export function Battlefield({ label }: { label: string }) {
       shownWorld = world;
     }
 
+    /**
+     * What blue's units see from where they are, their sights' height, out to their sight's reach (a vehicle's
+     * roof made out): blue for all of them, amber for the one whose network is shown. The hills and the blocks hide.
+     */
+    function drawSight(world: World) {
+      sightGrid.fill(0);
+      const selected = $lite.getValue().selected;
+      for (const unit of world.units) {
+        if (unit.side !== "blue" || !onField(unit)) continue;
+        const stats = statsOf(unit);
+        const mark = unit.slot === selected ? 3 : 1;
+        viewshed(world.map, unit.x, unit.z, altitude(world, unit) + stats.eye, Math.min(stats.sight, 2900), sightGrid, mark);
+      }
+      for (let cell = 0; cell < sightGrid.length; cell += 1) {
+        const flags = sightGrid[cell]!;
+        const at = cell * 4;
+        if (flags & 2) sightPixels.set([245, 197, 66, 80], at);
+        else if (flags & 1) sightPixels.set([90, 160, 240, 55], at);
+        else sightPixels.set([0, 0, 0, 0], at);
+      }
+      sightTexture.needsUpdate = true;
+    }
+
     function draw(seconds: number) {
       const world = liteWatchWorld();
       if (!world) return;
       if (world.map !== shownMap) buildMap(world);
       if (world !== shownWorld) buildUnits(world);
       const alpha = liteWatchAlpha();
-      const fogged = world.fog && $lite.getValue().watch.blueView;
+      const blueView = $lite.getValue().watch.blueView;
+      const fogged = world.fog && blueView;
       ground?.material.color.set(fogged ? "#b8bdb4" : "#ffffff");
+      if (sightLayer) sightLayer.visible = blueView;
+      const now = performance.now();
+      if (blueView && now - sightAt > 400) {
+        sightAt = now;
+        drawSight(world);
+      }
 
       world.zones.forEach((zone, index) => {
         const wall = zoneWalls[index];
@@ -417,6 +467,7 @@ export function Battlefield({ label }: { label: string }) {
       observer.disconnect();
       controls.dispose();
       disposeTree(scene);
+      sightTexture.dispose();
       renderer.dispose();
     };
   }, []);
