@@ -75,6 +75,9 @@ function iconTexture(side: Side, kind: UnitKind): THREE.CanvasTexture {
 
 interface UnitMark {
   unit: Unit;
+  /** what it was drawn as (#470: a reinforcement bought becomes its kind, drawn again then) */
+  kind: UnitKind;
+  reserve: boolean;
   group: THREE.Group;
   model: Model;
   /** a helicopter's shadow on the ground */
@@ -597,7 +600,12 @@ export function Battlefield({ label }: { label: string }) {
     function buildUnits(world: World) {
       disposeTree(unitGroup);
       unitGroup.clear();
-      marks = world.units.map((unit) => {
+      marks = world.units.map(markOf);
+      shownWorld = world;
+    }
+
+    /** A unit drawn: its model, its icon, its bars, and (blue's) its order. */
+    function markOf(unit: Unit): UnitMark {
         const group = new THREE.Group();
         const model = buildModel(unit.side, unit.kind, SIDE_COLOR[unit.side]);
         model.group.scale.setScalar(UNIT_SCALE);
@@ -651,9 +659,7 @@ export function Battlefield({ label }: { label: string }) {
           order = { sprite, canvas, texture, text: "" };
         }
         unitGroup.add(group);
-        return { unit, group, model, shadow, icon, life, ammo, hp: unit.hp, order };
-      });
-      shownWorld = world;
+        return { unit, kind: unit.kind, reserve: unit.reserve, group, model, shadow, icon, life, ammo, hp: unit.hp, order };
     }
 
     /**
@@ -708,10 +714,20 @@ export function Battlefield({ label }: { label: string }) {
         wall.material.opacity = zone.owner ? 0.55 : 0.3;
       });
 
-      for (const mark of marks) {
+      for (let index = 0; index < marks.length; index += 1) {
+        let mark = marks[index]!;
+        // a reinforcement bought (#470): drawn again as what it is now
+        if (mark.reserve !== mark.unit.reserve || mark.kind !== mark.unit.kind) {
+          unitGroup.remove(mark.group);
+          disposeTree(mark.group);
+          mark.order?.texture.dispose();
+          mark = markOf(mark.unit);
+          marks[index] = mark;
+        }
         const { unit, group, model, shadow, icon, life, ammo } = mark;
-        // under the fog view, a red unit blue doesn't see isn't drawn (its wreck is, once seen dead: wrecks stay)
-        group.visible = unit.aboard < 0 && (!fogged || unit.side === "blue" || !unit.alive || world.seen.blue[unit.id] === 1);
+        // under the fog view, a red unit blue doesn't see isn't drawn (its wreck is, once seen dead: wrecks stay);
+        // a reinforcement not bought yet isn't there
+        group.visible = !unit.reserve && unit.aboard < 0 && (!fogged || unit.side === "blue" || !unit.alive || world.seen.blue[unit.id] === 1);
         const x = unit.alive ? unit.px + (unit.x - unit.px) * alpha : unit.x;
         const z = unit.alive ? unit.pz + (unit.z - unit.pz) * alpha : unit.z;
         group.position.set(sx(x), sy(heightAt(world.map, x, z)), sz(z));

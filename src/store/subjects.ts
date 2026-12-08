@@ -193,7 +193,7 @@ export const initialLiteState = (): LiteState => ({
   config: structuredClone(DEFAULT_CONFIG),
   rewards: { ...DEFAULT_REWARDS },
   history: [],
-  watch: { playing: true, blueView: true, showOrders: true, speed: 4, sound: true, mapSeed: 101, time: 0, duration: DEFAULT_CONFIG.duration, score: { blue: 0, red: 0 }, zones: [null, null, null], alive: { blue: 0, red: 0 }, over: false, orders: [] },
+  watch: { playing: true, blueView: true, showOrders: true, speed: 4, sound: true, mapSeed: 101, time: 0, duration: DEFAULT_CONFIG.duration, score: { blue: 0, red: 0 }, zones: [null, null, null], alive: { blue: 0, red: 0 }, over: false, orders: [], credits: null, bought: { blue: 0, red: 0 } },
   cores: 1,
   coresMax: 1,
   engine: "cpu",

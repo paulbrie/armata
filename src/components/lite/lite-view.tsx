@@ -337,17 +337,22 @@ function UnitTable({ slots }: { slots: { kind: SlotKind; reward: number }[] }) {
         </tr>
       </thead>
       <tbody>
-        {slots.map((slot, index) => (
+        {slots.map((slot, index) => {
+          // a reinforcement network: its kind is its place among them (#470)
+          const reserve = slot.kind === "reserve" ? KINDS[index - slots.findIndex((other) => other.kind === "reserve")]! : null;
+          const kind = slot.kind === "commander" ? null : (reserve ?? (slot.kind as UnitKind));
+          return (
           <tr key={index}>
             <td className="pr-3">
               <span aria-hidden className="mr-1" style={{ color: SIDE_COLOR.blue }}>
-                {slot.kind === "commander" ? "★" : SHAPE[slot.kind]}
+                {kind ? SHAPE[kind] : "★"}
               </span>
-              {slot.kind === "commander" ? "Commander" : `${ARMY.blue[slot.kind].name} ${slots.slice(0, index).filter((other) => other.kind === slot.kind).length + 1}`}
+              {!kind ? "Commander" : reserve ? `${ARMY.blue[kind].name.split(" (")[0]}s bought` : `${ARMY.blue[kind].name} ${slots.slice(0, index).filter((other) => other.kind === slot.kind).length + 1}`}
             </td>
             <td>{slot.reward.toFixed(1)}</td>
           </tr>
-        ))}
+          );
+        })}
       </tbody>
     </table>
   );
@@ -435,6 +440,14 @@ function WatchCard() {
               {watch.alive.blue} blue{opponent === "scripted" ? ` · ${watch.alive.red} red` : ""}
             </dd>
           </div>
+          {watch.credits && (
+            <div className="flex gap-1.5">
+              <dt className="text-muted-foreground">Credits</dt>
+              <dd>
+                {watch.credits.blue} blue ({watch.bought.blue} bought){opponent === "scripted" ? ` · ${watch.credits.red} red (${watch.bought.red} bought)` : ""}
+              </dd>
+            </div>
+          )}
         </dl>
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label="Legend">
           {KINDS.map((kind) => (
@@ -574,6 +587,10 @@ function SettingsCard() {
             Fog of war
           </label>
           <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={config.economy} onChange={(event) => updateLiteConfig({ economy: event.target.checked })} />
+            Credits (buy reinforcements)
+          </label>
+          <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={config.sameMap} onChange={(event) => updateLiteConfig({ sameMap: event.target.checked })} />
             Train on one map
           </label>
@@ -584,9 +601,11 @@ function SettingsCard() {
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            Fog of war: each side knows only what its units see: infantry 45 m, tanks 50, transports 40, artillery 35, helicopters
-            80 and over buildings; buildings hide the rest; infantry next to one is seen only within 20 m. Artillery (160 m) needs
-            someone to see its target. Without one map, a new map per pair of battles, judged on maps 101–103.
+            Fog of war: each side knows only what its units see, from their sights (a vehicle made out from 1.2 km for East&apos;s
+            squads to 8 km for the Apache, a squad much nearer); the hills and the blocks hide the rest. A howitzer needs someone to
+            see its target. Credits, as Armata&apos;s skirmishes have them: 1,000 to start, 200 a minute (less as the army grows, more
+            when behind), a quarter of its price for each kill; blue&apos;s commander buys reinforcements, red buys answers to what it
+            has seen, 30 units a side at most. Without one map, a new map per pair of battles, judged on maps 101–103.
           </p>
         </div>
       </CardContent>

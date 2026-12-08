@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { stanceName } from "@/components/lite/network-card";
 import { ZONE_NAMES } from "@/lib/lite/commander";
-import { KIND_LABEL, KINDS } from "@/lib/lite/units";
+import { ARMY, KIND_LABEL, KINDS } from "@/lib/lite/units";
 import { $lite } from "@/store/subjects";
 import type { LiteOrderEntry } from "@/store/types";
 
@@ -74,6 +74,8 @@ function OrderRow({ entry, before, fielded }: { entry: LiteOrderEntry; before: L
             </span>
           );
         })}
+        {entry.bought && <span className="whitespace-nowrap rounded bg-emerald-500/15 px-1 text-emerald-700 dark:text-emerald-300">bought {ARMY.blue[entry.bought].name.split(" (")[0]}</span>}
+        {entry.credits !== undefined && <span className="whitespace-nowrap text-muted-foreground tabular-nums">{entry.credits} credits</span>}
       </span>
     </li>
   );

@@ -47,6 +47,8 @@ export const M = {
   weapon0: 18,
   /** #473: it boards what has seats */
   rides: 21,
+  /** #470: its price */
+  cost: 22,
 } as const;
 export const W_STRIDE = 16;
 export const W = {
@@ -110,6 +112,14 @@ export const H = {
   /** 28…47: the orders, side × 10 + kind × 2 + (zone, stance) */
   orders: 28,
   commander: 48,
+  /** #470: the economy on, each side's credits, its roster's size, the units it bought */
+  economy: 49,
+  creditsBlue: 50,
+  creditsRed: 51,
+  rosterBlue: 52,
+  rosterRed: 53,
+  boughtBlue: 54,
+  boughtRed: 55,
 } as const;
 export const HEADER = 64;
 export const REWARD_KEYS = ["damage", "kill", "death", "follow", "seeOne", "seeMany", "steady", "teamKill", "teamLoss", "teamZone"] as const satisfies readonly (keyof RewardWeights)[];
@@ -143,6 +153,8 @@ export const U = {
   actMz: 25,
   actRide: 26,
   actHold: 27,
+  /** #470: a reinforcement not bought yet */
+  reserve: 28,
 } as const;
 export const F_STRIDE = 10;
 export const F = { active: 0, weapon: 1, target: 2, x: 3, z: 4, fromX: 5, fromZ: 6, launched: 7, arrives: 8 } as const;
@@ -156,7 +168,9 @@ export const VIEW_AT = 0;
 export const SEEN_AT = MAX_UNITS * MAX_UNITS;
 export const DAMAGE_AT = SEEN_AT + 2 * MAX_UNITS;
 export const RNG_AT = DAMAGE_AT + MAX_UNITS;
-export const MARKS_STRIDE = RNG_AT + MAX_UNITS;
+/** #470: by side, by unit: 1 once that side has seen it */
+export const KNOWN_AT = RNG_AT + MAX_UNITS;
+export const MARKS_STRIDE = KNOWN_AT + 2 * MAX_UNITS;
 /** damage is added up in thousandths of a hit point (atomics are integers) */
 export const DAMAGE_SCALE = 1000;
 
@@ -208,6 +222,7 @@ export function packTables(army: Record<Side, Record<UnitKind, KindStats>> = ARM
         at,
       );
       tables[at + M.rides] = flag(stats.rides);
+      tables[at + M.cost] = stats.cost;
       stats.weapons.slice(0, MAX_WEAPONS).forEach((weapon, w) => {
         let index = weapons.indexOf(weapon);
         if (index < 0) {
@@ -260,7 +275,7 @@ export function packMap(map: LiteMap, into: Float32Array, at: number) {
 
 /** A battle's world as it starts (the simulator's own `createWorld`: the same spawn, map and zones). */
 export const startWorld = (config: LiteConfig, rewards: RewardWeights, job: BattleJob): World =>
-  createWorld({ mapSeed: job.mapSeed, seed: job.seed, duration: config.duration, blue: config.blue, red: config.opponent === "scripted" ? config.blue : null, rewards, fog: config.fog, army: armyWith(config.units) });
+  createWorld({ mapSeed: job.mapSeed, seed: job.seed, duration: config.duration, blue: config.blue, red: config.opponent === "scripted" ? config.blue : null, rewards, fog: config.fog, army: armyWith(config.units), economy: config.economy });
 
 /** A battle's start in `state` and `marks`. */
 export function packBattle(world: World, mapIndex: number, paramsAt: number, hasCommander: boolean, state: Float32Array, stateAt: number, marks: Uint32Array, marksAt: number, seed: number) {
@@ -279,34 +294,45 @@ export function packBattle(world: World, mapIndex: number, paramsAt: number, has
     }),
   );
   state[stateAt + H.commander] = flag(hasCommander);
+  state[stateAt + H.economy] = flag(world.economy);
+  state[stateAt + H.creditsBlue] = world.credits.blue;
+  state[stateAt + H.creditsRed] = world.credits.red;
+  state[stateAt + H.rosterBlue] = world.roster.blue;
+  state[stateAt + H.rosterRed] = world.roster.red;
   world.units.forEach((unit, index) => {
     const at = stateAt + UNITS_AT + index * U_STRIDE;
     state.set([unit.x, unit.z, unit.px, unit.pz, unit.heading, unit.hp], at);
     unit.reloads.forEach((value, w) => (state[at + U.reload + w] = value));
     unit.ammo.forEach((value, w) => (state[at + U.ammo + w] = finite(value)));
     state.set([unit.aboard, flag(unit.alive), unit.mx, unit.mz, unit.moved, finite(unit.sinceFired), unit.reward, unit.side === "blue" ? 0 : 1, KINDS.indexOf(unit.kind), unit.slot, (unit.side === "blue" ? 0 : 1) * KINDS.length + KINDS.indexOf(unit.kind)], at + U.aboard);
+    state[at + U.reserve] = flag(unit.reserve);
+    (["blue", "red"] as const).forEach((side, s) => (marks[marksAt + KNOWN_AT + s * MAX_UNITS + index] = world.known[side][index]!));
     // each unit its own random stream (the CPU has one for the battle: a GPU battle is the same battle, not the same dice)
     marks[marksAt + RNG_AT + index] = (Math.imul(seed ^ 0x9e3779b9, 2654435761) + Math.imul(index + 1, 40503)) >>> 0;
   });
 }
 
-/** Where each blue slot's network starts in a battle's networks (units', then the commander's). */
+/** Where each blue slot's network starts in a battle's networks (units', the reinforcements' (one per kind), then the commander's). */
 export function slotOffsets(blue: number, hidden: number): number[] {
   const unit = paramCount(hidden, UNIT_NET);
-  return [...Array.from({ length: blue }, (_, slot) => slot * unit), blue * unit];
+  return [...Array.from({ length: blue + KINDS.length }, (_, slot) => slot * unit), (blue + KINDS.length) * unit];
 }
 
 /** A battle's result, read from `state` the way `result()` reads a world. */
 export function readResult(state: Float32Array, at: number): BattleResult {
   const count = state[at + H.units]!;
-  const blue = state[at + H.blue]!;
   const alive = { blue: 0, red: 0 };
-  const rewards: number[] = [];
+  const start = { blue: 0, red: 0 };
+  // by slot: the roster's units', then the reinforcements' (all those bought of a kind), then the commander's
+  const rewards = new Array<number>(state[at + H.rosterBlue]! + KINDS.length).fill(0);
   for (let index = 0; index < count; index += 1) {
     const unit = at + UNITS_AT + index * U_STRIDE;
     const side = state[unit + U.side] === 0 ? "blue" : "red";
+    if (state[unit + U.reserve]! > 0.5) continue;
+    start[side] += 1;
     if (state[unit + U.alive]! > 0.5) alive[side] += 1;
-    if (side === "blue") rewards.push(state[unit + U.reward]!);
+    const slot = state[unit + U.slot]!;
+    if (side === "blue" && slot >= 0) rewards[slot] = rewards[slot]! + state[unit + U.reward]!;
   }
   rewards.push(state[at + H.commanderBlue]!);
   const zones = { blue: 0, red: 0 };
@@ -319,7 +345,7 @@ export function readResult(state: Float32Array, at: number): BattleResult {
     score: { blue: state[at + H.scoreBlue]!, red: state[at + H.scoreRed]! },
     zones,
     alive,
-    start: { blue, red: count - blue },
+    start,
     rewards,
     time: state[at + H.time]!,
   };

@@ -1,10 +1,12 @@
 import { CAPTURE_S, COVER, FLIGHT_HEIGHT, KINDS } from "../units";
+import { ECONOMY } from "../economy";
+import { START_Z } from "../sim";
 import { FIELD, HEIGHT_CELL, HEIGHT_POINTS } from "../map";
 import { CELL, CELLS } from "../nav";
 import { BOARD_REACH, DT } from "../sim";
 import { COMMAND_STEPS } from "../commander";
 import { INPUTS, OUTPUTS } from "../brain";
-import { COMMANDER_NET } from "../commander";
+import { COMMANDER_NET, SCRIPTED_ANSWER } from "../commander";
 import {
   BIG,
   DAMAGE_AT,
@@ -15,6 +17,7 @@ import {
   FLIGHTS_PER_UNIT,
   H,
   HITS_AT,
+  KNOWN_AT,
   M,
   M_STRIDE,
   MAP,
@@ -95,6 +98,18 @@ const SEEN_AT = ${u(SEEN_AT)};
 const DAMAGE_AT = ${u(DAMAGE_AT)};
 const RNG_AT = ${u(RNG_AT)};
 const DAMAGE_SCALE = ${f(DAMAGE_SCALE)};
+const KNOWN_AT = ${u(KNOWN_AT)};
+// the economy (economy.ts: Armata's skirmish rules)
+const CREDITS_PER_MINUTE = ${f(ECONOMY.creditsPerMinute)};
+const MAX_FIELDED = ${f(ECONOMY.maxUnits)};
+const TAPER_FROM = ${f(ECONOMY.upkeep.taperFrom)};
+const TAPER_TO = ${f(ECONOMY.upkeep.taperTo)};
+const TAPER_FLOOR = ${f(ECONOMY.upkeep.floor)};
+const CATCH_BELOW = ${f(ECONOMY.catchUp.below)};
+const CATCH_FULL = ${f(ECONOMY.catchUp.fullAt)};
+const CATCH_BONUS = ${f(ECONOMY.catchUp.bonus)};
+const KILL_SHARE = ${f(ECONOMY.killShare)};
+const START_Z = array<f32, 5>(${KINDS.map((kind) => f(START_Z[kind])).join(", ")});
 // data
 const M_STRIDE = ${u(M_STRIDE)};
 const WEAPONS_AT = ${u(WEAPONS_AT)};
@@ -117,6 +132,7 @@ fn wp(w: u32, field: u32) -> f32 { return data[WEAPONS_AT + w * W_STRIDE + field
 fn weapon_of(i: u32, k: u32) -> u32 { return u32(mach(i, ${u(M.weapon0)} + k)); }
 fn weapons_of(i: u32) -> u32 { return u32(mach(i, ${u(M.weapons)})); }
 fn alive(i: u32) -> bool { return un(i, ${u(U.alive)}) > 0.5; }
+fn is_reserve(i: u32) -> bool { return un(i, ${u(U.reserve)}) > 0.5; }
 fn on_field(i: u32) -> bool { return alive(i) && un(i, ${u(U.aboard)}) < 0.0; }
 fn is_air(i: u32) -> bool { return mach(i, ${u(M.air)}) > 0.5; }
 fn side_of(i: u32) -> u32 { return u32(un(i, ${u(U.side)})); }
@@ -625,7 +641,7 @@ fn land_arrivals() {
 }
 
 // —— the networks ——
-fn forward(params: u32, hidden: u32, input: ptr<function, array<f32, 32>>, inputs: u32, out: ptr<function, array<f32, 32>>, outputs: u32) {
+fn forward(params: u32, hidden: u32, input: ptr<function, array<f32, 48>>, inputs: u32, out: ptr<function, array<f32, 48>>, outputs: u32) {
   var h: array<f32, ${MAX_HIDDEN}>;
   for (var j = 0u; j < hidden; j++) {
     var sum = 0.0;
@@ -656,9 +672,8 @@ fn unit_params(i: u32) -> u32 {
   return u32(hd(${u(H.params)})) + u32(un(i, ${u(U.slot)})) * unit;
 }
 fn decide_blue(i: u32) {
-  var input: array<f32, 32>;
-  var out: array<f32, 32>;
-  var n = 0u;
+  var input: array<f32, 48>;
+  var out: array<f32, 48>;
   let hp_max = mach(i, ${u(M.hp)});
   input[0] = 1.0;
   input[1] = un(i, ${u(U.hp)}) / hp_max;
@@ -792,8 +807,8 @@ fn decide_red(i: u32) {
 }
 fn command() {
   // the commander, as blue sees the battle (commander.ts)
-  var input: array<f32, 32>;
-  var out: array<f32, 32>;
+  var input: array<f32, 48>;
+  var out: array<f32, 48>;
   var cx = 0.0;
   var cz = 0.0;
   var standing = 0.0;
@@ -828,7 +843,7 @@ fn command() {
     var left = 0.0;
     var seen = 0.0;
     for (var i = 0u; i < N; i++) {
-      if (u32(kind_of(i)) != k) { continue; }
+      if (u32(kind_of(i)) != k || is_reserve(i)) { continue; }
       if (side_of(i) == 0u) { all += 1.0; if (alive(i)) { left += 1.0; } }
       else if (on_field(i) && sees(0u, i)) { seen += 1.0; }
     }
@@ -837,14 +852,32 @@ fn command() {
     seen_total += seen;
   }
   for (var i = 0u; i < N; i++) {
+    if (is_reserve(i)) { continue; }
     if (side_of(i) == 1u) { theirs += 1.0; if (!alive(i)) { destroyed += 1.0; } }
     else { hp += max(0.0, un(i, ${u(U.hp)})); full += mach(i, ${u(M.hp)}); }
   }
   input[27] = seen_total / 10.0;
   input[28] = select(0.0, destroyed / theirs, theirs > 0.0);
   input[29] = select(0.0, hp / full, full > 0.0);
-  let blue = u32(hd(${u(H.blue)}));
-  let params = u32(hd(${u(H.params)})) + blue * (INPUTS * run.hidden + (run.hidden + 1u) * OUTPUTS);
+  // the economy: credits, income, the army's worth, the cap, the enemy it knows of
+  let value = fielded_value(0u);
+  input[30] = hd(${u(H.creditsBlue)}) / 1000.0;
+  input[31] = select(0.0, income_per_minute(value, fielded_value(1u)) / CREDITS_PER_MINUTE, economy_on());
+  input[32] = value / 2500.0;
+  input[33] = fielded_count(0u) / MAX_FIELDED;
+  var known_value = 0.0;
+  for (var k = 0u; k < KINDS; k++) {
+    var count = 0.0;
+    for (var i = 0u; i < N; i++) {
+      if (side_of(i) != 1u || !alive(i) || mk(KNOWN_AT + i) != 1u || u32(kind_of(i)) != k) { continue; }
+      count += 1.0;
+      known_value += mach(i, ${u(M.cost)});
+    }
+    input[34u + k] = count / 5.0;
+  }
+  input[39] = known_value / 2500.0;
+  let unit_size = INPUTS * run.hidden + (run.hidden + 1u) * OUTPUTS;
+  let params = u32(hd(${u(H.params)})) + (u32(hd(${u(H.rosterBlue)})) + KINDS) * unit_size;
   forward(params, run.hidden, &input, C_INPUTS, &out, C_OUTPUTS);
   for (var k = 0u; k < KINDS; k++) {
     var zone = 0u;
@@ -852,6 +885,116 @@ fn command() {
     set_hd(${u(H.orders)} + k * 2u, f32(zone));
     set_hd(${u(H.orders)} + k * 2u + 1u, out[k * 4u + 3u]);
   }
+  // what it buys: the kind it scores highest among those it can buy, when it spends (purchaseOf)
+  if (economy_on() && out[KINDS * 4u + KINDS] > 0.0) {
+    var best = -1;
+    var best_score = -1e30;
+    for (var k = 0u; k < KINDS; k++) {
+      if (!can_buy(0u, k)) { continue; }
+      if (out[KINDS * 4u + k] > best_score) { best = i32(k); best_score = out[KINDS * 4u + k]; }
+    }
+    if (best >= 0) { buy(0u, u32(best)); }
+  }
+}
+
+// —— the economy (economy.ts, sim.ts) ——
+fn economy_on() -> bool { return hd(${u(H.economy)}) > 0.5; }
+fn credits(side: u32) -> f32 { return hd(${u(H.creditsBlue)} + side); }
+fn set_credits(side: u32, value: f32) { set_hd(${u(H.creditsBlue)} + side, value); }
+fn fielded_value(side: u32) -> f32 {
+  var value = 0.0;
+  for (var i = 0u; i < N; i++) { if (side_of(i) == side && alive(i)) { value += mach(i, ${u(M.cost)}); } }
+  return value;
+}
+fn fielded_count(side: u32) -> f32 {
+  var count = 0.0;
+  for (var i = 0u; i < N; i++) { if (side_of(i) == side && alive(i)) { count += 1.0; } }
+  return count;
+}
+fn upkeep_factor(fielded: f32) -> f32 {
+  if (fielded <= TAPER_FROM) { return 1.0; }
+  if (fielded >= TAPER_TO) { return TAPER_FLOOR; }
+  return 1.0 - (1.0 - TAPER_FLOOR) * ((fielded - TAPER_FROM) / (TAPER_TO - TAPER_FROM));
+}
+fn catch_up_bonus(own: f32, enemy: f32) -> f32 {
+  if (enemy <= 0.0) { return 0.0; }
+  let ratio = own / enemy;
+  if (ratio >= CATCH_BELOW) { return 0.0; }
+  if (ratio <= CATCH_FULL) { return CATCH_BONUS; }
+  return CATCH_BONUS * ((CATCH_BELOW - ratio) / (CATCH_BELOW - CATCH_FULL));
+}
+fn income_per_minute(own: f32, enemy: f32) -> f32 { return CREDITS_PER_MINUTE * upkeep_factor(own) * (1.0 + catch_up_bonus(own, enemy)); }
+fn machine_cost(side: u32, kind: u32) -> f32 { return data[(side * KINDS + kind) * M_STRIDE + ${u(M.cost)}]; }
+fn first_reserve(side: u32) -> i32 {
+  for (var i = 0u; i < N; i++) { if (side_of(i) == side && is_reserve(i)) { return i32(i); } }
+  return -1;
+}
+fn can_buy(side: u32, kind: u32) -> bool {
+  if (!economy_on() || first_reserve(side) < 0 || fielded_count(side) >= MAX_FIELDED) { return false; }
+  return credits(side) >= machine_cost(side, kind);
+}
+fn can_buy_any(side: u32) -> bool {
+  for (var k = 0u; k < KINDS; k++) { if (can_buy(side, k)) { return true; } }
+  return false;
+}
+/** a reinforcement takes the field at its side's edge, on its kind's row (sim.ts' buy) */
+fn buy(side: u32, kind: u32) {
+  if (!can_buy(side, kind)) { return; }
+  let i = u32(first_reserve(side));
+  let machine = side * KINDS + kind;
+  let already = hd(${u(H.boughtBlue)} + side);
+  var x = FIELD / 2.0 + (f32(u32(already) % 9u) - 4.0) * 45.0;
+  var z = select(FIELD - START_Z[kind], START_Z[kind], side == 0u);
+  let radius = data[machine * M_STRIDE + ${u(M.radius)}];
+  for (var tries = 0u; tries < 20u && inside_building(x, z, radius); tries++) {
+    x += 15.0;
+    z += select(5.0, -5.0, side == 0u);
+  }
+  set_un(i, ${u(U.kind)}, f32(kind));
+  set_un(i, ${u(U.machine)}, f32(machine));
+  set_un(i, ${u(U.slot)}, hd(${u(H.rosterBlue)} + side) + f32(kind));
+  set_un(i, ${u(U.x)}, x);
+  set_un(i, ${u(U.z)}, z);
+  set_un(i, ${u(U.px)}, x);
+  set_un(i, ${u(U.pz)}, z);
+  set_un(i, ${u(U.heading)}, select(PI, 0.0, side == 0u));
+  set_un(i, ${u(U.hp)}, data[machine * M_STRIDE + ${u(M.hp)}]);
+  for (var w = 0u; w < 3u; w++) {
+    set_un(i, ${u(U.reload)} + w, 0.0);
+    var ammo = 0.0;
+    if (w < u32(data[machine * M_STRIDE + ${u(M.weapons)}])) { ammo = wp(u32(data[machine * M_STRIDE + ${u(M.weapon0)} + w]), ${u(W.ammo)}); }
+    set_un(i, ${u(U.ammo)} + w, ammo);
+  }
+  set_un(i, ${u(U.aboard)}, -1.0);
+  set_un(i, ${u(U.alive)}, 1.0);
+  set_un(i, ${u(U.mx)}, 0.0);
+  set_un(i, ${u(U.mz)}, 0.0);
+  set_un(i, ${u(U.moved)}, 0.0);
+  set_un(i, ${u(U.sinceFired)}, 1e9);
+  set_un(i, ${u(U.reserve)}, 0.0);
+  set_credits(side, credits(side) - machine_cost(side, kind));
+  set_hd(${u(H.boughtBlue)} + side, already + 1.0);
+}
+/** what East buys: an answer to the enemy it knows of that's worth the most (commander.ts' scriptedPurchase) */
+fn scripted_purchase(side: u32) {
+  if (!economy_on()) { return; }
+  let enemy = 1u - side;
+  var threat = -1;
+  var worth = 0.0;
+  for (var k = 0u; k < KINDS; k++) {
+    var count = 0.0;
+    for (var i = 0u; i < N; i++) {
+      if (side_of(i) != enemy || !alive(i) || mk(KNOWN_AT + side * MAX_UNITS + i) != 1u || u32(kind_of(i)) != k) { continue; }
+      count += 1.0;
+    }
+    let value = count * machine_cost(enemy, k);
+    if (value > worth) { threat = i32(k); worth = value; }
+  }
+  // tank → tank, transport → tank, infantry → transport, helicopter → infantry, artillery → helicopter
+  let answers = array<u32, 5>(${KINDS.map((kind) => u(KINDS.indexOf(SCRIPTED_ANSWER[kind]))).join(", ")});
+  var kind = ${u(KINDS.indexOf("tank"))};
+  if (threat >= 0) { kind = answers[u32(threat)]; }
+  if (can_buy(side, kind)) { buy(side, kind); }
 }
 
 // —— a step's ordered parts (one thread) ——
@@ -861,6 +1004,8 @@ fn lose(i: u32) {
   let side = side_of(i);
   set_hd(${u(H.commanderBlue)} + side, hd(${u(H.commanderBlue)} + side) + reward_weight(8u));
   set_hd(${u(H.commanderBlue)} + 1u - side, hd(${u(H.commanderBlue)} + 1u - side) + reward_weight(7u));
+  // a kill pays its side
+  if (economy_on()) { set_credits(1u - side, credits(1u - side) + mach(i, ${u(M.cost)}) * KILL_SHARE); }
 }
 fn deaths() {
   for (var i = 0u; i < N; i++) {
@@ -907,6 +1052,13 @@ fn deaths() {
       set_hd(${u(H.commanderBlue)} + owner - 1u, hd(${u(H.commanderBlue)} + owner - 1u) + reward_weight(9u) * DT);
     }
   }
+  // the income: Armata's, tapering with the army fielded, more for the side behind
+  if (economy_on()) {
+    let blue_value = fielded_value(0u);
+    let red_value = fielded_value(1u);
+    set_credits(0u, credits(0u) + income_per_minute(blue_value, red_value) / 60.0 * DT);
+    set_credits(1u, credits(1u) + income_per_minute(red_value, blue_value) / 60.0 * DT);
+  }
 }
 
 /** what each side sees of ME: its own side always, the other's only without fog (updateSight's start) */
@@ -930,7 +1082,10 @@ fn look() {
       }
     }
     set_mk(VIEW_AT + ME * MAX_UNITS + t, view | select(0u, 4u, counted));
-    if (counted) { atomicStore(&marks[K + SEEN_AT + side_of(ME) * MAX_UNITS + t], 1u); }
+    if (counted) {
+      atomicStore(&marks[K + SEEN_AT + side_of(ME) * MAX_UNITS + t], 1u);
+      atomicStore(&marks[K + KNOWN_AT + side_of(ME) * MAX_UNITS + t], 1u);
+    }
   }
 }
 
@@ -952,7 +1107,11 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lo
   for (var step = 0u; step < run.steps; step++) {
     let running = hd(${u(H.over)}) < 0.5;
     // the commander's orders (before the step, on the step's time: commandsNow)
-    if (running && ME == 0u && hd(${u(H.commander)}) > 0.5 && (u32(round(hd(${u(H.time)}) / DT)) % COMMAND_STEPS) == 0u) { command(); }
+    if (running && ME == 0u && (u32(round(hd(${u(H.time)}) / DT)) % COMMAND_STEPS) == 0u) {
+      // blue's commander orders (and buys); red buys what answers what it knows of blue
+      if (hd(${u(H.commander)}) > 0.5) { command(); }
+      scripted_purchase(1u);
+    }
     storageBarrier();
     // each unit decides
     if (running && mine && alive(ME)) {
@@ -1014,6 +1173,8 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lo
     if (running && ME == 0u) {
       var blue_left = false;
       for (var i = 0u; i < N; i++) { if (side_of(i) == 0u && alive(i)) { blue_left = true; } }
+      // (nothing left on the field, but it can still buy)
+      if (!blue_left && economy_on() && can_buy_any(0u)) { blue_left = true; }
       if (hd(${u(H.time)}) >= hd(${u(H.duration)}) - 1e-6 || !blue_left) { set_hd(${u(H.over)}, 1.0); }
     }
     storageBarrier();

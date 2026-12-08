@@ -120,13 +120,13 @@ describe("lite trainer", () => {
     expect(bigger[0]!.params).toHaveLength(paramCount(16));
     // one more infantry: the tank keeps its network, the second infantry starts fresh
     const more = createSlots({ ...small, blue: { ...small.blue, infantry: 2 } }, seededRandom(9), saved);
-    expect(more.map((slot) => slot.kind)).toEqual(["infantry", "infantry", "tank", "commander"]);
+    expect(more.map((slot) => slot.kind)).toEqual(["infantry", "infantry", "tank", "reserve", "reserve", "reserve", "reserve", "reserve", "commander"]);
     expect(Array.from(more[0]!.params)).toEqual(saved[0]!.params);
     expect(Array.from(more[2]!.params)).toEqual(saved[1]!.params);
     expect(Array.from(more[1]!.params)).not.toEqual(saved[0]!.params);
-    // the commander's kept too, its own size
-    expect(Array.from(more[3]!.params)).toEqual(saved[2]!.params);
-    expect(more[3]!.params).toHaveLength(paramCount(small.hidden, COMMANDER_NET));
+    // the reinforcements' and the commander's kept too, the commander's its own size
+    expect(more.slice(3).map((slot) => Array.from(slot.params))).toEqual(saved.slice(2).map((slot) => slot.params));
+    expect(more.at(-1)!.params).toHaveLength(paramCount(small.hidden, COMMANDER_NET));
   });
 
   it("is deterministic from a seed", () => {

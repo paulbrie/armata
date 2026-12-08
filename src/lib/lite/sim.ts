@@ -1,5 +1,6 @@
 import { closestPoint, FIELD, gaussian, heightAt, insideBuilding, makeMap, seededRandom, sightBlocked, slope, type LiteMap } from "./map";
 import { navFor, wayTo, type Nav, type Way } from "./nav";
+import { ECONOMY, incomePerMinute, killReward, MAX_REINFORCEMENTS, STARTING_CREDITS, type Credits } from "./economy";
 import { ARMY, CAPTURE_S, COVER, FLIGHT_HEIGHT, KINDS, MAX_WEAPONS, rosterKinds, type KindStats, type Roster, type Side, type UnitKind, type Weapon } from "./units";
 
 /**
@@ -92,6 +93,8 @@ export interface Unit {
   /** seconds since it last fired (a shot gives a unit away) */
   sinceFired: number;
   reward: number;
+  /** #470: a reinforcement not bought yet (kept off the field, its kind and slot given when it's bought) */
+  reserve: boolean;
 }
 
 export interface Zone {
@@ -173,6 +176,15 @@ export interface World {
   orders: Record<Side, Order[]>;
   /** each side's commander's reward so far */
   commanderReward: Record<Side, number>;
+  /** #470: credits (Armata's economy, `economy.ts`): on or off, each side's credits, the units bought (when, what) */
+  economy: boolean;
+  credits: Credits;
+  bought: { side: Side; kind: UnitKind; time: number }[];
+  /** by side, by unit id: 1 once that side has seen the unit (what it knows of the enemy, remembered under fog) */
+  known: Record<Side, Uint8Array>;
+  /** each army's machines, and each side's roster's size (a bought unit's network slot comes after its roster's) */
+  army: Record<Side, Record<UnitKind, KindStats>>;
+  roster: Record<Side, number>;
 }
 
 export interface WorldOptions {
@@ -189,13 +201,15 @@ export interface WorldOptions {
   fog?: boolean;
   /** each army's machines, when not `ARMY`'s */
   army?: Record<Side, Record<UnitKind, KindStats>>;
+  /** #470: credits to buy reinforcements with (off unless true) */
+  economy?: boolean;
 }
 
 /** A unit's machine: what it can do (read from here, not from `ARMY`: a battle can field its own). */
 export const statsOf = (unit: Unit): KindStats => unit.stats;
 
 /** Rows from the start edge: the infantry just ahead of its IFVs (it boards at once), the guns at the back */
-const START_Z: Record<UnitKind, number> = { infantry: 205, tank: 240, helicopter: 120, transport: 190, artillery: 90 };
+export const START_Z: Record<UnitKind, number> = { infantry: 205, tank: 240, helicopter: 120, transport: 190, artillery: 90 };
 
 /** How near its IFV infantry boards it */
 export const BOARD_REACH = ARMY.blue.transport.spacing + ARMY.blue.infantry.spacing + 4;
@@ -236,6 +250,39 @@ function spawn(map: LiteMap, army: Record<UnitKind, KindStats>, side: Side, kind
       moved: 0,
       sinceFired: 1e9,
       reward: 0,
+      reserve: false,
+    };
+  });
+}
+
+/** Reinforcements kept ready off the field (a side's units, roster and bought, are at most `ECONOMY.maxUnits`). */
+function reserves(army: Record<UnitKind, KindStats>, side: Side, roster: number, firstId: number): Unit[] {
+  const count = Math.max(0, Math.min(MAX_REINFORCEMENTS, ECONOMY.maxUnits - roster));
+  return Array.from({ length: count }, (_, index) => {
+    const stats = army.infantry;
+    const z = side === "blue" ? 1 : FIELD - 1;
+    return {
+      id: firstId + index,
+      side,
+      kind: "infantry" as UnitKind,
+      slot: -1,
+      stats,
+      x: FIELD / 2,
+      z,
+      px: FIELD / 2,
+      pz: z,
+      heading: side === "blue" ? 0 : Math.PI,
+      hp: 0,
+      reloads: [],
+      ammo: [],
+      aboard: -1,
+      alive: false,
+      mx: 0,
+      mz: 0,
+      moved: 0,
+      sinceFired: 1e9,
+      reward: 0,
+      reserve: true,
     };
   });
 }
@@ -243,8 +290,11 @@ function spawn(map: LiteMap, army: Record<UnitKind, KindStats>, side: Side, kind
 export function createWorld(options: WorldOptions): World {
   const map = makeMap(options.mapSeed);
   const army = options.army ?? ARMY;
-  const blue = spawn(map, army.blue, "blue", rosterKinds(options.blue), 0);
-  const red = options.red ? spawn(map, army.red, "red", rosterKinds(options.red), blue.length) : [];
+  const economy = options.economy ?? false;
+  const blueRoster = spawn(map, army.blue, "blue", rosterKinds(options.blue), 0);
+  const blue = [...blueRoster, ...(economy ? reserves(army.blue, "blue", blueRoster.length, blueRoster.length) : [])];
+  const redRoster = options.red ? spawn(map, army.red, "red", rosterKinds(options.red), blue.length) : [];
+  const red = [...redRoster, ...(economy && options.red ? reserves(army.red, "red", redRoster.length, blue.length + redRoster.length) : [])];
   const count = blue.length + red.length;
   const world: World = {
     map,
@@ -266,6 +316,12 @@ export function createWorld(options: WorldOptions): World {
     ways: new Array(count).fill(null),
     orders: { blue: KINDS.map(() => ({ ...DEFAULT_ORDER })), red: KINDS.map(() => ({ ...DEFAULT_ORDER })) },
     commanderReward: { blue: 0, red: 0 },
+    economy,
+    credits: { blue: economy ? STARTING_CREDITS : 0, red: economy ? STARTING_CREDITS : 0 },
+    bought: [],
+    known: { blue: new Uint8Array(count), red: new Uint8Array(count) },
+    army,
+    roster: { blue: blueRoster.length, red: redRoster.length },
   };
   updateSight(world);
   return world;
@@ -500,6 +556,7 @@ export function updateSight(world: World) {
       if (world.fog && line === 1 && d > sightReach(world, spotter, target) * 0.6) continue; // a turret alone, far: not made out
       world.sight[spotter.id] = world.sight[spotter.id]! + 1;
       world.seen[spotter.side][target.id] = 1;
+      world.known[spotter.side][target.id] = 1;
     }
   }
 }
@@ -778,6 +835,8 @@ export function step(world: World, actions: Action[]) {
     unit.reward += w.death * caution(world, unit);
     world.commanderReward[unit.side] += w.teamLoss;
     world.commanderReward[enemyOf(unit.side)] += w.teamKill;
+    // a kill pays its side (#470, the economy)
+    if (world.economy) world.credits[enemyOf(unit.side)] += killReward(statsOf(unit).cost);
   };
   for (const unit of units) {
     if (!unit.alive || damage[unit.id] === 0) continue;
@@ -804,6 +863,13 @@ export function step(world: World, actions: Action[]) {
     world.score[zone.owner] += DT;
     world.commanderReward[zone.owner] += w.teamZone * DT;
   }
+  // the income (#470): Armata's, tapering with the army fielded, more for the side behind
+  if (world.economy) {
+    const blueValue = fieldedValue(world, "blue");
+    const redValue = fieldedValue(world, "red");
+    world.credits.blue += (incomePerMinute(blueValue, redValue) / 60) * DT;
+    world.credits.red += (incomePerMinute(redValue, blueValue) / 60) * DT;
+  }
 
   // (the dead don't move: nothing more comes to them)
   units.forEach((unit, index) => {
@@ -817,8 +883,84 @@ export function step(world: World, actions: Action[]) {
     }
   });
 
-  const blueLeft = units.some((unit) => unit.side === "blue" && unit.alive);
+  // over at its end, or when blue has nothing left (and can't buy anything: no credits for its cheapest, no room)
+  const blueLeft = units.some((unit) => unit.side === "blue" && unit.alive) || (world.economy && canBuyAny(world, "blue"));
   if (world.time >= world.duration - 1e-9 || !blueLeft) world.over = true;
+}
+
+// —— #470: the economy ——
+
+/** What a side's army on the field is worth (its units alive, their prices). */
+export function fieldedValue(world: World, side: Side): number {
+  let value = 0;
+  for (const unit of world.units) if (unit.side === side && unit.alive) value += statsOf(unit).cost;
+  return value;
+}
+
+/** A side's units alive now (the cap counts them). */
+export const fieldedCount = (world: World, side: Side) => world.units.filter((unit) => unit.side === side && unit.alive).length;
+
+/** Whether a side may buy a unit of `kind` now: the economy on, a reinforcement left, under the cap, the credits. */
+export function canBuy(world: World, side: Side, kind: UnitKind): boolean {
+  if (!world.economy) return false;
+  if (!world.units.some((unit) => unit.side === side && unit.reserve)) return false;
+  if (fieldedCount(world, side) >= ECONOMY.maxUnits) return false;
+  return world.credits[side] >= world.army[side][kind].cost;
+}
+
+const canBuyAny = (world: World, side: Side) => KINDS.some((kind) => canBuy(world, side, kind));
+
+/**
+ * Buys a unit of `kind` for `side` (false when it can't): a reinforcement takes the field at its side's edge, on its
+ * kind's row, its network the slot after its roster's for its kind.
+ */
+export function buy(world: World, side: Side, kind: UnitKind): boolean {
+  if (!canBuy(world, side, kind)) return false;
+  const unit = world.units.find((each) => each.side === side && each.reserve)!;
+  const stats = world.army[side][kind];
+  const already = world.bought.filter((each) => each.side === side).length;
+  let x = FIELD / 2 + ((already % 9) - 4) * 45;
+  let z = side === "blue" ? START_Z[kind] : FIELD - START_Z[kind];
+  for (let tries = 0; tries < 20 && insideBuilding(world.map, x, z, stats.radius); tries += 1) {
+    x += 15;
+    z += side === "blue" ? -5 : 5;
+  }
+  Object.assign(unit, {
+    kind,
+    stats,
+    slot: world.roster[side] + KINDS.indexOf(kind),
+    x,
+    z,
+    px: x,
+    pz: z,
+    heading: side === "blue" ? 0 : Math.PI,
+    hp: stats.hp,
+    reloads: stats.weapons.map(() => 0),
+    ammo: stats.weapons.map((weapon) => weapon.ammo),
+    aboard: -1,
+    alive: true,
+    mx: 0,
+    mz: 0,
+    moved: 0,
+    sinceFired: 1e9,
+    reserve: false,
+  });
+  world.ways[unit.id] = null;
+  world.credits[side] -= stats.cost;
+  world.bought.push({ side, kind, time: world.time });
+  return true;
+}
+
+/** The enemy units a side knows of (seen once, not destroyed), by kind (`KINDS`' order), and what they're worth. */
+export function knownEnemies(world: World, side: Side): { byKind: number[]; value: number } {
+  const byKind = KINDS.map(() => 0);
+  let value = 0;
+  for (const unit of world.units) {
+    if (unit.side === side || !unit.alive || world.known[side][unit.id] !== 1) continue;
+    byKind[KINDS.indexOf(unit.kind)]! += 1;
+    value += statsOf(unit).cost;
+  }
+  return { byKind, value };
 }
 
 export interface BattleResult {
@@ -828,20 +970,23 @@ export interface BattleResult {
   alive: Record<Side, number>;
   /** units each side started with */
   start: Record<Side, number>;
-  /** blue's units' rewards, by slot, then its commander's */
+  /** blue's networks' rewards: by slot its roster's units', then (#470) the reinforcements' (by kind, all those bought of it), then its commander's */
   rewards: number[];
   time: number;
 }
 
 export function result(world: World): BattleResult {
   const count = (side: Side) => world.units.filter((unit) => unit.side === side && unit.alive).length;
-  const all = (side: Side) => world.units.filter((unit) => unit.side === side).length;
+  // the units it fielded: its roster and what it bought
+  const all = (side: Side) => world.units.filter((unit) => unit.side === side && !unit.reserve).length;
+  const rewards = new Array<number>(world.roster.blue + KINDS.length).fill(0);
+  for (const unit of world.units) if (unit.side === "blue" && unit.slot >= 0) rewards[unit.slot] = rewards[unit.slot]! + unit.reward;
   return {
     score: { ...world.score },
     zones: { blue: world.zones.filter((zone) => zone.owner === "blue").length, red: world.zones.filter((zone) => zone.owner === "red").length },
     alive: { blue: count("blue"), red: count("red") },
     start: { blue: all("blue"), red: all("red") },
-    rewards: [...world.units.filter((unit) => unit.side === "blue").map((unit) => unit.reward), world.commanderReward.blue],
+    rewards: [...rewards, world.commanderReward.blue],
     time: world.time,
   };
 }

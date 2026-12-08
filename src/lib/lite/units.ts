@@ -62,6 +62,8 @@ export interface Armour {
 export interface KindStats {
   /** the machine: "M1A2 SEPv3 Abrams" */
   name: string;
+  /** #470: what it costs to buy (Armata's own prices, its catalogue's) */
+  cost: number;
   /** m/s across country (slower up a slope) */
   speed: number;
   hp: number;
@@ -145,18 +147,18 @@ const gunBody = { hp: 100, air: false, captures: false, seats: 0, rides: false, 
 /** The two armies. A unit is a vehicle, or a squad of nine (its hp the squad's). */
 export const ARMY: Record<Side, Record<UnitKind, KindStats>> = {
   blue: {
-    infantry: { ...infantryBody, name: "US rifle squad (Javelin, Stinger)", speed: 1.5, weapons: [M4_M249, JAVELIN, STINGER], sight: 2000, signature: 0.3 },
-    tank: { ...tankBody, name: "M1A2 SEPv3 Abrams", speed: 13, armour: { front: 900, side: 120, rear: 60, top: 40, heat: 1.4 }, weapons: [M829A4, M2HB], sight: 4000, signature: 1 },
-    helicopter: { ...heloBody, name: "AH-64E Apache Guardian", speed: 70, armour: { front: 25, side: 20, rear: 20, top: 15, heat: 1 }, weapons: [HELLFIRE, M230], sight: 8000, signature: 1.3 },
-    transport: { ...ifvBody, name: "M2A3 Bradley", speed: 11, armour: { front: 60, side: 35, rear: 25, top: 20, heat: 1.2 }, weapons: [M242, TOW2B], sight: 3500, signature: 0.95 },
-    artillery: { ...gunBody, name: "M109A7 Paladin", speed: 10, armour: { front: 25, side: 20, rear: 20, top: 15, heat: 1 }, weapons: [M795], sight: 1500, signature: 1 },
+    infantry: { ...infantryBody, name: "US rifle squad (Javelin, Stinger)", cost: 150, speed: 1.5, weapons: [M4_M249, JAVELIN, STINGER], sight: 2000, signature: 0.3 },
+    tank: { ...tankBody, name: "M1A2 SEPv3 Abrams", cost: 420, speed: 13, armour: { front: 900, side: 120, rear: 60, top: 40, heat: 1.4 }, weapons: [M829A4, M2HB], sight: 4000, signature: 1 },
+    helicopter: { ...heloBody, name: "AH-64E Apache Guardian", cost: 410, speed: 70, armour: { front: 25, side: 20, rear: 20, top: 15, heat: 1 }, weapons: [HELLFIRE, M230], sight: 8000, signature: 1.3 },
+    transport: { ...ifvBody, name: "M2A3 Bradley", cost: 210, speed: 11, armour: { front: 60, side: 35, rear: 25, top: 20, heat: 1.2 }, weapons: [M242, TOW2B], sight: 3500, signature: 0.95 },
+    artillery: { ...gunBody, name: "M109A7 Paladin", cost: 350, speed: 10, armour: { front: 25, side: 20, rear: 20, top: 15, heat: 1 }, weapons: [M795], sight: 1500, signature: 1 },
   },
   red: {
-    infantry: { ...infantryBody, name: "Motor rifle squad (RPG-7V2, Igla)", speed: 1.5, weapons: [AK12_PKP, RPG7V2, IGLA], sight: 1200, signature: 0.3 },
-    tank: { ...tankBody, name: "T-90M Proryv-3", speed: 12, armour: { front: 800, side: 200, rear: 60, top: 40, heat: 1.6 }, weapons: [BM60, REFLEKS, KORD], sight: 3500, signature: 0.9, height: 2.2 },
-    helicopter: { ...heloBody, name: "Ka-52 Alligator", speed: 72, armour: { front: 30, side: 25, rear: 20, top: 15, heat: 1 }, weapons: [VIKHR, A2A42], sight: 7000, signature: 1.3 },
-    transport: { ...ifvBody, name: "BMP-3", speed: 12, armour: { front: 50, side: 30, rear: 20, top: 15, heat: 1.1 }, weapons: [A2A70, ARKAN, A2A72], sight: 3000, signature: 0.85, height: 2.4 },
-    artillery: { ...gunBody, name: "2S19M2 Msta-S", speed: 9, armour: { front: 20, side: 15, rear: 15, top: 15, heat: 1 }, weapons: [OF45], sight: 1500, signature: 1.1 },
+    infantry: { ...infantryBody, name: "Motor rifle squad (RPG-7V2, Igla)", cost: 110, speed: 1.5, weapons: [AK12_PKP, RPG7V2, IGLA], sight: 1200, signature: 0.3 },
+    tank: { ...tankBody, name: "T-90M Proryv-3", cost: 350, speed: 12, armour: { front: 800, side: 200, rear: 60, top: 40, heat: 1.6 }, weapons: [BM60, REFLEKS, KORD], sight: 3500, signature: 0.9, height: 2.2 },
+    helicopter: { ...heloBody, name: "Ka-52 Alligator", cost: 410, speed: 72, armour: { front: 30, side: 25, rear: 20, top: 15, heat: 1 }, weapons: [VIKHR, A2A42], sight: 7000, signature: 1.3 },
+    transport: { ...ifvBody, name: "BMP-3", cost: 200, speed: 12, armour: { front: 50, side: 30, rear: 20, top: 15, heat: 1.1 }, weapons: [A2A70, ARKAN, A2A72], sight: 3000, signature: 0.85, height: 2.4 },
+    artillery: { ...gunBody, name: "2S19M2 Msta-S", cost: 340, speed: 9, armour: { front: 20, side: 15, rear: 15, top: 15, heat: 1 }, weapons: [OF45], sight: 1500, signature: 1.1 },
   },
 };
 

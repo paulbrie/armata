@@ -261,7 +261,8 @@ describe("lite battle", () => {
     expect(tankB.reward).toBeCloseTo(7.5, 5);
     expect(world.commanderReward.blue).toBe(DEFAULT_REWARDS.teamKill);
     expect(world.commanderReward.red).toBe(DEFAULT_REWARDS.teamLoss);
-    expect(result(world).rewards).toEqual([tankA.reward, tankB.reward, world.commanderReward.blue]);
+    // by slot: the roster's units, the reinforcements' networks (none bought), the commander
+    expect(result(world).rewards).toEqual([tankA.reward, tankB.reward, 0, 0, 0, 0, 0, world.commanderReward.blue]);
   });
 
   it("costs a unit on survival orders more to die, and spends no missile on infantry", () => {

@@ -61,7 +61,8 @@ export function NetworkCard() {
   const [selected] = useDeepSubject($lite, "selected");
   const [blue] = useDeepSubject($lite, "config/blue");
   const kinds = rosterKinds(blue);
-  const commander = kinds.length;
+  // after the units: the reinforcements' networks, one per kind (#470), then the commander
+  const commander = kinds.length + KINDS.length;
   const id = useId();
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -90,6 +91,11 @@ export function NetworkCard() {
                   {unitName(kinds, slot)}
                 </option>
               ))}
+              {KINDS.map((kind, k) => (
+                <option key={kind} value={kinds.length + k}>
+                  {`Bought: ${ARMY.blue[kind].name.split(" (")[0]}s`}
+                </option>
+              ))}
             </select>
           </div>
           <p className="text-sm text-muted-foreground" aria-live="polite">
@@ -97,6 +103,8 @@ export function NetworkCard() {
               ? ""
               : view.kind === "commander"
                 ? `Orders: ${describeOrders(view.orders, blue)} (every 5 s).`
+                : view.kind === "reserve"
+                  ? "None of this kind bought in this battle yet: its network's weights."
                 : !view.alive
                   ? "Destroyed in this battle."
                   : `${ARMY.blue[view.kind].name.split(" (")[0]} → ${ZONE_NAMES[view.orders[KINDS.indexOf(view.kind)]?.zone ?? 1]} zone; ${view.aboard ? "aboard an IFV; " : ""}${describe(view.activity!.output, view.kind)}.`}

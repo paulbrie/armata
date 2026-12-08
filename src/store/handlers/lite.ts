@@ -19,9 +19,9 @@ export function handleLiteRestored(save: Pick<LiteSave, "config" | "rewards" | "
     state.generation = save.generation;
     state.history = save.history.slice(-LITE_HISTORY);
     state.watch.duration = save.config.duration;
-    // the commander shown (the slot after the units') stays shown, a unit gone isn't
+    // the commander or a reinforcement network shown (the slots after the units') stays shown, a unit gone isn't
     const units = Object.values(save.config.blue).reduce((sum, count) => sum + count, 0);
-    state.selected = shown === before ? units : shown >= units ? 0 : shown;
+    state.selected = shown >= before ? units + (shown - before) : shown >= units ? 0 : shown;
     state.notice = notice;
     state.error = null;
   });
@@ -59,9 +59,10 @@ export function handleLiteSettings(config: LiteConfig, rewards: RewardWeights): 
     state.config = config;
     state.rewards = rewards;
     state.watch.duration = config.duration;
-    // a smaller roster: the unit shown may be gone; the commander shown (the slot after the units') stays shown
+    // a smaller roster: the unit shown may be gone; the commander or a reinforcement network shown (the slots after
+    // the units') stays shown
     const units = Object.values(config.blue).reduce((sum, count) => sum + count, 0);
-    if (state.selected === before) state.selected = units;
+    if (state.selected >= before) state.selected = units + (state.selected - before);
     else if (state.selected >= units) state.selected = 0;
     state.error = null;
   });

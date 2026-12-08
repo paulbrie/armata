@@ -66,6 +66,24 @@ networks stay in the browser's storage (`armata_lite`, every 10 generations and 
   - Under fog of war a unit sees an enemy within its sight × the target's signature (a squad 0.3, ×0.5 in cover;
     a helicopter 1.3); a turret alone (hull down) only within 60 % of that. Its side sees what any of its units
     sees. Without fog, any line of sight will do.
+- Credits (#470, `economy.ts`, `config.economy`, on by default), as Armata's skirmishes have them. The numbers are
+  read from a battle file's `skirmish.rules`:
+  - Each side starts with 1,000 credits (5 minutes' worth) and earns 200 a minute.
+  - Upkeep: income tapers as the army fielded grows, from all of it up to 2,500 credits' worth down to 30 % at 7,500.
+  - Catch-up: a side whose army is worth under 67 % of the other's earns up to 50 % more (all of it at 25 %).
+  - At most 30 units a side.
+  - A kill pays the killer's side a quarter of the unit's price. This share is an assumption: Armata's rules don't
+    give it, only that a supply vehicle pays twice (`supply_kill_factor`).
+  - Prices are Armata's catalogue's (`KindStats.cost`): M1A2 420, T-90M 350, Apache and Ka-52 410, Bradley 210,
+    BMP-3 200, Paladin 350, Msta 340, squads 150 (West, with Javelin) and 110.
+  - Reinforcements are kept ready off the field (`unit.reserve`, up to 12 a side). One bought (`buy`) takes the
+    field at its side's edge, on its kind's row.
+  - Each side remembers the enemy units it has seen (`world.known`) until it learns they're destroyed.
+  - Blue's commander buys. East buys an answer to the enemy it knows of that's worth the most
+    (`scriptedPurchase`): tanks against armour, IFVs against infantry, squads with Igla against helicopters,
+    helicopters against howitzers, tanks before it has seen anything.
+  - Not here: Armata's 60 s of preparation, and its dispatch of one unit a second at the entry roads. A side buys
+    at most one unit each time its commander decides (every 5 s).
 - Orders (`world.orders`, by side, by kind): each side's commander tells every kind of unit a zone and a stance
   (−1 survival … +1 attack). Before its first word: the middle zone, stance 0 (`DEFAULT_ORDER`).
 - `nav.ts`: the way there. Units no longer steer themselves; the simulator finds the way to the point an order
@@ -129,6 +147,13 @@ networks stay in the browser's storage (`armata_lite`, every 10 generations and 
   The move is go · way + engage · towards the enemy. Fresh networks lean "go" on (a bias of 0.55), so units start
   out going where they're sent.
 - The commander (`commander.ts`): one network for the side, deciding every 5 s (`COMMAND_EVERY_S`).
+  - #470, the economy: it also sees its credits, its income, its army's worth and its units against the cap, and
+    the enemy units it knows of by kind and their worth. It also outputs a buying score per kind and "spend"
+    (> 0: buy now). It buys the kind it scores highest among those it can buy (`purchaseOf`). These were added at
+    the end, so older commanders keep their weights, with 0 for the new ones.
+- Reinforcements' networks: one per kind (`reserve` slots, after the roster's, before the commander's). Every unit
+  bought of a kind plays it, and their rewards add up in its slot. A slot that played nothing in a generation (a
+  kind never bought) isn't updated.
   - Inputs (`COMMANDER_FEATURES`, as its side sees the battle under fog):
     - the time
     - for each zone, west to east: owner, progress, our capturers in it, enemies seen near it, its distance from
@@ -225,6 +250,8 @@ networks stay in the browser's storage (`armata_lite`, every 10 generations and 
   - Quieter the farther from the camera, at most 5 per 120 ms, silent while paused.
   - The browser allows sound only after a click on the page.
   - The "Sound" button turns it off; this browser keeps the choice (`armata_lite_sound`).
+- A reinforcement bought is drawn again as what it is (one not bought isn't drawn). The battle card shows
+  each side's credits and units bought, and the Orders card shows each purchase and the credits left.
 - Over each unit, at a fixed size on screen: its kind's icon, its life bar (green to red) and, when it carries
   limited ammunition (missiles, shells, a gun's rounds), its ammo bar under it. Each hit it takes rises over it as a
   number ("−35", "−100 destroyed"): the view compares each unit's hit points from frame to frame. An enemy that

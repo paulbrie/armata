@@ -1,6 +1,6 @@
 import { DT, type BattleResult, type RewardWeights } from "../sim";
 import type { BattleJob, LiteConfig } from "../trainer";
-import { armyWith } from "../units";
+import { armyWith, KINDS } from "../units";
 import { MARKS_STRIDE, MAP_STRIDE, packBattle, packMap, packTables, readResult, startWorld, STATE_STRIDE, TABLES } from "./layout";
 import { shaderSource } from "./shader";
 import { MAP_READ, USAGE, type Gpu, type GpuBuffer, type GpuDevice } from "./webgpu";
@@ -73,8 +73,9 @@ export async function createGpuEngine(gpu: Gpu): Promise<GpuEngine> {
     const state = new Float32Array(jobs.length * STATE_STRIDE);
     const marks = new Uint32Array(jobs.length * MARKS_STRIDE);
     worlds.forEach((world, index) => {
-      const blue = world.units.filter((unit) => unit.side === "blue").length;
-      packBattle(world, mapIndex.get(world.map.seed)!, paramsAt[index]!, jobs[index]!.brains.length > blue, state, index * STATE_STRIDE, marks, index * MARKS_STRIDE, jobs[index]!.seed);
+      // the commander's network: after the roster's and the reinforcements' (one per kind)
+      const hasCommander = jobs[index]!.brains.length > world.roster.blue + KINDS.length;
+      packBattle(world, mapIndex.get(world.map.seed)!, paramsAt[index]!, hasCommander, state, index * STATE_STRIDE, marks, index * MARKS_STRIDE, jobs[index]!.seed);
     });
 
     const buffers: GpuBuffer[] = [];

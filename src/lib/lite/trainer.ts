@@ -1,9 +1,9 @@
 import { createBrainRunner, initParams, paramCount, upgradeParams, UNIT_NET, type NetShape } from "./brain";
-import { commandsNow, COMMANDER_NET, createCommanderRunner } from "./commander";
+import { commandsNow, COMMANDER_NET, createCommanderRunner, scriptedPurchase } from "./commander";
 import { gaussian, seededRandom } from "./map";
 import { scriptedAction } from "./scripted";
-import { createWorld, result, step, type Action, type BattleResult, type RewardWeights } from "./sim";
-import { armyWith, rosterKinds, type AbilityOverrides, type Roster, type UnitKind } from "./units";
+import { buy, createWorld, result, step, type Action, type BattleResult, type RewardWeights } from "./sim";
+import { armyWith, KINDS, rosterKinds, type AbilityOverrides, type Roster, type UnitKind } from "./units";
 
 /**
  * #469, the lite trainer: evolution strategies, one network per blue unit and one for its commander (the last slot).
@@ -27,6 +27,8 @@ export interface LiteConfig {
   sameMap: boolean;
   /** fog of war: each side knows only what its units see (both sides, the networks and red's rules alike) */
   fog: boolean;
+  /** #470: Armata's credits: each side buys reinforcements (blue's commander decides, red buys answers) */
+  economy: boolean;
   mapSeed: number;
   /** #473: each army's machines as the person changed them (only what differs from `ARMY`) */
   units: AbilityOverrides;
@@ -37,14 +39,23 @@ export { DEFAULT_CONFIG } from "./defaults";
 /** The maps a generation is judged on when training goes over many. */
 export const EVAL_MAPS = [101, 102, 103] as const;
 
-/** What a network plays: a unit of a kind, or the side's commander. */
-export type SlotKind = UnitKind | "commander";
+/** What a network plays: a unit of a kind, the reinforcements of a kind (#470, `reserve`: one per kind, `KINDS`' order), or the side's commander. */
+export type SlotKind = UnitKind | "reserve" | "commander";
 
 /** A slot's network shape. */
 export const shapeOf = (kind: SlotKind): NetShape => (kind === "commander" ? COMMANDER_NET : UNIT_NET);
 
-/** The slots a roster has: its units (in `rosterKinds`' order), then the commander. */
-export const slotKinds = (config: Pick<LiteConfig, "blue">): SlotKind[] => [...rosterKinds(config.blue), "commander"];
+/**
+ * The slots a roster has: its units (in `rosterKinds`' order), then the reinforcements' networks, one per kind (#470:
+ * every unit bought of a kind plays that kind's), then the commander.
+ */
+export const slotKinds = (config: Pick<LiteConfig, "blue">): SlotKind[] => [...rosterKinds(config.blue), ...KINDS.map((): SlotKind => "reserve"), "commander"];
+
+/** The unit kind a reinforcement slot plays (its place among the reserve slots), or null for another slot. */
+export function reserveKindOf(kinds: SlotKind[], slot: number): UnitKind | null {
+  if (kinds[slot] !== "reserve") return null;
+  return KINDS[slot - kinds.indexOf("reserve")] ?? null;
+}
 
 export interface Slot {
   kind: SlotKind;
@@ -138,16 +149,22 @@ export function createMatch(config: LiteConfig, rewards: RewardWeights, brains: 
     rewards,
     fog: config.fog,
     army: armyWith(config.units),
+    economy: config.economy,
   });
   const decide = createBrainRunner(config.hidden);
   const command = createCommanderRunner(config.hidden);
-  // the commander's network: the slot after the units'
-  const commander = brains[world.units.filter((unit) => unit.side === "blue").length];
+  // the commander's network: the slot after the units' and the reinforcements'
+  const commander = brains[world.roster.blue + KINDS.length];
   const actions: Action[] = world.units.map(() => ({ mx: 0, mz: 0, ride: 0 }));
   return {
     world,
     advance(): void {
-      if (commander && commandsNow(world)) world.orders.blue = command(world, "blue", commander);
+      if (commandsNow(world)) {
+        // blue's commander orders (and buys); red buys what answers what it knows of blue
+        if (commander) world.orders.blue = command(world, "blue", commander).orders;
+        const answer = scriptedPurchase(world, "red");
+        if (answer) buy(world, "red", answer);
+      }
       for (const unit of world.units) {
         if (!unit.alive) continue;
         actions[unit.id] = unit.side === "blue" ? decide(world, unit, brains[unit.slot]!) : scriptedAction(world, unit);
@@ -242,7 +259,7 @@ export function applyGeneration(population: Population, plan: GenerationPlan, re
   for (const battle of results) {
     battle.rewards.forEach((reward, index) => {
       rewardsBySlot[index]?.push(reward);
-      if (slots[index]?.kind === "commander") return;
+      if (slots[index]?.kind === "commander" || slots[index]?.kind === "reserve") return;
       total += reward;
       count += 1;
     });
@@ -251,7 +268,10 @@ export function applyGeneration(population: Population, plan: GenerationPlan, re
   const t = population.steps;
   slots.forEach((slot, index) => {
     const size = slot.params.length;
-    const ranks = centredRanks(rewardsBySlot[index]!);
+    // a network that played nothing (a kind never bought): nothing to learn from
+    const own = rewardsBySlot[index]!;
+    if (own.every((reward) => reward === own[0])) return;
+    const ranks = centredRanks(own);
     const gradient = new Float32Array(size);
     for (let pair = 0; pair < pairs; pair += 1) {
       // antithetic: (rank of +ε − rank of −ε) · ε
@@ -284,7 +304,7 @@ export function summarizeEvaluation(population: Population, results: BattleResul
   const { slots } = population;
   const mean = (pick: (r: BattleResult) => number) => results.reduce((sum, r) => sum + pick(r), 0) / Math.max(1, results.length);
   const perSlot = slots.map((_, index) => mean((r) => r.rewards[index] ?? 0));
-  const units = perSlot.filter((_, index) => slots[index]!.kind !== "commander");
+  const units = perSlot.filter((_, index) => slots[index]!.kind !== "commander" && slots[index]!.kind !== "reserve");
   const commander = slots.findIndex((slot) => slot.kind === "commander");
   return {
     evalReward: units.reduce((sum, value) => sum + value, 0) / Math.max(1, units.length),

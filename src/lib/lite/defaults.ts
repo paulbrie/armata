@@ -28,5 +28,6 @@ export const DEFAULT_CONFIG: LiteConfig = {
   sameMap: false,
   mapSeed: 1,
   fog: true,
+  economy: true,
   units: {},
 };

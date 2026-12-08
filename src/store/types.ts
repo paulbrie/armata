@@ -3,6 +3,7 @@ import type { BattleFrame, BattleScene, BattleKill } from "@/lib/armata/sim/fram
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { LaneStatus } from "@/lib/armata/lab/pool";
 import type { PublicUser } from "@/schemas/entities/user";
+import type { UnitKind } from "@/lib/lite/units";
 import type { Impersonator } from "@/schemas/api/auth";
 import type { NetworksImportResponse } from "@/schemas/api/admin-networks";
 import type { BattleSummary } from "@/schemas/api/battles";
@@ -369,6 +370,9 @@ export interface LitePanelPlace {
 export interface LiteOrderEntry {
   time: number;
   orders: { zone: number; stance: number }[];
+  /** #470: what it bought then (null: nothing), and the credits it had left */
+  bought?: UnitKind | null;
+  credits?: number;
 }
 
 export interface LiteWatchState {
@@ -390,4 +394,7 @@ export interface LiteWatchState {
   over: boolean;
   /** every order blue's commander gave in this battle so far, oldest first (the Orders card) */
   orders: LiteOrderEntry[];
+  /** #470: each side's credits and the units it bought, in the battle on screen (null: no economy) */
+  credits: { blue: number; red: number } | null;
+  bought: { blue: number; red: number };
 }

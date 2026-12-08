@@ -40,8 +40,8 @@ describe("lite GPU layout", () => {
     expect(readResult(state, 0)).toEqual(result(world));
   });
 
-  it("finds each slot's network: the units', then the commander's", () => {
-    expect(slotOffsets(3, 16)).toEqual([0, paramCount(16, UNIT_NET), 2 * paramCount(16, UNIT_NET), 3 * paramCount(16, UNIT_NET)]);
+  it("finds each slot's network: the units', the reinforcements' (one per kind), then the commander's", () => {
+    expect(slotOffsets(3, 16)).toEqual(Array.from({ length: 9 }, (_, slot) => slot * paramCount(16, UNIT_NET)));
   });
 
   it("writes the shader with the layout's numbers", () => {

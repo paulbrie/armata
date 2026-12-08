@@ -732,6 +732,8 @@ function publishWatch(force = false) {
       red: world.units.filter((unit) => unit.side === "red" && unit.alive).length,
     },
     over: world.over,
+    credits: world.economy ? { blue: Math.floor(world.credits.blue), red: Math.floor(world.credits.red) } : null,
+    bought: { blue: world.bought.filter((each) => each.side === "blue").length, red: world.bought.filter((each) => each.side === "red").length },
     // a new array only when the commander spoke (the card redraws then)
     ...(tab.watch.orders.length !== $lite.getValue().watch.orders.length ? { orders: tab.watch.orders.slice() } : {}),
   });
@@ -769,7 +771,10 @@ export function advanceLiteWatch(realSeconds: number): void {
     const time = world.time;
     const ordering = commandsNow(world);
     tab.watch.match.advance();
-    if (ordering) tab.watch.orders.push({ time, orders: world.orders.blue.map((order) => ({ zone: order.zone, stance: order.stance })) });
+    if (ordering) {
+      const bought = world.bought.find((each) => each.side === "blue" && each.time === time)?.kind ?? null;
+      tab.watch.orders.push({ time, orders: world.orders.blue.map((order) => ({ zone: order.zone, stance: order.stance })), bought, credits: world.economy ? Math.floor(world.credits.blue) : undefined });
+    }
     for (const shot of world.shots) tab.watch.shots.push({ shot, time: world.time });
     tab.watch.carry -= DT;
     steps += 1;
@@ -821,18 +826,19 @@ export function liteNetwork(slot: number): LiteNetworkView | null {
   const hiddenSize = tab.watch.hidden;
   if (!params) return null;
   const blue = world.units.filter((each) => each.side === "blue");
-  if (slot === blue.length) {
+  if (slot === world.roster.blue + KINDS.length) {
     // the commander: as it sees the battle now (it decides every few seconds; its orders are those it gave last)
     const input = new Float32Array(COMMANDER_NET.inputs);
     const hidden = new Float32Array(hiddenSize);
     const output = new Float32Array(COMMANDER_NET.outputs);
     commanderFeatures(world, "blue", input);
     forward(params, hiddenSize, input, hidden, output);
-    const alive = blue.some((each) => each.alive);
+    const alive = blue.some((each) => each.alive) || world.economy;
     return { kind: "commander", features: COMMANDER_FEATURES, outputs: COMMANDER_OUTPUT_NAMES, orders, hidden: hiddenSize, params, alive, aboard: false, activity: alive ? { input, hidden, output } : null };
   }
-  const unit = blue.find((each) => each.slot === slot);
-  if (!unit) return null;
+  // a reinforcement network (#470): the first of its kind bought that's alive, or the first bought; none yet: its weights alone
+  const unit = blue.find((each) => each.slot === slot && each.alive) ?? blue.find((each) => each.slot === slot);
+  if (!unit) return slot >= world.roster.blue ? { kind: "reserve", features: FEATURES, outputs: OUTPUT_NAMES, orders, hidden: hiddenSize, params, alive: false, aboard: false, activity: null } : null;
   let activity: LiteNetworkView["activity"] = null;
   if (unit.alive) {
     const input = new Float32Array(INPUTS);

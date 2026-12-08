@@ -21,7 +21,7 @@ export const LITE_HISTORY = 1000;
 /** units per side at most (each one a network) */
 export const LITE_MAX_UNITS = 24;
 
-const SlotKindSchema = z.enum([...KINDS, "commander"]);
+const SlotKindSchema = z.enum([...KINDS, "reserve", "commander"]);
 const count = z.number().int().min(0).max(LITE_MAX_UNITS);
 
 export const RosterSchema = z
@@ -60,6 +60,8 @@ export const LiteConfigSchema = z.object({
   mapSeed: z.number().int().min(0).max(1_000_000_000),
   // fog of war (#469): saves from before it had none, they get it on
   fog: z.boolean().default(true),
+  // #470: Armata's credits (saves from before them get them)
+  economy: z.boolean().default(true),
   // each army's machines as changed (#473): saves from before, as they were
   units: AbilityOverridesSchema.default({}),
 }) satisfies z.ZodType<LiteConfig>;
