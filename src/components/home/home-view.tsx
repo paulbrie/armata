@@ -3,14 +3,15 @@ import Link from "next/link";
 import { Download } from "lucide-react";
 import { withBasePath } from "@/lib/base-path";
 import { EXTENSION_ZIP_PATH } from "@/lib/extension";
-import { ArenaMap } from "@/components/home/arena-map";
+import { HeroBattleView } from "@/components/home/hero-battle-view";
 import { ArenaBoard } from "@/components/home/arena-board";
 
 /**
  * The home page (#429): this app as an arena for measuring small intelligence against large in Armata's battles,
  * in armata.game's own look: dark navy glass, a cyan accent and red for the enemy, tall condensed capitals with wide
  * tracking, monospace text, panels with corner brackets, a slanted call to action. One layout for every screen
- * (the map goes under the text on narrow ones). Static; only the board loads data, in the browser. The Commander
+ * (the battle goes under the text on narrow ones). Static; in the browser the hero plays a battle (#584) and the board
+ * loads its data. The Commander
  * extension downloads from here (#447).
  */
 
@@ -157,7 +158,7 @@ export function HomeView() {
               </p>
             </Bracketed>
           </div>
-          <ArenaMap className="mx-auto aspect-square w-full max-w-md lg:max-w-none" />
+          <HeroBattleView className="mx-auto w-full max-w-md lg:max-w-none" />
         </div>
       </section>
 

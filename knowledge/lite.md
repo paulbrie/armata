@@ -345,3 +345,11 @@ the makers' and armies' pages and from reference sites:
 - M109A7 and 2S19: the M109 family's sustained rate about 1 round a minute (4 in a burst), the 2S19's 6–8 a minute,
   10 for the M2 (armedforces.eu, national interest); both reach over 20 km, more than the field.
 - Javelin 2.5 km (CSIS), RPG-7 about 300 m and 500–600 mm, Stinger 4.8 km and Igla 5.2 km (migflug.com).
+
+## On the home page (#584)
+
+The home page's hero plays a lite battle live in the visitor's browser (`components/home/hero-battle.ts`, the view in
+`hero-battle-view.tsx`): both sides on `scripted.ts`'s rules, the default roster, under fog, no credits, a random map
+each battle at 8× speed. A camera follows the units still standing. It's drawn in 2D canvas in the home page's look,
+without three.js. It stops while off screen, and with reduced motion it shows a still. A change to the simulator shows
+there too, so `hero-battle.test.ts` checks that a battle still fights and ends.
