@@ -193,7 +193,9 @@ file (Export / Import, `LiteSaveSchema`).
   the watched battle.
 - The battle is stepped each frame by `advanceLiteWatch`, with the networks as they were when it began. It
   shows the end for 3 s, then the next map.
-- `src/components/lite/battlefield.tsx` draws `liteWatchWorld()`, positions interpolated between steps.
+- `src/components/lite/battlefield.tsx` draws `liteWatchWorld()`, positions interpolated between steps, with three.js'
+  WebGPU renderer (`three/webgpu`, #470). It falls back to WebGL 2 by itself where the browser has no WebGPU, and
+  says which in the view's corner. It draws once `renderer.init()` has the device; the loop is `setAnimationLoop`.
   - Shapes: one per kind. Colours: blue / red, hurt units greying.
   - Shots: lines that fade. Shells: rings their blast's size.
 - Nothing of the training runs on the page's thread (it froze the page with several cores, #469):

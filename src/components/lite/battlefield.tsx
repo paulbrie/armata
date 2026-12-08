@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import * as THREE from "three";
+// three.js' WebGPU build (#470: the battle drawn with WebGPU; WebGL 2 where the browser has no WebGPU)
+import * as THREE from "three/webgpu";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { $lite } from "@/store/subjects";
 import { advanceLiteWatch, liteWatchAlpha, liteWatchShots, liteWatchWorld, selectLiteUnit } from "@/store/actions/lite";
@@ -21,6 +22,8 @@ import { FLIGHT_HEIGHT, type Side, type UnitKind } from "@/lib/lite/units";
  * (the simulator's way round the blocks and up the easy slopes); clicking a blue unit shows its network. Under fog of
  * war, "what blue sees" draws only the red units blue sees, and the shots of those.
  * The battle is stepped here, each frame, by `advanceLiteWatch`.
+ * Drawn with WebGPU (three.js' WebGPURenderer, #470), which falls back to WebGL 2 by itself where the browser has no
+ * WebGPU; the corner says which.
  */
 
 export const SIDE_COLOR: Record<Side, string> = { blue: "#3987e5", red: "#e66767" };
@@ -115,13 +118,14 @@ export function Battlefield({ label }: { label: string }) {
     const box = holder.current;
     const surface = canvas.current;
     if (!box || !surface) return;
-    let renderer: THREE.WebGLRenderer;
+    let renderer: THREE.WebGPURenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ canvas: surface, antialias: true });
+      renderer = new THREE.WebGPURenderer({ canvas: surface, antialias: true });
     } catch {
       box.dataset.failed = "true";
       return;
     }
+    let disposed = false;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(SKY);
@@ -338,6 +342,8 @@ export function Battlefield({ label }: { label: string }) {
         }
       }
       shotGeometry.setDrawRange(0, lines * 2);
+      // (nothing to draw: not drawn at all, WebGPU warns of an empty draw)
+      shotLines.visible = lines > 0;
       shotGeometry.attributes.position!.needsUpdate = true;
       shotGeometry.attributes.color!.needsUpdate = true;
       for (let index = rings; index < MAX_BLASTS; index += 1) blasts[index]!.visible = false;
@@ -381,10 +387,8 @@ export function Battlefield({ label }: { label: string }) {
     surface.addEventListener("pointerdown", onDown);
     surface.addEventListener("pointerup", onUp);
 
-    let frame = 0;
     let last = performance.now();
     const tick = (now: number) => {
-      frame = requestAnimationFrame(tick);
       const seconds = Math.min(0.25, (now - last) / 1000);
       advanceLiteWatch((now - last) / 1000);
       last = now;
@@ -392,10 +396,22 @@ export function Battlefield({ label }: { label: string }) {
       controls.update();
       renderer.render(scene, camera);
     };
-    frame = requestAnimationFrame(tick);
+    // the GPU device comes asynchronously: draw once it's there (WebGPU, or WebGL 2 without it)
+    renderer
+      .init()
+      .then(() => {
+        if (disposed) return;
+        box.dataset.backend = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? "webgpu" : "webgl";
+        last = performance.now();
+        void renderer.setAnimationLoop(tick);
+      })
+      .catch(() => {
+        if (!disposed) box.dataset.failed = "true";
+      });
 
     return () => {
-      cancelAnimationFrame(frame);
+      disposed = true;
+      void renderer.setAnimationLoop(null);
       surface.removeEventListener("pointerdown", onDown);
       surface.removeEventListener("pointerup", onUp);
       observer.disconnect();
@@ -409,8 +425,17 @@ export function Battlefield({ label }: { label: string }) {
     <div ref={holder} className="group relative aspect-[16/10] w-full overflow-hidden rounded-lg bg-[#0d1418]">
       <canvas ref={canvas} role="img" aria-label={label} className="block size-full touch-none" />
       <p className="absolute inset-0 hidden items-center justify-center p-4 text-center text-sm text-muted-foreground group-data-[failed=true]:flex">
-        This browser can&apos;t draw 3D (WebGL is off): the training still runs.
+        This browser can&apos;t draw 3D (neither WebGPU nor WebGL): the training still runs.
       </p>
+      <span className="pointer-events-none absolute right-2 bottom-2 hidden rounded bg-black/50 px-1.5 py-0.5 text-[10px] text-white/80 group-data-[backend=webgpu]:inline">
+        WebGPU
+      </span>
+      <span
+        className="pointer-events-none absolute right-2 bottom-2 hidden rounded bg-black/50 px-1.5 py-0.5 text-[10px] text-white/80 group-data-[backend=webgl]:inline"
+        title="This browser has no WebGPU: drawn with WebGL 2"
+      >
+        WebGL 2
+      </span>
     </div>
   );
 }
