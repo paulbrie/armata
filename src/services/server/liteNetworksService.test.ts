@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/pglite";
-import { ConflictError, NotFoundError } from "@/lib/errors";
+import { ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
 import { LITE_SAVE_VERSION, type LiteSave } from "@/schemas/entities/lite";
 import { SaveLiteNetworkRequestSchema } from "@/schemas/api/lite";
@@ -91,6 +91,33 @@ describe("liteNetworksService (/lite's networks on the server)", () => {
     const values = Array.from({ length: lite.LITE_SAVES_MAX }, (_, n) => ({ ownerId: bob.sub, name: `n${n}`, generation: 0, hidden: 16, save: save(1) }));
     await db.insert(liteNetworks).values(values);
     await expect(lite.saveLiteNetwork(bob, { name: "one more", save: save(1) })).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  it("shows one admin's save on the home page at a time, to anyone, without its owner (#667)", async () => {
+    const admin = { ...ana, role: "admin" as const };
+    expect(await lite.getHomeLiteNetwork()).toEqual({ network: null, save: null });
+    const first = await lite.saveLiteNetwork(ana, { name: "Home one", save: save(300) });
+    const second = await lite.saveLiteNetwork(ana, { name: "Home two", save: save(400) });
+    expect(first.home).toBe(false);
+
+    await expect(lite.setHomeLiteNetwork({ ...ana, role: "user" }, first.id, true)).rejects.toBeInstanceOf(ForbiddenError);
+    // an admin shows only their own
+    await expect(lite.setHomeLiteNetwork({ ...bob, role: "admin" }, first.id, true)).rejects.toBeInstanceOf(NotFoundError);
+
+    expect((await lite.setHomeLiteNetwork(admin, first.id, true)).home).toBe(true);
+    const home = await lite.getHomeLiteNetwork();
+    expect(home.network).toEqual({ name: "Home one", generation: 300, hidden: 32, wins: 2, maps: 3 });
+    expect(home.save).toEqual(save(300));
+    expect(home.network).not.toHaveProperty("id");
+
+    // another in its place
+    await lite.setHomeLiteNetwork(admin, second.id, true);
+    expect((await lite.getHomeLiteNetwork()).network?.name).toBe("Home two");
+    const listed = await lite.listLiteNetworks(ana);
+    expect(listed.filter((network) => network.home).map((network) => network.name)).toEqual(["Home two"]);
+
+    await lite.setHomeLiteNetwork(admin, second.id, false);
+    expect(await lite.getHomeLiteNetwork()).toEqual({ network: null, save: null });
   });
 
   it("takes a request's save as the page's Import does (a name trimmed, an old save's networks dropped)", () => {

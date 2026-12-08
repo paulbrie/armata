@@ -52,7 +52,7 @@ type SaveStorage = Pick<Storage, "getItem" | "setItem">;
 
 export interface LiteDeps {
   /** #474: the server's saves */
-  api: () => Pick<LiteNetworksApiClient, "list" | "save" | "load" | "remove">;
+  api: () => Pick<LiteNetworksApiClient, "list" | "save" | "load" | "remove" | "setHome">;
   spawnLead: () => LeadWorker;
   spawnBattle: () => BattleWorker;
   /** a channel between the lead and a battle worker */
@@ -639,6 +639,20 @@ export async function deleteLiteServerSave(id: string): Promise<void> {
   } catch (error) {
     handleLiteServerSaves({ serverBusy: null });
     handleLiteNotice(`Not deleted: ${problemOf(error)}`);
+  }
+}
+
+/** #667 (admins): shows this save on the home page's battle (the one shown before stops), or stops showing it. */
+export async function setLiteServerSaveHome(id: string, home: boolean): Promise<void> {
+  handleLiteServerSaves({ serverBusy: "home" });
+  try {
+    const { network } = await deps.api().setHome(id, home);
+    const saves = ($lite.getValue().serverSaves ?? []).map((save) => (save.id === id ? network : { ...save, home: home ? false : save.home }));
+    handleLiteServerSaves({ serverSaves: saves, serverBusy: null });
+    handleLiteNotice(home ? `“${network.name}” plays on the home page now.` : `“${network.name}” no longer plays on the home page: its battle is on plain rules.`);
+  } catch (error) {
+    handleLiteServerSaves({ serverBusy: null });
+    handleLiteNotice(`Not changed: ${problemOf(error)}`);
   }
 }
 

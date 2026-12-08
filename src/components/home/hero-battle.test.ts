@@ -1,6 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { FIELD } from "@/lib/lite/map";
-import { createHeroBattle, easeCamera, HERO_DURATION, HERO_MIN_SPAN, heroFrame, heroTally, heroWinner, nextHeroSeed } from "@/components/home/hero-battle";
+import { COMMANDER_FEATURES, COMMANDER_OUTPUT_NAMES } from "@/lib/lite/commander";
+import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
+import { FIELD, seededRandom } from "@/lib/lite/map";
+import { createSlots, saveSlots } from "@/lib/lite/trainer";
+import { LITE_SAVE_VERSION, type LiteSave } from "@/schemas/entities/lite";
+import {
+  createHeroBattle,
+  easeCamera,
+  HERO_DURATION,
+  HERO_LOG_LINES,
+  HERO_MIN_SPAN,
+  heroFrame,
+  heroNetworksOf,
+  heroTally,
+  heroWinner,
+  nextHeroSeed,
+  orderLines,
+  stanceWords,
+} from "@/components/home/hero-battle";
+
+/** A save of fresh networks for the default settings (what a trained one looks like, without the training) */
+function freshSave(hidden = 8): LiteSave {
+  const config = { ...DEFAULT_CONFIG, hidden };
+  return { version: LITE_SAVE_VERSION, config, rewards: DEFAULT_REWARDS, generation: 12, slots: saveSlots(createSlots(config, seededRandom(5))), history: [] };
+}
 
 function playOut(seed: number) {
   const battle = createHeroBattle(seed);
@@ -19,8 +42,20 @@ describe("the home page's battle", () => {
     expect(world.time).toBeLessThanOrEqual(HERO_DURATION + 1e-9);
     expect(shots).toBeGreaterThan(10);
     const tally = heroTally(world);
-    expect(tally.start.blue).toBe(tally.start.red);
     expect(tally.left.blue + tally.left.red).toBeLessThan(tally.start.blue + tally.start.red);
+  });
+
+  it("plays with Armata's credits: both sides buy reinforcements, West's purchases logged (#667)", () => {
+    const battle = createHeroBattle(7);
+    expect(battle.world.economy).toBe(true);
+    expect(heroTally(battle.world).credits).toEqual({ blue: 1000, red: 1000 });
+    while (!battle.world.over) battle.advance();
+    const sides = new Set(battle.world.bought.map((purchase) => purchase.side));
+    expect(sides).toEqual(new Set(["blue", "red"]));
+    const buys = battle.log.filter((line) => line.text.startsWith("Buy "));
+    expect(buys.length).toBe(Math.min(battle.world.bought.filter((purchase) => purchase.side === "blue").length, HERO_LOG_LINES));
+    expect(buys[0]!.text).toMatch(/^Buy .+ · \d+ cr left$/);
+    expect(battle.commander).toBeNull();
   });
 
   it("is the same battle for the same map", () => {
@@ -63,5 +98,58 @@ describe("the home page's battle", () => {
     }
     expect(easeCamera(frame, { x: 0, z: 0, span: 0 }, 1)).toEqual({ x: 0, z: 0, span: 0 });
     expect(easeCamera(frame, { x: 0, z: 0, span: 0 }, 0)).toEqual(frame);
+  });
+
+  it("reads a save's networks only when it can play every one of them (#667)", () => {
+    const save = freshSave();
+    const networks = heroNetworksOf("G.12", save)!;
+    expect(networks).toMatchObject({ name: "G.12", generation: 12 });
+    expect(networks.config).toMatchObject({ duration: HERO_DURATION, fog: true, economy: true, opponent: "scripted" });
+    expect(networks.brains.map((brain) => Array.from(brain))).toEqual(save.slots.map((slot) => slot.params));
+    expect(heroNetworksOf("none", { ...save, slots: [] })).toBeNull();
+    // a commander of another size than the settings say
+    expect(heroNetworksOf("odd", { ...save, slots: save.slots.map((slot) => (slot.kind === "commander" ? { ...slot, params: [1, 2, 3] } : slot)) })).toBeNull();
+  });
+
+  it("plays West by a save's networks, logging its commander's orders and purchases and keeping what its network carried (#667)", () => {
+    const networks = heroNetworksOf("G.12", freshSave())!;
+    const battle = createHeroBattle(11, networks);
+    expect(battle.commander).toMatchObject({ hidden: 8, features: COMMANDER_FEATURES, outputs: COMMANDER_OUTPUT_NAMES, activity: null });
+    battle.advance();
+    const activity = battle.commander!.activity!;
+    expect(activity.input.length).toBe(COMMANDER_FEATURES.length);
+    expect(activity.hidden.length).toBe(8);
+    expect(activity.output.length).toBe(COMMANDER_OUTPUT_NAMES.length);
+    // the first decision: an order for every kind West fields
+    const first = battle.log.filter((line) => line.time === 0 && line.text.includes("→"));
+    expect(first.length).toBe(5);
+    expect(first[0]!.text).toMatch(/^Squads → [ABC] · (attack|balanced|survival) [+−]\d\.\d$/);
+    while (!battle.world.over) battle.advance();
+    const times = battle.log.map((line) => line.time);
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+    // the same map and networks: the same battle
+    const again = createHeroBattle(11, networks);
+    while (!again.world.over) again.advance();
+    expect(again.log).toEqual(battle.log);
+    expect(heroTally(again.world)).toEqual(heroTally(battle.world));
+  });
+
+  it("logs an order when its zone changes or its stance moves to another band", () => {
+    const fielded = new Set(["tank", "infantry"] as const);
+    const before = [
+      { zone: 0, stance: 0.5 },
+      { zone: 1, stance: 0.1 },
+      { zone: 2, stance: 0 },
+      { zone: 0, stance: 0 },
+      { zone: 0, stance: 0 },
+    ];
+    expect(orderLines(null, before, fielded)).toEqual(["Squads → A · attack +0.5", "Tanks → B · balanced +0.1"]);
+    const after = before.map((order) => ({ ...order }));
+    after[0]!.stance = 0.9; // still attack
+    after[1]!.stance = -0.6; // now survival
+    after[2]!.zone = 0; // helicopters: not fielded
+    expect(orderLines(before, after, fielded)).toEqual(["Tanks → B · survival −0.6"]);
+    expect(stanceWords(-0.04)).toBe("balanced +0.0");
+    expect(stanceWords(-0.26)).toBe("survival −0.3");
   });
 });

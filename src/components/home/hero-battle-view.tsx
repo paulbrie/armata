@@ -1,12 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeepSubject } from "subjecto/react";
+import { paramCount } from "@/lib/lite/brain";
+import { COMMANDER_NET } from "@/lib/lite/commander";
 import { FIELD, HEIGHT_POINTS } from "@/lib/lite/map";
 import { DT, type Shot, type World } from "@/lib/lite/sim";
 import { ARMY_NAME, type Side, type UnitKind } from "@/lib/lite/units";
 import {
   createHeroBattle,
   easeCamera,
+  heroNetworksOf,
   HERO_END_HOLD_S,
   HERO_SPEED,
   HERO_STILL_AT_S,
@@ -14,21 +18,34 @@ import {
   heroTally,
   heroWinner,
   nextHeroSeed,
+  type HeroActivity,
   type HeroBattle,
   type HeroCamera,
+  type HeroCommander,
+  type HeroLogLine,
+  type HeroNetworks,
   type HeroTally,
 } from "@/components/home/hero-battle";
+import { HeroNetwork } from "@/components/home/hero-network";
+import { $home } from "@/store/subjects";
+import { homeSave, loadHomeNetworks } from "@/store/actions/home";
 
 /**
  * The home page's hero picture (#584): a battle playing live, from above, in the page's look (cyan for West, red for
  * East, the navy ground). The lite simulator plays it in the browser (`hero-battle.ts`), one map after another. It
  * stops while the picture is off screen; with reduced motion it's a still of one battle, once the sides have met.
  * Decorative: the label says what it is, the numbers over it aren't read out.
+ * #667: with Armata's credits; West's commander's decisions over the battle in green, a terminal's log; and when an
+ * admin shows a save on the home page, West plays its networks and its commander's network is drawn under the battle.
  */
 
 const COLOR: Record<Side, string> = { blue: "#73dbff", red: "#ff6152" };
 const GROUND = "#050f17";
 const NEUTRAL = "#a9b0bb";
+/** the commander's log: a terminal's green */
+const LOG = "#5cf08a";
+/** log lines shown over the battle */
+const LOG_SHOWN = 6;
 /** Seconds of battle a shot stays drawn */
 const SHOT_S = 1.5;
 
@@ -42,6 +59,9 @@ interface Hud {
   time: number;
   tally: HeroTally;
   winner: Side | null | undefined;
+  log: HeroLogLine[];
+  commander: HeroCommander | null;
+  activity: HeroActivity | null;
 }
 
 /** The ground's relief, once per map: a small picture of its heights, lighter the higher (the canvas stretches it). */
@@ -269,10 +289,24 @@ function draw(
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
+const credits = (value: number) => value.toLocaleString("en-US");
+
 export function HeroBattleView({ className = "" }: { className?: string }) {
   const frame = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [hud, setHud] = useState<Hud | null>(null);
+  const [status] = useDeepSubject($home, "status");
+
+  useEffect(() => {
+    void loadHomeNetworks();
+  }, []);
+
+  // the save an admin shows here, once read (the battle starts on the rules meanwhile, then plays it from a new map)
+  const networks = useMemo<HeroNetworks | null>(() => {
+    const save = homeSave();
+    const shown = $home.getValue().network;
+    return status === "ready" && save && shown ? heroNetworksOf(shown.name, save) : null;
+  }, [status]);
 
   useEffect(() => {
     const box = frame.current;
@@ -282,7 +316,7 @@ export function HeroBattleView({ className = "" }: { className?: string }) {
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     let seed = nextHeroSeed(Math.random);
-    let battle: HeroBattle = createHeroBattle(seed);
+    let battle: HeroBattle = createHeroBattle(seed, networks);
     let ground = relief(battle.world);
     let camera = heroFrame(battle.world);
     let shots: Drawn[] = [];
@@ -297,7 +331,15 @@ export function HeroBattleView({ className = "" }: { className?: string }) {
 
     const report = () => {
       const { world } = battle;
-      setHud({ seed, time: world.time, tally: heroTally(world), winner: world.over ? heroWinner(world) : undefined });
+      setHud({
+        seed,
+        time: world.time,
+        tally: heroTally(world),
+        winner: world.over ? heroWinner(world) : undefined,
+        log: battle.log.slice(-LOG_SHOWN),
+        commander: battle.commander,
+        activity: battle.commander?.activity ?? null,
+      });
     };
 
     const advance = () => {
@@ -324,7 +366,7 @@ export function HeroBattleView({ className = "" }: { className?: string }) {
         ended += seconds;
         if (ended >= HERO_END_HOLD_S) {
           seed = nextHeroSeed(Math.random, seed);
-          battle = createHeroBattle(seed);
+          battle = createHeroBattle(seed, networks);
           ground = relief(battle.world);
           camera = heroFrame(battle.world);
           shots = [];
@@ -376,27 +418,36 @@ export function HeroBattleView({ className = "" }: { className?: string }) {
       seen.disconnect();
       observer.disconnect();
     };
-  }, []);
+  }, [networks]);
+
+  const commander = hud?.commander ?? null;
 
   return (
     <figure className={`relative flex flex-col gap-2 ${className}`}>
       <div
         ref={frame}
         role="img"
-        aria-label="A battle playing live in this page: West in cyan against East in red, both on simple rules, fighting over three zones among the buildings."
+        aria-label={
+          networks
+            ? `A battle playing live in this page: West in cyan, played by the trained networks ${networks.name}, against East in red on simple rules, buying reinforcements and fighting over three zones among the buildings; West's commander's orders are logged over it.`
+            : "A battle playing live in this page: West in cyan against East in red, both on simple rules, buying reinforcements and fighting over three zones among the buildings."
+        }
         className="relative aspect-square w-full overflow-hidden border border-[#73dbff]/30 bg-[#050f17]"
       >
         <canvas ref={canvas} className="absolute inset-0 size-full" />
         <span aria-hidden className="absolute -top-px -left-px size-3 border-t-2 border-l-2 border-[#73dbff]" />
         <span aria-hidden className="absolute -right-px -bottom-px size-3 border-r-2 border-b-2 border-[#73dbff]" />
         {hud && (
-          <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3 text-[0.65rem] tracking-[0.16em] uppercase">
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-2 text-[0.6rem] tracking-[0.06em] whitespace-nowrap uppercase sm:p-3 sm:text-[0.65rem] sm:tracking-[0.16em]"
+          >
             <span className="flex flex-col gap-1 bg-[#050f17]/75 px-2 py-1">
-              <span className="text-[#73dbff]">
-                {ARMY_NAME.blue} {hud.tally.left.blue}/{hud.tally.start.blue} · zones {hud.tally.zones.blue}
+              <span className="text-[#73dbff] tabular-nums">
+                {ARMY_NAME.blue} {hud.tally.left.blue}/{hud.tally.start.blue} · zones {hud.tally.zones.blue} · {credits(hud.tally.credits.blue)} cr
               </span>
-              <span className="text-[#ff6152]">
-                {ARMY_NAME.red} {hud.tally.left.red}/{hud.tally.start.red} · zones {hud.tally.zones.red}
+              <span className="text-[#ff6152] tabular-nums">
+                {ARMY_NAME.red} {hud.tally.left.red}/{hud.tally.start.red} · zones {hud.tally.zones.red} · {credits(hud.tally.credits.red)} cr
               </span>
             </span>
             <span className="bg-[#050f17]/75 px-2 py-1 text-right text-[#e6f5ff] tabular-nums">
@@ -404,18 +455,52 @@ export function HeroBattleView({ className = "" }: { className?: string }) {
             </span>
           </div>
         )}
+        {hud && hud.log.length > 0 && (
+          <ol
+            aria-hidden
+            className="pointer-events-none absolute bottom-0 left-0 flex max-w-[85%] flex-col gap-0.5 p-3 font-mono text-[0.6rem] leading-snug sm:text-[0.65rem]"
+            style={{ color: LOG }}
+          >
+            {hud.log.map((line, index) => (
+              <li
+                key={`${line.time}-${index}-${line.text}`}
+                className="w-fit bg-[#050f17]/75 px-1.5 whitespace-pre"
+                style={{ opacity: 0.35 + (0.65 * (index + 1)) / hud.log.length }}
+              >
+                {`${clock(line.time)}  ${line.text}`}
+              </li>
+            ))}
+          </ol>
+        )}
         {hud?.winner !== undefined && (
           <p
             aria-hidden
-            className="pointer-events-none absolute inset-x-0 bottom-6 mx-auto w-fit bg-[#050f17]/85 px-4 py-1.5 font-[family-name:var(--font-display)] text-xl tracking-[0.22em] uppercase"
+            className="pointer-events-none absolute inset-x-0 top-1/2 mx-auto w-fit -translate-y-1/2 bg-[#050f17]/85 px-4 py-1.5 font-[family-name:var(--font-display)] text-xl tracking-[0.22em] uppercase"
             style={{ color: hud.winner ? COLOR[hud.winner] : NEUTRAL }}
           >
             {hud.winner ? `${ARMY_NAME[hud.winner]} wins` : "A draw"}
           </p>
         )}
       </div>
+      {commander && networks && (
+        <div className="flex flex-col gap-1 border border-[#73dbff]/20 bg-[#050f17] p-2">
+          <span className="font-mono text-[0.6rem] tracking-[0.08em] uppercase" style={{ color: LOG }}>
+            West&apos;s commander · {networks.name} · generation {networks.generation} · {commander.features.length} → {commander.hidden} →{" "}
+            {commander.outputs.length} · {credits(paramCount(commander.hidden, COMMANDER_NET))} weights
+          </span>
+          <HeroNetwork commander={commander} activity={hud?.activity ?? null} />
+        </div>
+      )}
       <figcaption className="text-[0.7rem] leading-relaxed tracking-[0.06em] text-[#a9b0bb]">
-        Live, in your browser: the arena&apos;s lite simulator, both sides on simple rules. A new map every battle.
+        {networks ? (
+          <>
+            Live, in your browser: the arena&apos;s lite simulator. West plays trained networks (one per unit, and a commander
+            that sends each kind to a zone and buys reinforcements); East plays simple rules. Armata&apos;s credits on both sides,
+            a new map every battle.
+          </>
+        ) : (
+          <>Live, in your browser: the arena&apos;s lite simulator, both sides on simple rules, with Armata&apos;s credits. A new map every battle.</>
+        )}
       </figcaption>
     </figure>
   );

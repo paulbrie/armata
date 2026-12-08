@@ -324,6 +324,13 @@ export const routesTable: readonly RouteRule[] = [
     description: "One saved /lite save, whole (to load it), or deleting it (its owner only: liteNetworksService checks)",
   },
   {
+    route: "/api/lite/networks/:id/home",
+    methods: ["PUT"],
+    roles: ADMIN,
+    resourceValidator: tnnIdShape,
+    description: "Show one of the admin's own /lite saves on the home page's battle, or stop (#667; one at a time)",
+  },
+  {
     route: "/api/networks/:id",
     methods: ["PATCH", "DELETE"],
     roles: SIGNED_IN,
@@ -350,6 +357,13 @@ export const routesTable: readonly RouteRule[] = [
     public: true,
     rateLimit: { limit: 60, windowMs: 60 * 1000 },
     description: "An exposed network as a file to run (its weights; a private one is not found)",
+  },
+  {
+    route: "/api/public/lite/home",
+    methods: ["GET"],
+    public: true,
+    rateLimit: { limit: 60, windowMs: 60 * 1000 },
+    description: "The /lite save the home page's battle plays for West (its networks, never its owner), or none (#667)",
   },
   {
     route: "/api/admin/users",

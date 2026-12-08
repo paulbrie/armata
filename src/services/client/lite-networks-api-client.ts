@@ -1,8 +1,10 @@
 import { BaseApiClient, type Fetcher } from "@/services/client/base-api-client";
 import {
+  HomeLiteNetworkResponseSchema,
   LiteNetworkResponseSchema,
   LiteNetworkSummaryResponseSchema,
   LiteNetworksResponseSchema,
+  type HomeLiteNetworkResponse,
   type LiteNetworkResponse,
   type LiteNetworkSummary,
 } from "@/schemas/api/lite";
@@ -31,6 +33,24 @@ export class LiteNetworksApiClient extends BaseApiClient {
   remove(id: string): Promise<OkResponse> {
     return this.delete(`/${encodeURIComponent(id)}`, OkResponseSchema);
   }
+
+  /** #667 (admins): show this save on the home page's battle, or stop */
+  setHome(id: string, home: boolean): Promise<{ network: LiteNetworkSummary }> {
+    return this.put(`/${encodeURIComponent(id)}/home`, LiteNetworkSummaryResponseSchema, { home });
+  }
 }
 
 export const liteNetworksApiClient = new LiteNetworksApiClient();
+
+/** #667, anyone: the save the home page's battle plays (none: plain rules). */
+export class HomeLiteApiClient extends BaseApiClient {
+  constructor(fetcher?: Fetcher, basePath?: string) {
+    super("/api/public/lite", fetcher, basePath);
+  }
+
+  home(): Promise<HomeLiteNetworkResponse> {
+    return this.get("/home", HomeLiteNetworkResponseSchema);
+  }
+}
+
+export const homeLiteApiClient = new HomeLiteApiClient();

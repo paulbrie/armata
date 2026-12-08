@@ -1,16 +1,18 @@
 import "server-only";
-import { and, count, desc, eq, sql } from "drizzle-orm";
+import { and, count, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { liteNetworks, type LiteNetworkRow } from "@/lib/db/schema";
 import { withAuditLog } from "@/lib/audit";
-import { ConflictError, NotFoundError } from "@/lib/errors";
+import { ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import type { SessionClaims } from "@/schemas/common/auth";
-import { LiteNetworkSummarySchema, type LiteNetworkResponse, type LiteNetworkSummary } from "@/schemas/api/lite";
+import { LiteNetworkSummarySchema, type HomeLiteNetworkResponse, type LiteNetworkResponse, type LiteNetworkSummary } from "@/schemas/api/lite";
 import { LiteSaveSchema, type LiteSave } from "@/schemas/entities/lite";
 
 /**
  * /lite's networks saved on the server: the save the page's Export writes, kept under a name, so it follows its owner
  * from one computer to another. Only their owner lists, loads or deletes them (another's answers 404).
+ * #667: an admin may show one of theirs on the home page (its battle plays those networks for West); one at a time,
+ * read by anyone (`getHomeLiteNetwork`).
  */
 
 type Viewer = Pick<SessionClaims, "sub">;
@@ -25,12 +27,13 @@ const SUMMARY_COLUMNS = {
   generation: liteNetworks.generation,
   hidden: liteNetworks.hidden,
   createdAt: liteNetworks.createdAt,
+  home: sql<boolean>`${liteNetworks.homeAt} is not null`.mapWith(Boolean),
   units: sql<number>`(select coalesce(sum(value::int), 0) from jsonb_each_text(${liteNetworks.save}->'config'->'blue'))`.mapWith(Number),
   wins: sql<number | null>`(${liteNetworks.save}->'history'->-1->>'wins')::int`,
   maps: sql<number | null>`(${liteNetworks.save}->'history'->-1->>'maps')::int`,
 };
 
-type SummaryRow = Pick<LiteNetworkRow, "id" | "name" | "generation" | "hidden" | "createdAt"> & { units: number; wins: number | null; maps: number | null };
+type SummaryRow = Pick<LiteNetworkRow, "id" | "name" | "generation" | "hidden" | "createdAt"> & { home: boolean; units: number; wins: number | null; maps: number | null };
 
 const summaryOf = (row: SummaryRow): LiteNetworkSummary => LiteNetworkSummarySchema.parse({ ...row, createdAt: row.createdAt.toISOString() });
 
@@ -83,3 +86,37 @@ export const deleteLiteNetwork = withAuditLog(
   },
   { describe: ([viewer, id]) => ({ userId: viewer.sub, liteNetworkId: id }) },
 );
+
+/**
+ * #667: shows one of an admin's own saves on the home page (`home` true), in place of the one shown before, or stops
+ * showing it (false: the home page's battle goes back to plain rules).
+ */
+export const setHomeLiteNetwork = withAuditLog(
+  "lite.network.home",
+  async (viewer: Pick<SessionClaims, "sub" | "role">, id: string, home: boolean): Promise<LiteNetworkSummary> => {
+    if (viewer.role !== "admin") throw new ForbiddenError("Only admins choose the home page's networks");
+    const row = await ownRow(viewer, id);
+    await db.transaction(async (tx) => {
+      if (home) await tx.update(liteNetworks).set({ homeAt: null }).where(isNotNull(liteNetworks.homeAt));
+      await tx
+        .update(liteNetworks)
+        .set({ homeAt: home ? new Date() : null })
+        .where(eq(liteNetworks.id, row.id));
+    });
+    return summaryById(row.id);
+  },
+  { describe: ([viewer, id, home]) => ({ userId: viewer.sub, liteNetworkId: id, home }) },
+);
+
+/** #667: the save the home page plays (anyone may read it: its name and networks, never its owner), or none. */
+export async function getHomeLiteNetwork(): Promise<HomeLiteNetworkResponse> {
+  const [row] = await db
+    .select({ id: liteNetworks.id, save: liteNetworks.save })
+    .from(liteNetworks)
+    .where(isNotNull(liteNetworks.homeAt))
+    .orderBy(desc(liteNetworks.homeAt))
+    .limit(1);
+  if (!row) return { network: null, save: null };
+  const { name, generation, hidden, wins, maps } = await summaryById(row.id);
+  return { network: { name, generation, hidden, wins, maps }, save: LiteSaveSchema.parse(row.save) };
+}

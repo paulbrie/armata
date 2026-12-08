@@ -3,21 +3,24 @@
 import { useEffect, useId, useState } from "react";
 import { useDeepSubject } from "subjecto/react";
 import { formatDistanceToNowStrict } from "date-fns";
-import { CloudUpload, Download, RefreshCw, Trash2 } from "lucide-react";
+import { CloudUpload, Download, House, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { $lite } from "@/store/subjects";
-import { deleteLiteServerSave, loadLiteFromServer, refreshLiteServerSaves, saveLiteToServer } from "@/store/actions/lite";
+import { $auth, $lite } from "@/store/subjects";
+import { deleteLiteServerSave, loadLiteFromServer, refreshLiteServerSaves, saveLiteToServer, setLiteServerSaveHome } from "@/store/actions/lite";
 
 /**
  * #474, /lite's networks saved on the server: the networks as they are, with the settings and the chart, kept under a
  * name for any computer this person signs in on (the M1, the M5…). Load puts one in place of the page's, as Import does.
+ * #667: an admin shows one of theirs on the home page (its battle plays those networks for West).
  */
 export function SavedCard() {
   const [saves] = useDeepSubject($lite, "serverSaves");
   const [busy] = useDeepSubject($lite, "serverBusy");
   const [generation] = useDeepSubject($lite, "generation");
+  const [user] = useDeepSubject($auth, "user");
+  const admin = user?.role === "admin";
   const [name, setName] = useState("");
   const [confirming, setConfirming] = useState<string | null>(null);
   const id = useId();
@@ -79,9 +82,23 @@ export function SavedCard() {
                     generation {network.generation} · hidden {network.hidden} · {network.units} units
                     {network.wins !== null && network.maps !== null ? ` · won ${network.wins}/${network.maps} last` : ""} ·{" "}
                     {formatDistanceToNowStrict(new Date(network.createdAt), { addSuffix: true })}
+                    {network.home ? " · on the home page" : ""}
                   </div>
                 </div>
                 <div className="flex gap-2">
+                  {admin && (
+                    <Button
+                      variant={network.home ? "secondary" : "ghost"}
+                      size="sm"
+                      aria-pressed={network.home}
+                      title={network.home ? "The home page's battle plays these networks: stop (back to plain rules)" : "Play these networks in the home page's battle (in place of the ones there now)"}
+                      disabled={busy !== null}
+                      onClick={() => void setLiteServerSaveHome(network.id, !network.home)}
+                    >
+                      <House aria-hidden />
+                      {network.home ? "On home" : "Show on home"}
+                    </Button>
+                  )}
                   <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => void loadLiteFromServer(network.id)}>
                     <Download aria-hidden />
                     Load

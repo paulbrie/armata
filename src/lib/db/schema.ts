@@ -409,6 +409,8 @@ export const liteNetworks = pgTable(
     // src/schemas/entities/lite.ts LiteSave
     save: jsonb("save").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // #667: since when the home page's battle plays it (an admin's choice; one at a time, null: not shown)
+    homeAt: timestamp("home_at", { withTimezone: true }),
   },
   (table) => [index("lite_networks_owner_idx").on(table.ownerId, table.createdAt), check("lite_networks_name_length", sql`char_length(${table.name}) between 1 and 80`)],
 );

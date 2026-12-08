@@ -7,6 +7,7 @@ import type {
   AgentsState,
   AuthState,
   ConsoleState,
+  HomeState,
   LabBridgeState,
   LabState,
   LiteState,
@@ -214,3 +215,7 @@ export const initialLiteState = (): LiteState => ({
 });
 
 export const $lite = new DeepSubject<LiteState>(initialLiteState(), { name: "lite" });
+
+export const initialHomeState = (): HomeState => ({ status: "idle", network: null });
+
+export const $home = new DeepSubject<HomeState>(initialHomeState(), { name: "home" });

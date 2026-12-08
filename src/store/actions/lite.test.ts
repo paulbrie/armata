@@ -28,6 +28,7 @@ import {
   updateLiteRewards,
   refreshLiteServerSaves,
   saveLiteToServer,
+  setLiteServerSaveHome,
   loadLiteFromServer,
   deleteLiteServerSave,
   updateLiteUnits,
@@ -556,7 +557,7 @@ describe("lite networks saved on the server (#474)", () => {
       list: vi.fn(async () => ({ networks: [...kept.values()].map((entry) => entry.network).reverse() })),
       save: vi.fn(async (name: string, save: LiteSave) => {
         const id = `00000000-0000-4000-8000-${String(++next).padStart(12, "0")}`;
-        const network = { id, name, generation: save.generation, hidden: save.config.hidden, units: 10, wins: null, maps: null, createdAt: new Date().toISOString() };
+        const network = { id, name, generation: save.generation, hidden: save.config.hidden, units: 10, wins: null, maps: null, createdAt: new Date().toISOString(), home: false };
         kept.set(id, { network, save: JSON.parse(JSON.stringify(save)) });
         return { network };
       }),
@@ -568,6 +569,13 @@ describe("lite networks saved on the server (#474)", () => {
       remove: vi.fn(async (id: string) => {
         kept.delete(id);
         return { ok: true as const };
+      }),
+      setHome: vi.fn(async (id: string, home: boolean) => {
+        if (home) for (const entry of kept.values()) entry.network = { ...entry.network, home: false };
+        const entry = kept.get(id);
+        if (!entry) throw new Error("Saved networks not found");
+        entry.network = { ...entry.network, home };
+        return { network: entry.network };
       }),
     };
     fakes(1, { api: () => api });
@@ -601,6 +609,27 @@ describe("lite networks saved on the server (#474)", () => {
 
     await deleteLiteServerSave($lite.getValue().serverSaves![0]!.id);
     expect($lite.getValue().serverSaves).toEqual([]);
+    expect($lite.getValue().serverBusy).toBeNull();
+  });
+
+  it("shows one save on the home page at a time, and stops showing it (#667)", async () => {
+    const api = fakeServer();
+    openLite();
+    quick();
+    expect(await saveLiteToServer("A")).toBe(true);
+    expect(await saveLiteToServer("B")).toBe(true);
+    const [b, a] = $lite.getValue().serverSaves!;
+    await setLiteServerSaveHome(a!.id, true);
+    expect($lite.getValue().serverSaves!.map((save) => [save.name, save.home])).toEqual([["B", false], ["A", true]]);
+    expect($lite.getValue().notice).toMatch(/“A” plays on the home page now/);
+    await setLiteServerSaveHome(b!.id, true);
+    expect($lite.getValue().serverSaves!.map((save) => [save.name, save.home])).toEqual([["B", true], ["A", false]]);
+    await setLiteServerSaveHome(b!.id, false);
+    expect($lite.getValue().serverSaves!.map((save) => save.home)).toEqual([false, false]);
+    expect(api.setHome).toHaveBeenLastCalledWith(b!.id, false);
+    api.setHome.mockRejectedValueOnce(new Error("Only admins choose the home page's networks"));
+    await setLiteServerSaveHome(a!.id, true);
+    expect($lite.getValue().notice).toMatch(/Not changed: Only admins/);
     expect($lite.getValue().serverBusy).toBeNull();
   });
 

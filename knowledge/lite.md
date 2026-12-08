@@ -359,7 +359,16 @@ the makers' and armies' pages and from reference sites:
 ## On the home page (#584)
 
 The home page's hero plays a lite battle live in the visitor's browser (`components/home/hero-battle.ts`, the view in
-`hero-battle-view.tsx`): both sides on `scripted.ts`'s rules, the default roster, under fog, no credits, a random map
-each battle at 8× speed. A camera follows the units still standing. It's drawn in 2D canvas in the home page's look,
-without three.js. It stops while off screen, and with reduced motion it shows a still. A change to the simulator shows
-there too, so `hero-battle.test.ts` checks that a battle still fights and ends.
+`hero-battle-view.tsx`): the default roster, under fog, with Armata's credits (#667), a random map each battle at 8×
+speed. A camera follows the units still standing. It's drawn in 2D canvas in the home page's look, without three.js.
+It stops while off screen, and with reduced motion it shows a still. A change to the simulator shows there too, so
+`hero-battle.test.ts` checks that a battle still fights and ends.
+
+Who plays West (#667): an admin's save, when one is shown there ("Show on home" on a save of theirs in "Saved on the
+server": `lite_networks.home_at`, one at a time; anyone reads it at `GET /api/public/lite/home`, its networks and name,
+never its owner). West then plays its networks (`heroNetworksOf`: only when every slot fits the save's settings; the
+battle's length, fog, credits and East's rules are the home page's), and its commander's network is drawn under the
+battle (`hero-network.tsx`), lit by what it carried at its last decision. Without one, both sides play the rules and
+buy as East does. Either way West's commander's decisions are logged over the battle in green mono: every order whose
+zone changes or whose stance moves to another band (attack, balanced, survival), every purchase. The save stays out of
+the store (`store/actions/home.ts`, `homeSave()`): the page reads it once, starting on the rules meanwhile.

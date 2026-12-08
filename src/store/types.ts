@@ -347,7 +347,7 @@ export interface LiteState {
   savedAt: number | null;
   /** the networks this person saved on the server (null: not read yet), and what's under way with them */
   serverSaves: LiteNetworkSummary[] | null;
-  serverBusy: "list" | "save" | "load" | "delete" | null;
+  serverBusy: "list" | "save" | "load" | "delete" | "home" | null;
   /** who red is in the evaluation and the battle shown (this tab's choice) */
   against: LiteAgainst;
   notice: string | null;
@@ -412,4 +412,11 @@ export interface LiteWatchState {
   /** #470: each side's credits and the units it bought, in the battle on screen (null: no economy) */
   credits: { blue: number; red: number } | null;
   bought: { blue: number; red: number };
+}
+
+/** #667: the home page's battle: the save an admin shows there (its networks play West), or none (plain rules) */
+export interface HomeState {
+  status: "idle" | "loading" | "ready" | "failed";
+  /** the save shown: its name and numbers (null: none, the battle on plain rules) */
+  network: { name: string; generation: number; hidden: number; wins: number | null; maps: number | null } | null;
 }
