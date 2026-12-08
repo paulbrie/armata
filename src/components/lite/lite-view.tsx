@@ -4,7 +4,7 @@ import { useEffect, useId, useRef } from "react";
 import Link from "next/link";
 import { useDeepSubject } from "subjecto/react";
 import { formatDistanceToNowStrict } from "date-fns";
-import { Download, Pause, Play, RotateCcw, SkipForward, Upload, PanelTopClose } from "lucide-react";
+import { Download, Pause, Play, RotateCcw, SkipForward, Upload, PanelTopClose, Volume2, VolumeX } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -30,6 +30,7 @@ import {
   pauseLiteTraining,
   resetLiteTraining,
   setLiteBlueView,
+  setLiteSound,
   setLiteWatchPlaying,
   setLiteCores,
   setLiteEngine,
@@ -382,6 +383,15 @@ function WatchCard() {
           </Button>
           <Button size="sm" variant="outline" onClick={() => newLiteWatchBattle(true)}>
             <SkipForward aria-hidden /> Next map
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            aria-pressed={watch.sound}
+            title={watch.sound ? "Sound on (firing, explosions): click to mute" : "Sound off: click to hear the battle"}
+            onClick={() => setLiteSound(!watch.sound)}
+          >
+            {watch.sound ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />} Sound
           </Button>
           <label className="flex items-center gap-1.5 text-sm">
             <input type="checkbox" checked={watch.blueView} onChange={(event) => setLiteBlueView(event.target.checked)} />

@@ -196,6 +196,19 @@ file (Export / Import, `LiteSaveSchema`).
 - `src/components/lite/battlefield.tsx` draws `liteWatchWorld()`, positions interpolated between steps, with three.js'
   WebGPU renderer (`three/webgpu`, #470). It falls back to WebGL 2 by itself where the browser has no WebGPU, and
   says which in the view's corner. It draws once `renderer.init()` has the device; the loop is `setAnimationLoop`.
+- Fire and explosions (#470), from the battle's `flights` and `shots`:
+  - Missiles and shells fly as glows with a short trail: shells on a high arc to where they were aimed, missiles
+    on a flat one to their target.
+  - A gun's round (darts, autocannons, bullets: within a step) streaks as a tracer.
+  - Each shot flashes at the muzzle.
+  - What lands blows up to its size: a flash, a fireball, smoke rising. A shell's blast is bigger, a unit destroyed
+    the biggest. A miss raises dust.
+- Sounds (`components/lite/sounds.ts`): made with Web Audio, no files.
+  - Firing: a gun's boom, an autocannon's burst, a machine gun's cracks, a missile's whoosh, a howitzer's thump.
+  - Explosions, bigger for a heavy shell or a unit destroyed.
+  - Quieter the farther from the camera, at most 5 per 120 ms, silent while paused.
+  - The browser allows sound only after a click on the page.
+  - The "Sound" button turns it off; this browser keeps the choice (`armata_lite_sound`).
 - Over each unit, at a fixed size on screen: its kind's icon, its life bar (green to red) and, when it carries
   limited ammunition (missiles, shells, a gun's rounds), its ammo bar under it. Each hit it takes rises over it as a
   number ("−35", "−100 destroyed"): the view compares each unit's hit points from frame to frame. An enemy that
