@@ -99,7 +99,7 @@ const SAVE_EVERY_MS = 30_000;
 /** seconds the end of a battle stays on screen before the next one */
 const WATCH_PAUSE_S = 3;
 /** battle seconds a shot stays drawn */
-const SHOT_S = 0.6;
+const SHOT_S = 2;
 
 interface WatchRun {
   match: ReturnType<typeof createMatch>;

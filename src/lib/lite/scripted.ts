@@ -1,10 +1,9 @@
-import { BOARD_REACH, enemyOf, freeTransport, onField, pickTarget, sees, targetZone, wayFor, type Action, type Unit, type World } from "./sim";
-import { STATS } from "./units";
+import { BOARD_REACH, enemyOf, statsOf, freeTransport, onField, pickTarget, sees, targetZone, wayFor, type Action, type Unit, type World } from "./sim";
 
 /**
- * #469, the lite opponent: plain rules, for either side. Everyone heads for the nearest zone its side doesn't hold
+ * #469, the lite opponent: plain rules, for either side (#470: East's, by default). Everyone heads for the nearest zone its side doesn't hold
  * and stops in it; infantry boards the transport at the start and gets off at the zone; the helicopter hunts the
- * nearest enemy; artillery stops as soon as it has something in range. The way round buildings is the simulator's
+ * nearest enemy within 1.5 km and hovers to fire; the guns stay back and stop to fire. The way round buildings is the simulator's
  * (`nav.ts`), as for blue. Under fog of war it knows only what its side sees, as blue's networks do.
  */
 
@@ -42,16 +41,15 @@ export function scriptedAction(world: World, unit: Unit): Action {
       return inside ? STOP : toward(world, unit, zone.x, zone.z, -1);
     }
     case "helicopter": {
+      // it hovers and fires from as far as its missiles reach; it closes in on what it sees within 1.5 km
+      if (pickTarget(world, unit)) return STOP;
       const enemy = nearestEnemy(world, unit);
-      if (enemy) {
-        const d = Math.hypot(enemy.x - unit.x, enemy.z - unit.z);
-        if (d < STATS.helicopter.range * 0.8 && pickTarget(world, unit)) return STOP;
-        if (STATS[enemy.kind].air || d < 120) return toward(world, unit, enemy.x, enemy.z);
-      }
+      if (enemy && (statsOf(enemy).air || Math.hypot(enemy.x - unit.x, enemy.z - unit.z) < 1500)) return toward(world, unit, enemy.x, enemy.z);
       return inside ? STOP : toward(world, unit, zone.x, zone.z);
     }
     case "artillery":
-      if (pickTarget(world, unit) || toZone < 60) return STOP;
+      // the guns stay back: they reach the whole field
+      if (pickTarget(world, unit) || toZone < 900) return STOP;
       return toward(world, unit, zone.x, zone.z);
     case "transport": {
       // wait for the infantry to get on first

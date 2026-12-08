@@ -38,7 +38,7 @@ import {
 import { HIDDEN_SIZES } from "@/lib/lite/brain";
 import type { RewardWeights } from "@/lib/lite/sim";
 import type { SlotKind } from "@/lib/lite/trainer";
-import { KINDS, STATS, type UnitKind } from "@/lib/lite/units";
+import { ARMY, KIND_LABEL, KINDS, type UnitKind } from "@/lib/lite/units";
 
 /**
  * #469, /lite: a toy Armata to try ideas on in seconds, all in this browser. Blue's units each learn their own
@@ -136,7 +136,7 @@ export function LiteView() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Lite</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
-            A toy battle to try ideas on in seconds, all in this browser: three zones, ten buildings, five kinds of unit. Blue&apos;s commander
+            West against East on a 2 km field with hills, all in this browser: three zones, ten village blocks, five kinds of unit per army (an M1A2 against a T-90M, a Bradley against a BMP-3, an Apache against a Ka-52, a Paladin against a Msta, Javelins against RPGs). Blue&apos;s commander
             network sends each kind of unit to a zone, to attack or to survive; each unit finds its way there and fights with its own
             small network, paid above all for kills; red plays plain rules. Not Armata&apos;s
             engine: for that, the{" "}
@@ -332,7 +332,7 @@ function UnitTable({ slots }: { slots: { kind: SlotKind; reward: number }[] }) {
               <span aria-hidden className="mr-1" style={{ color: SIDE_COLOR.blue }}>
                 {slot.kind === "commander" ? "★" : SHAPE[slot.kind]}
               </span>
-              {slot.kind === "commander" ? "Commander" : `${STATS[slot.kind].label} ${slots.slice(0, index).filter((other) => other.kind === slot.kind).length + 1}`}
+              {slot.kind === "commander" ? "Commander" : `${ARMY.blue[slot.kind].name} ${slots.slice(0, index).filter((other) => other.kind === slot.kind).length + 1}`}
             </td>
             <td>{slot.reward.toFixed(1)}</td>
           </tr>
@@ -420,23 +420,23 @@ function WatchCard() {
               <span aria-hidden className="mr-1 text-foreground">
                 {SHAPE[kind]}
               </span>
-              {STATS[kind].label}
+              {KIND_LABEL[kind]} ({ARMY.blue[kind].name.split(" (")[0]} · {ARMY.red[kind].name.split(" (")[0]})
             </li>
           ))}
           <li>
             <span aria-hidden style={{ color: SIDE_COLOR.blue }}>
               ■
             </span>{" "}
-            blue: the networks
+            blue: West, the networks
           </li>
           <li>
             <span aria-hidden style={{ color: SIDE_COLOR.red }}>
               ■
             </span>{" "}
-            red: plain rules
+            red: East, plain rules
           </li>
-          <li>grey: hurt, then wrecked; rings: shells</li>
-          {fog && watch.blueView && <li>lit ground: what blue&apos;s units see (red units elsewhere aren&apos;t drawn)</li>}
+          <li>grey: hurt, then wrecked; lines: shots and missiles as they land; rings: shells</li>
+          {fog && watch.blueView && <li>what blue sees: red units none of blue&apos;s units sees aren&apos;t drawn</li>}
         </ul>
       </CardContent>
     </Card>
@@ -484,10 +484,12 @@ function SettingsCard() {
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <fieldset className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <legend className="mb-2 text-sm font-medium">Blue&apos;s units (red fields the same)</legend>
+          <legend className="mb-2 text-sm font-medium">West&apos;s units (East fields the same kinds, its own machines)</legend>
           {KINDS.map((kind) => (
             <div key={kind} className="flex flex-col gap-1">
-              <Label htmlFor={`${id}-${kind}`}>{STATS[kind].label}</Label>
+              <Label htmlFor={`${id}-${kind}`} title={`${ARMY.blue[kind].name} against ${ARMY.red[kind].name}`}>
+                {KIND_LABEL[kind]}
+              </Label>
               <NumberField id={`${id}-${kind}`} value={config.blue[kind]} step={1} min={0} max={24} onCommit={(value) => updateLiteConfig({ blue: { [kind]: value } })} />
             </div>
           ))}

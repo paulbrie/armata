@@ -1,33 +1,70 @@
-# Lite: a toy battle trained in the browser (#469)
+# Lite: West against East, trained in the browser (#469, #470)
 
-`/lite` (signed-in users) is a small simulator for trying ideas in seconds, without Armata's engine. Everything
+`/lite` (signed-in users) is a small simulator for trying ideas in seconds, without Armata's engine: a modern West
+(blue, trained networks) against a modern East (red, plain rules) on a 2 km field with hills (#470). Everything
 runs in the page: the simulation, the training (its battles shared between Web Workers, one per core), the 3D view
 (three.js). Nothing goes to the server (but the bridge's commands and events). The networks stay in the browser's storage (`armata_lite`, every 10 generations and on pause) and in a
 file (Export / Import, `LiteSaveSchema`).
 
 ## The battle (`src/lib/lite/`, pure: no DOM, no Node)
 
-- `map.ts`: a 200 m field, made from a seed. It has 10 buildings (6 m streets between them, none on a zone) and
-  3 zones (12 m, one per third of the width, in the middle band). Blue starts in the south, red in the north.
-- `units.ts`: five kinds, a row of numbers each (`STATS`):
-  - **Infantry**: slow (1.6 m/s). Its rifles do a third against armour. It has cover next to a building.
-  - **Tank**: armoured, 50 m.
-  - **Helicopter**: 14 m/s and flies, so buildings neither stop nor hide it. Only infantry and transports hit it.
-    It can't take a zone.
-  - **Transport**: 10 m/s, 4 seats. Infantry within 9.5 m (`BOARD_REACH`) that says "ride" boards it. Losing the transport hurts
-    the passengers by half.
-  - **Artillery**: 160 m (25 m minimum), over buildings, 9 m blast that hurts friends too; shells fall 1.5 m off
-    at point blank, 6 m at full range. It fires only when its own move this step was ≤ 0.2 m (`moved`; being
-    pushed by another unit doesn't count). It fires only
-    standing still.
-- `sim.ts`: fixed steps of 0.25 s. Each step: move (sliding along walls), board or leave, fire at the nearest
-  enemy in range and sight, turn the zones, then add the rewards.
+- `map.ts`: a 2 km field, made from a seed (#470):
+  - The ground is a height map: 25 m squares (81 × 81 points), bilinear between them. Rolling country (two octaves
+    of value noise) and 6 to 9 hills between the start lines, 0 to about 100–140 m. `heightAt`, `slope`.
+  - 10 village blocks, 40–120 m, 30 m streets between them, none on a zone, none in the start areas. Each stands on
+    its lowest corner's ground (`base`) and rises 8–22 m over its highest.
+  - 3 zones (60 m, one per third of the width, in the middle band). Blue starts in the south, red in the north.
+  - `sightBlocked(x0, z0, y0, x1, z1, y1)` (heights above sea level): a line passes over a roof lower than it,
+    not into a hillside (the ground sampled every 20 m).
+- `units.ts`: two armies (`ARMY`), the same five kinds each (so the roster, the commander's orders and the
+  networks keep their shape), each army its own machines. Each machine has a speed, hp (100), armour (front, side,
+  rear, top in mm of steel against a dart, × `heat` against a shaped charge), up to 3 weapons with their own reload
+  and ammunition, a sight (against a tank-sized target; smaller ones, `signature`, nearer), its sights' and roof's
+  heights, seats, and whether its gun is stabilised:
+
+  | kind | West (blue) | East (red) |
+  |---|---|---|
+  | infantry squad | US rifle squad: M4/M249 (500 m), Javelin (2.5 km, top attack, fire and forget, 3), Stinger (4.8 km) | motor rifle squad: AK-12/PKP, RPG-7V2 (300 m, 600 mm), Igla (5.2 km) |
+  | tank | M1A2 SEPv3: 120 mm M829A4 (3.5 km, 750 mm), .50 cal; 900 mm front, 4 km thermal sight | T-90M: 125 mm 3BM60 (3 km, 650 mm), 9M119M Refleks (5 km, guided, 4), Kord; 800 mm front, ×1.6 against HEAT (Relikt) |
+  | IFV (carries a squad) | M2A3 Bradley: 25 mm M242 (2 km), TOW-2B (3.75 km, wire-guided, top attack, 7) | BMP-3: 100 mm 2A70 HE, 9M117M1 Arkan (5.5 km, guided, 8), 30 mm 2A72 |
+  | attack helicopter | AH-64E: Hellfire AGM-114L (8 km, fire and forget, 16), 30 mm M230 | Ka-52: 9K121 Vikhr (8 km, laser beam, 12), 30 mm 2A42 |
+  | howitzer | M109A7: 155 mm, a round every 20 s, 40 m blast | 2S19M2: 152 mm, a round every 7 s, 35 m blast |
+
+  Riders are infantry; any machine with `seats` carries them. A unit keeps its machine (`unit.stats`, from
+  `WorldOptions.army ?? ARMY`): nothing in the simulator or the networks reads `ARMY` directly.
+- `sim.ts`: fixed steps of 0.5 s (battles of 5 min). Each step: move (sliding along walls, slower uphill: half
+  speed up a 1-in-3), board or leave, see, land what was in the air, fire, turn the zones (20 s alone in one), then add
+  the rewards.
+- Fire (#470):
+  - Each weapon that's ready fires at the target it would hurt most (`bestTarget`: chance to hit × what a hit does).
+    Missiles are kept for vehicles and helicopters. A direct weapon needs its own line of sight; a howitzer fires
+    at what its side sees, standing still.
+  - A hit's chance: the weapon's accuracy, halved every `halfRange` (guided: barely falls off). It's less when the
+    shooter moved (stabilised ×0.8, not ×0.3), the target moved (×0.8), only its turret shows (hull down ×0.5), the
+    target is infantry (×0.7), in the air for a gun (×0.5), or a squad in cover (×0.5).
+  - Penetration against the armour of the face struck: front, side or rear by the angle to the target's heading,
+    the roof for a top attack or a shell. A HEAT warhead meets the armour × its `heat`. Through: all of the damage
+    ±25 %; not through: a twentieth (tracks, optics), a bullet nothing.
+  - Anything that takes longer than a step to get there flies (`world.flights`): a dart 1 km in 0.65 s, a Javelin
+    2.5 km in 18 s. A wire- or beam-guided missile (`saclos`) hits only if its shooter is alive and still sees the
+    target when it arrives. Fire and forget: if the target is still there.
+  - A howitzer's shell is aimed where the target is when it fires, scattered 10 m + 1.2 % of the range, and lands
+    10 s + 1 s per 150 m later (`shellFlight`), on whoever is there then. Its blast hurts everyone on the ground
+    within its radius (less the farther), friends too; armour by its roof (splinters go through a thin one).
+  - A unit that fired is easy to make out for 10 s.
+- Sight (`updateSight`, `world.view` by spotter and target):
+  - A line of sight from the spotter's sights to the target's roof; if the ground hides the target's middle but
+    not its roof, it's hull down (1), else seen whole (2). Helicopters fly 30 m over the ground, so hills hide them.
+  - Under fog of war a unit sees an enemy within its sight × the target's signature (a squad 0.3, ×0.5 in cover;
+    a helicopter 1.3); a turret alone (hull down) only within 60 % of that. Its side sees what any of its units
+    sees. Without fog, any line of sight will do.
 - Orders (`world.orders`, by side, by kind): each side's commander tells every kind of unit a zone and a stance
   (−1 survival … +1 attack). Before its first word: the middle zone, stance 0 (`DEFAULT_ORDER`).
 - `nav.ts`: the way there. Units no longer steer themselves; the simulator finds the way to the point an order
   gives (`wayFor`):
-  - The field is cut in 4 m squares. Squares a tank's body doesn't fit in are blocked (buildings grown by 2.4 m).
-  - Each goal gets a flow field: every square's walking distance to it (Dijkstra, 8 neighbours, no corner cutting).
+  - The field is cut in 20 m squares. Squares a tank's body doesn't fit in are blocked (buildings grown by 4 m).
+  - Each goal gets a flow field: every square's walking cost to it (Dijkstra, 8 neighbours, no corner cutting).
+    Uphill costs 1 + 3 × the grade, downhill 1 + 0.5 × it; steeper than 0.6 is a wall.
   - A unit on a square heads straight at the goal when nothing stands between. Otherwise it heads for the farthest
     of the next 4 squares downhill that it sees straight. That aim is worked out once per square and field, the
     first time a unit stands there.
@@ -52,30 +89,29 @@ file (Export / Import, `LiteSaveSchema`).
   - The commander's (`world.commanderReward`): each enemy unit destroyed (`teamKill`), each of its own lost
     (`teamLoss`), per second for each zone its side holds (`teamZone`).
 - No two units in one spot (`separate`, once a step): two of the same layer (ground, or air) closer than their
-  `spacing`s (infantry 2 m, tank 5, helicopter 4.5, transport 5.5, artillery 4: about their size as drawn) are
-  pushed apart, half each, never into a building.
-- Fog of war (`config.fog`, on by default; `updateSight`, `world.seen`): a side sees an enemy on the field when one
-  of its units is within its sight and no building stands between them, unless one of them flies:
-  - sight: infantry 45 m, tanks 50, transports 40, artillery 35, helicopters 80
-  - infantry next to a building is seen only within 20 m
-  Units fire only at what their side sees, so artillery needs a spotter. The networks' enemy inputs and red's rules
-  know only what their side sees. Saves from before fog get it on.
-- `scripted.ts`: red's rules. Head for the nearest zone not held and stop in it; infantry rides the transport and
-  gets off at the zone; the helicopter hunts; artillery stops once it has a target. It walks the simulator's way
+  `spacing`s (a squad 8 m, a tank or an IFV 10, a howitzer 15, a helicopter 30) are pushed apart, half each, never
+  into a building.
+- Fog of war (`config.fog`, on by default): see "Sight". The networks' enemy inputs and red's rules know only what
+  their side sees.
+- `scripted.ts`: red's rules. Head for the nearest zone not held and stop in it; infantry rides its IFV and gets
+  off at the zone; the helicopter hovers to fire when it has a target, else closes in on what it sees within
+  1.5 km; the howitzer stays 900 m from its zone and stops to fire. It walks the simulator's way
   (`nav.ts`), as blue does.
 
 ## The networks (`brain.ts`, `trainer.ts`)
 
 - One network per blue unit (`slot`: its index in the roster, `rosterKinds` order), then the commander's (the last
   slot, `slotKinds`; its own size, `shapeOf`).
-- A unit's inputs (`FEATURES`), from its own point, in metres / 100. Nothing of zones: its order is a point.
-  - its hp, whether it's aboard, the time, how far it is from reloaded
+- A unit's inputs (`FEATURES`), from its own point, in km. Nothing of zones: its order is a point.
+  - its hp, whether it's aboard, the time, how far its main weapon is from reloaded
   - its order: the way's direction and distance (`wayFor`), and the stance
-  - the nearest enemy its side sees, and how many are within 60 m
-  - how many friends are within 15 m (one shell gets both)
-  - the nearest free transport
+  - the nearest enemy its side sees, and how many are within 600 m
+  - how many friends are within 60 m (one shell gets both)
+  - the nearest free seat
   - how many enemies it sees itself (`world.sight`, / 5)
   - whether its side sees an enemy it could hit from where it stands ("target in range", `pickTarget`)
+  - #470: its height and the nearest enemy's above it (in 50 m), whether that enemy sees only its turret (hull
+    down), whether one of its weapons goes through that enemy's front ("can hurt it"), its missiles left
 - One tanh hidden layer (8/16/32). A unit's outputs (`actionOf`):
   - go: along its way, > 0 on, < 0 back
   - engage: towards the nearest enemy its side sees, < 0 away
@@ -103,8 +139,8 @@ file (Export / Import, `LiteSaveSchema`).
   - Then the evaluation: the networks as they are, on maps 101–103 (or the training map). A map is won when blue
     destroyed more than it lost (even: held zones longer, `won`).
 - A new roster keeps the n-th network of each kind; a new hidden size starts afresh.
-- In Node: about 20 ms per 120 s battle with 9 against 9, so a generation of 24 battles plus the evaluation
-  takes about 0.55 s on one core (as before the commander and the ways).
+- In Node: about 80 ms per 5 min battle with 10 against 10 (#470: lines of sight over the ground, every pair, every
+  step), so a generation of 24 battles plus the evaluation takes about 2–2.5 s on one core, 0.3 s on eight.
 - A generation is a plan, then an update (`planGeneration` → the battles → `applyGeneration` → `evaluationJobs` →
   `summarizeEvaluation`; `runGeneration` does all of it in one go, for Node and the tests). The battles in between
   play anywhere: each one is deterministic, so one core or eight learn exactly the same.
@@ -154,3 +190,20 @@ so).
   refuses come back as the command's error.
 - A run that ends (its generations played, or a failure) posts a `lite` event with the last generation's numbers.
 - On the box: `npm run bridge -- lite state | train 50 --wait | pause | reset | set '<json>'`.
+
+## Sources (#470)
+
+No army publishes penetration or armour figures. The numbers in `units.ts` are common open-source estimates, rounded,
+and some are game-balance values: change them freely. Speeds, ranges, rates of fire, seats and calibres come from
+the makers' and armies' pages and from reference sites:
+- M1A2 SEPv3: 67 km/h road, about 48 km/h across country, the 120 mm M256 and M829A4 (army.mil, the DOT&E reports,
+  armyrecognition.com). M829A4's penetration (750 mm) is an estimate.
+- T-90M: the 125 mm 2A46M-5 with an autoloader (about 7 s), 3BM60, 9M119M Refleks, Relikt reactive armour
+  (armyrecognition.com, globalsecurity.org). 3BM60's 650 mm is an estimate; War Thunder's wiki gives less.
+- M2A3 Bradley: 66 km/h, 25 mm M242, dual TOW to 3,750 m, 7 dismounts. BMP-3: 72 km/h, the 100 mm 2A70 firing
+  guided missiles, the 30 mm 2A72, 7 dismounts (globalmilitary.net, armedforces.eu, FAS).
+- AH-64E and Ka-52: around 290–300 km/h top speed, Hellfire about 8 km, Vikhr 8–10 km (militarymachine.com,
+  Boeing).
+- M109A7 and 2S19: the M109 family's sustained rate about 1 round a minute (4 in a burst), the 2S19's 6–8 a minute,
+  10 for the M2 (armedforces.eu, national interest); both reach over 20 km, more than the field.
+- Javelin 2.5 km (CSIS), RPG-7 about 300 m and 500–600 mm, Stinger 4.8 km and Igla 5.2 km (migflug.com).

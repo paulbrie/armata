@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { HIDDEN_SIZES } from "@/lib/lite/brain";
-import { DEFAULT_REWARDS } from "@/lib/lite/defaults";
+import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
 import type { RewardWeights } from "@/lib/lite/sim";
 import type { GenerationStats, LiteConfig, SavedSlot } from "@/lib/lite/trainer";
 import { KINDS, type Roster } from "@/lib/lite/units";
@@ -10,8 +10,12 @@ import { KINDS, type Roster } from "@/lib/lite/units";
  * reads back. Never sent to the server.
  */
 
-/** 2 (#469): a commander, units that no longer steer: networks of 1 don't fit (their settings are kept) */
-export const LITE_SAVE_VERSION = 2;
+/**
+ * 2 (#469): a commander, units that no longer steer: networks of 1 don't fit (their settings are kept).
+ * 3 (#470): two armies on a 2 km field with hills: networks of before don't fit, nor their battle length and rewards
+ * (a 200 m field's): those start at the defaults, the rest of their settings are kept.
+ */
+export const LITE_SAVE_VERSION = 3;
 /** generations kept in the chart */
 export const LITE_HISTORY = 1000;
 /** units per side at most (each one a network) */
@@ -33,7 +37,7 @@ export const LiteConfigSchema = z.object({
     .number()
     .int()
     .refine((size) => (HIDDEN_SIZES as readonly number[]).includes(size), `One of ${HIDDEN_SIZES.join(", ")}`),
-  duration: z.number().int().min(10).max(600),
+  duration: z.number().int().min(10).max(1200),
   blue: RosterSchema,
   opponent: z.enum(["scripted", "none"]),
   sameMap: z.boolean(),
@@ -87,10 +91,10 @@ const CurrentSaveSchema = z.object({
   history: z.array(GenerationStatsSchema).max(LITE_HISTORY),
 });
 
-/** A save from before the commander: its settings and weights kept, its networks (and their chart) not. */
-const FirstSaveSchema = z
-  .object({ version: z.literal(1), config: LiteConfigSchema, rewards: RewardWeightsSchema })
-  .transform(({ config, rewards }) => ({ version: LITE_SAVE_VERSION, config, rewards, generation: 0, slots: [], history: [] }) as z.output<typeof CurrentSaveSchema>);
+/** A save from before the armies: its settings kept but the battle length, its rewards at the defaults, its networks (and their chart) gone. */
+const EarlierSaveSchema = z
+  .object({ version: z.union([z.literal(1), z.literal(2)]), config: LiteConfigSchema })
+  .transform(({ config }) => ({ version: LITE_SAVE_VERSION, config: { ...config, duration: DEFAULT_CONFIG.duration }, rewards: DEFAULT_REWARDS, generation: 0, slots: [], history: [] }) as z.output<typeof CurrentSaveSchema>);
 
-export const LiteSaveSchema = z.union([CurrentSaveSchema, FirstSaveSchema]);
+export const LiteSaveSchema = z.union([CurrentSaveSchema, EarlierSaveSchema]);
 export type LiteSave = z.output<typeof LiteSaveSchema>;

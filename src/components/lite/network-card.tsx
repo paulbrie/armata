@@ -8,7 +8,7 @@ import { $lite } from "@/store/subjects";
 import { liteNetwork, selectLiteUnit } from "@/store/actions/lite";
 import { ZONE_NAMES } from "@/lib/lite/commander";
 import type { Order } from "@/lib/lite/sim";
-import { KINDS, rosterKinds, STATS, type Roster, type UnitKind } from "@/lib/lite/units";
+import { ARMY, KINDS, rosterKinds, type Roster, type UnitKind } from "@/lib/lite/units";
 
 /**
  * #469, one blue unit's network, or its commander's, as it plays the battle on screen. Links: blue for a positive weight, red for a
@@ -31,7 +31,7 @@ const POSITIVE_FILL = "fill-[#2a78d6] dark:fill-[#3987e5]";
 const NEGATIVE_FILL = "fill-[#e34948] dark:fill-[#e66767]";
 
 const unitName = (kinds: UnitKind[], slot: number) =>
-  `${STATS[kinds[slot]!].label} ${kinds.slice(0, slot).filter((kind) => kind === kinds[slot]).length + 1}`;
+  `${ARMY.blue[kinds[slot]!].name} ${kinds.slice(0, slot).filter((kind) => kind === kinds[slot]).length + 1}`;
 
 function describe(output: Float32Array, kind: UnitKind): string {
   const [go, engage, ride, hold] = [output[0]!, output[1]!, output[2]!, output[3]!];
@@ -53,7 +53,7 @@ const stanceName = (stance: number) => (stance > 0.2 ? `attack ${stance.toFixed(
 function describeOrders(orders: Order[], blue: Roster): string {
   return KINDS.map((kind, k) => ({ kind, order: orders[k] }))
     .filter(({ kind, order }) => blue[kind] > 0 && order)
-    .map(({ kind, order }) => `${STATS[kind].label} → ${ZONE_NAMES[order!.zone] ?? order!.zone}, ${stanceName(order!.stance)}`)
+    .map(({ kind, order }) => `${ARMY.blue[kind].name.split(" (")[0]} → ${ZONE_NAMES[order!.zone] ?? order!.zone}, ${stanceName(order!.stance)}`)
     .join(" · ");
 }
 
@@ -99,14 +99,14 @@ export function NetworkCard() {
                 ? `Orders: ${describeOrders(view.orders, blue)} (every 5 s).`
                 : !view.alive
                   ? "Destroyed in this battle."
-                  : `${STATS[view.kind].label} → ${ZONE_NAMES[view.orders[KINDS.indexOf(view.kind)]?.zone ?? 1]} zone; ${view.aboard ? "aboard a transport; " : ""}${describe(view.activity!.output, view.kind)}.`}
+                  : `${ARMY.blue[view.kind].name.split(" (")[0]} → ${ZONE_NAMES[view.orders[KINDS.indexOf(view.kind)]?.zone ?? 1]} zone; ${view.aboard ? "aboard an IFV; " : ""}${describe(view.activity!.output, view.kind)}.`}
           </p>
         </div>
         {view && <NetworkDrawing params={view.params} hidden={view.hidden} activity={view.activity} features={view.features} outputs={view.outputs} />}
         <p className="text-xs text-muted-foreground">
           {view?.kind === "commander"
-            ? "Zones west to east · owner and progress: +1 ours, −1 the enemy's · ours in it, enemies near: counts / 5 · distance: from our units' centre, in 100 m · left: the share of each kind still alive · seen: under fog of war · outputs: each kind's score for each zone (the highest is its order) and its stance (−1 survival … +1 attack)."
-            : "way dx, dz: the direction of its way to its zone (the simulator finds it round buildings) · distances in 100 m · stance: its order's, −1 survival … +1 attack · enemy: the nearest one its side sees (under fog of war; none: distance 2) · go: along its way (< 0 back), engage: towards the nearest enemy (< 0 away)."}{" "}
+            ? "Zones west to east · owner and progress: +1 ours, −1 the enemy's · ours in it, enemies near: counts / 5 · distance: from our units' centre, in km · left: the share of each kind still alive · seen: under fog of war · outputs: each kind's score for each zone (the highest is its order) and its stance (−1 survival … +1 attack)."
+            : "way dx, dz: the direction of its way to its zone (the simulator finds it round buildings and up the easy slopes) · distances in km · height, enemy above: in 50 m · hull down: the enemy sees only its turret · can hurt it: one of its weapons goes through that enemy's front · stance: its order's, −1 survival … +1 attack · enemy: the nearest one its side sees (under fog of war; none: distance 2) · go: along its way (< 0 back), engage: towards the nearest enemy (< 0 away)."}{" "}
           The hidden layer and the outputs are tanh (−1…1).
         </p>
       </CardContent>

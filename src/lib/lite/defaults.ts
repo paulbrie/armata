@@ -3,18 +3,18 @@ import type { LiteConfig } from "./trainer";
 
 /** #469, the lite simulator's starting settings (apart, so the store gets them without the simulator). */
 
-/** #469: killing first (zones are the commander's business, and only a little) */
+/** #469: killing first (zones are the commander's business, and only a little); #470: a 2 km field, 5 min battles */
 export const DEFAULT_REWARDS: RewardWeights = {
   damage: 10,
   kill: 10,
   death: -20,
-  follow: 0.5,
-  seeOne: 1,
-  seeMany: -1,
-  steady: 2,
+  follow: 0.02,
+  seeOne: 0.2,
+  seeMany: -0.2,
+  steady: 0.5,
   teamKill: 20,
   teamLoss: -20,
-  teamZone: 0.2,
+  teamZone: 0.1,
 };
 
 export const DEFAULT_CONFIG: LiteConfig = {
@@ -22,8 +22,8 @@ export const DEFAULT_CONFIG: LiteConfig = {
   sigma: 0.1,
   learningRate: 0.03,
   hidden: 16,
-  duration: 120,
-  blue: { infantry: 4, tank: 2, helicopter: 1, transport: 1, artillery: 1 },
+  duration: 300,
+  blue: { infantry: 4, tank: 2, helicopter: 1, transport: 2, artillery: 1 },
   opponent: "scripted",
   sameMap: false,
   mapSeed: 1,

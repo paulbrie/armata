@@ -162,10 +162,10 @@ describe("lite actions", () => {
     expect($lite.getValue().coresMax).toBe(8);
     expect(leads).toHaveLength(1);
     expect(battles).toHaveLength(0);
-    expect(liteWatchWorld()?.units).toHaveLength(18);
+    expect(liteWatchWorld()?.units).toHaveLength(20);
     await exportLite();
     const file = LiteSaveSchema.parse(JSON.parse(downloads[0]!.text));
-    expect(file.slots).toHaveLength(10); // 9 units and the commander
+    expect(file.slots).toHaveLength(11); // 10 units and the commander
     expect(file.slots[0]!.params).toHaveLength(paramCount(16));
   });
 
@@ -283,12 +283,12 @@ describe("lite actions", () => {
     updateLiteConfig({ blue: { tank: 3 } });
     await exportLite();
     const reshaped = LiteSaveSchema.parse(JSON.parse(downloads[1]!.text)).slots;
-    // 10 units and the commander
-    expect(reshaped).toHaveLength(11);
+    // 11 units and the commander
+    expect(reshaped).toHaveLength(12);
     expect(reshaped.at(-1)).toEqual(first.at(-1));
     // the two tanks kept theirs; the third is new
     expect(reshaped.filter((slot) => slot.kind === "tank").slice(0, 2)).toEqual(first.filter((slot) => slot.kind === "tank"));
-    expect(liteWatchWorld()?.units.filter((unit) => unit.side === "blue")).toHaveLength(10);
+    expect(liteWatchWorld()?.units.filter((unit) => unit.side === "blue")).toHaveLength(11);
   });
 
   it("refuses a setting out of bounds and says why", () => {
@@ -357,16 +357,16 @@ describe("lite actions", () => {
     expect(view.activity!.output).toHaveLength(OUTPUTS);
     for (const value of view.activity!.output) expect(Math.abs(value)).toBeLessThanOrEqual(1);
     // the commander's: the slot after the units', its own inputs and outputs, the orders it gave
-    selectLiteUnit(9);
-    const commander = liteNetwork(9)!;
+    selectLiteUnit(10);
+    const commander = liteNetwork(10)!;
     expect(commander.kind).toBe("commander");
     expect(commander.params).toHaveLength(paramCount(16, COMMANDER_NET));
     expect(commander.activity!.input).toHaveLength(COMMANDER_NET.inputs);
     expect(commander.orders).toHaveLength(5);
     // a smaller roster: the commander shown stays shown
     updateLiteConfig({ blue: { helicopter: 0 } });
-    expect($lite.getValue().selected).toBe(8);
-    expect(liteNetwork(8)!.kind).toBe("commander");
+    expect($lite.getValue().selected).toBe(9);
+    expect(liteNetwork(9)!.kind).toBe("commander");
     // and a unit shown that's gone: the first one is shown
     selectLiteUnit(7);
     updateLiteConfig({ blue: { tank: 0, transport: 0, artillery: 0 } });

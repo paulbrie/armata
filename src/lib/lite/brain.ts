@@ -1,9 +1,8 @@
 import { FIELD, gaussian } from "./map";
-import { enemyOf, freeTransport, goalOf, onField, orderOf, pickTarget, sees, wayFor, type Action, type Unit, type World } from "./sim";
-import { STATS } from "./units";
+import { altitude, enemyOf, freeTransport, goalOf, onField, orderOf, pickTarget, sees, statsOf, viewOf, wayFor, type Action, type Unit, type World } from "./sim";
 
 /**
- * #469, one unit's network: what it sees (`FEATURES`, all from its own point, in metres / 100) → one tanh hidden
+ * #469, one unit's network: what it sees (`FEATURES`, all from its own point, in km) → one tanh hidden
  * layer → four outputs. It no longer steers (#469): its commander's order says where to go, the simulator finds the
  * way (`nav.ts`), and the network says how: go (along its way: > 0 on, < 0 back), engage (> 0 towards the nearest
  * enemy its side sees, < 0 away), ride (> 0: board a transport near it, or stay aboard) and hold (> 0: stand still
@@ -32,8 +31,15 @@ export const FEATURES = [
   "transport distance",
   // how many enemies it sees itself (/ 5)
   "enemies in sight",
-  // 1 when its side sees an enemy it could hit from where it stands (artillery: so it learns to stop and fire)
+  // 1 when its side sees an enemy it could hit from where it stands (a howitzer: so it learns to stop and fire)
   "target in range",
+  // #470: the ground (its height, the nearest enemy's above it, in 50 m), whether that enemy sees only its turret
+  // (hull down), whether one of its weapons goes through that enemy's front, the missiles it has left
+  "height",
+  "enemy above",
+  "hull down",
+  "can hurt it",
+  "missiles left",
 ] as const;
 
 /** A network's size: inputs and outputs (the hidden layer is the settings'). */
@@ -51,7 +57,9 @@ export const HIDDEN_SIZES = [8, 16, 32] as const;
 /** Weights then biases: input → hidden (the bias input is the first feature), hidden (+1 bias) → output. */
 export const paramCount = (hidden: number, shape: NetShape = UNIT_NET) => shape.inputs * hidden + (hidden + 1) * shape.outputs;
 
-const SCALE = 100;
+const SCALE = 1000;
+/** heights in this many metres */
+const HEIGHT_SCALE = 50;
 /** what "nothing there" reads as: far away, no direction */
 const FAR = 2;
 
@@ -62,12 +70,12 @@ export function features(world: World, unit: Unit, out: Float32Array) {
     out[index] = value;
     index += 1;
   };
-  const stats = STATS[unit.kind];
+  const stats = statsOf(unit);
   put(1);
   put(unit.hp / stats.hp);
   put(unit.aboard >= 0 ? 1 : 0);
   put(world.time / world.duration);
-  put(unit.reload / stats.reload);
+  put(stats.weapons[0] ? unit.reloads[0]! / stats.weapons[0].reload : 0);
 
   const order = orderOf(world, unit);
   const goal = goalOf(world, unit);
@@ -88,12 +96,12 @@ export function features(world: World, unit: Unit, out: Float32Array) {
     if (other.side === enemy && !sees(world, unit.side, other)) continue;
     const d = Math.hypot(other.x - unit.x, other.z - unit.z);
     if (other.side === enemy) {
-      if (d < 60) enemiesNear += 1;
+      if (d < 600) enemiesNear += 1;
       if (d < enemyD) {
         nearestEnemy = other;
         enemyD = d;
       }
-    } else if (d < 15) friendsClose += 1; // too close together: one shell gets both
+    } else if (d < 60) friendsClose += 1; // too close together: one shell gets both
   }
   const relative = (other: Unit | null, d: number) => {
     if (!other) {
@@ -107,13 +115,27 @@ export function features(world: World, unit: Unit, out: Float32Array) {
     put(Math.min(d / SCALE, FAR));
   };
   relative(nearestEnemy, enemyD);
-  put(nearestEnemy && STATS[nearestEnemy.kind].air ? 1 : 0);
+  put(nearestEnemy && statsOf(nearestEnemy).air ? 1 : 0);
   put(enemiesNear / 10);
   put(friendsClose / 5);
   const transport = unit.kind === "infantry" ? freeTransport(world, unit, FIELD) : null;
   relative(transport, transport ? Math.hypot(transport.x - unit.x, transport.z - unit.z) : Infinity);
   put(world.sight[unit.id]! / 5);
   put(pickTarget(world, unit) ? 1 : 0);
+  const here = altitude(world, unit);
+  put(here / HEIGHT_SCALE);
+  put(nearestEnemy ? (altitude(world, nearestEnemy) - here) / HEIGHT_SCALE : 0);
+  put(nearestEnemy && viewOf(world, nearestEnemy, unit) === 1 ? 1 : 0);
+  const front = nearestEnemy ? statsOf(nearestEnemy).armour.front : 0;
+  put(nearestEnemy && stats.weapons.some((weapon, w) => unit.ammo[w]! > 0 && weapon.pen >= front * (weapon.class === "heat" ? statsOf(nearestEnemy).armour.heat : 1)) ? 1 : 0);
+  let missiles = 0;
+  let carried = 0;
+  stats.weapons.forEach((weapon, w) => {
+    if (weapon.guidance === "none" || !Number.isFinite(weapon.ammo)) return;
+    missiles += unit.ammo[w]!;
+    carried += weapon.ammo;
+  });
+  put(carried ? missiles / carried : 0);
 }
 
 /** The nearest enemy `unit`'s side sees, or null (where "engage" sends it, or from where it backs off). */

@@ -1,6 +1,6 @@
 import { forward, type NetShape } from "./brain";
-import { DT, enemyOf, onField, sees, type Order, type World } from "./sim";
-import { KINDS, STATS, type Side } from "./units";
+import { DT, enemyOf, onField, sees, statsOf, type Order, type World } from "./sim";
+import { KINDS, type Side } from "./units";
 
 /**
  * #469, a side's commander: one network over the whole battle as its side sees it (fog of war), every few seconds an
@@ -31,7 +31,7 @@ export const COMMANDER_FEATURES = [
 export const COMMANDER_OUTPUT_NAMES = KINDS.flatMap((kind) => [...ZONE_NAMES.map((zone) => `${kind} → ${zone}`), `${kind} stance`]);
 export const COMMANDER_NET: NetShape = { inputs: COMMANDER_FEATURES.length, outputs: COMMANDER_OUTPUT_NAMES.length };
 
-const SCALE = 100;
+const SCALE = 1000;
 
 /** Fills `out` (length COMMANDER_NET.inputs) with the battle as `side` sees it. */
 export function commanderFeatures(world: World, side: Side, out: Float32Array) {
@@ -59,8 +59,8 @@ export function commanderFeatures(world: World, side: Side, out: Float32Array) {
     }
     put(zone.owner ? (zone.owner === side ? 1 : -1) : 0);
     put(zone.progress * sign);
-    put(standing.filter((unit) => STATS[unit.kind].captures && Math.hypot(unit.x - zone.x, unit.z - zone.z) <= zone.r).length / 5);
-    put(seen.filter((unit) => Math.hypot(unit.x - zone.x, unit.z - zone.z) <= zone.r + 25).length / 5);
+    put(standing.filter((unit) => statsOf(unit).captures && Math.hypot(unit.x - zone.x, unit.z - zone.z) <= zone.r).length / 5);
+    put(seen.filter((unit) => Math.hypot(unit.x - zone.x, unit.z - zone.z) <= zone.r + 250).length / 5);
     put(standing.length ? Math.hypot(zone.x - cx, zone.z - cz) / SCALE : 2);
   }
   for (const kind of KINDS) {
@@ -71,7 +71,7 @@ export function commanderFeatures(world: World, side: Side, out: Float32Array) {
   put(seen.length / 10);
   put(theirs.length ? theirs.filter((unit) => !unit.alive).length / theirs.length : 0);
   const hp = ours.reduce((sum, unit) => sum + Math.max(0, unit.hp), 0);
-  const full = ours.reduce((sum, unit) => sum + STATS[unit.kind].hp, 0);
+  const full = ours.reduce((sum, unit) => sum + statsOf(unit).hp, 0);
   put(full ? hp / full : 0);
 }
 

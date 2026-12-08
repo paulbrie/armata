@@ -1,19 +1,25 @@
-import { FIELD, insideBuilding, lineBlocked, type LiteMap } from "./map";
+import { FIELD, heightAt, insideBuilding, lineBlocked, type LiteMap } from "./map";
 
 /**
  * #469, how a ground unit finds its way: the field cut in CELL-metre squares, the ones a body can't stand in (a
  * building, grown by the widest ground unit's radius) blocked, and for each goal a flow field: every free square's
- * walking distance to the goal (Dijkstra, 8 neighbours, no corner cutting). A unit goes downhill: towards the farthest
+ * walking cost to the goal (Dijkstra, 8 neighbours, no corner cutting; #470: uphill costs more, a slope too steep to
+ * climb is a wall). A unit goes downhill: towards the farthest
  * of the next few squares on its way that it sees straight (worked out once per square and field, the first time a unit
  * stands there), or straight at the goal when nothing stands between. A map's fields are shared by every battle on it
  * (`navFor`). Units' networks no longer steer (#469: the commander gives a place, the simulator the way there);
  * helicopters fly straight.
  */
 
-export const CELL = 4;
+export const CELL = 20;
 export const CELLS = FIELD / CELL;
-/** buildings grown by this much: the widest ground unit (a tank, 2.2 m) passes */
-const PAD = 2.4;
+/** buildings grown by this much: the widest ground unit (a tank, 3.5 m) passes */
+const PAD = 4;
+/** what a metre up a slope costs over a metre on the flat (per unit of grade), and down */
+const UPHILL = 3;
+const DOWNHILL = 0.5;
+/** steeper than this (rise over run) no vehicle climbs */
+const TOO_STEEP = 0.6;
 /** squares ahead a unit looks for one it can head to straight */
 const LOOKAHEAD = 4;
 
@@ -31,6 +37,8 @@ export interface Nav {
   map: LiteMap;
   /** by square (row-major, z then x): 1 where no ground unit fits */
   blocked: Uint8Array;
+  /** by square: the ground's height at its centre */
+  heights: Float32Array;
   /** by goal square */
   fields: Map<number, Field>;
 }
@@ -41,8 +49,13 @@ export const squareOf = (x: number, z: number) => cellOf(z) * CELLS + cellOf(x);
 
 export function createNav(map: LiteMap): Nav {
   const blocked = new Uint8Array(CELLS * CELLS);
-  for (let cz = 0; cz < CELLS; cz += 1) for (let cx = 0; cx < CELLS; cx += 1) blocked[cz * CELLS + cx] = insideBuilding(map, centre(cx), centre(cz), PAD) ? 1 : 0;
-  return { map, blocked, fields: new Map() };
+  const heights = new Float32Array(CELLS * CELLS);
+  for (let cz = 0; cz < CELLS; cz += 1)
+    for (let cx = 0; cx < CELLS; cx += 1) {
+      blocked[cz * CELLS + cx] = insideBuilding(map, centre(cx), centre(cz), PAD) ? 1 : 0;
+      heights[cz * CELLS + cx] = heightAt(map, centre(cx), centre(cz));
+    }
+  return { map, blocked, heights, fields: new Map() };
 }
 
 /** maps whose fields are kept (a generation plays a dozen maps, and the evaluation the same three every time) */
@@ -52,7 +65,7 @@ const navs = new Map<number, Nav>();
 /** A map's navigation, shared by every battle on it (a map is its seed: the same seed, the same buildings). */
 export function navFor(map: LiteMap): Nav {
   const kept = navs.get(map.seed);
-  if (kept && kept.map.buildings.length === map.buildings.length) return kept;
+  if (kept && kept.map.buildings.length === map.buildings.length && kept.map.heights.length === map.heights.length) return kept;
   const nav = createNav(map);
   navs.set(map.seed, nav);
   if (navs.size > KEPT_MAPS) navs.delete(navs.keys().next().value!);
@@ -78,8 +91,8 @@ function passable(blocked: Uint8Array, cx: number, cz: number, dx: number, dz: n
   return dx === 0 || dz === 0 || (!blocked[cz * CELLS + nx] && !blocked[nz * CELLS + cx]);
 }
 
-/** Every square's walking distance to the goal square (a binary heap: 2,500 squares, a fraction of a millisecond). */
-function buildField(blocked: Uint8Array, goal: number): Float32Array {
+/** Every square's walking cost to the goal square (a binary heap: 10,000 squares, a millisecond or two). */
+function buildField(blocked: Uint8Array, heights: Float32Array, goal: number): Float32Array {
   const dist = new Float32Array(CELLS * CELLS).fill(Infinity);
   const heap: number[] = [];
   const keys: number[] = [];
@@ -127,7 +140,11 @@ function buildField(blocked: Uint8Array, goal: number): Float32Array {
     for (const [dx, dz, cost] of NEIGHBOURS) {
       if (!passable(blocked, cx, cz, dx, dz)) continue;
       const next = (cz + dz) * CELLS + cx + dx;
-      const nd = d + cost * CELL;
+      // walking from `next` to `cell`: up or down
+      const run = cost * CELL;
+      const grade = (heights[cell]! - heights[next]!) / run;
+      if (grade > TOO_STEEP) continue;
+      const nd = d + run * (1 + UPHILL * Math.max(0, grade) + DOWNHILL * Math.max(0, -grade));
       if (nd < dist[next]!) {
         dist[next] = nd;
         // the key as stored (float32), or the check on the way out drops it
@@ -143,7 +160,7 @@ export function fieldTo(nav: Nav, x: number, z: number): Field {
   const goal = squareOf(x, z);
   let field = nav.fields.get(goal);
   if (!field) {
-    field = { gx: x, gz: z, dist: buildField(nav.blocked, goal), aim: new Int32Array(CELLS * CELLS).fill(-2) };
+    field = { gx: x, gz: z, dist: buildField(nav.blocked, nav.heights, goal), aim: new Int32Array(CELLS * CELLS).fill(-2) };
     nav.fields.set(goal, field);
   }
   return field;
@@ -156,7 +173,9 @@ function aimOf(nav: Nav, field: Field, cell: number): number {
   const x = centre(cell % CELLS);
   const z = centre(Math.floor(cell / CELLS));
   let aim = -1;
-  if (lineBlocked(nav.map, x, z, field.gx, field.gz) || nearWall(nav, x, z, field.gx, field.gz)) {
+  // straight at the goal when nothing stands between and the way round costs little more (no hill to go round)
+  const direct = Math.hypot(field.gx - x, field.gz - z);
+  if (lineBlocked(nav.map, x, z, field.gx, field.gz) || nearWall(nav, x, z, field.gx, field.gz) || field.dist[cell]! > direct * 1.15 + CELL) {
     let at = cell;
     for (let ahead = 0; ahead < LOOKAHEAD; ahead += 1) {
       const next = downhill(field.dist, nav.blocked, at);

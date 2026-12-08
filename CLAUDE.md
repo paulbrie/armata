@@ -147,6 +147,6 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
 - The lab's bridge (#415, `knowledge/tnn.md`): a /lab tab pairs with an agent by a one-use code; the agent's token
   (`/api/lab/agent/*` only) acts as the tab's person, as a plain user, on the lab alone; its commands for the tab go
   through the in-memory `bridgeHub` (one process). On the box: `npm run bridge -- claim <code>`.
-- `/lite` (#469, `knowledge/lite.md`): a toy simulator (5 unit kinds, 10 buildings, 3 zones), one network per unit
+- `/lite` (#469, `knowledge/lite.md`): West against East (#470: 5 kinds per army from public figures, a 2 km field with hills, 10 village blocks, 3 zones), one network per unit
   and a commander's (zone and stance per kind; the simulator finds units their way, `nav.ts`) trained in the page, its battles shared between Web Workers (one per core), drawn with three.js; the lab's bridge
   drives it too (`lite` command). `src/lib/lite/*` stays pure; nothing of it reaches the server.
