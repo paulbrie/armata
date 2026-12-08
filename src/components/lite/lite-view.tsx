@@ -435,6 +435,11 @@ function WatchCard() {
             red: East, plain rules
           </li>
           <li>grey: hurt, then wrecked; lines: shots and missiles as they land; rings: shells</li>
+          <li>
+            over each unit: its life <span aria-hidden className="inline-block h-1.5 w-4 rounded-sm bg-[#5fd16a] align-middle" /> (red when
+            low), its ammunition <span aria-hidden className="inline-block h-1.5 w-4 rounded-sm bg-[#f5c542] align-middle" /> (missiles, shells,
+            rounds), and each hit&apos;s damage rising (&quot;−35&quot;)
+          </li>
           {watch.blueView && (
             <li>
               <span aria-hidden className="mr-1 inline-block size-2.5 rounded-sm bg-[#5aa0f0]/60" />

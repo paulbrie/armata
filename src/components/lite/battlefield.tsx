@@ -24,6 +24,8 @@ import { FLIGHT_HEIGHT, type Side, type UnitKind } from "@/lib/lite/units";
  * war, "what blue sees" draws only the red units blue sees, and the shots of those. It also tints the ground blue's
  * units see from where they stand (`viewshed.ts`: the hills and the blocks hide what's behind them), amber for the
  * unit whose network is shown.
+ * Over each unit, its kind's icon, its life bar (green to red) and, when it carries limited ammunition (missiles,
+ * shells, a gun's rounds), its ammo bar; each hit it takes rises over it as a number ("−35", "destroyed").
  * The battle is stepped here, each frame, by `advanceLiteWatch`.
  * Drawn with WebGPU (three.js' WebGPURenderer, #470), which falls back to WebGL 2 by itself where the browser has no
  * WebGPU; the corner says which.
@@ -74,6 +76,47 @@ interface UnitMark {
   /** a helicopter's shadow on the ground */
   shadow: THREE.Mesh | null;
   icon: THREE.Sprite;
+  /** its life bar (fill over background) and, when it carries limited ammunition, its ammo bar */
+  life: Bar;
+  ammo: Bar | null;
+  /** its hit points when last drawn: less now, a hit to show */
+  hp: number;
+}
+
+/** A bar over a unit's icon: a fill over a dark background, a fixed size on screen. */
+interface Bar {
+  back: THREE.Sprite;
+  fill: THREE.Sprite;
+  /** its bottom's height over the icon's middle, in the icon's screen units */
+  lift: number;
+}
+
+/** a bar's size on screen (sizeAttenuation off: a share of the view's height), and the icon's */
+const BAR_W = 0.028;
+const BAR_H = 0.0034;
+const ICON = 0.022;
+/** a damage number's life on screen (ms) and rise (m) */
+const POP_MS = 1600;
+const POP_RISE = 60;
+
+/** Shows a bar's share (0…1): the fill keeps its left edge on the background's. */
+function setBar(bar: Bar, share: number) {
+  const f = Math.max(0.001, Math.min(1, share));
+  bar.fill.scale.set(BAR_W * f, BAR_H, 1);
+  // a sprite's centre is where it's pinned: this keeps the fill's left edge at the bar's
+  bar.fill.center.set(1 / (2 * f), -bar.lift / BAR_H);
+}
+
+/** The share of its limited ammunition (missiles, shells, a gun's rounds) a unit has left, or null when all is unlimited. */
+function ammoShare(unit: Unit): number | null {
+  let left = 0;
+  let carried = 0;
+  statsOf(unit).weapons.forEach((weapon, w) => {
+    if (!Number.isFinite(weapon.ammo)) return;
+    left += unit.ammo[w] ?? 0;
+    carried += weapon.ammo;
+  });
+  return carried > 0 ? left / carried : null;
 }
 
 /** drawn this many times life size (a 7 m tank on a 2 km field is a speck; its icon says what it is from afar) */
@@ -205,6 +248,48 @@ export function Battlefield({ label }: { label: string }) {
     const sky = new THREE.Color(SKY);
     const white = new THREE.Color("#ffffff");
 
+    // the bars' dark background, shared
+    const barBack = new THREE.SpriteMaterial({ color: "#0d1418", transparent: true, opacity: 0.75, depthTest: false, sizeAttenuation: false });
+    const lifeColor = new THREE.Color();
+    const healthy = new THREE.Color("#5fd16a");
+    const dying = new THREE.Color("#e34948");
+    // damage numbers: rising from a unit hit, fading (a few reused, each with its own small canvas)
+    const pops: { sprite: THREE.Sprite; canvas: HTMLCanvasElement; texture: THREE.CanvasTexture; born: number; y: number }[] = [];
+    function pop(text: string, colour: string, x: number, y: number, z: number) {
+      let entry = pops.find((each) => performance.now() - each.born > POP_MS);
+      if (!entry) {
+        if (pops.length >= 64) return;
+        const canvas = document.createElement("canvas");
+        canvas.width = 288;
+        canvas.height = 48;
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false, sizeAttenuation: false }));
+        sprite.scale.set(0.09, 0.015, 1);
+        sprite.renderOrder = 5;
+        scene.add(sprite);
+        entry = { sprite, canvas, texture, born: 0, y: 0 };
+        pops.push(entry);
+      }
+      const context = entry.canvas.getContext("2d");
+      if (context) {
+        context.clearRect(0, 0, 288, 48);
+        context.font = "bold 32px system-ui, sans-serif";
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.lineWidth = 6;
+        context.strokeStyle = "#0d1418";
+        context.strokeText(text, 144, 26);
+        context.fillStyle = colour;
+        context.fillText(text, 144, 26);
+      }
+      entry.texture.needsUpdate = true;
+      entry.born = performance.now();
+      entry.y = y;
+      entry.sprite.position.set(x, y, z);
+      entry.sprite.visible = true;
+    }
+
     function buildMap(world: World) {
       disposeTree(mapGroup);
       mapGroup.clear();
@@ -270,8 +355,27 @@ export function Battlefield({ label }: { label: string }) {
         icon.position.y = (statsOf(unit).air ? FLIGHT_HEIGHT : 0) + 22;
         icon.renderOrder = 2;
         group.add(icon);
+        const bar = (lift: number, color: string): Bar => {
+          const back = new THREE.Sprite(barBack);
+          back.scale.set(BAR_W, BAR_H, 1);
+          back.center.set(0.5, -lift / BAR_H);
+          const fill = new THREE.Sprite(new THREE.SpriteMaterial({ color, depthTest: false, sizeAttenuation: false }));
+          for (const sprite of [back, fill]) {
+            sprite.position.y = icon.position.y;
+            sprite.renderOrder = 3;
+            group.add(sprite);
+          }
+          fill.renderOrder = 4;
+          const made = { back, fill, lift };
+          setBar(made, 1);
+          return made;
+        };
+        // the life bar on top, the ammo bar under it (just over the icon)
+        const hasAmmo = ammoShare(unit) !== null;
+        const ammo = hasAmmo ? bar(ICON / 2 + 0.0016, "#f5c542") : null;
+        const life = bar(ICON / 2 + 0.0016 + (hasAmmo ? BAR_H + 0.0012 : 0), "#5fd16a");
         unitGroup.add(group);
-        return { unit, group, model, shadow, icon };
+        return { unit, group, model, shadow, icon, life, ammo, hp: unit.hp };
       });
       shownWorld = world;
     }
@@ -323,13 +427,31 @@ export function Battlefield({ label }: { label: string }) {
         wall.material.opacity = zone.owner ? 0.55 : 0.3;
       });
 
-      for (const { unit, group, model, shadow, icon } of marks) {
+      for (const mark of marks) {
+        const { unit, group, model, shadow, icon, life, ammo } = mark;
         // under the fog view, a red unit blue doesn't see isn't drawn (its wreck is, once seen dead: wrecks stay)
         group.visible = unit.aboard < 0 && (!fogged || unit.side === "blue" || !unit.alive || world.seen.blue[unit.id] === 1);
         const x = unit.alive ? unit.px + (unit.x - unit.px) * alpha : unit.x;
         const z = unit.alive ? unit.pz + (unit.z - unit.pz) * alpha : unit.z;
         group.position.set(sx(x), sy(heightAt(world.map, x, z)), sz(z));
         icon.visible = unit.alive;
+        for (const bar of [life, ammo]) {
+          if (!bar) continue;
+          bar.back.visible = unit.alive;
+          bar.fill.visible = unit.alive;
+        }
+        const share = Math.max(0, unit.hp) / statsOf(unit).hp;
+        setBar(life, share);
+        (life.fill.material as THREE.SpriteMaterial).color.copy(lifeColor.copy(dying).lerp(healthy, share));
+        if (ammo) setBar(ammo, ammoShare(unit) ?? 0);
+        // a hit since the last frame: how much it took, rising over it (not over an enemy blue doesn't see)
+        if (unit.hp < mark.hp - 0.05 && group.visible) {
+          const taken = Math.round(mark.hp - Math.max(0, unit.hp));
+          const top = group.position.y + icon.position.y;
+          if (unit.alive) pop(`−${taken}`, unit.side === "blue" ? "#ff9b9b" : "#ffd27a", group.position.x, top, group.position.z);
+          else pop(taken > 0 ? `−${taken} destroyed` : "destroyed", "#ffffff", group.position.x, top, group.position.z);
+        }
+        mark.hp = unit.hp;
         group.rotation.y = -unit.heading;
         for (const { part, spin } of model.rotors) part.rotation.y += spin * seconds * (unit.alive ? 25 : 0);
         if (!unit.alive) {
@@ -341,6 +463,14 @@ export function Battlefield({ label }: { label: string }) {
           // fades towards the wreck's grey as it's hurt
           model.paint.color.set(SIDE_COLOR[unit.side]).lerp(WRECK, 0.6 * (1 - unit.hp / statsOf(unit).hp));
         }
+      }
+
+      for (const entry of pops) {
+        const age = (performance.now() - entry.born) / POP_MS;
+        entry.sprite.visible = age < 1;
+        if (age >= 1) continue;
+        entry.sprite.position.y = entry.y + POP_RISE * age;
+        (entry.sprite.material as THREE.SpriteMaterial).opacity = 1 - age * age;
       }
 
       const selected = $lite.getValue().selected;
@@ -468,6 +598,7 @@ export function Battlefield({ label }: { label: string }) {
       controls.dispose();
       disposeTree(scene);
       sightTexture.dispose();
+      for (const entry of pops) entry.texture.dispose();
       renderer.dispose();
     };
   }, []);

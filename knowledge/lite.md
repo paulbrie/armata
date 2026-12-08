@@ -196,6 +196,10 @@ file (Export / Import, `LiteSaveSchema`).
 - `src/components/lite/battlefield.tsx` draws `liteWatchWorld()`, positions interpolated between steps, with three.js'
   WebGPU renderer (`three/webgpu`, #470). It falls back to WebGL 2 by itself where the browser has no WebGPU, and
   says which in the view's corner. It draws once `renderer.init()` has the device; the loop is `setAnimationLoop`.
+- Over each unit, at a fixed size on screen: its kind's icon, its life bar (green to red) and, when it carries
+  limited ammunition (missiles, shells, a gun's rounds), its ammo bar under it. Each hit it takes rises over it as a
+  number ("−35", "−100 destroyed"): the view compares each unit's hit points from frame to frame. An enemy that
+  blue doesn't see shows nothing under "What blue sees".
 - "What blue sees" (on by default, fog or not) tints the ground blue's units see from where they stand, amber for the
   unit whose network is shown (`viewshed.ts`). It's a radial sweep from each unit's sights: 512 rays, a sample
   every 20 m out to its sight's reach. Along each ray the highest horizon so far (the ground, or a block's roof) is
