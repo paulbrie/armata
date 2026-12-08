@@ -256,6 +256,8 @@ networks stay in the browser's storage (`armata_lite`, every 10 generations and 
 - "Units" (`units-card.tsx`, #473): each army's five machines, West or East at a time: seats, speed, hit points,
   sight, rides / takes zones / flies, each weapon on or off; "changed" marks an army and a machine that differ,
   each machine has its way back, "Reset all" puts every one back (`updateLiteUnits`, `resetLiteUnits`).
+- Over each blue unit in the 3D view, its commander's order for its kind (the zone, the stance: attack red,
+  survival green, balanced grey), redrawn when it changes; "Orders over the units" on the battle card hides them.
 - "Orders" (`orders-card.tsx`): every order blue's commander gave in the battle on screen (`$lite.watch.orders`, recorded
   as `advanceLiteWatch` steps it: each kind's zone and stance, every 5 s), newest first, what changed since the one
   before marked; a new battle starts a new log.

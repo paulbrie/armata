@@ -9,10 +9,11 @@ import { advanceLiteWatch, liteWatchAlpha, liteWatchShots, liteWatchWorld, selec
 import { buildModel, type Model } from "@/components/lite/models";
 import { FIELD, heightAt, HEIGHT_POINTS, type LiteMap } from "@/lib/lite/map";
 import { pathTo } from "@/lib/lite/nav";
-import { altitude, DT, goalOf, onField, statsOf, type Flight, type Shot, type Unit, type World } from "@/lib/lite/sim";
+import { altitude, DT, goalOf, onField, statsOf, type Flight, type Order, type Shot, type Unit, type World } from "@/lib/lite/sim";
+import { ZONE_NAMES } from "@/lib/lite/commander";
 import { createBattleSounds, type FireSound } from "@/components/lite/sounds";
 import { VIEW_CELLS, viewshed } from "@/lib/lite/viewshed";
-import { FLIGHT_HEIGHT, type Side, type UnitKind, type Weapon } from "@/lib/lite/units";
+import { FLIGHT_HEIGHT, KINDS, type Side, type UnitKind, type Weapon } from "@/lib/lite/units";
 
 /**
  * #470, the lite battle in 3D (three.js): the 2 km field's relief (shaded, greener low, sandier high), its village
@@ -27,7 +28,8 @@ import { FLIGHT_HEIGHT, type Side, type UnitKind, type Weapon } from "@/lib/lite
  * units see from where they stand (`viewshed.ts`: the hills and the blocks hide what's behind them), amber for the
  * unit whose network is shown.
  * Over each unit, its kind's icon, its life bar (green to red) and, when it carries limited ammunition (missiles,
- * shells, a gun's rounds), its ammo bar; each hit it takes rises over it as a number ("−35", "destroyed").
+ * shells, a gun's rounds), its ammo bar; each hit it takes rises over it as a number ("−35", "destroyed"). Over a
+ * blue unit's bars, its commander's order for its kind (#474: the zone and the stance; "Orders over the units").
  * The battle is stepped here, each frame, by `advanceLiteWatch`.
  * Drawn with WebGPU (three.js' WebGPURenderer, #470), which falls back to WebGL 2 by itself where the browser has no
  * WebGPU; the corner says which.
@@ -83,6 +85,49 @@ interface UnitMark {
   ammo: Bar | null;
   /** its hit points when last drawn: less now, a hit to show */
   hp: number;
+  /** a blue unit's order from its commander, over its bars (the text drawn, redrawn only when it changes) */
+  order: OrderLabel | null;
+}
+
+/** A blue unit's order over it: the zone its commander sends its kind to, and the stance (#474). */
+interface OrderLabel {
+  sprite: THREE.Sprite;
+  canvas: HTMLCanvasElement;
+  texture: THREE.CanvasTexture;
+  text: string;
+}
+
+const ORDER_W = 0.15;
+const ORDER_H = 0.025;
+const ORDER_PX = { w: 300, h: 50 };
+
+/** "east · attack 0.6", its colour by the stance: attack red, survival green, balanced grey */
+function orderText(order: Order): { text: string; colour: string } {
+  const zone = ZONE_NAMES[order.zone] ?? String(order.zone);
+  const value = Math.abs(order.stance).toFixed(1);
+  if (order.stance > 0.2) return { text: `${zone} · attack ${value}`, colour: "#ff8a7a" };
+  if (order.stance < -0.2) return { text: `${zone} · survival ${value}`, colour: "#7ee0a0" };
+  return { text: `${zone} · balanced`, colour: "#d6dde2" };
+}
+
+function drawOrder(label: OrderLabel, order: Order) {
+  const { text, colour } = orderText(order);
+  if (text === label.text) return;
+  label.text = text;
+  const context = label.canvas.getContext("2d");
+  if (!context) return;
+  context.clearRect(0, 0, ORDER_PX.w, ORDER_PX.h);
+  context.font = "600 26px system-ui, sans-serif";
+  const width = Math.min(ORDER_PX.w - 4, context.measureText(text).width + 20);
+  context.fillStyle = "rgba(13, 20, 24, 0.78)";
+  context.beginPath();
+  context.roundRect((ORDER_PX.w - width) / 2, 6, width, ORDER_PX.h - 12, 8);
+  context.fill();
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillStyle = colour;
+  context.fillText(text, ORDER_PX.w / 2, ORDER_PX.h / 2 + 1);
+  label.texture.needsUpdate = true;
 }
 
 /** A bar over a unit's icon: a fill over a dark background, a fixed size on screen. */
@@ -173,7 +218,11 @@ function disposeTree(object: THREE.Object3D) {
     mesh.geometry?.dispose();
     const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
     if (Array.isArray(material)) material.forEach((each) => each.dispose());
-    else material?.dispose();
+    else {
+      // a sprite's own canvas (an icon, an order label)
+      (material as THREE.SpriteMaterial | undefined)?.map?.dispose();
+      material?.dispose();
+    }
   });
 }
 
@@ -583,9 +632,26 @@ export function Battlefield({ label }: { label: string }) {
         // the life bar on top, the ammo bar under it (just over the icon)
         const hasAmmo = ammoShare(unit) !== null;
         const ammo = hasAmmo ? bar(ICON / 2 + 0.0016, "#f5c542") : null;
-        const life = bar(ICON / 2 + 0.0016 + (hasAmmo ? BAR_H + 0.0012 : 0), "#5fd16a");
+        const lifeLift = ICON / 2 + 0.0016 + (hasAmmo ? BAR_H + 0.0012 : 0);
+        const life = bar(lifeLift, "#5fd16a");
+        // a blue unit's order over its bars (red plays by rules: no commander)
+        let order: OrderLabel | null = null;
+        if (unit.side === "blue") {
+          const canvas = document.createElement("canvas");
+          canvas.width = ORDER_PX.w;
+          canvas.height = ORDER_PX.h;
+          const texture = new THREE.CanvasTexture(canvas);
+          texture.colorSpace = THREE.SRGBColorSpace;
+          const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false, sizeAttenuation: false }));
+          sprite.scale.set(ORDER_W, ORDER_H, 1);
+          sprite.center.set(0.5, -(lifeLift + BAR_H + 0.0008) / ORDER_H);
+          sprite.position.y = icon.position.y;
+          sprite.renderOrder = 4;
+          group.add(sprite);
+          order = { sprite, canvas, texture, text: "" };
+        }
         unitGroup.add(group);
-        return { unit, group, model, shadow, icon, life, ammo, hp: unit.hp };
+        return { unit, group, model, shadow, icon, life, ammo, hp: unit.hp, order };
       });
       shownWorld = world;
     }
@@ -621,6 +687,7 @@ export function Battlefield({ label }: { label: string }) {
       const alpha = liteWatchAlpha();
       const blueView = $lite.getValue().watch.blueView;
       const fogged = world.fog && blueView;
+      const showOrders = $lite.getValue().watch.showOrders;
       ground?.material.color.set(fogged ? "#b8bdb4" : "#ffffff");
       if (sightLayer) sightLayer.visible = blueView;
       const now = performance.now();
@@ -658,6 +725,11 @@ export function Battlefield({ label }: { label: string }) {
         setBar(life, share);
         (life.fill.material as THREE.SpriteMaterial).color.copy(lifeColor.copy(dying).lerp(healthy, share));
         if (ammo) setBar(ammo, ammoShare(unit) ?? 0);
+        if (mark.order) {
+          const given = world.orders.blue[KINDS.indexOf(unit.kind)];
+          mark.order.sprite.visible = unit.alive && showOrders && Boolean(given);
+          if (given && mark.order.sprite.visible) drawOrder(mark.order, given);
+        }
         // a hit since the last frame: how much it took, rising over it (not over an enemy blue doesn't see)
         if (unit.hp < mark.hp - 0.05 && group.visible) {
           const taken = Math.round(mark.hp - Math.max(0, unit.hp));

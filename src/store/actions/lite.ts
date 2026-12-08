@@ -850,6 +850,11 @@ export function setLiteBlueView(blueView: boolean): void {
   handleLiteWatch({ blueView });
 }
 
+/** #474: each blue unit's order over it in the battle on screen, or not. */
+export function setLiteShowOrders(showOrders: boolean): void {
+  handleLiteWatch({ showOrders });
+}
+
 /** #470: where this browser keeps whether the battle on screen makes sounds ("on" / "off") */
 export const LITE_SOUND_KEY = "armata_lite_sound";
 

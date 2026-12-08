@@ -31,6 +31,7 @@ import {
   pauseLiteTraining,
   resetLiteTraining,
   setLiteBlueView,
+  setLiteShowOrders,
   setLiteSound,
   setLiteWatchPlaying,
   setLiteCores,
@@ -400,6 +401,10 @@ function WatchCard() {
           <label className="flex items-center gap-1.5 text-sm">
             <input type="checkbox" checked={watch.blueView} onChange={(event) => setLiteBlueView(event.target.checked)} />
             What blue sees
+          </label>
+          <label className="flex items-center gap-1.5 text-sm">
+            <input type="checkbox" checked={watch.showOrders} onChange={(event) => setLiteShowOrders(event.target.checked)} />
+            Orders over the units
           </label>
           <span className="ml-auto text-sm text-muted-foreground tabular-nums">
             Map {watch.mapSeed} · {clock(watch.time)} / {clock(watch.duration)}

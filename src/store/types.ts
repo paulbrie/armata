@@ -375,6 +375,8 @@ export interface LiteWatchState {
   playing: boolean;
   /** under fog of war: draw only what blue sees (and the ground its units see), not everything */
   blueView: boolean;
+  /** each blue unit's order from its commander drawn over it (#474) */
+  showOrders: boolean;
   /** battle seconds per real second */
   speed: number;
   /** #470: firing and explosion sounds (this browser's choice, `armata_lite_sound`) */

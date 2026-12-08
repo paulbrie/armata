@@ -20,6 +20,7 @@ import {
   setLiteSound,
   LITE_SOUND_KEY,
   setLiteDeps,
+  setLiteShowOrders,
   setLiteRunFor,
   startLiteTraining,
   updateLiteConfig,
@@ -383,6 +384,12 @@ describe("lite actions", () => {
     for (let frame = 0; frame < 13; frame += 1) advanceLiteWatch(0.25);
     expect(liteWatchWorld()).not.toBe(world);
     expect($lite.getValue().watch.mapSeed).toBe(102);
+  });
+
+  it("draws the orders over the units, or not", () => {
+    expect($lite.getValue().watch.showOrders).toBe(true);
+    setLiteShowOrders(false);
+    expect($lite.getValue().watch.showOrders).toBe(false);
   });
 
   it("logs every order the commander gives in the battle on screen, and starts afresh with the next battle", () => {
