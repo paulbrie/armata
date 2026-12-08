@@ -31,6 +31,7 @@ import {
   setLiteBlueView,
   setLiteWatchPlaying,
   setLiteCores,
+  setLiteEngine,
   setLiteRunFor,
   setLiteWatchSpeed,
   startLiteTraining,
@@ -179,6 +180,7 @@ export function LiteView() {
                 </span>
                 <span className="text-xs text-muted-foreground">(each plays its share of a generation&apos;s battles)</span>
               </div>
+              <EngineField />
               <div className="flex flex-wrap gap-2">
                 {training === "running" ? (
                   <Button onClick={pauseLiteTraining}>
@@ -285,6 +287,32 @@ export function LiteView() {
         </LitePanel>
       </div>
     </main>
+  );
+}
+
+/** #470: where the battles are played: the GPU (WebGPU, all of a generation's at once) or the CPU's cores. */
+function EngineField() {
+  const id = useId();
+  const [engine] = useDeepSubject($lite, "engine");
+  const [active] = useDeepSubject($lite, "engineActive");
+  const [label] = useDeepSubject($lite, "engineLabel");
+  const [note] = useDeepSubject($lite, "engineNote");
+  const [gpuAvailable] = useDeepSubject($lite, "gpuAvailable");
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <Label htmlFor={id} className="font-normal">
+        Battles played on
+      </Label>
+      <select id={id} className="h-8 rounded-lg border bg-background px-2 text-sm" value={engine} onChange={(event) => void setLiteEngine(event.target.value as "gpu" | "cpu")}>
+        <option value="gpu" disabled={!gpuAvailable}>
+          the GPU (WebGPU){gpuAvailable ? "" : ": not in this browser"}
+        </option>
+        <option value="cpu">the CPU&apos;s cores</option>
+      </select>
+      <span className="text-xs text-muted-foreground" aria-live="polite">
+        {note ?? (engine === "gpu" ? (active === "gpu" ? `on ${label ?? "the GPU"}: a generation's battles all at once` : "starting the GPU…") : "")}
+      </span>
+    </div>
   );
 }
 

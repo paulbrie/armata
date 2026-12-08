@@ -326,6 +326,13 @@ export interface LiteState {
   /** the cores a generation's battles are shared over (one worker each), and this computer's */
   cores: number;
   coresMax: number;
+  /** #470: where the battles are played as chosen here (this browser's, `armata_lite_engine`), where they are now, the GPU's name, and why not on the GPU */
+  engine: "gpu" | "cpu";
+  engineActive: "gpu" | "cpu" | null;
+  engineLabel: string | null;
+  engineNote: string | null;
+  /** whether this browser has WebGPU */
+  gpuAvailable: boolean;
   /** generations "Train" / "Go on" plays before pausing by itself (0: until paused) */
   runFor: number;
   /** while running: the generation it pauses at (null: until paused) */

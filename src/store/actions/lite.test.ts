@@ -6,6 +6,7 @@ import {
   exportLite,
   importLite,
   LITE_CORES_KEY,
+  LITE_ENGINE_KEY,
   LITE_STORAGE_KEY,
   liteCommand,
   liteNetwork,
@@ -15,6 +16,7 @@ import {
   resetLiteTraining,
   selectLiteUnit,
   setLiteCores,
+  setLiteEngine,
   setLiteDeps,
   setLiteRunFor,
   startLiteTraining,
@@ -91,12 +93,17 @@ class FakeLead implements LeadWorker {
   terminated = false;
   onmessage: ((event: MessageEvent<FromLead>) => void) | null = null;
   onerror: ((event: ErrorEvent) => void) | null = null;
-  lead = createLead((message) => {
-    const data = structuredClone(message);
-    setTimeout(() => {
-      if (!this.terminated) this.onmessage?.({ data } as MessageEvent<FromLead>);
-    }, 0);
-  });
+  lead = createLead(
+    (message) => {
+      const data = structuredClone(message);
+      setTimeout(() => {
+        if (!this.terminated) this.onmessage?.({ data } as MessageEvent<FromLead>);
+      }, 0);
+    },
+    () => 0,
+    // a GPU here plays the battles on the CPU (the real one needs a browser's WebGPU)
+    gpuInWorkers ? async () => ({ label: "a fake GPU", play: async (config, rewards, jobs) => ((gpuBatches += 1), jobs.map((job) => playJob(config, rewards, job))), destroy: () => {} }) : undefined,
+  );
   postMessage(message: ToLead) {
     // ports travel as they are (transferred); the rest is copied, as a worker's message is (a proxy would throw)
     const data = message.type === "helpers" ? message : structuredClone(message);
@@ -110,6 +117,8 @@ class FakeLead implements LeadWorker {
   }
 }
 
+let gpuInWorkers = false;
+let gpuBatches = 0;
 let battles: FakeBattle[];
 let leads: FakeLead[];
 let stored: Map<string, string>;
@@ -139,10 +148,13 @@ function fakes(seedFrom = 1) {
     seed: () => seed++,
     download: (name, text) => void downloads.push({ name, text }),
     hardware: () => 8,
+    webgpu: () => gpuInWorkers,
   });
 }
 
 beforeEach(() => {
+  gpuInWorkers = false;
+  gpuBatches = 0;
   $lite.next(initialLiteState());
   battles = [];
   leads = [];
@@ -416,5 +428,36 @@ describe("lite over the bridge", () => {
     liteCommand({ do: "train", generations: 0 });
     expect(liteCommand({ do: "pause" })).toMatchObject({ training: "paused" });
     expect(liteCommand({ do: "reset" })).toEqual({ generation: 0 });
+  });
+});
+
+describe("lite on the GPU (#470)", () => {
+  it("plays the battles on the GPU when this browser has WebGPU, and remembers a choice of the CPU", async () => {
+    gpuInWorkers = true;
+    fakes();
+    openLite();
+    quick();
+    expect($lite.getValue().engine).toBe("gpu");
+    await until(() => $lite.getValue().engineActive === "gpu");
+    expect($lite.getValue().engineLabel).toBe("a fake GPU");
+    setLiteRunFor(1);
+    startLiteTraining();
+    await until(() => $lite.getValue().training === "paused");
+    expect(gpuBatches).toBe(2);
+    expect(setLiteEngine("cpu")).toBeNull();
+    expect(stored.get(LITE_ENGINE_KEY)).toBe("cpu");
+    expect($lite.getValue().engineActive).toBe("cpu");
+    startLiteTraining();
+    await until(() => $lite.getValue().training === "paused");
+    expect(gpuBatches).toBe(2);
+    expect($lite.getValue().generation).toBe(2);
+  });
+
+  it("stays on the CPU without WebGPU, and says so", async () => {
+    openLite();
+    expect($lite.getValue().engine).toBe("cpu");
+    expect($lite.getValue().engineNote).toMatch(/no WebGPU/);
+    expect(setLiteEngine("gpu")).toMatch(/no WebGPU/);
+    expect($lite.getValue().engine).toBe("cpu");
   });
 });

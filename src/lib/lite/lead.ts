@@ -1,4 +1,5 @@
-import type { FromBattleWorker, FromLead, PortLike, ToLead } from "./protocol";
+import type { GpuEngine } from "./gpu/engine";
+import type { FromBattleWorker, FromLead, LiteEngine, PortLike, ToLead } from "./protocol";
 import type { BattleResult, RewardWeights } from "./sim";
 import {
   applyGeneration,
@@ -43,7 +44,11 @@ interface Batch {
 /** What the lead says, before it's stamped with its epoch. */
 type Said = FromLead extends infer Message ? (Message extends unknown ? Omit<Message, "epoch"> : never) : never;
 
-export function createLead(postStamped: (message: FromLead) => void, now: () => number = () => Date.now()) {
+/**
+ * `startGpu`: the GPU engine, when the lead's worker has WebGPU (#470: the battles played there instead of on the
+ * battle workers; any failure of it falls back on them, and says so).
+ */
+export function createLead(postStamped: (message: FromLead) => void, now: () => number = () => Date.now(), startGpu?: () => Promise<GpuEngine>) {
   let epoch = 0;
   const post = (message: Said) => postStamped({ ...message, epoch } as FromLead);
   let population: Population | null = null;
@@ -54,6 +59,25 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
   let remaining: number | null = null;
   let looping = false;
   let networksAt = 0;
+  let engine: LiteEngine = "cpu";
+  let gpu: Promise<GpuEngine | null> | null = null;
+
+  /** The GPU engine, started the first time it's wanted (null, said once, when it can't be). */
+  function gpuEngine(): Promise<GpuEngine | null> {
+    gpu ??= (async () => {
+      try {
+        if (!startGpu) throw new Error("this browser has no WebGPU");
+        const started = await startGpu();
+        post({ type: "engine", engine: "gpu", label: started.label, problem: null });
+        return started;
+      } catch (error) {
+        engine = "cpu";
+        post({ type: "engine", engine: "cpu", label: null, problem: `No GPU: ${error instanceof Error ? error.message : String(error)}` });
+        return null;
+      }
+    })();
+    return gpu;
+  }
 
   const networks = () => (population ? saveSlots(population.slots) : []);
 
@@ -100,8 +124,27 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
     for (const helper of helpers) feed(helper);
   }
 
-  /** The battles played on the workers, their results in the jobs' order. */
-  function playAll(config: LiteConfig, rewards: RewardWeights, jobs: BattleJob[]): Promise<BattleResult[]> {
+  /** The battles played on the GPU, or on the workers; their results in the jobs' order. */
+  async function playAll(config: LiteConfig, rewards: RewardWeights, jobs: BattleJob[]): Promise<BattleResult[]> {
+    if (engine === "gpu") {
+      const started = await gpuEngine();
+      if (started && engine === "gpu") {
+        try {
+          return await started.play(config, rewards, jobs);
+        } catch (error) {
+          // the GPU failed (lost, out of memory…): the workers carry on
+          engine = "cpu";
+          gpu = null;
+          started.destroy();
+          post({ type: "engine", engine: "cpu", label: null, problem: `The GPU failed (${error instanceof Error ? error.message : String(error)}): back on the CPU` });
+        }
+      }
+    }
+    return playOnWorkers(config, rewards, jobs);
+  }
+
+  /** The battles played on the battle workers. */
+  function playOnWorkers(config: LiteConfig, rewards: RewardWeights, jobs: BattleJob[]): Promise<BattleResult[]> {
     if (jobs.length === 0) return Promise.resolve([]);
     if (helpers.length === 0) return Promise.reject(new Error("No battle worker to play on"));
     return new Promise((resolve, reject) => {
@@ -197,6 +240,16 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
           break;
         case "networks":
           post({ type: "networks", slots: networks(), generation: population?.generation ?? 0, request: message.request });
+          break;
+        case "engine":
+          engine = message.engine;
+          if (engine === "gpu") {
+            // started before: say so again (the first start says it itself; a GPU that failed is tried again)
+            const before = gpu;
+            void gpuEngine().then((started) => {
+              if (before && started && engine === "gpu") post({ type: "engine", engine: "gpu", label: started.label, problem: null });
+            });
+          } else post({ type: "engine", engine: "cpu", label: null, problem: null });
           break;
       }
     },

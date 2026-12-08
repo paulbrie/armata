@@ -1,6 +1,7 @@
 import { $lite } from "@/store/subjects";
 import {
   handleLiteCores,
+  handleLiteEngine,
   handleLiteFailed,
   handleLiteGenerations,
   handleLiteNotice,
@@ -55,6 +56,8 @@ export interface LiteDeps {
   download: (name: string, text: string) => void;
   /** this computer's cores */
   hardware: () => number;
+  /** #470: whether this browser has WebGPU (the lead's worker plays the battles on the GPU then) */
+  webgpu: () => boolean;
   now: () => number;
 }
 
@@ -79,6 +82,7 @@ const browserDeps: LiteDeps = {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
   hardware: () => (typeof navigator === "undefined" ? 1 : navigator.hardwareConcurrency || 2),
+  webgpu: () => typeof navigator !== "undefined" && "gpu" in navigator && Boolean((navigator as unknown as { gpu?: unknown }).gpu),
   now: () => Date.now(),
 };
 
@@ -92,6 +96,8 @@ export function setLiteDeps(next: Partial<LiteDeps> | null): void {
 export const LITE_STORAGE_KEY = "armata_lite";
 /** The cores this browser trains on (its own key: a choice for this computer, not part of a save). */
 export const LITE_CORES_KEY = "armata_lite_cores";
+/** #470: where this browser plays the battles ("gpu" or "cpu"; a choice for this computer, not part of a save) */
+export const LITE_ENGINE_KEY = "armata_lite_engine";
 /** How often the generations that came in reach $lite (the page redraws then: not at every one) */
 export const LITE_FLUSH_MS = 250;
 /** How often a running training's networks go to this browser's storage */
@@ -220,6 +226,12 @@ function flush() {
 }
 
 function heard(message: FromLead) {
+  if (message.type === "engine") {
+    // where the battles are played (whatever the networks): the GPU's name, or why not there
+    handleLiteEngine({ engineActive: message.engine, engineLabel: message.label, engineNote: message.problem, ...(message.problem ? { engine: "cpu" } : {}) });
+    if (message.problem) void tellAgent({ kind: "lite", text: `Lite: ${message.problem}`, data: { engine: message.engine, problem: message.problem } });
+    return;
+  }
   if (message.epoch !== tab.epoch) return; // about networks the page has replaced since
   switch (message.type) {
     case "generation":
@@ -312,6 +324,18 @@ export function openLite(): void {
   tab.savedAt = deps.now();
   handleLiteTraining("idle");
   initLead(tab.networks);
+  // the GPU when this browser has one, unless this browser was told otherwise
+  const gpuAvailable = deps.webgpu();
+  const chosen = (() => {
+    try {
+      return deps.storage()?.getItem(LITE_ENGINE_KEY) ?? null;
+    } catch {
+      return null;
+    }
+  })();
+  const engine = gpuAvailable && chosen !== "cpu" ? "gpu" : "cpu";
+  handleLiteEngine({ engine, engineActive: engine === "cpu" ? "cpu" : null, engineLabel: null, engineNote: gpuAvailable ? null : "This browser has no WebGPU: the battles are played on the CPU.", gpuAvailable });
+  toLead({ type: "engine", engine });
   newLiteWatchBattle(false);
 }
 
@@ -356,6 +380,23 @@ export function pauseLiteTraining(): void {
 }
 
 /** The cores the battles are shared over (one worker each), at once (a battle under way is handed over). */
+/** #470: the battles on the GPU (WebGPU) or on the CPU's cores, from the next batch (null, or why not). */
+export function setLiteEngine(engine: "gpu" | "cpu"): string | null {
+  if (engine === "gpu" && !$lite.getValue().gpuAvailable) {
+    const problem = "This browser has no WebGPU: the battles stay on the CPU";
+    handleLiteNotice(problem);
+    return problem;
+  }
+  handleLiteEngine({ engine, engineActive: engine === "cpu" ? "cpu" : $lite.getValue().engineActive, engineNote: null });
+  try {
+    deps.storage()?.setItem(LITE_ENGINE_KEY, engine);
+  } catch {
+    // storage blocked: the choice lasts as long as the page
+  }
+  toLead({ type: "engine", engine });
+  return null;
+}
+
 export function setLiteCores(count: number): string | null {
   const max = coresAllowed();
   if (!Number.isInteger(count) || count < 1 || count > max) {
@@ -516,6 +557,7 @@ export function liteBridgeState(history = 5) {
     runUntil: state.runUntil,
     cores: state.cores,
     coresMax: state.coresMax,
+    engine: { chosen: state.engine, active: state.engineActive, gpu: state.engineLabel, note: state.engineNote },
     config: plain(state.config),
     rewards: plain(state.rewards),
     last: plain(state.history.slice(-Math.max(0, history))),
@@ -528,7 +570,7 @@ export type LiteBridgeCommand =
   | { do: "train"; generations?: number }
   | { do: "pause" }
   | { do: "reset" }
-  | { do: "set"; config?: Record<string, unknown>; rewards?: Record<string, unknown>; cores?: number; runFor?: number };
+  | { do: "set"; config?: Record<string, unknown>; rewards?: Record<string, unknown>; cores?: number; runFor?: number; engine?: "gpu" | "cpu" };
 
 /** An agent's command for this page (the bridge's `lite`): its answer, or an error to send back. */
 export function liteCommand(command: LiteBridgeCommand): unknown {
@@ -553,6 +595,7 @@ export function liteCommand(command: LiteBridgeCommand): unknown {
         command.config ? updateLiteConfig(command.config as Parameters<typeof updateLiteConfig>[0]) : null,
         command.rewards ? updateLiteRewards(command.rewards as Partial<RewardWeights>) : null,
         command.cores !== undefined ? setLiteCores(command.cores) : null,
+        command.engine !== undefined ? setLiteEngine(command.engine) : null,
       ].filter(Boolean);
       if (command.runFor !== undefined) setLiteRunFor(command.runFor);
       if (problems.length) throw new Error(problems.join("; "));

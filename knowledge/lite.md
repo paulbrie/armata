@@ -152,6 +152,38 @@ file (Export / Import, `LiteSaveSchema`).
   `summarizeEvaluation`; `runGeneration` does all of it in one go, for Node and the tests). The battles in between
   play anywhere: each one is deterministic, so one core or eight learn exactly the same.
 
+## The battles on the GPU (`src/lib/lite/gpu/`, #470)
+
+- `shader.ts`: the battle as a WebGPU compute shader (WGSL), the twin of `sim.ts` with `brain.ts`', `commander.ts`',
+  `scripted.ts`' and `nav.ts`' parts. **A rule changed in one is changed in the other.**
+  - One workgroup per battle, one thread per unit (64 at most), 20 steps per dispatch (a browser resets a dispatch
+    that holds the GPU long).
+  - Each step runs the simulator's phases in its order, with a barrier between them.
+  - Each unit's thread decides, moves, looks, lands its own missiles and shells, and fires.
+  - What must happen in order is done by one thread, as the CPU does: the commander, boarding, pushing apart,
+    deaths and kills, zones.
+- `layout.ts`: the memory, all from one table of offsets that the shader is written from.
+  - `data` (read only): the machines and weapons tables, the maps (heights, blocks, zones, the flow fields to each
+    zone, which the CPU's `navFor` builds), and the networks of each battle.
+  - `state` (f32): each battle's header, units, what's in the air, and who hit whom this step.
+  - `marks` (u32 atomics): who sees whom, what each side sees, damage this step, each unit's dice.
+  - A battle starts as `createWorld` starts it.
+- `engine.ts`: a batch (a generation's battles, then its evaluation) packed, played, and read back as `BattleResult`s.
+  `webgpu.ts` declares the few WebGPU types it uses (TypeScript has none).
+- What differs from the CPU: f32 instead of f64, and one random stream per unit instead of one per battle. The rules
+  are the same, the dice aren't. With no opponent (no dice) each unit's reward matches the CPU's to 0.01. Against
+  East, over 96 battles, units left, rewards and scores matched within noise (5.24 against 5.14 blue units left,
+  4.14 against 4.16 red).
+- The lead plays on the GPU when asked (`{type: "engine"}`) and its worker has WebGPU. Any failure (no adapter,
+  a lost device) falls back to the battle workers, and the page says why. The battle on screen is always played on
+  the CPU.
+- The page: "Battles played on" the GPU or the CPU's cores. The GPU is the default where the browser has WebGPU,
+  and the choice is kept per browser (`armata_lite_engine`). The bridge's `lite set` takes `engine`.
+- Testing: vitest has no WebGPU. `layout.test.ts` checks the packing. Headless Chromium runs WebGPU on SwiftShader
+  (`--enable-unsafe-webgpu --enable-features=Vulkan --use-vulkan=swiftshader --use-webgpu-adapter=swiftshader`, on
+  an http://localhost page), which is how the GPU was checked against the CPU. SwiftShader is a CPU emulation: about
+  8 s per generation there, so speed must be measured on a real GPU.
+
 ## The page
 
 - The layout (large screens): each card (`LitePanel`, `components/lite/lite-panel.tsx`) is docked in 6 columns from

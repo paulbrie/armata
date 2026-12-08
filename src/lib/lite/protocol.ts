@@ -30,7 +30,12 @@ export type ToLead =
   /** settings that keep the networks' shape, and reward weights: from the next generation */
   | { type: "tune"; config: LiteConfig; rewards: RewardWeights }
   /** send the networks as they are now (the answer carries `request`) */
-  | { type: "networks"; request: number };
+  | { type: "networks"; request: number }
+  /** #470: play the battles on the GPU (WebGPU, `gpu/engine.ts`) or on the battle workers */
+  | { type: "engine"; engine: LiteEngine };
+
+/** Where the battles are played: the GPU, or the battle workers (one per core). */
+export type LiteEngine = "gpu" | "cpu";
 
 export type FromLead = { epoch: number } & (
   | { type: "generation"; stats: GenerationStats }
@@ -39,6 +44,8 @@ export type FromLead = { epoch: number } & (
   /** it stopped (`finished`: it played the generations it was asked for), with the networks as they are */
   | { type: "paused"; finished: boolean; generation: number; slots: SavedSlot[] }
   | { type: "error"; message: string }
+  /** where the battles are played now (`label`: the GPU's name), and why not on the GPU when it was asked for */
+  | { type: "engine"; engine: LiteEngine; label: string | null; problem: string | null }
 );
 
 export type ToBattleWorker =

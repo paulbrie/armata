@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createLead } from "./lead";
+import type { GpuEngine } from "./gpu/engine";
 import type { FromLead, PortLike, ToBattleWorker } from "./protocol";
 import { DEFAULT_REWARDS } from "./sim";
 import { createPopulation, DEFAULT_CONFIG, playJob, runGeneration, saveSlots, type LiteConfig } from "./trainer";
@@ -31,9 +32,9 @@ function helperPort(options: { stall?: boolean; fail?: string } = {}) {
   return port;
 }
 
-function lead() {
+function lead(startGpu?: () => Promise<GpuEngine>) {
   const posted: FromLead[] = [];
-  const it = createLead((message) => posted.push(structuredClone(message)), () => 0);
+  const it = createLead((message) => posted.push(structuredClone(message)), () => 0, startGpu);
   const until = async (done: () => boolean) => {
     for (let tries = 0; tries < 4000 && !done(); tries += 1) await new Promise((resolve) => setTimeout(resolve, 1));
     expect(done()).toBe(true);
@@ -110,5 +111,58 @@ describe("lite lead", () => {
     it.receive({ type: "run", generations: null });
     await until(() => of("error").length === 2);
     expect(of("error")[1]!.message).toBe("out of memory");
+  });
+
+  it("plays the battles on the GPU when asked (the same results here: the fake plays them on the CPU)", async () => {
+    let batches = 0;
+    const fake: GpuEngine = {
+      label: "a fake GPU",
+      play: async (playConfig, rewards, jobs) => {
+        batches += 1;
+        return jobs.map((job) => playJob(playConfig, rewards, job));
+      },
+      destroy: () => {},
+    };
+    const { lead: it, until, of } = lead(async () => fake);
+    it.receive({ type: "init", epoch: 1, config, rewards: DEFAULT_REWARDS, slots: null, keep: false, generation: 0, seed: 4 });
+    it.receive({ type: "engine", engine: "gpu" });
+    await until(() => of("engine").length === 1);
+    expect(of("engine")[0]).toMatchObject({ engine: "gpu", label: "a fake GPU", problem: null });
+    // no battle worker at all: the GPU plays everything
+    it.receive({ type: "run", generations: 2 });
+    await until(() => of("paused").length === 1);
+    expect(batches).toBe(4); // each generation's battles and its evaluation
+    const here = createPopulation(config, DEFAULT_REWARDS, { seed: 4 });
+    expect(of("generation").map((message) => message.stats)).toEqual([runGeneration(here, () => 0), runGeneration(here, () => 0)]);
+  });
+
+  it("falls back on the battle workers when the GPU fails, and says why", async () => {
+    const broken: GpuEngine = {
+      label: "a broken GPU",
+      play: async () => {
+        throw new Error("device lost");
+      },
+      destroy: () => {},
+    };
+    const { lead: it, until, of } = lead(async () => broken);
+    it.receive({ type: "init", epoch: 1, config, rewards: DEFAULT_REWARDS, slots: null, keep: false, generation: 0, seed: 4 });
+    it.receive({ type: "helpers", ports: [helperPort()] });
+    it.receive({ type: "engine", engine: "gpu" });
+    it.receive({ type: "run", generations: 1 });
+    await until(() => of("paused").length === 1);
+    expect(of("generation")).toHaveLength(1);
+    expect(of("engine").at(-1)).toMatchObject({ engine: "cpu", problem: expect.stringMatching(/device lost/) });
+  });
+
+  it("says there's no GPU when its worker has no WebGPU, and plays on the workers", async () => {
+    const { lead: it, until, of } = lead();
+    it.receive({ type: "init", epoch: 1, config, rewards: DEFAULT_REWARDS, slots: null, keep: false, generation: 0, seed: 4 });
+    it.receive({ type: "helpers", ports: [helperPort()] });
+    it.receive({ type: "engine", engine: "gpu" });
+    await until(() => of("engine").length === 1);
+    expect(of("engine")[0]).toMatchObject({ engine: "cpu", problem: expect.stringMatching(/no WebGPU/) });
+    it.receive({ type: "run", generations: 1 });
+    await until(() => of("paused").length === 1);
+    expect(of("generation")).toHaveLength(1);
   });
 });
