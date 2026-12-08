@@ -33,14 +33,16 @@ export interface KindStats {
   seats: number;
   /** body radius, for buildings */
   radius: number;
+  /** how far it sees (fog of war); buildings hide what's behind them from the ground */
+  sight: number;
 }
 
 export const STATS: Record<UnitKind, KindStats> = {
-  infantry: { label: "Infantry", speed: 1.6, hp: 30, range: 30, minRange: 0, damage: 4, reload: 1, splash: 0, air: false, armored: false, antiAir: true, captures: true, seats: 0, radius: 0.6 },
-  tank: { label: "Tank", speed: 6, hp: 120, range: 50, minRange: 0, damage: 30, reload: 3, splash: 0, air: false, armored: true, antiAir: false, captures: true, seats: 0, radius: 2.2 },
-  helicopter: { label: "Helicopter", speed: 14, hp: 60, range: 45, minRange: 0, damage: 18, reload: 2, splash: 0, air: true, armored: false, antiAir: false, captures: false, seats: 0, radius: 2 },
-  transport: { label: "Transport", speed: 10, hp: 60, range: 25, minRange: 0, damage: 3, reload: 1, splash: 0, air: false, armored: true, antiAir: true, captures: true, seats: 4, radius: 2 },
-  artillery: { label: "Artillery", speed: 3, hp: 40, range: 110, minRange: 25, damage: 28, reload: 6, splash: 9, air: false, armored: false, antiAir: false, captures: false, seats: 0, radius: 1.8 },
+  infantry: { label: "Infantry", speed: 1.6, hp: 30, range: 30, minRange: 0, damage: 4, reload: 1, splash: 0, air: false, armored: false, antiAir: true, captures: true, seats: 0, radius: 0.6, sight: 45 },
+  tank: { label: "Tank", speed: 6, hp: 120, range: 50, minRange: 0, damage: 30, reload: 3, splash: 0, air: false, armored: true, antiAir: false, captures: true, seats: 0, radius: 2.2, sight: 50 },
+  helicopter: { label: "Helicopter", speed: 14, hp: 60, range: 45, minRange: 0, damage: 18, reload: 2, splash: 0, air: true, armored: false, antiAir: false, captures: false, seats: 0, radius: 2, sight: 80 },
+  transport: { label: "Transport", speed: 10, hp: 60, range: 25, minRange: 0, damage: 3, reload: 1, splash: 0, air: false, armored: true, antiAir: true, captures: true, seats: 4, radius: 2, sight: 40 },
+  artillery: { label: "Artillery", speed: 3, hp: 40, range: 110, minRange: 25, damage: 28, reload: 6, splash: 9, air: false, armored: false, antiAir: false, captures: false, seats: 0, radius: 1.8, sight: 35 },
 };
 
 /** How many of each kind a side fields. */
@@ -59,5 +61,7 @@ export const RIFLE_VS_ARMOR = 0.35;
 export const COVER = 0.5;
 /** Seconds of sole presence to turn a zone (from neutral; twice that from the other side's) */
 export const CAPTURE_S = 8;
+/** Infantry next to a building is seen only this close (fog of war) */
+export const SEEN_IN_COVER = 20;
 /** Height helicopters fly at, for the view */
 export const FLIGHT_HEIGHT = 14;

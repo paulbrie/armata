@@ -23,6 +23,7 @@ import {
   openLite,
   pauseLiteTraining,
   resetLiteTraining,
+  setLiteBlueView,
   setLiteWatchPlaying,
   setLiteCores,
   setLiteRunFor,
@@ -307,6 +308,7 @@ function UnitTable({ slots }: { slots: { kind: UnitKind; reward: number }[] }) {
 function WatchCard() {
   const [watch] = useDeepSubject($lite, "watch");
   const [opponent] = useDeepSubject($lite, "config/opponent");
+  const [fog] = useDeepSubject($lite, "config/fog");
   const label = `The battle on map ${watch.mapSeed} at ${clock(watch.time)}: zones held ${watch.zones.filter((zone) => zone === "blue").length} blue, ${watch.zones.filter((zone) => zone === "red").length} red; ${watch.alive.blue} blue and ${watch.alive.red} red units left`;
   return (
     <Card>
@@ -339,6 +341,12 @@ function WatchCard() {
           <Button size="sm" variant="outline" onClick={() => newLiteWatchBattle(true)}>
             <SkipForward aria-hidden /> Next map
           </Button>
+          {fog && (
+            <label className="flex items-center gap-1.5 text-sm">
+              <input type="checkbox" checked={watch.blueView} onChange={(event) => setLiteBlueView(event.target.checked)} />
+              What blue sees
+            </label>
+          )}
           <span className="ml-auto text-sm text-muted-foreground tabular-nums">
             Map {watch.mapSeed} · {clock(watch.time)} / {clock(watch.duration)}
             {watch.over ? " · over" : ""}
@@ -391,6 +399,7 @@ function WatchCard() {
             red: plain rules
           </li>
           <li>grey: hurt, then wrecked; rings: shells</li>
+          {fog && watch.blueView && <li>lit ground: what blue&apos;s units see (red units elsewhere aren&apos;t drawn)</li>}
         </ul>
       </CardContent>
     </Card>
@@ -480,6 +489,10 @@ function SettingsCard() {
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={config.fog} onChange={(event) => updateLiteConfig({ fog: event.target.checked })} />
+            Fog of war
+          </label>
+          <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={config.sameMap} onChange={(event) => updateLiteConfig({ sameMap: event.target.checked })} />
             Train on one map
           </label>
@@ -489,7 +502,11 @@ function SettingsCard() {
               <NumberField id={`${id}-map`} value={config.mapSeed} step={1} min={0} onCommit={(value) => updateLiteConfig({ mapSeed: value })} />
             </div>
           )}
-          <p className="text-xs text-muted-foreground">Otherwise a new map per pair of battles, judged on maps 101–103.</p>
+          <p className="text-xs text-muted-foreground">
+            Fog of war: each side knows only what its units see: infantry 45 m, tanks 50, transports 40, artillery 35, helicopters
+            80 and over buildings; buildings hide the rest; infantry next to one is seen only within 20 m. Artillery needs someone to
+            see its target. Without one map, a new map per pair of battles, judged on maps 101–103.
+          </p>
         </div>
       </CardContent>
     </Card>

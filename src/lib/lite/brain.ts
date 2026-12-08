@@ -1,5 +1,5 @@
 import { closestPoint, FIELD, gaussian } from "./map";
-import { enemyOf, freeTransport, onField, type Action, type Unit, type World } from "./sim";
+import { enemyOf, freeTransport, onField, sees, type Action, type Unit, type World } from "./sim";
 import { STATS } from "./units";
 
 /**
@@ -75,6 +75,8 @@ export function features(world: World, unit: Unit, out: Float32Array) {
   let friendsClose = 0;
   for (const other of world.units) {
     if (other === unit || !onField(other)) continue;
+    // fog of war: an enemy its side doesn't see isn't there for it
+    if (other.side === enemy && !sees(world, unit.side, other)) continue;
     const d = Math.hypot(other.x - unit.x, other.z - unit.z);
     if (other.side === enemy) {
       if (d < 60) enemiesNear += 1;

@@ -85,7 +85,8 @@ export function NetworkCard() {
         {view && <NetworkDrawing params={view.params} hidden={view.hidden} activity={view.activity} />}
         <p className="text-xs text-muted-foreground">
           zone1 is the nearest zone, zone3 the farthest · dx, dz: how far east and north (in 100 m) · owner and progress: +1 ours, −1 the
-          enemy&apos;s · last mx, mz: its previous move · the hidden layer and the outputs are tanh (−1…1).
+          enemy&apos;s · enemy: the nearest one its side sees (under fog of war; none: distance 2) · last mx, mz: its previous move · the
+          hidden layer and the outputs are tanh (−1…1).
         </p>
       </CardContent>
     </Card>

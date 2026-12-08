@@ -1,5 +1,5 @@
 import { closestPoint, FIELD, gaussian, insideBuilding, lineBlocked, makeMap, seededRandom, type LiteMap } from "./map";
-import { CAPTURE_S, COVER, RIFLE_VS_ARMOR, rosterKinds, STATS, type Roster, type Side, type UnitKind } from "./units";
+import { CAPTURE_S, COVER, RIFLE_VS_ARMOR, rosterKinds, SEEN_IN_COVER, STATS, type Roster, type Side, type UnitKind } from "./units";
 
 /**
  * #469, the lite battle: fixed steps of `DT` seconds. Each step every unit moves where its controller says (a
@@ -71,6 +71,8 @@ export interface Zone {
 export interface Shot {
   side: Side;
   kind: UnitKind;
+  /** the shooter's unit id */
+  shooter: number;
   fromX: number;
   fromZ: number;
   toX: number;
@@ -94,6 +96,10 @@ export interface World {
   rewards: RewardWeights;
   over: boolean;
   random: () => number;
+  /** fog of war: each side knows only what its units see */
+  fog: boolean;
+  /** by side, by unit id: 1 when that side sees the unit now (its own always; everyone's without fog) */
+  seen: Record<Side, Uint8Array>;
 }
 
 export interface WorldOptions {
@@ -106,6 +112,8 @@ export interface WorldOptions {
   rewards: RewardWeights;
   /** the battle's own randomness (shell scatter); the map's seed when left out */
   seed?: number;
+  /** fog of war (on unless false) */
+  fog?: boolean;
 }
 
 const START_Z: Record<UnitKind, number> = { infantry: 21, tank: 20, helicopter: 12, transport: 18, artillery: 9 };
@@ -147,7 +155,8 @@ export function createWorld(options: WorldOptions): World {
   const map = makeMap(options.mapSeed);
   const blue = spawn("blue", rosterKinds(options.blue), 0);
   const red = options.red ? spawn("red", rosterKinds(options.red), blue.length) : [];
-  return {
+  const count = blue.length + red.length;
+  const world: World = {
     map,
     zones: map.zones.map((zone) => ({ ...zone, owner: null, progress: 0 })),
     units: [...blue, ...red],
@@ -158,7 +167,11 @@ export function createWorld(options: WorldOptions): World {
     rewards: options.rewards,
     over: false,
     random: seededRandom((options.seed ?? options.mapSeed) * 31 + 7),
+    fog: options.fog ?? true,
+    seen: { blue: new Uint8Array(count), red: new Uint8Array(count) },
   };
+  updateSight(world);
+  return world;
 }
 
 export const enemyOf = (side: Side): Side => (side === "blue" ? "red" : "blue");
@@ -254,13 +267,41 @@ function hitFactor(world: World, attacker: UnitKind, target: Unit): number {
   return factor;
 }
 
-/** Who `unit` would fire at now: the nearest enemy on the field it can reach, see and hit, or null. */
+/**
+ * Fog of war: what each side sees now. An enemy on the field is seen when one of the side's units on the field is
+ * within its sight of it (infantry next to a building: within SEEN_IN_COVER at most) and no building stands between
+ * them (unless one of the two flies). Without fog, everyone sees everything.
+ */
+export function updateSight(world: World) {
+  for (const side of ["blue", "red"] as const) {
+    const seen = world.seen[side];
+    for (const unit of world.units) seen[unit.id] = !world.fog || unit.side === side ? 1 : 0;
+    if (!world.fog) continue;
+    for (const target of world.units) {
+      if (target.side === side || !onField(target)) continue;
+      const hidden = inCover(world, target);
+      for (const spotter of world.units) {
+        if (spotter.side !== side || !onField(spotter)) continue;
+        const reach = hidden ? Math.min(STATS[spotter.kind].sight, SEEN_IN_COVER) : STATS[spotter.kind].sight;
+        if (distance(spotter.x, spotter.z, target.x, target.z) > reach) continue;
+        if (!STATS[spotter.kind].air && !STATS[target.kind].air && lineBlocked(world.map, spotter.x, spotter.z, target.x, target.z)) continue;
+        seen[target.id] = 1;
+        break;
+      }
+    }
+  }
+}
+
+/** Whether `side` sees `unit` now (fog of war). */
+export const sees = (world: World, side: Side, unit: Unit) => world.seen[side][unit.id] === 1;
+
+/** Who `unit` would fire at now: the nearest enemy its side sees, on the field, that it can reach and hit, or null. */
 export function pickTarget(world: World, unit: Unit): Unit | null {
   const stats = STATS[unit.kind];
   let best: Unit | null = null;
   let bestD = stats.range;
   for (const other of world.units) {
-    if (other.side === unit.side || !onField(other)) continue;
+    if (other.side === unit.side || !onField(other) || !sees(world, unit.side, other)) continue;
     const targetAir = STATS[other.kind].air;
     if (targetAir && !stats.antiAir) continue;
     const d = distance(unit.x, unit.z, other.x, other.z);
@@ -304,7 +345,7 @@ function fire(world: World, damage: Float64Array) {
       damage[target.id] += dealt;
       unit.reward += (world.rewards.damage * Math.min(dealt, target.hp)) / 100;
     }
-    world.shots.push({ side: unit.side, kind: unit.kind, fromX: unit.x, fromZ: unit.z, toX, toZ, splash: stats.splash, fromAir: stats.air, toAir: targetAir });
+    world.shots.push({ side: unit.side, kind: unit.kind, shooter: unit.id, fromX: unit.x, fromZ: unit.z, toX, toZ, splash: stats.splash, fromAir: stats.air, toAir: targetAir });
   }
 }
 
@@ -355,6 +396,7 @@ export function step(world: World, actions: Action[]) {
     unit.z = transport.z;
   }
 
+  updateSight(world);
   const damage = new Float64Array(units.length);
   fire(world, damage);
   for (const unit of units) {

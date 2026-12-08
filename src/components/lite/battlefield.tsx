@@ -13,7 +13,9 @@ import { FLIGHT_HEIGHT, STATS, type Side, type UnitKind } from "@/lib/lite/units
  * #469, the lite battle in 3D (three.js): the field, its buildings as grey blocks, the three zones as discs tinted by
  * who holds them (and how far it has turned), and every unit, one shape per kind in its side's colour. Shots are
  * lines that fade; shells leave a ring their blast's size. Drag to turn round the field, scroll or pinch to zoom.
- * The blue unit whose network is shown has an amber ring; clicking a blue unit shows its network.
+ * The blue unit whose network is shown has an amber ring; clicking a blue unit shows its network. Under fog of war,
+ * "what blue sees" darkens the ground but where blue's units see (a lit disc each, buildings don't cut it here) and
+ * draws only the red units blue sees, and the shots of those.
  * The battle is stepped here, each frame, by `advanceLiteWatch`.
  */
 
@@ -21,6 +23,8 @@ export const SIDE_COLOR: Record<Side, string> = { blue: "#3987e5", red: "#e66767
 const NEUTRAL = new THREE.Color("#9a9890");
 const WRECK = new THREE.Color("#3b3b38");
 const GROUND = "#27302a";
+/** the ground blue doesn't see, under the fog view */
+const FOG_GROUND = "#141a16";
 const SKY = "#0d1418";
 
 // the simulator's x, z (metres, blue in the south) → the scene's x, z, centred, the south nearer the camera
@@ -48,6 +52,8 @@ interface UnitMark {
   body: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   /** a helicopter's shadow on the ground */
   shadow: THREE.Mesh | null;
+  /** a blue unit's sight on the ground, for the fog view */
+  sight: THREE.Mesh | null;
 }
 
 const UNIT_SCALE = 1.6;
@@ -97,7 +103,8 @@ export function Battlefield({ label }: { label: string }) {
     sun.position.set(-120, 220, 90);
     scene.add(sun);
 
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(FIELD, FIELD), new THREE.MeshStandardMaterial({ color: GROUND, roughness: 1 }));
+    const groundMaterial = new THREE.MeshStandardMaterial({ color: GROUND, roughness: 1 });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(FIELD, FIELD), groundMaterial);
     ground.rotation.x = -Math.PI / 2;
     scene.add(ground);
     const grid = new THREE.GridHelper(FIELD, 20, "#3b4a3f", "#323e35");
@@ -179,6 +186,17 @@ export function Battlefield({ label }: { label: string }) {
           const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 5).translate(0, 1.6, 2), body.material);
           group.add(barrel);
         }
+        let sight: THREE.Mesh | null = null;
+        if (unit.side === "blue") {
+          // what it sees, lit on the darkened ground (in the group's scale: undone)
+          sight = new THREE.Mesh(
+            new THREE.CircleGeometry(STATS[unit.kind].sight / UNIT_SCALE, 48).rotateX(-Math.PI / 2),
+            new THREE.MeshBasicMaterial({ color: "#3e5a46", transparent: true, opacity: 0.28, depthWrite: false }),
+          );
+          sight.position.y = 0.03 / UNIT_SCALE;
+          sight.visible = false;
+          group.add(sight);
+        }
         let shadow: THREE.Mesh | null = null;
         if (STATS[unit.kind].air) {
           body.position.y = FLIGHT_HEIGHT / UNIT_SCALE;
@@ -187,7 +205,7 @@ export function Battlefield({ label }: { label: string }) {
           group.add(shadow);
         }
         unitGroup.add(group);
-        return { unit, group, body, shadow };
+        return { unit, group, body, shadow, sight };
       });
       shownWorld = world;
     }
@@ -198,6 +216,8 @@ export function Battlefield({ label }: { label: string }) {
       if (world.map.seed !== shownMap || world !== shownWorld) buildMap(world);
       if (world !== shownWorld) buildUnits(world);
       const alpha = liteWatchAlpha();
+      const fogged = world.fog && $lite.getValue().watch.blueView;
+      groundMaterial.color.set(fogged ? FOG_GROUND : GROUND);
 
       world.zones.forEach((zone, index) => {
         const disc = zoneDiscs[index];
@@ -207,8 +227,10 @@ export function Battlefield({ label }: { label: string }) {
         disc.material.opacity = zone.owner ? 0.75 : 0.5;
       });
 
-      for (const { unit, group, body, shadow } of marks) {
-        group.visible = unit.aboard < 0;
+      for (const { unit, group, body, shadow, sight } of marks) {
+        // under the fog view, a red unit blue doesn't see isn't drawn (its wreck is, once seen dead: wrecks stay)
+        group.visible = unit.aboard < 0 && (!fogged || unit.side === "blue" || !unit.alive || world.seen.blue[unit.id] === 1);
+        if (sight) sight.visible = fogged && unit.alive;
         const x = unit.alive ? unit.px + (unit.x - unit.px) * alpha : unit.x;
         const z = unit.alive ? unit.pz + (unit.z - unit.pz) * alpha : unit.z;
         group.position.set(sx(x), 0, sz(z));
@@ -232,8 +254,10 @@ export function Battlefield({ label }: { label: string }) {
       let lines = 0;
       let rings = 0;
       for (const { shot, age } of liteWatchShots()) {
+        // a red shot blue doesn't see the shooter of: only its blast shows
+        const unseen = fogged && shot.side === "red" && world.seen.blue[shot.shooter] !== 1;
         const color = new THREE.Color().copy(sideColors[shot.side]).lerp(sky, age);
-        if (lines < MAX_SHOTS) {
+        if (lines < MAX_SHOTS && !unseen) {
           const o = lines * 6;
           shotPositions.set([sx(shot.fromX), shot.fromAir ? FLIGHT_HEIGHT : 1.5, sz(shot.fromZ), sx(shot.toX), shot.toAir ? FLIGHT_HEIGHT : 0.8, sz(shot.toZ)], o);
           shotColors.set([color.r, color.g, color.b, color.r, color.g, color.b], o);

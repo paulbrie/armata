@@ -341,6 +341,8 @@ export interface LiteState {
 /** The battle shown in 3D: the networks as they are, against the opponent. */
 export interface LiteWatchState {
   playing: boolean;
+  /** under fog of war: draw only what blue sees (and the ground its units see), not everything */
+  blueView: boolean;
   /** battle seconds per real second */
   speed: number;
   mapSeed: number;

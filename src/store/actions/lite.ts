@@ -408,7 +408,7 @@ export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { bl
   handleLiteNotice(null);
   if (sameShape(config, next)) {
     if (tab.population) tab.population.config = plain(next);
-    if (next.duration !== config.duration || next.opponent !== config.opponent) newLiteWatchBattle(false);
+    if (next.duration !== config.duration || next.opponent !== config.opponent || next.fog !== config.fog) newLiteWatchBattle(false);
     return null;
   }
   if (next.hidden !== config.hidden) {
@@ -640,4 +640,9 @@ export function liteNetwork(slot: number): LiteNetworkView | null {
     activity = { input, hidden, output };
   }
   return { kind: unit.kind, hidden: tab.watch.hidden, params, alive: unit.alive, aboard: unit.aboard >= 0, activity };
+}
+
+/** Under fog of war: the battle drawn as blue sees it, or everything. */
+export function setLiteBlueView(blueView: boolean): void {
+  handleLiteWatch({ blueView });
 }

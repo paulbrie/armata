@@ -1,11 +1,12 @@
 import { insideBuilding } from "./map";
-import { DT, enemyOf, freeTransport, onField, pickTarget, targetZone, type Action, type Unit, type World } from "./sim";
+import { DT, enemyOf, freeTransport, onField, pickTarget, sees, targetZone, type Action, type Unit, type World } from "./sim";
 import { STATS } from "./units";
 
 /**
  * #469, the lite opponent: plain rules, for either side. Everyone heads for the nearest zone its side doesn't hold
  * and stops in it; infantry boards the transport at the start and gets off at the zone; the helicopter hunts the
- * nearest enemy; artillery stops as soon as it has something in range. A unit stuck on a wall goes round it.
+ * nearest enemy; artillery stops as soon as it has something in range. A unit stuck on a wall goes round it. Under
+ * fog of war it knows only what its side sees, as blue's networks do.
  */
 
 const STOP: Action = { mx: 0, mz: 0, ride: 0 };
@@ -42,7 +43,7 @@ function nearestEnemy(world: World, unit: Unit): Unit | null {
   let bestD = Infinity;
   const enemy = enemyOf(unit.side);
   for (const other of world.units) {
-    if (other.side !== enemy || !onField(other)) continue;
+    if (other.side !== enemy || !onField(other) || !sees(world, unit.side, other)) continue;
     const d = Math.hypot(other.x - unit.x, other.z - unit.z);
     if (d < bestD) {
       best = other;

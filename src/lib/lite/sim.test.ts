@@ -147,4 +147,45 @@ describe("lite battle", () => {
     };
     expect(play()).toEqual(play());
   });
+
+  it("hides under fog of war what no unit of a side sees, and fires only at what it sees", () => {
+    const world = bare({ tank: 1, helicopter: 1 }, { tank: 1 });
+    const [tank, helicopter, enemy] = world.units as [Unit, Unit, Unit];
+    world.map.buildings = [{ x0: 90, z0: 60, x1: 110, z1: 70, height: 10 }];
+    place(tank, 100, 40);
+    place(enemy, 100, 85);
+    // the helicopter far away: nobody of blue's sees past the building
+    place(helicopter, 10, 10);
+    step(world, world.units.map(() => hold));
+    expect(world.seen.blue[enemy.id]).toBe(0);
+    expect(world.seen.red[tank.id]).toBe(0);
+    expect(world.shots).toHaveLength(0);
+    // a helicopter over the building sees it (and is seen): now the tank... still can't shoot through the wall
+    place(helicopter, 100, 60);
+    step(world, world.units.map(() => hold));
+    expect(world.seen.blue[enemy.id]).toBe(1);
+    expect(world.shots.filter((shot) => shot.shooter === tank.id)).toHaveLength(0);
+    // without fog, everyone sees everything
+    world.fog = false;
+    place(helicopter, 10, 10);
+    step(world, world.units.map(() => hold));
+    expect(world.seen.blue[enemy.id]).toBe(1);
+  });
+
+  it("sees infantry next to a building only close, and artillery fires only on what its side sees", () => {
+    const world = bare({ artillery: 1, tank: 1 }, { infantry: 1 });
+    const [tank, gun, soldier] = world.units as [Unit, Unit, Unit];
+    world.map.buildings = [{ x0: 120, z0: 100, x1: 130, z1: 110, height: 6 }];
+    place(gun, 100, 20);
+    place(soldier, 118, 105); // in cover
+    place(tank, 118, 70); // 35 m away: within a tank's sight, not within 20
+    for (const unit of [tank, soldier]) unit.reload = 1e9;
+    step(world, world.units.map(() => hold));
+    expect(world.seen.blue[soldier.id]).toBe(0);
+    expect(world.shots).toHaveLength(0);
+    place(tank, 118, 90); // 15 m: seen, and the artillery 85 m away fires on it
+    step(world, world.units.map(() => hold));
+    expect(world.seen.blue[soldier.id]).toBe(1);
+    expect(world.shots.filter((shot) => shot.shooter === gun.id)).toHaveLength(1);
+  });
 });

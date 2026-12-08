@@ -23,6 +23,8 @@ export interface LiteConfig {
   opponent: "scripted" | "none";
   /** train on one map (`mapSeed`) instead of a new one per pair */
   sameMap: boolean;
+  /** fog of war: each side knows only what its units see (both sides, the networks and red's rules alike) */
+  fog: boolean;
   mapSeed: number;
 }
 
@@ -102,7 +104,15 @@ export function createPopulation(config: LiteConfig, rewards: RewardWeights, opt
 
 /** A battle's world and how to advance it: blue by `brains` (one per slot), red scripted (or absent). */
 export function createMatch(config: LiteConfig, rewards: RewardWeights, brains: Float32Array[], mapSeed: number, seed = mapSeed) {
-  const world = createWorld({ mapSeed, seed, duration: config.duration, blue: config.blue, red: config.opponent === "scripted" ? config.blue : null, rewards });
+  const world = createWorld({
+    mapSeed,
+    seed,
+    duration: config.duration,
+    blue: config.blue,
+    red: config.opponent === "scripted" ? config.blue : null,
+    rewards,
+    fog: config.fog,
+  });
   const decide = createBrainRunner(config.hidden);
   const actions: Action[] = world.units.map(() => ({ mx: 0, mz: 0, ride: 0 }));
   return {

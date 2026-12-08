@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createBrainRunner, features, initParams, INPUTS, paramCount } from "./brain";
+import { createBrainRunner, FEATURES, features, initParams, INPUTS, paramCount } from "./brain";
 import { seededRandom } from "./map";
 import { createWorld, DEFAULT_REWARDS } from "./sim";
 import { centredRanks, createPopulation, createSlots, DEFAULT_CONFIG, evaluate, runGeneration, saveSlots, type LiteConfig } from "./trainer";
@@ -23,6 +23,17 @@ describe("lite brain", () => {
       features(world, unit, out);
       expect(out.every(Number.isFinite)).toBe(true);
     }
+  });
+
+  it("sees no enemy it doesn't see (fog of war)", () => {
+    const world = createWorld({ mapSeed: 2, duration: 60, blue: DEFAULT_CONFIG.blue, red: DEFAULT_CONFIG.blue, rewards: DEFAULT_REWARDS });
+    const out = new Float32Array(INPUTS);
+    // at the start the sides are 160 m apart: out of every unit's sight
+    features(world, world.units[0]!, out);
+    expect(out[FEATURES.indexOf("enemy distance")]).toBe(2);
+    const clear = createWorld({ mapSeed: 2, duration: 60, blue: DEFAULT_CONFIG.blue, red: DEFAULT_CONFIG.blue, rewards: DEFAULT_REWARDS, fog: false });
+    features(clear, clear.units[0]!, out);
+    expect(out[FEATURES.indexOf("enemy distance")]).toBeLessThan(2);
   });
 
   it("answers moves within [-1, 1]", () => {

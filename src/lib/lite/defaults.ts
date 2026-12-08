@@ -15,4 +15,5 @@ export const DEFAULT_CONFIG: LiteConfig = {
   opponent: "scripted",
   sameMap: false,
   mapSeed: 1,
+  fog: true,
 };

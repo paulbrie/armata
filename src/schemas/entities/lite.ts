@@ -36,6 +36,8 @@ export const LiteConfigSchema = z.object({
   opponent: z.enum(["scripted", "none"]),
   sameMap: z.boolean(),
   mapSeed: z.number().int().min(0).max(1_000_000_000),
+  // fog of war (#469): saves from before it had none, they get it on
+  fog: z.boolean().default(true),
 }) satisfies z.ZodType<LiteConfig>;
 
 const weight = z.number().min(-1000).max(1000);

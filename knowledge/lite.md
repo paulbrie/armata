@@ -30,6 +30,12 @@ file (Export / Import, `LiteSaveSchema`).
   - damage done (minus friendly fire)
   - dying
   - for a transport, its passengers' progress
+- Fog of war (`config.fog`, on by default; `updateSight`, `world.seen`): a side sees an enemy on the field when one
+  of its units is within its sight and no building stands between them, unless one of them flies:
+  - sight: infantry 45 m, tanks 50, transports 40, artillery 35, helicopters 80
+  - infantry next to a building is seen only within 20 m
+  Units fire only at what their side sees, so artillery needs a spotter. The networks' enemy inputs and red's rules
+  know only what their side sees. Saves from before fog get it on.
 - `scripted.ts`: red's rules. Head for the nearest zone not held and stop in it; infantry rides the transport and
   gets off at the zone; the helicopter hunts; artillery stops once it has a target. Sidestep a wall.
 
