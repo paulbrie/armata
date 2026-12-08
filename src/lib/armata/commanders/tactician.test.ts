@@ -197,7 +197,7 @@ describe("tactician: the army", () => {
   ];
 
   it("covers every objective we don't hold, then weights the rest by the enemies about, each on a spot of its own", () => {
-    const decision = new TacticianCommander().play(context, situation({ own: army, enemies: [enemy(90, "t14", [1600, 700])] }));
+    const decision = new TacticianCommander({ spread: true }).play(context, situation({ own: army, enemies: [enemy(90, "t14", [1600, 700])] }));
     const sent = goals(decision.orders);
     expect(sent.size).toBe(5);
     const at = OBJECTIVES.map((objective) => [...sent.values()].filter((goal) => distance(goal, objective) <= 50).length);
@@ -225,7 +225,7 @@ describe("tactician: the army", () => {
   });
 
   it("focuses fire on the most dangerous enemy in reach, and lets it fire rather than send it on", () => {
-    const commander = new TacticianCommander();
+    const commander = new TacticianCommander({ focus: true });
     const tanks = [own(1, "m1e3", [1000, 1310]), own(2, "m1e3", [1020, 1310])];
     const enemies = [enemy(90, "btr", [1000, 1000]), enemy(91, "t14", [1050, 900])];
     const first = commander.play(context, situation({ own: tanks, enemies }));
@@ -235,7 +235,7 @@ describe("tactician: the army", () => {
   });
 
   it("pops smoke when a vehicle is hit with enemies about", () => {
-    const commander = new TacticianCommander({ focus: false });
+    const commander = new TacticianCommander({ smoke: true });
     const tank = own(1, "m1e3", [1000, 1310], { smoke: 2 });
     const enemies = [enemy(91, "t14", [1050, 700])];
     commander.play(context, situation({ own: [tank], enemies }));

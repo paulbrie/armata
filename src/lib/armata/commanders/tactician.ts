@@ -116,12 +116,15 @@ export const TacticsSchema = z.object({
   carry: z.boolean().default(true),
   /** an empty transport helicopter goes home for part of its price */
   refundLift: z.boolean().default(true),
-  /** spacing at an objective: each unit on a spot of its own (false: all onto its centre) */
-  spread: z.boolean().default(true),
+  /**
+   * spacing at an objective: each unit on a spot of its own (false: all onto its centre). Off by default, as focus
+   * fire and smoke: the three off won 52 of 58 hard games, all on 49, and sooner (#468, knowledge/tnn.md)
+   */
+  spread: z.boolean().default(false),
   /** focus fire on the most dangerous enemy in reach */
-  focus: z.boolean().default(true),
+  focus: z.boolean().default(false),
   /** smoke when a vehicle is hit with enemies about */
-  smoke: z.boolean().default(true),
+  smoke: z.boolean().default(false),
   /** helicopters stop this far short of an objective where their air defence is seen (0: never) */
   standoff: z.number().min(0).default(450),
   /** an objective they hold is gone for only with our value there at least `odds` × theirs about it (0: always) */
