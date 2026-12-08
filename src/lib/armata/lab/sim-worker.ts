@@ -10,21 +10,26 @@ import { decoderFactory, type ViewDecoder } from "@/lib/armata/view-decoder";
 import { TnnCommander } from "@/lib/armata/tnn/commander";
 import { withHold } from "@/lib/armata/tnn/hold";
 import { PlaybookCommander } from "@/lib/armata/playbook/playbook";
+import { TacticianCommander } from "@/lib/armata/commanders/tactician";
 import type { Commander } from "@/lib/armata/commanders/types";
 import { INPUT_VERSION } from "@/lib/armata/tnn/features";
 import { loadEngine } from "@/lib/armata/lab/engine";
 import type { FromWorker, GameJob, RivalJob, ToWorker, WorkerMemory } from "@/lib/armata/lab/protocol";
 
+/** A hand-written strategy: the playbook's, or the scripted agents' rules (#468: `{"commander":"tactician",…}`). */
+const handWritten = (settings: Record<string, unknown>): Commander =>
+  settings.commander === "tactician" ? new TacticianCommander(settings) : new PlaybookCommander(settings);
+
 /** The job's network as our commander, with its what-if rule on top if it has one. */
 function commanderOf(job: GameJob, name: string): Commander {
-  if (job.playbook) return new PlaybookCommander(job.playbook);
+  if (job.playbook) return handWritten(job.playbook);
   const network = new TnnCommander({ name, hidden: job.hidden, weights: job.weights, inputVersion: job.version ?? INPUT_VERSION }, job.play);
   return job.hold ? withHold(network, job.hold) : network;
 }
 
 /** A duel's other commander (#416). */
 function rivalOf(rival: RivalJob): Commander {
-  if (rival.playbook) return new PlaybookCommander(rival.playbook);
+  if (rival.playbook) return handWritten(rival.playbook);
   return new TnnCommander({ name: "rival", hidden: rival.hidden, weights: rival.weights, inputVersion: rival.version ?? INPUT_VERSION });
 }
 

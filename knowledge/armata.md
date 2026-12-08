@@ -3,7 +3,7 @@
 Armata (https://www.armata.game) is a real-time combined-arms skirmish game, pre-alpha. Its developer docs
 (https://www.armata.game/developer/docs: an SPA, so the text lives in its JS bundle) describe an **AI API**:
 an AI is a player over HTTP. This app connects such AIs, plays them with a *commander* (Claude through Claude
-Code's CLI, a scripted baseline, or a tiny net trained in the Lab: [tnn.md](tnn.md)), and shows the AI's decisions while it plays on armata.game (`/play`; the game runs in its own tab, no iframe since #451).
+Code's CLI, the scripted commander's rules (#468: `commanders/tactician.ts`), or a tiny net trained in the Lab: [tnn.md](tnn.md)), and shows the AI's decisions while it plays on armata.game (`/play`; the game runs in its own tab, no iframe since #451).
 How the game's own simulation and 3D view fit together, and what of its rules is editable data:
 [armata-sim-3d.md](armata-sim-3d.md).
 
@@ -125,7 +125,7 @@ browser extension: a panel over the game on armata.game.
 - **The commander** gets the battle's last 12 instructions with every decision (`DecisionInput.instructions`,
   `fresh` on the ones no decision has read yet), under INSTRUCTIONS before its plan. The brief tells it to follow
   them over its own plan until a later one changes them (latest wins), and to answer a new one in `reply`. The
-  scripted baseline replies that it can't read them.
+  scripted commander replies that it can't read them.
 - **Recording** (`recordDecision`, one transaction): the decision row keeps `instructions` (training input:
   the same situation with different instructions should give different orders); the fresh lines get its
   `decision_id` ("seen ✓" in the panel); a non-empty reply becomes an agent line. A failed decision marks

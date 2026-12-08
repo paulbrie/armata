@@ -179,7 +179,8 @@ describe("runAgent", () => {
 
     const scripted = session();
     await scripted.done;
-    expect(scripted.decisions[0]).toMatchObject({ explanation: "", payload: null });
+    // the scripted commander briefs its rules (#468), but sends nothing anywhere to keep
+    expect(scripted.decisions[0]).toMatchObject({ explanation: expect.stringContaining("Seen in the last"), payload: null });
   });
 
   it("says on the status line when the battle's view doesn't read, instead of playing silently (#449)", async () => {

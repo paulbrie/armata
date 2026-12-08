@@ -112,7 +112,8 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
   never committed, and only the worker loads it (`src/lib/armata/decoder.ts`). `src/schemas/armata/` holds the
   wire shapes (a fifth schemas folder: external contract, not ours).
 - `src/lib/armata/*` has no DB access: the worker (`scripts/agent-worker.ts`) injects a recorder built on
-  `agentsService`/`battlesService`. The commander is behind `Commander` (Claude CLI, scripted, tiny net).
+  `agentsService`/`battlesService`. The commander is behind `Commander` (Claude CLI, scripted, tiny net); a scripted agent plays the tactician's rules
+  (#468, `commanders/tactician.ts`, `knowledge/tnn.md`).
 - The worker shells out to `claude -p` per decision (no tools, no MCP, no settings, no session); keep the
   decision schema free of `z.tuple` (the CLI's JSON Schema has no `prefixItems`).
 - Every decision row (situation → orders → outcomes) is training data: change `Situation` deliberately.

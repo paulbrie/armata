@@ -6,7 +6,6 @@ import { buildSituation } from "@/lib/armata/situation";
 import { decisionJsonSchema, decisionMessage, systemPrompt } from "@/lib/armata/commanders/prompt";
 import { DOCTRINE, savedDoctrine } from "@/lib/armata/commanders/doctrine";
 import { ClaudeCliCommander, ClaudeCliError, claudeArgs, failureText, parseClaudeOutput } from "@/lib/armata/commanders/claude-cli";
-import { SCRIPTED_REPLY, scriptedDecision, ScriptedCommander, targetObjective } from "@/lib/armata/commanders/scripted";
 import { emptyMemory } from "@/lib/armata/commanders/types";
 import { sampleContext, sampleView } from "@/lib/armata/fixtures";
 import { DECISION_TEXT_MAX } from "@/schemas/armata/orders";
@@ -253,60 +252,5 @@ describe("ClaudeCliCommander", () => {
     const failing = new ClaudeCliCommander({ bin: "claude", model: null, decisionIntervalS: 15, spawn: fakeSpawn("Error: not logged in", 1).spawn });
     await expect(failing.decide({ context, situation, memory: emptyMemory(), instructions: [] })).rejects.toThrow();
     expect(failing.lastPayload).toMatchObject({ model: null, message: expect.stringContaining("SITUATION (JSON)") });
-  });
-});
-
-describe("scripted commander", () => {
-  it("buys a mix it can afford, toward the nearest objective it doesn't hold, within the cap", () => {
-    const view = sampleView(1);
-    view.skirmish!.players[0]!.credits = 1000;
-    view.skirmish!.players[0]!.offered = null;
-    const rich = buildSituation(context, view);
-    const result = scriptedDecision(context, rich, 0);
-    const buys = result.orders.filter((order) => order.kind === "confirm_purchase");
-    expect(buys.length).toBe(4);
-    const spent = buys.reduce((sum, order) => sum + (order.kind === "confirm_purchase" ? context.units[order.variant]!.cost! : 0), 0);
-    expect(spent).toBeLessThanOrEqual(1000);
-    expect(buys[0]).toMatchObject({ variant: "rifle_squad", destination: [888, 900] });
-    // preparation: units stay where they are
-    expect(result.orders.some((order) => order.kind === "attack_move")).toBe(false);
-  });
-
-  it("buys only from a narrowed shop when there is one", () => {
-    const view = sampleView(1);
-    view.skirmish!.players[0]!.credits = 500;
-    const result = scriptedDecision(context, buildSituation(context, view), 0);
-    const variants = result.orders.flatMap((order) => (order.kind === "confirm_purchase" ? [order.variant] : []));
-    expect(new Set(variants)).toEqual(new Set(["rifle_squad", "us_army_scouts_light_patrol"]));
-  });
-
-  it("sends idle units to the objective once the battle is on", () => {
-    const view = sampleView(1);
-    view.skirmish!.phase = "active";
-    view.skirmish!.players[0]!.credits = 0;
-    const active = buildSituation(context, view);
-    const move = scriptedDecision(context, active, 0).orders.find((order) => order.kind === "attack_move");
-    // idle, orderless, not in a building: 1, 2, 4, 5, 7, 8 (6 is flying, 3 moving, 0 garrisoning)
-    expect(move).toEqual({ kind: "attack_move", units: [1, 2, 4, 5, 7, 8], goal: [888, 900] });
-  });
-
-  it("does nothing once the battle is decided", async () => {
-    const view = sampleView(1);
-    view.skirmish!.result = "blue";
-    const commander = new ScriptedCommander();
-    expect((await commander.decide({ context, situation: buildSituation(context, view), memory: emptyMemory(), instructions: [] })).orders).toEqual([]);
-  });
-
-  it("answers a new instruction that it can't read them, and stays quiet otherwise", async () => {
-    const commander = new ScriptedCommander();
-    const ask = (fresh: boolean) =>
-      commander.decide({ context, situation, memory: emptyMemory(), instructions: [{ id: 1, text: "Focus red-2", fresh }] });
-    expect((await ask(true)).reply).toBe(SCRIPTED_REPLY);
-    expect((await ask(false)).reply).toBe("");
-  });
-
-  it("aims at the nearest objective not ours", () => {
-    const held = { ...situation, objectives: situation.objectives.map((objective, index) => (index === 0 ? { ...objective, owner: "us" as const } : objective)) };
-    expect(targetObjective(held)).toEqual([794, 294]);
   });
 });

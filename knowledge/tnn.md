@@ -296,6 +296,19 @@ tests it asks for: modelled on carsim's agent bridge, cut to the lab.
   its biases whatever it sees, the Apache plan exactly); `seed … --links 0.3` gives a version 6 seed small random
   links to the outputs, so its knobs move with what it sees from the start, and the discrete knobs (rounded, or by
   sign) sit near enough their thresholds for a training's nudges to change what it does (`opening.heli` 0.3).
+- **The scripted agent** (#468, `commanders/tactician.ts`, what a "scripted" agent plays; in the lab
+  `exam`/`watch --playbook '{"commander":"tactician",…}'`, each rule a setting of `TacticsSchema`): rules, no model.
+  Coverage as rush-am (one unit for each objective we don't hold, the rest by the enemies about each), each unit on a
+  spot of its own at its objective (a centre and two rings, 24 m+ apart inside the 50 m circle), a mix bought against
+  what was seen in the last 90 s (air defence against aircraft, tanks/Apaches/ATGM carriers against armour, no
+  helicopters into their air defence), focus fire on the most dangerous enemy in reach (units at their objective
+  only), smoke when a vehicle is hit; options: squads riding IFVs or flown in (the empty helicopter refunded), odds,
+  salvage, anchors (anti-tank teams kept on an objective of ours). Found at hard on the new build (2026-12-08, M1; 28 =
+  101–130 without 104/125, 30 = 131–160): defaults (two M1E3 first, tank : runner : AA : Apache 3 : 1 : 1 : 1, at most
+  3 runners) **27/28 and 20/30**, against rush-am (R5.0) re-run on the same build 23/28 and 17/30. Worse or no
+  better: 3 runners per share 26/28 (HMMWVs die without kills); Bradleys with squads aboard 24/28; odds 1 26/28; an
+  Apache opening 24/28; ATGM carriers 19/30; salvage 25% 20/30; anchors 1 20/30, 2 17/30. Losses are red's numbers:
+  +60% income and catch-up give it 15–25 units against our 1–5, and it takes all three at once while we lead.
 - **A training's rival** (#416, `config.rival`: a kept network; browser trainings only): every map of the pool and
   the exam is three games, against the built-in AI and a duel against the rival on each side ("101", "101@blue",
   "101@red": `sim/maps.ts withDuels`, the lab's evaluator plays them), all in one fitness and one exam.
