@@ -420,7 +420,7 @@ function separate(world: World) {
 }
 
 function ride(world: World, unit: Unit, action: Action) {
-  if (unit.kind !== "infantry") return;
+  if (!statsOf(unit).rides) return;
   if (unit.aboard >= 0) {
     const transport = world.units[unit.aboard]!;
     if (!transport.alive || action.ride <= 0) {

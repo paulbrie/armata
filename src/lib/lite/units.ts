@@ -76,8 +76,10 @@ export interface KindStats {
   air: boolean;
   /** counts for taking and holding a zone */
   captures: boolean;
-  /** infantry squads it carries */
+  /** squads it carries (any machine with seats carries the units that ride) */
   seats: number;
+  /** boards a machine with a free seat near it (#473: infantry; never one that has seats itself) */
+  rides: boolean;
   /** body radius, for buildings */
   radius: number;
   /** how much room it takes among the others of its layer (ground or air): two never stand closer than the sum */
@@ -134,11 +136,11 @@ const AK12_PKP = weapon({ name: "AK-12 rifles, PKP Pecheneg", class: "bullet", r
 const RPG7V2 = weapon({ name: "RPG-7V2 (PG-7VR tandem)", class: "heat", range: 300, pen: 600, damage: 100, reload: 8, ammo: 4, speed: 120, accuracy: 0.6, halfRange: 250 });
 const IGLA = weapon({ name: "9K38 Igla", class: "he", range: 5200, minRange: 300, pen: 30, damage: 90, reload: 30, ammo: 2, speed: 570, guidance: "fireAndForget", air: true, ground: false, accuracy: 0.65, halfRange: 100_000 });
 
-const infantryBody = { hp: 100, armour: SOFT, air: false, captures: true, seats: 0, radius: 2, spacing: 8, stabilized: false, eye: 1.5, height: 1.8 };
-const tankBody = { hp: 100, air: false, captures: true, seats: 0, radius: 3.5, spacing: 10, stabilized: true, eye: 2.6, height: 2.4 };
-const ifvBody = { hp: 100, air: false, captures: true, seats: 1, radius: 3.5, spacing: 10, stabilized: true, eye: 2.8, height: 2.9 };
-const heloBody = { hp: 100, air: true, captures: false, seats: 0, radius: 8, spacing: 30, stabilized: true, eye: 0, height: 4 };
-const gunBody = { hp: 100, air: false, captures: false, seats: 0, radius: 4, spacing: 15, stabilized: false, eye: 3, height: 3.3 };
+const infantryBody = { hp: 100, armour: SOFT, air: false, captures: true, seats: 0, rides: true, radius: 2, spacing: 8, stabilized: false, eye: 1.5, height: 1.8 };
+const tankBody = { hp: 100, air: false, captures: true, seats: 0, rides: false, radius: 3.5, spacing: 10, stabilized: true, eye: 2.6, height: 2.4 };
+const ifvBody = { hp: 100, air: false, captures: true, seats: 1, rides: false, radius: 3.5, spacing: 10, stabilized: true, eye: 2.8, height: 2.9 };
+const heloBody = { hp: 100, air: true, captures: false, seats: 0, rides: false, radius: 8, spacing: 30, stabilized: true, eye: 0, height: 4 };
+const gunBody = { hp: 100, air: false, captures: false, seats: 0, rides: false, radius: 4, spacing: 15, stabilized: false, eye: 3, height: 3.3 };
 
 /** The two armies. A unit is a vehicle, or a squad of nine (its hp the squad's). */
 export const ARMY: Record<Side, Record<UnitKind, KindStats>> = {
@@ -157,6 +159,76 @@ export const ARMY: Record<Side, Record<UnitKind, KindStats>> = {
     artillery: { ...gunBody, name: "2S19M2 Msta-S", speed: 9, armour: { front: 20, side: 15, rear: 15, top: 15, heat: 1 }, weapons: [OF45], sight: 1500, signature: 1.1 },
   },
 };
+
+/**
+ * #473, what a person may change of each army's machines (the Units card, `LiteConfig.units`): who carries, who
+ * rides, who takes zones, who flies, how fast, how tough, how far it sees, which of its weapons it has. Everything
+ * else (armour, each weapon's figures) stays the machine's.
+ */
+export interface Abilities {
+  seats: number;
+  rides: boolean;
+  captures: boolean;
+  air: boolean;
+  speed: number;
+  hp: number;
+  sight: number;
+  /** each of the machine's weapons, kept (true) or taken off */
+  weapons: boolean[];
+}
+
+/** Only what differs from the machines (`ARMY`): an army, a kind, an ability. */
+export type AbilityOverrides = Partial<Record<Side, Partial<Record<UnitKind, Partial<Abilities>>>>>;
+
+export const MAX_SEATS = 8;
+
+/** A machine's abilities as they are. */
+export const abilitiesOf = (stats: KindStats): Abilities => ({
+  seats: stats.seats,
+  rides: stats.rides,
+  captures: stats.captures,
+  air: stats.air,
+  speed: stats.speed,
+  hp: stats.hp,
+  sight: stats.sight,
+  weapons: stats.weapons.map(() => true),
+});
+
+/** One machine with abilities changed; one that carries never rides (a carrier inside a carrier). */
+export function withAbilities(stats: KindStats, change: Partial<Abilities> = {}): KindStats {
+  const { weapons: kept, ...rest } = change;
+  const next = { ...stats, ...rest };
+  if (next.seats > 0) next.rides = false;
+  if (kept) next.weapons = stats.weapons.filter((_, w) => kept[w] ?? true);
+  return next;
+}
+
+/** The armies a battle fields: `ARMY`'s machines with the person's changes (none: `ARMY` itself). */
+export function armyWith(overrides: AbilityOverrides | undefined, base: Record<Side, Record<UnitKind, KindStats>> = ARMY): Record<Side, Record<UnitKind, KindStats>> {
+  if (!overrides || !Object.values(overrides).some((kinds) => kinds && Object.keys(kinds).length)) return base;
+  const side = (army: Side) => Object.fromEntries(KINDS.map((kind) => [kind, withAbilities(base[army][kind], overrides[army]?.[kind])])) as Record<UnitKind, KindStats>;
+  return { blue: side("blue"), red: side("red") };
+}
+
+/**
+ * The overrides with one kind's abilities changed: what equals the machine's own is dropped (so "changed" means
+ * changed, and an empty kind or army goes); `null` puts the kind back as it was.
+ */
+export function changeAbilities(overrides: AbilityOverrides, army: Side, kind: UnitKind, change: Partial<Abilities> | null): AbilityOverrides {
+  const own = abilitiesOf(ARMY[army][kind]);
+  const merged: Partial<Abilities> = change === null ? {} : { ...overrides[army]?.[kind], ...change };
+  const kept = Object.fromEntries(
+    Object.entries(merged).filter(([key, value]) => {
+      const base = own[key as keyof Abilities];
+      return Array.isArray(value) ? value.some((on, w) => on !== (base as boolean[])[w]) : value !== base;
+    }),
+  ) as Partial<Abilities>;
+  const kinds = { ...overrides[army], [kind]: kept };
+  if (!Object.keys(kept).length) delete kinds[kind];
+  const next: AbilityOverrides = { ...overrides, [army]: kinds };
+  if (!Object.keys(kinds).length) delete next[army];
+  return next;
+}
 
 /** How many of each kind a side fields. */
 export type Roster = Record<UnitKind, number>;

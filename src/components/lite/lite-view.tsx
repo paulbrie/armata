@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef } from "react";
 import Link from "next/link";
 import { useDeepSubject } from "subjecto/react";
 import { formatDistanceToNowStrict } from "date-fns";
@@ -13,6 +13,8 @@ import { Battlefield, SIDE_COLOR } from "@/components/lite/battlefield";
 import { LiteChart } from "@/components/lite/lite-chart";
 import { NetworkCard } from "@/components/lite/network-card";
 import { LitePanel } from "@/components/lite/lite-panel";
+import { NumberField } from "@/components/lite/number-field";
+import { UnitsCard } from "@/components/lite/units-card";
 import { dockAllLitePanels, readLiteLayout } from "@/store/actions/lite-layout";
 import type { LitePanelId } from "@/store/types";
 import { BridgeCard } from "@/components/lab/bridge-card";
@@ -69,39 +71,6 @@ const clock = (seconds: number) => {
 };
 
 const selectClass = "h-8 w-full rounded-lg border bg-background px-2 text-sm";
-const inputClass = "h-8 w-full rounded-lg border bg-background px-2 text-sm tabular-nums";
-
-/** A number typed in, taken on Enter or when it loses focus (so "0." on the way to "0.05" isn't refused). */
-function NumberField({ id, value, step, min, max, onCommit }: { id: string; value: number; step?: number; min?: number; max?: number; onCommit: (value: number) => void }) {
-  const [text, setText] = useState(String(value));
-  const [shown, setShown] = useState(value);
-  if (shown !== value) {
-    setShown(value);
-    setText(String(value));
-  }
-  const commit = () => {
-    const parsed = Number(text);
-    if (text.trim() !== "" && Number.isFinite(parsed) && parsed !== value) onCommit(parsed);
-    else setText(String(value));
-  };
-  return (
-    <input
-      id={id}
-      type="number"
-      inputMode="decimal"
-      className={inputClass}
-      value={text}
-      step={step}
-      min={min}
-      max={max}
-      onChange={(event) => setText(event.target.value)}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") commit();
-      }}
-    />
-  );
-}
 
 export function LiteView() {
   const [training] = useDeepSubject($lite, "training");
@@ -298,6 +267,10 @@ export function LiteView() {
         </LitePanel>
         <LitePanel id="settings" title="Settings" className={docked("rewards") ? "lg:col-span-3" : "lg:col-span-6"}>
           <SettingsCard />
+        </LitePanel>
+
+        <LitePanel id="units" title="Units" className="lg:col-span-6">
+          <UnitsCard />
         </LitePanel>
 
         <LitePanel id="bridge" title="Bridge" className="lg:col-span-6">

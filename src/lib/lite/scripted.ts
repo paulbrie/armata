@@ -34,12 +34,16 @@ export function scriptedAction(world: World, unit: Unit): Action {
   const zone = targetZone(world, unit.side, unit.x, unit.z);
   const toZone = Math.hypot(zone.x - unit.x, zone.z - unit.z);
   const inside = toZone < zone.r * 0.5;
+  // whatever rides (#473) boards at the start and gets off at the zone; whatever carries waits for it to get on
+  const stats = statsOf(unit);
+  if (stats.rides) {
+    if (unit.aboard >= 0) return { mx: 0, mz: 0, ride: toZone < zone.r ? -1 : 1 };
+    if (world.time < 3 && freeTransport(world, unit, BOARD_REACH)) return { mx: 0, mz: 0, ride: 1 };
+  }
+  if (stats.seats > 0 && world.time < 3) return STOP;
   switch (unit.kind) {
-    case "infantry": {
-      if (unit.aboard >= 0) return { mx: 0, mz: 0, ride: toZone < zone.r ? -1 : 1 };
-      if (world.time < 3 && freeTransport(world, unit, BOARD_REACH)) return { mx: 0, mz: 0, ride: 1 };
+    case "infantry":
       return inside ? STOP : toward(world, unit, zone.x, zone.z, -1);
-    }
     case "helicopter": {
       // it hovers and fires from as far as its missiles reach; it closes in on what it sees within 1.5 km
       if (pickTarget(world, unit)) return STOP;
@@ -51,11 +55,6 @@ export function scriptedAction(world: World, unit: Unit): Action {
       // the guns stay back: they reach the whole field
       if (pickTarget(world, unit) || toZone < 900) return STOP;
       return toward(world, unit, zone.x, zone.z);
-    case "transport": {
-      // wait for the infantry to get on first
-      if (world.time < 3) return STOP;
-      return inside ? STOP : toward(world, unit, zone.x, zone.z);
-    }
     default:
       return inside ? STOP : toward(world, unit, zone.x, zone.z);
   }

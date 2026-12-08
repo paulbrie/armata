@@ -118,7 +118,7 @@ export function features(world: World, unit: Unit, out: Float32Array) {
   put(nearestEnemy && statsOf(nearestEnemy).air ? 1 : 0);
   put(enemiesNear / 10);
   put(friendsClose / 5);
-  const transport = unit.kind === "infantry" ? freeTransport(world, unit, FIELD) : null;
+  const transport = stats.rides ? freeTransport(world, unit, FIELD) : null;
   relative(transport, transport ? Math.hypot(transport.x - unit.x, transport.z - unit.z) : Infinity);
   put(world.sight[unit.id]! / 5);
   put(pickTarget(world, unit) ? 1 : 0);

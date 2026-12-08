@@ -341,7 +341,7 @@ export interface LiteState {
 }
 
 /** #469: the /lite page's cards, each docked in the columns or floating where the person put it (large screens). */
-export type LitePanelId = "battle" | "training" | "network" | "progress" | "rewards" | "settings" | "bridge";
+export type LitePanelId = "battle" | "training" | "network" | "progress" | "rewards" | "settings" | "units" | "bridge";
 export interface LitePanelPlace {
   floating: boolean;
   /** where it floats (px from the window's top left) and its size */

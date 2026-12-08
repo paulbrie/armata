@@ -30,8 +30,15 @@ file (Export / Import, `LiteSaveSchema`).
   | attack helicopter | AH-64E: Hellfire AGM-114L (8 km, fire and forget, 16), 30 mm M230 | Ka-52: 9K121 Vikhr (8 km, laser beam, 12), 30 mm 2A42 |
   | howitzer | M109A7: 155 mm, a round every 20 s, 40 m blast | 2S19M2: 152 mm, a round every 7 s, 35 m blast |
 
-  Riders are infantry; any machine with `seats` carries them. A unit keeps its machine (`unit.stats`, from
-  `WorldOptions.army ?? ARMY`): nothing in the simulator or the networks reads `ARMY` directly.
+  Riders are what `rides` (infantry, as the armies come); any machine with `seats` carries them, and one that carries
+  never rides. A unit keeps its machine (`unit.stats`, from `WorldOptions.army ?? ARMY`): nothing in the simulator or
+  the networks reads `ARMY` directly.
+- The person's machines (#473, the Units card): `config.units` keeps, per army and kind, only what differs from
+  `ARMY` (`AbilityOverrides`: seats, rides, captures, air, speed, hp, sight, and which of its weapons it keeps;
+  armour and each weapon's figures stay the machine's). `createMatch` fields `armyWith(config.units)`, so the
+  training's battles and the battle watched play the same machines (and a GPU twin reading the world's army would
+  too). A change keeps the networks (their shape doesn't move) and applies from the next generation; it is saved
+  with the settings (saves from before: none).
 - `sim.ts`: fixed steps of 0.5 s (battles of 5 min). Each step: move (sliding along walls, slower uphill: half
   speed up a 1-in-3), board or leave, see, land what was in the air, fire, turn the zones (20 s alone in one), then add
   the rewards.
@@ -93,8 +100,8 @@ file (Export / Import, `LiteSaveSchema`).
   into a building.
 - Fog of war (`config.fog`, on by default): see "Sight". The networks' enemy inputs and red's rules know only what
   their side sees.
-- `scripted.ts`: red's rules. Head for the nearest zone not held and stop in it; infantry rides its IFV and gets
-  off at the zone; the helicopter hovers to fire when it has a target, else closes in on what it sees within
+- `scripted.ts`: red's rules. Head for the nearest zone not held and stop in it; whatever rides boards what carries
+  at the start (which waits 3 s for it) and gets off at the zone; the helicopter hovers to fire when it has a target, else closes in on what it sees within
   1.5 km; the howitzer stays 900 m from its zone and stops to fire. It walks the simulator's way
   (`nav.ts`), as blue does.
 
@@ -172,6 +179,9 @@ file (Export / Import, `LiteSaveSchema`).
 - The run, the workers, the networks and the watched battle live on the window (`globalThis.__armataLiteTab`), not
   in module variables. The dev server's hot reload re-runs `actions/lite.ts` in an open tab. With a module variable, the old
   copy's worker kept training while the new copy's Pause had no worker to tell.
+- "Units" (`units-card.tsx`, #473): each army's five machines, West or East at a time: seats, speed, hit points,
+  sight, rides / takes zones / flies, each weapon on or off; "changed" marks an army and a machine that differ,
+  each machine has its way back, "Reset all" puts every one back (`updateLiteUnits`, `resetLiteUnits`).
 - "The network" (`network-card.tsx`) draws one blue unit's network, or the commander's (with its orders), as it plays
   the battle on screen, 5 times a second (`liteNetwork(slot)`):
   - links by weight: blue positive, red negative, thicker the larger
@@ -186,7 +196,8 @@ same Bridge card), and the tab answers the `lite` command while it shows /lite (
 so).
 - `{type: "lite", do: "state", history?}`: the training, its settings, cores, the last `history` generations.
 - `do: "train", generations?` (0: until paused), `do: "pause"`, `do: "reset"`.
-- `do: "set"`, with `config` (any of the page's settings, `blue` by kind), `rewards`, `cores`, `runFor`. Settings it
+- `do: "set"`, with `config` (any of the page's settings, `blue` by kind; `units` whole: it replaces every change,
+  `{}` puts the machines back), `rewards`, `cores`, `runFor`. Settings it
   refuses come back as the command's error.
 - A run that ends (its generations played, or a failure) posts a `lite` event with the last generation's numbers.
 - On the box: `npm run bridge -- lite state | train 50 --wait | pause | reset | set '<json>'`.

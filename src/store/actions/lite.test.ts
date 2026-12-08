@@ -20,6 +20,8 @@ import {
   startLiteTraining,
   updateLiteConfig,
   updateLiteRewards,
+  updateLiteUnits,
+  resetLiteUnits,
   type BattleWorker,
   type LeadWorker,
 } from "@/store/actions/lite";
@@ -289,6 +291,24 @@ describe("lite actions", () => {
     // the two tanks kept theirs; the third is new
     expect(reshaped.filter((slot) => slot.kind === "tank").slice(0, 2)).toEqual(first.filter((slot) => slot.kind === "tank"));
     expect(liteWatchWorld()?.units.filter((unit) => unit.side === "blue")).toHaveLength(11);
+  });
+
+  it("changes an army's machine for the training and the battle watched, keeps the networks, and puts it back (#473)", async () => {
+    openLite();
+    await exportLite();
+    const before = LiteSaveSchema.parse(JSON.parse(downloads[0]!.text)).slots;
+    expect(updateLiteUnits("blue", "helicopter", { seats: 2 })).toBeNull();
+    expect($lite.getValue().config.units).toEqual({ blue: { helicopter: { seats: 2 } } });
+    expect(liteWatchWorld()?.units.find((unit) => unit.side === "blue" && unit.kind === "helicopter")?.stats.seats).toBe(2);
+    await exportLite();
+    const saved = LiteSaveSchema.parse(JSON.parse(downloads[1]!.text));
+    expect(saved.slots).toEqual(before);
+    expect(saved.config.units).toEqual({ blue: { helicopter: { seats: 2 } } });
+    expect(updateLiteUnits("red", "tank", { seats: 99 })).toMatch(/units/);
+    expect(updateLiteUnits("blue", "helicopter", null)).toBeNull();
+    updateLiteUnits("red", "tank", { hp: 300 });
+    expect(resetLiteUnits()).toBeNull();
+    expect($lite.getValue().config.units).toEqual({});
   });
 
   it("refuses a setting out of bounds and says why", () => {

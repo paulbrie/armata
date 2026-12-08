@@ -21,7 +21,7 @@ import { seededRandom } from "@/lib/lite/map";
 import type { FromLead, PortLike, ToBattleWorker, ToLead } from "@/lib/lite/protocol";
 import { DT, type Order, type RewardWeights, type Shot, type World } from "@/lib/lite/sim";
 import { createMatch, createSlots, saveSlots, shapeOf, slotKinds, type GenerationStats, type LiteConfig, type SavedSlot, type SlotKind } from "@/lib/lite/trainer";
-import { KINDS } from "@/lib/lite/units";
+import { changeAbilities, KINDS, type Abilities, type Side, type UnitKind } from "@/lib/lite/units";
 
 /**
  * #469, the /lite page: a toy battle simulator whose blue units each learn their own network, all in this browser.
@@ -403,7 +403,9 @@ export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { bl
   handleLiteNotice(null);
   if (sameShape(config, next)) {
     toLead({ type: "tune", config: plain(next), rewards: plain(rewards) });
-    if (next.duration !== config.duration || next.opponent !== config.opponent || next.fog !== config.fog) newLiteWatchBattle(false);
+    const unitsChanged = JSON.stringify(next.units) !== JSON.stringify(config.units);
+    if (unitsChanged) saveLite();
+    if (unitsChanged || next.duration !== config.duration || next.opponent !== config.opponent || next.fog !== config.fog) newLiteWatchBattle(false);
     return null;
   }
   if (next.hidden !== config.hidden) {
@@ -419,6 +421,17 @@ export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { bl
   newLiteWatchBattle(false);
   return null;
 }
+
+/**
+ * #473: one kind's abilities in one army changed (`null`: back to its machine's), from the next generation on and in
+ * the battle watched (null, or what's wrong with them).
+ */
+export function updateLiteUnits(army: Side, kind: UnitKind, change: Partial<Abilities> | null): string | null {
+  return updateLiteConfig({ units: changeAbilities($lite.getValue().config.units, army, kind, change) });
+}
+
+/** #473: every machine as it was. */
+export const resetLiteUnits = (): string | null => updateLiteConfig({ units: {} });
 
 /** New reward weights, from the next generation on (null, or what's wrong with them). */
 export function updateLiteRewards(patch: Partial<RewardWeights>): string | null {

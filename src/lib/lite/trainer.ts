@@ -3,7 +3,7 @@ import { commandsNow, COMMANDER_NET, createCommanderRunner } from "./commander";
 import { gaussian, seededRandom } from "./map";
 import { scriptedAction } from "./scripted";
 import { createWorld, result, step, type Action, type BattleResult, type RewardWeights } from "./sim";
-import { rosterKinds, type Roster, type UnitKind } from "./units";
+import { armyWith, rosterKinds, type AbilityOverrides, type Roster, type UnitKind } from "./units";
 
 /**
  * #469, the lite trainer: evolution strategies, one network per blue unit and one for its commander (the last slot).
@@ -28,6 +28,8 @@ export interface LiteConfig {
   /** fog of war: each side knows only what its units see (both sides, the networks and red's rules alike) */
   fog: boolean;
   mapSeed: number;
+  /** #473: each army's machines as the person changed them (only what differs from `ARMY`) */
+  units: AbilityOverrides;
 }
 
 export { DEFAULT_CONFIG } from "./defaults";
@@ -135,6 +137,7 @@ export function createMatch(config: LiteConfig, rewards: RewardWeights, brains: 
     red: config.opponent === "scripted" ? config.blue : null,
     rewards,
     fog: config.fog,
+    army: armyWith(config.units),
   });
   const decide = createBrainRunner(config.hidden);
   const command = createCommanderRunner(config.hidden);

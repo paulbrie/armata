@@ -3,7 +3,7 @@ import { HIDDEN_SIZES } from "@/lib/lite/brain";
 import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
 import type { RewardWeights } from "@/lib/lite/sim";
 import type { GenerationStats, LiteConfig, SavedSlot } from "@/lib/lite/trainer";
-import { KINDS, type Roster } from "@/lib/lite/units";
+import { KINDS, MAX_SEATS, MAX_WEAPONS, type Abilities, type AbilityOverrides, type Roster } from "@/lib/lite/units";
 
 /**
  * #469, the lite simulator's saved state: in the browser's storage, and the file "Export" downloads and "Import"
@@ -29,6 +29,22 @@ export const RosterSchema = z
   .refine((roster) => Object.values(roster).reduce((sum, value) => sum + value, 0) >= 1, "At least one unit")
   .refine((roster) => Object.values(roster).reduce((sum, value) => sum + value, 0) <= LITE_MAX_UNITS, `At most ${LITE_MAX_UNITS} units`) satisfies z.ZodType<Roster>;
 
+/** #473, a kind's abilities as changed (only what differs from its machine's) */
+export const AbilitiesSchema = z
+  .object({
+    seats: z.number().int().min(0).max(MAX_SEATS),
+    rides: z.boolean(),
+    captures: z.boolean(),
+    air: z.boolean(),
+    speed: z.number().positive().max(200),
+    hp: z.number().positive().max(1000),
+    sight: z.number().min(0).max(20_000),
+    weapons: z.array(z.boolean()).max(MAX_WEAPONS),
+  })
+  .partial() satisfies z.ZodType<Partial<Abilities>>;
+const ArmyAbilitiesSchema = z.object(Object.fromEntries(KINDS.map((kind) => [kind, AbilitiesSchema])) as Record<(typeof KINDS)[number], typeof AbilitiesSchema>).partial();
+export const AbilityOverridesSchema = z.object({ blue: ArmyAbilitiesSchema, red: ArmyAbilitiesSchema }).partial() satisfies z.ZodType<AbilityOverrides>;
+
 export const LiteConfigSchema = z.object({
   population: z.number().int().min(2).max(200).multipleOf(2),
   sigma: z.number().positive().max(2),
@@ -44,6 +60,8 @@ export const LiteConfigSchema = z.object({
   mapSeed: z.number().int().min(0).max(1_000_000_000),
   // fog of war (#469): saves from before it had none, they get it on
   fog: z.boolean().default(true),
+  // each army's machines as changed (#473): saves from before, as they were
+  units: AbilityOverridesSchema.default({}),
 }) satisfies z.ZodType<LiteConfig>;
 
 const weight = z.number().min(-1000).max(1000);
