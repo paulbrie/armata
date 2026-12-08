@@ -1,0 +1,92 @@
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { createTestDb } from "@/test/pglite";
+import { ConflictError, NotFoundError } from "@/lib/errors";
+import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
+import { LITE_SAVE_VERSION, type LiteSave } from "@/schemas/entities/lite";
+import { SaveLiteNetworkRequestSchema } from "@/schemas/api/lite";
+
+vi.mock("@/lib/db", async () => ({ db: await createTestDb() }));
+
+const { db } = await import("@/lib/db");
+const { users, liteNetworks } = await import("@/lib/db/schema");
+const lite = await import("@/services/server/liteNetworksService");
+
+const stats = (generation: number, wins: number) => ({
+  generation,
+  meanReward: 1,
+  evalReward: 2,
+  commanderReward: 3,
+  scoreBlue: 100,
+  scoreRed: 50,
+  zonesBlue: 2,
+  zonesRed: 1,
+  aliveBlue: 6,
+  aliveRed: 3,
+  wins,
+  maps: 3,
+  slots: [{ kind: "tank" as const, reward: 4 }],
+  ms: 500,
+});
+
+const save = (generation: number): LiteSave => ({
+  version: LITE_SAVE_VERSION,
+  config: { ...DEFAULT_CONFIG, hidden: 32 },
+  rewards: DEFAULT_REWARDS,
+  generation,
+  slots: [{ kind: "tank", params: [0.5, -0.25, 1] }],
+  history: [stats(generation - 1, 1), stats(generation, 2)],
+});
+
+describe("liteNetworksService (/lite's networks on the server)", () => {
+  let ana: { sub: string };
+  let bob: { sub: string };
+
+  beforeAll(async () => {
+    const rows = await db
+      .insert(users)
+      .values([{ email: "ana@example.com", status: "approved" }, { email: "bob@example.com", status: "approved" }])
+      .returning({ id: users.id });
+    ana = { sub: rows[0]!.id };
+    bob = { sub: rows[1]!.id };
+  });
+
+  let id: string;
+
+  it("saves a page's networks under a name, and lists them without the networks, newest first", async () => {
+    const first = await lite.saveLiteNetwork(ana, { name: "Gen 200", save: save(200) });
+    id = first.id;
+    expect(first).toMatchObject({ name: "Gen 200", generation: 200, hidden: 32, units: Object.values(DEFAULT_CONFIG.blue).reduce((sum, n) => sum + n, 0), wins: 2, maps: 3 });
+    const fresh = await lite.saveLiteNetwork(ana, { name: "Fresh", save: { ...save(0), history: [] } });
+    expect(fresh).toMatchObject({ generation: 0, wins: null, maps: null });
+    const listed = await lite.listLiteNetworks(ana);
+    expect(listed.map((network) => network.name)).toEqual(["Fresh", "Gen 200"]);
+    expect(listed[1]).not.toHaveProperty("save");
+  });
+
+  it("gives back the whole save, to its owner only", async () => {
+    const { network, save: back } = await lite.getLiteNetwork(ana, id);
+    expect(network.name).toBe("Gen 200");
+    expect(back).toEqual(save(200));
+    await expect(lite.getLiteNetwork(bob, id)).rejects.toBeInstanceOf(NotFoundError);
+    expect(await lite.listLiteNetworks(bob)).toEqual([]);
+  });
+
+  it("deletes it for its owner only", async () => {
+    await expect(lite.deleteLiteNetwork(bob, id)).rejects.toBeInstanceOf(NotFoundError);
+    await lite.deleteLiteNetwork(ana, id);
+    await expect(lite.getLiteNetwork(ana, id)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("keeps at most LITE_SAVES_MAX per person", async () => {
+    const values = Array.from({ length: lite.LITE_SAVES_MAX }, (_, n) => ({ ownerId: bob.sub, name: `n${n}`, generation: 0, hidden: 16, save: save(1) }));
+    await db.insert(liteNetworks).values(values);
+    await expect(lite.saveLiteNetwork(bob, { name: "one more", save: save(1) })).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  it("takes a request's save as the page's Import does (a name trimmed, an old save's networks dropped)", () => {
+    const parsed = SaveLiteNetworkRequestSchema.parse({ name: "  Kept  ", save: { version: 1, config: { ...DEFAULT_CONFIG } } });
+    expect(parsed.name).toBe("Kept");
+    expect(parsed.save.slots).toEqual([]);
+    expect(SaveLiteNetworkRequestSchema.safeParse({ name: " ", save: save(1) }).success).toBe(false);
+  });
+});

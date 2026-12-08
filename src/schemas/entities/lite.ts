@@ -99,7 +99,7 @@ export const GenerationStatsSchema = z.object({
   ms: stat,
 }) satisfies z.ZodType<GenerationStats>;
 
-const CurrentSaveSchema = z.object({
+export const CurrentLiteSaveSchema = z.object({
   version: z.literal(LITE_SAVE_VERSION),
   config: LiteConfigSchema,
   rewards: RewardWeightsSchema,
@@ -112,7 +112,7 @@ const CurrentSaveSchema = z.object({
 /** A save from before the armies: its settings kept but the battle length, its rewards at the defaults, its networks (and their chart) gone. */
 const EarlierSaveSchema = z
   .object({ version: z.union([z.literal(1), z.literal(2)]), config: LiteConfigSchema })
-  .transform(({ config }) => ({ version: LITE_SAVE_VERSION, config: { ...config, duration: DEFAULT_CONFIG.duration }, rewards: DEFAULT_REWARDS, generation: 0, slots: [], history: [] }) as z.output<typeof CurrentSaveSchema>);
+  .transform(({ config }) => ({ version: LITE_SAVE_VERSION, config: { ...config, duration: DEFAULT_CONFIG.duration }, rewards: DEFAULT_REWARDS, generation: 0, slots: [], history: [] }) as z.output<typeof CurrentLiteSaveSchema>);
 
-export const LiteSaveSchema = z.union([CurrentSaveSchema, EarlierSaveSchema]);
+export const LiteSaveSchema = z.union([CurrentLiteSaveSchema, EarlierSaveSchema]);
 export type LiteSave = z.output<typeof LiteSaveSchema>;

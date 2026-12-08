@@ -3,8 +3,9 @@
 `/lite` (signed-in users) is a small simulator for trying ideas in seconds, without Armata's engine: a modern West
 (blue, trained networks) against a modern East (red, plain rules) on a 2 km field with hills (#470). Everything
 runs in the page: the simulation, the training (its battles shared between Web Workers, one per core), the 3D view
-(three.js). Nothing goes to the server (but the bridge's commands and events). The networks stay in the browser's storage (`armata_lite`, every 10 generations and on pause) and in a
-file (Export / Import, `LiteSaveSchema`).
+(three.js). Nothing goes to the server but the bridge's commands and events, and the saves a person keeps there. The
+networks stay in the browser's storage (`armata_lite`, every 10 generations and on pause), in a file (Export / Import,
+`LiteSaveSchema`), and on the server under a name when asked (#474, "Saved on the server").
 
 ## The battle (`src/lib/lite/`, pure: no DOM, no Node)
 
@@ -255,6 +256,13 @@ file (Export / Import, `LiteSaveSchema`).
 - "Units" (`units-card.tsx`, #473): each army's five machines, West or East at a time: seats, speed, hit points,
   sight, rides / takes zones / flies, each weapon on or off; "changed" marks an army and a machine that differ,
   each machine has its way back, "Reset all" puts every one back (`updateLiteUnits`, `resetLiteUnits`).
+- "Orders" (`orders-card.tsx`): every order blue's commander gave in the battle on screen (`$lite.watch.orders`, recorded
+  as `advanceLiteWatch` steps it: each kind's zone and stance, every 5 s), newest first, what changed since the one
+  before marked; a new battle starts a new log.
+- "Saved on the server" (`saved-card.tsx`, #474): the save Export writes, kept under a name in `lite_networks`
+  (`liteNetworksService`, `/api/lite/networks`: list without the networks, save, load whole, delete; its owner only,
+  100 at most), so the networks follow their person to another computer. Load puts one in place as Import does
+  (a running training paused first).
 - "The network" (`network-card.tsx`) draws one blue unit's network, or the commander's (with its orders), as it plays
   the battle on screen, 5 times a second (`liteNetwork(slot)`):
   - links by weight: blue positive, red negative, thicker the larger

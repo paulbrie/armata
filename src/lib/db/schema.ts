@@ -391,3 +391,26 @@ export const agentLogs = pgTable(
 );
 
 export type AgentLogRow = typeof agentLogs.$inferSelect;
+
+/**
+ * /lite's networks saved on the server (the save Export writes: settings, rewards, the networks, the chart), so they
+ * follow their owner from one computer to another. Only their owner reads them.
+ */
+export const liteNetworks = pgTable(
+  "lite_networks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    generation: integer("generation").notNull(),
+    hidden: integer("hidden").notNull(),
+    // src/schemas/entities/lite.ts LiteSave
+    save: jsonb("save").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("lite_networks_owner_idx").on(table.ownerId, table.createdAt), check("lite_networks_name_length", sql`char_length(${table.name}) between 1 and 80`)],
+);
+
+export type LiteNetworkRow = typeof liteNetworks.$inferSelect;

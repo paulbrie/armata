@@ -315,6 +315,14 @@ export const routesTable: readonly RouteRule[] = [
   },
   { route: "/api/lab/agent/events", methods: ["GET"], ...EXTENSION, description: "What the agent's tab said (long-poll)" },
   { route: "/api/networks", methods: ["GET"], roles: SIGNED_IN, description: "The user's kept tiny nets (with their weights)" },
+  { route: "/api/lite/networks", methods: ["GET", "POST"], roles: SIGNED_IN, description: "The user's /lite networks saved on the server (no weights in the list), and saving one" },
+  {
+    route: "/api/lite/networks/:id",
+    methods: ["GET", "DELETE"],
+    roles: SIGNED_IN,
+    resourceValidator: tnnIdShape,
+    description: "One saved /lite save, whole (to load it), or deleting it (its owner only: liteNetworksService checks)",
+  },
   {
     route: "/api/networks/:id",
     methods: ["PATCH", "DELETE"],

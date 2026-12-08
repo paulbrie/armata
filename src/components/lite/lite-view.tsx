@@ -13,6 +13,7 @@ import { Battlefield, SIDE_COLOR } from "@/components/lite/battlefield";
 import { LiteChart } from "@/components/lite/lite-chart";
 import { NetworkCard } from "@/components/lite/network-card";
 import { OrdersCard } from "@/components/lite/orders-card";
+import { SavedCard } from "@/components/lite/saved-card";
 import { LitePanel } from "@/components/lite/lite-panel";
 import { NumberField } from "@/components/lite/number-field";
 import { UnitsCard } from "@/components/lite/units-card";
@@ -252,6 +253,9 @@ export function LiteView() {
         </LitePanel>
         <LitePanel id="orders" title="Orders" className="lg:col-span-6">
           <OrdersCard />
+        </LitePanel>
+        <LitePanel id="saved" title="Saved on the server" className="lg:col-span-6">
+          <SavedCard />
         </LitePanel>
 
         <LitePanel id="progress" title="Progress" className="lg:col-span-6">

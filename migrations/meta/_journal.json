@@ -113,6 +113,13 @@
       "when": 1796677163927,
       "tag": "0015_general_instructions_10000",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796743602638,
+      "tag": "0016_lite_networks",
+      "breakpoints": true
     }
   ]
 }

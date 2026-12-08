@@ -5,6 +5,7 @@ import {
   handleLiteFailed,
   handleLiteGenerations,
   handleLiteNotice,
+  handleLiteServerSaves,
   handleLiteReset,
   handleLiteRestored,
   handleLiteRunFor,
@@ -14,6 +15,7 @@ import {
   handleLiteTraining,
   handleLiteWatch,
 } from "@/store/handlers/lite";
+import { liteNetworksApiClient, type LiteNetworksApiClient } from "@/services/client/lite-networks-api-client";
 import { tellAgent } from "@/store/actions/lab-bridge";
 import { LITE_SAVE_VERSION, LiteConfigSchema, LiteSaveSchema, RewardWeightsSchema, type LiteSave } from "@/schemas/entities/lite";
 import { FEATURES, features, forward, INPUTS, OUTPUT_NAMES, OUTPUTS, paramCount } from "@/lib/lite/brain";
@@ -47,6 +49,8 @@ export type BattleWorker = LiteWorker<ToBattleWorker, unknown>;
 type SaveStorage = Pick<Storage, "getItem" | "setItem">;
 
 export interface LiteDeps {
+  /** #474: the server's saves */
+  api: () => Pick<LiteNetworksApiClient, "list" | "save" | "load" | "remove">;
   spawnLead: () => LeadWorker;
   spawnBattle: () => BattleWorker;
   /** a channel between the lead and a battle worker */
@@ -85,6 +89,7 @@ const browserDeps: LiteDeps = {
   hardware: () => (typeof navigator === "undefined" ? 1 : navigator.hardwareConcurrency || 2),
   webgpu: () => typeof navigator !== "undefined" && "gpu" in navigator && Boolean((navigator as unknown as { gpu?: unknown }).gpu),
   now: () => Date.now(),
+  api: () => liteNetworksApiClient,
 };
 
 let deps: LiteDeps = browserDeps;
@@ -558,6 +563,69 @@ function restoreLite(save: LiteSave, notice: string) {
   initLead(tab.networks);
   saveLite();
   newLiteWatchBattle(false);
+}
+
+// —— saved on the server (#474): the same save, kept under a name, for any computer of this person ——
+
+const problemOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Reads this person's saves on the server (the list: names, generations, no networks). */
+export async function refreshLiteServerSaves(): Promise<void> {
+  handleLiteServerSaves({ serverBusy: "list" });
+  try {
+    const { networks } = await deps.api().list();
+    handleLiteServerSaves({ serverSaves: networks, serverBusy: null });
+  } catch (error) {
+    handleLiteServerSaves({ serverBusy: null });
+    handleLiteNotice(`The saved networks couldn't be read: ${problemOf(error)}`);
+  }
+}
+
+/** Saves the networks as they are this moment (with the settings and the chart) on the server, under `name`. */
+export async function saveLiteToServer(name: string): Promise<boolean> {
+  const trimmed = name.trim();
+  if (!trimmed) {
+    handleLiteNotice("Give the save a name.");
+    return false;
+  }
+  handleLiteServerSaves({ serverBusy: "save" });
+  try {
+    await latestNetworks();
+    flush();
+    const { network } = await deps.api().save(trimmed, plain(snapshot()));
+    handleLiteServerSaves({ serverSaves: [network, ...($lite.getValue().serverSaves ?? [])], serverBusy: null });
+    handleLiteNotice(`Saved “${network.name}” (generation ${network.generation}) on the server.`);
+    return true;
+  } catch (error) {
+    handleLiteServerSaves({ serverBusy: null });
+    handleLiteNotice(`Not saved: ${problemOf(error)}`);
+    return false;
+  }
+}
+
+/** Puts a save from the server in place of these networks, settings and chart (as Import does). */
+export async function loadLiteFromServer(id: string): Promise<void> {
+  handleLiteServerSaves({ serverBusy: "load" });
+  try {
+    const { network, save } = await deps.api().load(id);
+    if ($lite.getValue().training === "running") pauseLiteTraining();
+    handleLiteServerSaves({ serverBusy: null });
+    restoreLite(save, `Loaded “${network.name}”: generation ${network.generation}.`);
+  } catch (error) {
+    handleLiteServerSaves({ serverBusy: null });
+    handleLiteNotice(`Not loaded: ${problemOf(error)}`);
+  }
+}
+
+export async function deleteLiteServerSave(id: string): Promise<void> {
+  handleLiteServerSaves({ serverBusy: "delete" });
+  try {
+    await deps.api().remove(id);
+    handleLiteServerSaves({ serverSaves: ($lite.getValue().serverSaves ?? []).filter((save) => save.id !== id), serverBusy: null });
+  } catch (error) {
+    handleLiteServerSaves({ serverBusy: null });
+    handleLiteNotice(`Not deleted: ${problemOf(error)}`);
+  }
 }
 
 // —— the bridge (#469): an agent drives this page ——

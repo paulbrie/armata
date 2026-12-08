@@ -1,3 +1,4 @@
+import type { LiteNetworkSummary } from "@/schemas/api/lite";
 import type { BattleFrame, BattleScene, BattleKill } from "@/lib/armata/sim/frames";
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { LaneStatus } from "@/lib/armata/lab/pool";
@@ -343,12 +344,15 @@ export interface LiteState {
   layout: Partial<Record<LitePanelId, LitePanelPlace>>;
   /** when the networks were last kept in this browser (ms since the epoch) */
   savedAt: number | null;
+  /** the networks this person saved on the server (null: not read yet), and what's under way with them */
+  serverSaves: LiteNetworkSummary[] | null;
+  serverBusy: "list" | "save" | "load" | "delete" | null;
   notice: string | null;
   error: string | null;
 }
 
 /** #469: the /lite page's cards, each docked in the columns or floating where the person put it (large screens). */
-export type LitePanelId = "battle" | "training" | "network" | "orders" | "progress" | "rewards" | "settings" | "units" | "bridge";
+export type LitePanelId = "battle" | "training" | "network" | "orders" | "saved" | "progress" | "rewards" | "settings" | "units" | "bridge";
 export interface LitePanelPlace {
   floating: boolean;
   /** where it floats (px from the window's top left) and its size */

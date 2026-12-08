@@ -24,9 +24,14 @@ import {
   startLiteTraining,
   updateLiteConfig,
   updateLiteRewards,
+  refreshLiteServerSaves,
+  saveLiteToServer,
+  loadLiteFromServer,
+  deleteLiteServerSave,
   updateLiteUnits,
   resetLiteUnits,
   type BattleWorker,
+  type LiteDeps,
   type LeadWorker,
 } from "@/store/actions/lite";
 import { INPUTS, OUTPUTS, paramCount } from "@/lib/lite/brain";
@@ -35,6 +40,7 @@ import { createLead } from "@/lib/lite/lead";
 import type { FromLead, PortLike, ToBattleWorker, ToLead } from "@/lib/lite/protocol";
 import { playJob } from "@/lib/lite/trainer";
 import { LiteSaveSchema, type LiteSave } from "@/schemas/entities/lite";
+import type { LiteNetworkSummary } from "@/schemas/api/lite";
 
 /** A MessageChannel's end, here: what's posted arrives at the other end a moment later. */
 class FakePort implements PortLike {
@@ -132,9 +138,10 @@ const saved = (): LiteSave => LiteSaveSchema.parse(JSON.parse(stored.get(LITE_ST
 const until = (done: () => boolean) => vi.waitFor(() => expect(done()).toBe(true), { timeout: 20_000, interval: 5 });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 
-function fakes(seedFrom = 1) {
+function fakes(seedFrom = 1, extra: Partial<LiteDeps> = {}) {
   let seed = seedFrom;
   setLiteDeps({
+    ...extra,
     spawnLead: () => {
       const lead = new FakeLead();
       leads.push(lead);
@@ -513,5 +520,74 @@ describe("lite sounds (#470)", () => {
     $lite.next(initialLiteState());
     openLite();
     expect($lite.getValue().watch.sound).toBe(false);
+  });
+});
+
+describe("lite networks saved on the server (#474)", () => {
+  /** an in-memory server: what the API would keep */
+  function fakeServer() {
+    const kept = new Map<string, { network: LiteNetworkSummary; save: LiteSave }>();
+    let next = 0;
+    const api = {
+      list: vi.fn(async () => ({ networks: [...kept.values()].map((entry) => entry.network).reverse() })),
+      save: vi.fn(async (name: string, save: LiteSave) => {
+        const id = `00000000-0000-4000-8000-${String(++next).padStart(12, "0")}`;
+        const network = { id, name, generation: save.generation, hidden: save.config.hidden, units: 10, wins: null, maps: null, createdAt: new Date().toISOString() };
+        kept.set(id, { network, save: JSON.parse(JSON.stringify(save)) });
+        return { network };
+      }),
+      load: vi.fn(async (id: string) => {
+        const entry = kept.get(id);
+        if (!entry) throw new Error("Saved networks not found");
+        return entry;
+      }),
+      remove: vi.fn(async (id: string) => {
+        kept.delete(id);
+        return { ok: true as const };
+      }),
+    };
+    fakes(1, { api: () => api });
+    return api;
+  }
+
+  it("saves the networks as they are under a name, lists them, loads one back in place of these, and deletes it", async () => {
+    const api = fakeServer();
+    openLite();
+    quick();
+    await refreshLiteServerSaves();
+    expect($lite.getValue().serverSaves).toEqual([]);
+    liteCommand({ do: "train", generations: 1 });
+    await until(() => $lite.getValue().training === "paused");
+    await exportLite();
+    const trained = LiteSaveSchema.parse(JSON.parse(downloads[0]!.text));
+    expect(await saveLiteToServer("  ")).toBe(false);
+    expect(await saveLiteToServer(" First ")).toBe(true);
+    expect(api.save).toHaveBeenCalledWith("First", expect.objectContaining({ generation: 1 }));
+    expect($lite.getValue().serverSaves!.map((save) => save.name)).toEqual(["First"]);
+    expect($lite.getValue().notice).toMatch(/Saved “First” \(generation 1\)/);
+
+    // other networks in the page; the saved ones put back
+    updateLiteConfig({ hidden: 8 });
+    expect($lite.getValue().generation).toBe(0);
+    await loadLiteFromServer($lite.getValue().serverSaves![0]!.id);
+    expect($lite.getValue().generation).toBe(1);
+    expect($lite.getValue().config.hidden).toBe(16);
+    await exportLite();
+    expect(LiteSaveSchema.parse(JSON.parse(downloads[1]!.text)).slots).toEqual(trained.slots);
+
+    await deleteLiteServerSave($lite.getValue().serverSaves![0]!.id);
+    expect($lite.getValue().serverSaves).toEqual([]);
+    expect($lite.getValue().serverBusy).toBeNull();
+  });
+
+  it("says what went wrong, and stays usable", async () => {
+    const api = fakeServer();
+    api.save.mockRejectedValueOnce(new Error("At most 100 saves: delete one first"));
+    openLite();
+    expect(await saveLiteToServer("One")).toBe(false);
+    expect($lite.getValue().notice).toMatch(/Not saved: At most 100 saves/);
+    await loadLiteFromServer("00000000-0000-4000-8000-000000000099");
+    expect($lite.getValue().notice).toMatch(/Not loaded: Saved networks not found/);
+    expect($lite.getValue().serverBusy).toBeNull();
   });
 });

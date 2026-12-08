@@ -1,6 +1,7 @@
 import { batch } from "subjecto";
 import { $lite } from "@/store/subjects";
 import { LITE_HISTORY, type LiteSave } from "@/schemas/entities/lite";
+import type { LiteNetworkSummary } from "@/schemas/api/lite";
 import type { RewardWeights } from "@/lib/lite/sim";
 import type { GenerationStats, LiteConfig } from "@/lib/lite/trainer";
 import type { LitePanelId, LitePanelPlace, LiteState, LiteWatchState } from "@/store/types";
@@ -97,6 +98,15 @@ export function handleLiteFailed(message: string): void {
 export function handleLiteWatch(patch: Partial<LiteWatchState>): void {
   batch(() => {
     Object.assign($lite.getValue().watch, patch);
+  });
+}
+
+/** #474: the server's saves as read (or as they are after a save or a delete), and what's under way */
+export function handleLiteServerSaves(patch: { serverSaves?: LiteNetworkSummary[]; serverBusy: LiteState["serverBusy"] }): void {
+  batch(() => {
+    const state = $lite.getValue();
+    if (patch.serverSaves) state.serverSaves = patch.serverSaves;
+    state.serverBusy = patch.serverBusy;
   });
 }
 
