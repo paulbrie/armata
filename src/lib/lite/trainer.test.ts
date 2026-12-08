@@ -48,9 +48,33 @@ describe("lite brain", () => {
     }
     expect(upgraded.slice(INPUTS * hidden)).toEqual(old.slice(before * hidden));
     expect(upgradeParams([1, 2, 3], hidden)).toBeNull();
+    // two inputs behind (a network from before both): it fits as well
+    expect(upgradeParams(Array.from({ length: (INPUTS - 2) * hidden + (hidden + 1) * 3 }, () => 1), hidden)).toHaveLength(paramCount(hidden));
     // and a save of then trains on: its weights kept
     const slots = createSlots({ ...small, hidden }, seededRandom(1), [{ kind: "infantry", params: old }]);
     expect(Array.from(slots[0]!.params)).toEqual(upgraded);
+  });
+
+  it("knows when its side sees an enemy it could hit from where it stands", () => {
+    const world = createWorld({ mapSeed: 2, duration: 60, blue: { ...DEFAULT_CONFIG.blue }, red: DEFAULT_CONFIG.blue, rewards: DEFAULT_REWARDS, fog: false });
+    const out = new Float32Array(INPUTS);
+    const gun = world.units.find((unit) => unit.side === "blue" && unit.kind === "artillery")!;
+    // at the start red's front row is 167 m off: out of its 160
+    features(world, gun, out);
+    expect(out[FEATURES.indexOf("target in range")]).toBe(0);
+    const tank = world.units.find((unit) => unit.side === "red" && unit.kind === "tank")!;
+    tank.x = gun.x;
+    tank.z = gun.z + 150;
+    features(world, gun, out);
+    expect(out[FEATURES.indexOf("target in range")]).toBe(1);
+    // under fog, nobody of blue's sees it there: no target
+    const fogged = createWorld({ mapSeed: 2, duration: 60, blue: { ...DEFAULT_CONFIG.blue }, red: DEFAULT_CONFIG.blue, rewards: DEFAULT_REWARDS });
+    const foggedGun = fogged.units.find((unit) => unit.side === "blue" && unit.kind === "artillery")!;
+    const foggedTank = fogged.units.find((unit) => unit.side === "red" && unit.kind === "tank")!;
+    foggedTank.x = foggedGun.x;
+    foggedTank.z = foggedGun.z + 150;
+    features(fogged, foggedGun, out);
+    expect(out[FEATURES.indexOf("target in range")]).toBe(0);
   });
 
   it("answers moves within [-1, 1]", () => {

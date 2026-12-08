@@ -51,6 +51,7 @@ export const RewardWeightsSchema = z.object({
   // #469: saves from before these had none
   seeOne: weight.default(1),
   seeMany: weight.default(-1),
+  steady: weight.default(2),
 }) satisfies z.ZodType<RewardWeights>;
 
 export const SavedSlotSchema = z.object({ kind: KindSchema, params: z.array(z.number()).max(100_000) }) satisfies z.ZodType<SavedSlot>;

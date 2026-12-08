@@ -230,4 +230,27 @@ describe("lite battle", () => {
     step(world, world.units.map(() => hold));
     expect(apart(heliA, enemy)).toBe(0);
   });
+
+  it("pays artillery for standing still with a target its side sees in range, up to 160 m", () => {
+    const rewards = { ...DEFAULT_REWARDS, approach: 0, hold: 0, damage: 0, seeOne: 0, seeMany: 0, steady: 3 };
+    const world = createWorld({ mapSeed: 1, duration: 600, blue: roster({ artillery: 1, helicopter: 1 }), red: roster({ tank: 1 }), rewards });
+    world.map = { ...world.map, buildings: [] };
+    // a roster lists helicopters before artillery
+    const [helicopter, gun, enemy] = world.units as [Unit, Unit, Unit];
+    enemy.reload = 1e9;
+    place(gun, 20, 20);
+    place(enemy, 20, 170); // 150 m: in range, out of the gun's sight
+    place(helicopter, 190, 190); // too far to see it
+    run(world, 1);
+    expect(gun.reward).toBe(0);
+    expect(world.shots).toHaveLength(0);
+    place(helicopter, 40, 160); // now blue sees it: the gun, still, is paid and fires
+    run(world, 1);
+    expect(gun.reward).toBeCloseTo(3, 5);
+    expect(world.shots.length + gun.reload).toBeGreaterThan(0);
+    // moving, it isn't paid (and doesn't fire)
+    const before = gun.reward;
+    run(world, 1, (unit) => (unit === gun ? { mx: 1, mz: 0, ride: 0 } : hold));
+    expect(gun.reward).toBe(before);
+  });
 });

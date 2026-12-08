@@ -1,5 +1,5 @@
 import { closestPoint, FIELD, gaussian } from "./map";
-import { enemyOf, freeTransport, onField, sees, type Action, type Unit, type World } from "./sim";
+import { enemyOf, freeTransport, onField, pickTarget, sees, type Action, type Unit, type World } from "./sim";
 import { STATS } from "./units";
 
 /**
@@ -33,6 +33,8 @@ export const FEATURES = [
   "last mz",
   // #469: how many enemies it sees itself (/ 5); networks from before get a 0 weight for it (`upgradeParams`)
   "enemies in sight",
+  // #469: 1 when its side sees an enemy it could hit from where it stands (artillery: so it learns to stop and fire)
+  "target in range",
 ] as const;
 
 export const INPUTS = FEATURES.length;
@@ -136,6 +138,7 @@ export function features(world: World, unit: Unit, out: Float32Array) {
   put(unit.mx);
   put(unit.mz);
   put(world.sight[unit.id]! / 5);
+  put(pickTarget(world, unit) ? 1 : 0);
 }
 
 /**

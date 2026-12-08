@@ -14,6 +14,7 @@ describe("lite settings", () => {
     const before: Record<string, unknown> = { ...DEFAULT_REWARDS };
     delete before.seeOne;
     delete before.seeMany;
-    expect(RewardWeightsSchema.parse(before)).toMatchObject({ seeOne: 1, seeMany: -1 });
+    delete before.steady;
+    expect(RewardWeightsSchema.parse(before)).toMatchObject({ seeOne: 1, seeMany: -1, steady: 2 });
   });
 });

@@ -26,6 +26,8 @@ export interface RewardWeights {
   seeOne: number;
   /** per second, for each enemy beyond the first it sees itself (negative: seeing many is being seen by many) */
   seeMany: number;
+  /** artillery: per second it stands still with a target its side sees in range (#469: stop and fire) */
+  steady: number;
 }
 
 export { DEFAULT_REWARDS } from "./defaults";
@@ -383,8 +385,10 @@ function fire(world: World, damage: Float64Array) {
     let toZ = target.z;
     if (stats.splash > 0) {
       // a shell lands near where it aimed and hurts everyone on the ground around it
-      toX += gaussian(world.random) * 3;
-      toZ += gaussian(world.random) * 3;
+      // the farther, the wider it falls: 1.5 m off at point blank, 6 m at the longest range
+      const scatter = 1.5 + 4.5 * (distance(unit.x, unit.z, target.x, target.z) / stats.range);
+      toX += gaussian(world.random) * scatter;
+      toZ += gaussian(world.random) * scatter;
       for (const other of world.units) {
         if (!onField(other) || STATS[other.kind].air) continue;
         const d = distance(toX, toZ, other.x, other.z);
@@ -486,6 +490,7 @@ export function step(world: World, actions: Action[]) {
       const enemies = world.sight[unit.id]!;
       if (enemies === 1) unit.reward += w.seeOne * DT;
       else if (enemies > 1) unit.reward += w.seeMany * (enemies - 1) * DT;
+      if (unit.kind === "artillery" && w.steady !== 0 && distance(unit.x, unit.z, unit.px, unit.pz) <= 0.2 && pickTarget(world, unit)) unit.reward += w.steady * DT;
     }
   });
 

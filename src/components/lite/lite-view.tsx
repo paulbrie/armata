@@ -53,6 +53,7 @@ const REWARDS: { key: keyof RewardWeights; label: string; hint: string }[] = [
   { key: "carry", label: "Carrying", hint: "a transport: per metre its passengers come closer" },
   { key: "seeOne", label: "Seeing one enemy", hint: "per second it sees exactly one enemy itself" },
   { key: "seeMany", label: "Seeing more", hint: "per second, for each enemy it sees beyond the first (negative: discouraged)" },
+  { key: "steady", label: "Artillery steady", hint: "artillery: per second it stands still with a target its side sees in range" },
 ];
 
 const SHAPE: Record<UnitKind, string> = { infantry: "●", tank: "■", helicopter: "▲", transport: "▬", artillery: "⬢" };
@@ -506,8 +507,8 @@ function SettingsCard() {
           )}
           <p className="text-xs text-muted-foreground">
             Fog of war: each side knows only what its units see: infantry 45 m, tanks 50, transports 40, artillery 35, helicopters
-            80 and over buildings; buildings hide the rest; infantry next to one is seen only within 20 m. Artillery needs someone to
-            see its target. Without one map, a new map per pair of battles, judged on maps 101–103.
+            80 and over buildings; buildings hide the rest; infantry next to one is seen only within 20 m. Artillery (160 m) needs
+            someone to see its target. Without one map, a new map per pair of battles, judged on maps 101–103.
           </p>
         </div>
       </CardContent>

@@ -16,7 +16,8 @@ file (Export / Import, `LiteSaveSchema`).
     It can't take a zone.
   - **Transport**: 10 m/s, 4 seats. Infantry within 9.5 m (`BOARD_REACH`) that says "ride" boards it. Losing the transport hurts
     the passengers by half.
-  - **Artillery**: 110 m (25 m minimum), over buildings, 9 m blast that hurts friends too. It fires only
+  - **Artillery**: 160 m (25 m minimum), over buildings, 9 m blast that hurts friends too; shells fall 1.5 m off
+    at point blank, 6 m at full range. It fires only
     standing still.
 - `sim.ts`: fixed steps of 0.25 s. Each step: move (sliding along walls), board or leave, fire at the nearest
   enemy in range and sight, turn the zones, then add the rewards.
@@ -32,6 +33,7 @@ file (Export / Import, `LiteSaveSchema`).
   - for a transport, its passengers' progress
   - seeing exactly one enemy itself (+1 a second), and each enemy beyond the first (−1 a second each): find one,
     don't walk into many
+  - artillery: standing still with a target its side sees in range (+2 a second, "steady"): stop and fire
 - No two units in one spot (`separate`, once a step): two of the same layer (ground, or air) closer than their
   `spacing`s (infantry 2 m, tank 5, helicopter 4.5, transport 5.5, artillery 4: about their size as drawn) are
   pushed apart, half each, never into a building.
@@ -56,6 +58,8 @@ file (Export / Import, `LiteSaveSchema`).
   - its last move
   - how many enemies it sees itself (`world.sight`, / 5; the last input, added later: networks from before get a 0
     weight for it, `upgradeParams`, and play as they did)
+  - whether its side sees an enemy it could hit from where it stands ("target in range", `pickTarget`; added after,
+    the same way)
 - One tanh hidden layer (8/16/32). Outputs: move x, z (the length is the throttle) and ride.
 - Evolution strategies per unit:
   - `population` battles in antithetic pairs, each pair on one map.
