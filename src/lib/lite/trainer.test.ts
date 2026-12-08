@@ -184,3 +184,56 @@ describe("lite commander", () => {
     expect(match.world.orders.blue.every((order) => order.stance !== 0)).toBe(true);
   });
 });
+
+describe("lite self-play (#474)", () => {
+  const selfPlay: LiteConfig = { ...small, opponent: "self", selfEvery: 3, sameMap: true };
+
+  it("lets red see the field mirrored front to back: an enemy ahead reads ahead for either side", () => {
+    const world = createWorld({ mapSeed: 2, duration: 60, blue: small.blue, red: small.blue, rewards: DEFAULT_REWARDS, fog: false });
+    const blue = world.units.find((unit) => unit.side === "blue" && unit.kind === "tank")!;
+    const red = world.units.find((unit) => unit.side === "red" && unit.kind === "tank")!;
+    // face to face, 300 m apart, nobody else near
+    for (const unit of world.units) if (unit !== blue && unit !== red) unit.alive = false;
+    blue.x = red.x = 1000;
+    blue.z = 800;
+    red.z = 1100;
+    updateSight(world);
+    const seenByBlue = new Float32Array(INPUTS);
+    const seenByRed = new Float32Array(INPUTS);
+    features(world, blue, seenByBlue);
+    features(world, red, seenByRed);
+    const dz = FEATURES.indexOf("enemy dz");
+    expect(seenByBlue[dz]).toBeCloseTo(0.3, 5);
+    expect(seenByRed[dz]).toBeCloseTo(0.3, 5);
+  });
+
+  it("plays red with the networks it's given (its commander's orders too), and red's rules when told to", () => {
+    const random = seededRandom(5);
+    const slots = createSlots(selfPlay, random).map((slot) => slot.params);
+    const rivals = createSlots(selfPlay, seededRandom(6)).map((slot) => slot.params);
+    const played = createMatch(selfPlay, DEFAULT_REWARDS, slots, 3, 3, rivals);
+    expect(played.world.units.some((unit) => unit.side === "red")).toBe(true);
+    for (let step = 0; step < COMMAND_STEPS + 1; step += 1) played.advance();
+    // red's commander spoke (not the default order everywhere)
+    expect(played.world.orders.red.some((order) => order.zone !== 1 || order.stance !== 0)).toBe(true);
+    const ruled = createMatch(selfPlay, DEFAULT_REWARDS, slots, 3, 3, null);
+    for (let step = 0; step < COMMAND_STEPS + 1; step += 1) ruled.advance();
+    expect(ruled.world.orders.red.every((order) => order.zone === 1 && order.stance === 0)).toBe(true);
+  });
+
+  it("trains against a copy of its own networks, taken afresh every selfEvery generations", () => {
+    const population = createPopulation(selfPlay, DEFAULT_REWARDS, { seed: 9 });
+    runGeneration(population);
+    const first = population.rivals!;
+    expect(population.rivalsAt).toBe(0);
+    expect(first.map((params) => params.length)).toEqual(population.slots.map((slot) => slot.params.length));
+    runGeneration(population);
+    runGeneration(population);
+    expect(population.rivals).toBe(first);
+    runGeneration(population);
+    expect(population.rivals).not.toBe(first);
+    expect(population.rivalsAt).toBe(3);
+    // a copy, not the networks themselves
+    expect(population.rivals![0]).not.toBe(population.slots[0]!.params);
+  });
+});

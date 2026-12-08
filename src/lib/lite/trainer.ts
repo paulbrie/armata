@@ -22,7 +22,9 @@ export interface LiteConfig {
   /** seconds per battle */
   duration: number;
   blue: Roster;
-  opponent: "scripted" | "none";
+  /** red: plain rules, nobody, or a copy of blue's own networks (#474, self-play: refreshed every `selfEvery` generations) */
+  opponent: "scripted" | "none" | "self";
+  selfEvery: number;
   /** train on one map (`mapSeed`) instead of a new one per pair */
   sameMap: boolean;
   /** fog of war: each side knows only what its units see (both sides, the networks and red's rules alike) */
@@ -68,6 +70,9 @@ export interface Population {
   config: LiteConfig;
   rewards: RewardWeights;
   slots: Slot[];
+  /** self-play (#474): the copy of the networks red plays, and the generation it was taken at */
+  rivals: Float32Array[] | null;
+  rivalsAt: number;
   generation: number;
   /** Adam's step count */
   steps: number;
@@ -135,17 +140,21 @@ function freshParams(kind: SlotKind, hidden: number, random: () => number): Floa
 
 export function createPopulation(config: LiteConfig, rewards: RewardWeights, options: { seed?: number; saved?: SavedSlot[]; generation?: number } = {}): Population {
   const random = seededRandom(options.seed ?? 1);
-  return { config, rewards, slots: createSlots(config, random, options.saved), generation: options.generation ?? 0, steps: 0, random };
+  return { config, rewards, slots: createSlots(config, random, options.saved), rivals: null, rivalsAt: 0, generation: options.generation ?? 0, steps: 0, random };
 }
 
-/** A battle's world and how to advance it: blue by `brains` (one per slot), red scripted (or absent). */
-export function createMatch(config: LiteConfig, rewards: RewardWeights, brains: Float32Array[], mapSeed: number, seed = mapSeed) {
+/**
+ * A battle's world and how to advance it: blue by `brains` (one per slot); red by its rules, by nobody, or under
+ * self-play by `rivals` (blue's layout: the same roster, its reinforcements, its commander). `rivals` left out: under
+ * self-play blue's own `brains` (the battle watched); null: red by its rules whatever the settings (the evaluation).
+ */
+export function createMatch(config: LiteConfig, rewards: RewardWeights, brains: Float32Array[], mapSeed: number, seed = mapSeed, rivals?: Float32Array[] | null) {
   const world = createWorld({
     mapSeed,
     seed,
     duration: config.duration,
     blue: config.blue,
-    red: config.opponent === "scripted" ? config.blue : null,
+    red: config.opponent === "none" ? null : config.blue,
     rewards,
     fog: config.fog,
     army: armyWith(config.units),
@@ -155,6 +164,8 @@ export function createMatch(config: LiteConfig, rewards: RewardWeights, brains: 
   const command = createCommanderRunner(config.hidden);
   // the commander's network: the slot after the units' and the reinforcements'
   const commander = brains[world.roster.blue + KINDS.length];
+  const redBrains = config.opponent === "self" ? (rivals === undefined ? brains : rivals) : null;
+  const redCommander = redBrains?.[world.roster.red + KINDS.length];
   const actions: Action[] = world.units.map(() => ({ mx: 0, mz: 0, ride: 0 }));
   return {
     world,
@@ -162,20 +173,26 @@ export function createMatch(config: LiteConfig, rewards: RewardWeights, brains: 
       if (commandsNow(world)) {
         // blue's commander orders (and buys); red buys what answers what it knows of blue
         if (commander) world.orders.blue = command(world, "blue", commander).orders;
-        const answer = scriptedPurchase(world, "red");
-        if (answer) buy(world, "red", answer);
+        if (redBrains) {
+          // self-play: red's commander orders and buys as blue's does
+          if (redCommander) world.orders.red = command(world, "red", redCommander).orders;
+        } else {
+          const answer = scriptedPurchase(world, "red");
+          if (answer) buy(world, "red", answer);
+        }
       }
       for (const unit of world.units) {
         if (!unit.alive) continue;
-        actions[unit.id] = unit.side === "blue" ? decide(world, unit, brains[unit.slot]!) : scriptedAction(world, unit);
+        actions[unit.id] =
+          unit.side === "blue" ? decide(world, unit, brains[unit.slot]!) : redBrains ? decide(world, unit, redBrains[unit.slot]!) : scriptedAction(world, unit);
       }
       step(world, actions);
     },
   };
 }
 
-export function playBattle(config: LiteConfig, rewards: RewardWeights, brains: Float32Array[], mapSeed: number, seed = mapSeed): BattleResult {
-  const match = createMatch(config, rewards, brains, mapSeed, seed);
+export function playBattle(config: LiteConfig, rewards: RewardWeights, brains: Float32Array[], mapSeed: number, seed = mapSeed, rivals?: Float32Array[] | null): BattleResult {
+  const match = createMatch(config, rewards, brains, mapSeed, seed, rivals);
   while (!match.world.over) match.advance();
   return result(match.world);
 }
@@ -200,10 +217,31 @@ export interface BattleJob {
   brains: Float32Array[];
   mapSeed: number;
   seed: number;
+  /** red's networks under self-play (#474); null: red by its rules (the evaluation) */
+  rivals?: Float32Array[] | null;
 }
 
 export const playJob = (config: LiteConfig, rewards: RewardWeights, job: BattleJob): BattleResult =>
-  playBattle(config, rewards, job.brains, job.mapSeed, job.seed);
+  playBattle(config, rewards, job.brains, job.mapSeed, job.seed, job.rivals);
+
+/** Self-play (#474): red's copy of the networks, taken afresh every `selfEvery` generations (or when the slots change). */
+function rivalsOf(population: Population): Float32Array[] | null {
+  const { config, slots, generation } = population;
+  if (config.opponent !== "self") {
+    population.rivals = null;
+    return null;
+  }
+  const stale =
+    !population.rivals ||
+    population.rivals.length !== slots.length ||
+    population.rivals.some((params, index) => params.length !== slots[index]!.params.length) ||
+    generation - population.rivalsAt >= Math.max(1, config.selfEvery);
+  if (stale) {
+    population.rivals = slots.map((slot) => Float32Array.from(slot.params));
+    population.rivalsAt = generation;
+  }
+  return population.rivals;
+}
 
 /**
  * A generation's battles, before they're played (#469: so they can be shared between workers, one per core): each
@@ -220,6 +258,7 @@ export interface GenerationPlan {
 
 export function planGeneration(population: Population): GenerationPlan {
   const { config, rewards, slots, random } = population;
+  const rivals = rivalsOf(population);
   const pairs = Math.max(1, Math.floor(config.population / 2));
   const noise: Float32Array[][] = [];
   const jobs: BattleJob[] = [];
@@ -239,7 +278,7 @@ export function planGeneration(population: Population): GenerationPlan {
         for (let i = 0; i < params.length; i += 1) params[i] = slot.params[i]! + sign * config.sigma * e[i]!;
         return params;
       });
-      jobs.push({ brains, mapSeed, seed });
+      jobs.push({ brains, mapSeed, seed, ...(rivals ? { rivals } : {}) });
     }
   }
   return { config, rewards, pairs, noise, jobs };
@@ -292,10 +331,13 @@ export function applyGeneration(population: Population, plan: GenerationPlan, re
   return count ? total / count : 0;
 }
 
-/** The evaluation's battles: the networks as they are now, on the evaluation maps (or the one training map). */
+/**
+ * The evaluation's battles: the networks as they are now, on the evaluation maps (or the one training map), against
+ * red's rules even under self-play (#474: a yardstick that doesn't move; against its own copy it would be even).
+ */
 export function evaluationJobs(population: Population, maps: readonly number[] = population.config.sameMap ? [population.config.mapSeed] : EVAL_MAPS): BattleJob[] {
   const brains = population.slots.map((slot) => Float32Array.from(slot.params));
-  return maps.map((mapSeed) => ({ brains, mapSeed, seed: mapSeed }));
+  return maps.map((mapSeed) => ({ brains, mapSeed, seed: mapSeed, rivals: null }));
 }
 
 export type EvaluationStats = Omit<GenerationStats, "generation" | "meanReward" | "ms">;

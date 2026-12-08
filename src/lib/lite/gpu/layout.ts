@@ -275,7 +275,7 @@ export function packMap(map: LiteMap, into: Float32Array, at: number) {
 
 /** A battle's world as it starts (the simulator's own `createWorld`: the same spawn, map and zones). */
 export const startWorld = (config: LiteConfig, rewards: RewardWeights, job: BattleJob): World =>
-  createWorld({ mapSeed: job.mapSeed, seed: job.seed, duration: config.duration, blue: config.blue, red: config.opponent === "scripted" ? config.blue : null, rewards, fog: config.fog, army: armyWith(config.units), economy: config.economy });
+  createWorld({ mapSeed: job.mapSeed, seed: job.seed, duration: config.duration, blue: config.blue, red: config.opponent === "none" ? null : config.blue, rewards, fog: config.fog, army: armyWith(config.units), economy: config.economy });
 
 /** A battle's start in `state` and `marks`. */
 export function packBattle(world: World, mapIndex: number, paramsAt: number, hasCommander: boolean, state: Float32Array, stateAt: number, marks: Uint32Array, marksAt: number, seed: number) {

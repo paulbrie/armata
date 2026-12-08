@@ -55,7 +55,9 @@ export const LiteConfigSchema = z.object({
     .refine((size) => (HIDDEN_SIZES as readonly number[]).includes(size), `One of ${HIDDEN_SIZES.join(", ")}`),
   duration: z.number().int().min(10).max(1200),
   blue: RosterSchema,
-  opponent: z.enum(["scripted", "none"]),
+  opponent: z.enum(["scripted", "none", "self"]),
+  // self-play (#474): generations between red's copies of the networks
+  selfEvery: z.number().int().min(1).max(1000).default(20),
   sameMap: z.boolean(),
   mapSeed: z.number().int().min(0).max(1_000_000_000),
   // fog of war (#469): saves from before it had none, they get it on

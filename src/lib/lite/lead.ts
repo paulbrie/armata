@@ -145,7 +145,9 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
 
   /** The battles played on the GPU, or on the workers; their results in the jobs' order. */
   async function playAll(config: LiteConfig, rewards: RewardWeights, jobs: BattleJob[]): Promise<BattleResult[]> {
-    if (engine === "gpu" && (gpu || now() - gpuFailedAt >= GPU_RETRY_MS)) {
+    // self-play's battles (red by networks, #474) are the workers' until the shader plays them
+    const selfPlay = jobs.some((job) => job.rivals);
+    if (engine === "gpu" && !selfPlay && (gpu || now() - gpuFailedAt >= GPU_RETRY_MS)) {
       const started = await gpuEngine();
       if (started && engine === "gpu") {
         try {

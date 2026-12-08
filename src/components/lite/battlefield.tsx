@@ -29,7 +29,8 @@ import { FLIGHT_HEIGHT, KINDS, type Side, type UnitKind, type Weapon } from "@/l
  * unit whose network is shown.
  * Over each unit, its kind's icon, its life bar (green to red) and, when it carries limited ammunition (missiles,
  * shells, a gun's rounds), its ammo bar; each hit it takes rises over it as a number ("−35", "destroyed"). Over a
- * blue unit's bars, its commander's order for its kind (#474: the zone and the stance; "Orders over the units").
+ * blue unit's bars (and a red one's under self-play), its commander's order for its kind (#474: the zone and the
+ * stance; "Orders over the units").
  * The battle is stepped here, each frame, by `advanceLiteWatch`.
  * Drawn with WebGPU (three.js' WebGPURenderer, #470), which falls back to WebGL 2 by itself where the browser has no
  * WebGPU; the corner says which.
@@ -642,9 +643,9 @@ export function Battlefield({ label }: { label: string }) {
         const ammo = hasAmmo ? bar(ICON / 2 + 0.0016, "#f5c542") : null;
         const lifeLift = ICON / 2 + 0.0016 + (hasAmmo ? BAR_H + 0.0012 : 0);
         const life = bar(lifeLift, "#5fd16a");
-        // a blue unit's order over its bars (red plays by rules: no commander)
+        // a unit's order over its bars: blue's, and red's under self-play (#474; red's rules give none)
         let order: OrderLabel | null = null;
-        if (unit.side === "blue") {
+        {
           const canvas = document.createElement("canvas");
           canvas.width = ORDER_PX.w;
           canvas.height = ORDER_PX.h;
@@ -694,6 +695,7 @@ export function Battlefield({ label }: { label: string }) {
       const blueView = $lite.getValue().watch.blueView;
       const fogged = world.fog && blueView;
       const showOrders = $lite.getValue().watch.showOrders;
+      const selfPlay = $lite.getValue().config.opponent === "self";
       ground?.material.color.set(fogged ? "#b8bdb4" : "#ffffff");
       if (sightLayer) sightLayer.visible = blueView;
       const now = performance.now();
@@ -742,8 +744,8 @@ export function Battlefield({ label }: { label: string }) {
         (life.fill.material as THREE.SpriteMaterial).color.copy(lifeColor.copy(dying).lerp(healthy, share));
         if (ammo) setBar(ammo, ammoShare(unit) ?? 0);
         if (mark.order) {
-          const given = world.orders.blue[KINDS.indexOf(unit.kind)];
-          mark.order.sprite.visible = unit.alive && showOrders && Boolean(given);
+          const given = world.orders[unit.side][KINDS.indexOf(unit.kind)];
+          mark.order.sprite.visible = unit.alive && showOrders && (unit.side === "blue" || selfPlay) && Boolean(given);
           if (given && mark.order.sprite.visible) drawOrder(mark.order, given);
         }
         // a hit since the last frame: how much it took, rising over it (not over an enemy blue doesn't see)

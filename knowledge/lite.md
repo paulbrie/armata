@@ -119,6 +119,14 @@ networks stay in the browser's storage (`armata_lite`, every 10 generations and 
   into a building.
 - Fog of war (`config.fog`, on by default): see "Sight". The networks' enemy inputs and red's rules know only what
   their side sees.
+- Self-play (#474, `config.opponent: "self"`): red plays a frozen copy of blue's networks (units, reinforcements,
+  commander: blue's layout, the rosters being equal), taken afresh every `config.selfEvery` generations
+  (`rivalsOf`, `Population.rivals`; jobs carry them as `BattleJob.rivals`). Red's commander orders and buys as blue's
+  does. Red sees the field mirrored front to back (`brain.ts`: the way's, the nearest enemy's and the carrier's dz ×
+  −1; outputs are directions-free), so a network trained as blue plays red as it would blue; the zones keep their
+  order (x isn't mirrored). The evaluation stays against red's rules (`rivals: null`): a yardstick that doesn't move.
+  The battle on screen plays the networks against themselves. Self-play's battles are the CPU workers' until the
+  shader plays red's networks (`lead.ts playAll`); the evaluation's still go to the GPU.
 - `scripted.ts`: red's rules. Head for the nearest zone not held and stop in it; whatever rides boards what carries
   at the start (which waits 3 s for it) and gets off at the zone; the helicopter hovers to fire when it has a target, else closes in on what it sees within
   1.5 km; the howitzer stays 900 m from its zone and stops to fire. It walks the simulator's way

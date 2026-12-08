@@ -387,6 +387,15 @@ describe("lite actions", () => {
     expect($lite.getValue().watch.mapSeed).toBe(102);
   });
 
+  it("plays red as a copy of these networks under self-play, and says how often the copy is taken (#474)", () => {
+    openLite();
+    expect(updateLiteConfig({ opponent: "self", selfEvery: 5 })).toBeNull();
+    expect($lite.getValue().config).toMatchObject({ opponent: "self", selfEvery: 5 });
+    // the battle on screen: red fielded, by networks
+    expect(liteWatchWorld()!.units.some((unit) => unit.side === "red")).toBe(true);
+    expect(updateLiteConfig({ selfEvery: 0 })).toMatch(/selfEvery/);
+  });
+
   it("draws the orders over the units, or not", () => {
     expect($lite.getValue().watch.showOrders).toBe(true);
     setLiteShowOrders(false);

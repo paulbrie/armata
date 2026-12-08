@@ -80,8 +80,10 @@ export function features(world: World, unit: Unit, out: Float32Array) {
   const order = orderOf(world, unit);
   const goal = goalOf(world, unit);
   const way = wayFor(world, unit, goal.x, goal.z);
+  // red sees the field mirrored front to back (#474, self-play: a network trained as blue plays red as it would blue)
+  const ahead = unit.side === "red" ? -1 : 1;
   put(way.dx);
-  put(way.dz);
+  put(ahead * way.dz);
   put(Math.min(way.distance / SCALE, FAR));
   put(order.stance);
 
@@ -111,7 +113,7 @@ export function features(world: World, unit: Unit, out: Float32Array) {
       return;
     }
     put((other.x - unit.x) / SCALE);
-    put((other.z - unit.z) / SCALE);
+    put((ahead * (other.z - unit.z)) / SCALE);
     put(Math.min(d / SCALE, FAR));
   };
   relative(nearestEnemy, enemyD);

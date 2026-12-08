@@ -437,14 +437,14 @@ function WatchCard() {
           <div className="flex gap-1.5">
             <dt className="text-muted-foreground">Units left</dt>
             <dd>
-              {watch.alive.blue} blue{opponent === "scripted" ? ` · ${watch.alive.red} red` : ""}
+              {watch.alive.blue} blue{opponent !== "none" ? ` · ${watch.alive.red} red` : ""}
             </dd>
           </div>
           {watch.credits && (
             <div className="flex gap-1.5">
               <dt className="text-muted-foreground">Credits</dt>
               <dd>
-                {watch.credits.blue} blue ({watch.bought.blue} bought){opponent === "scripted" ? ` · ${watch.credits.red} red (${watch.bought.red} bought)` : ""}
+                {watch.credits.blue} blue ({watch.bought.blue} bought){opponent !== "none" ? ` · ${watch.credits.red} red (${watch.bought.red} bought)` : ""}
               </dd>
             </div>
           )}
@@ -468,7 +468,7 @@ function WatchCard() {
             <span aria-hidden style={{ color: SIDE_COLOR.red }}>
               ■
             </span>{" "}
-            red: East, plain rules
+            red: East, {opponent === "self" ? "these networks (self-play)" : "plain rules"}
           </li>
           <li>grey: hurt, then wrecked; lines: shots and missiles as they land; rings: shells</li>
           <li>
@@ -574,12 +574,21 @@ function SettingsCard() {
               id={`${id}-opponent`}
               className={selectClass}
               value={config.opponent}
-              onChange={(event) => updateLiteConfig({ opponent: event.target.value === "none" ? "none" : "scripted" })}
+              onChange={(event) => updateLiteConfig({ opponent: event.target.value === "none" ? "none" : event.target.value === "self" ? "self" : "scripted" })}
             >
               <option value="scripted">Red, plain rules</option>
+              <option value="self">Red, self-play (these networks)</option>
               <option value="none">None (the field alone)</option>
             </select>
           </div>
+          {config.opponent === "self" && (
+            <div className="flex flex-col gap-1">
+              <Label htmlFor={`${id}-self-every`} title="Red plays a frozen copy of blue's networks, taken afresh this often; the test battles stay against red's rules">
+                Red&apos;s copy every (generations)
+              </Label>
+              <NumberField id={`${id}-self-every`} value={config.selfEvery} step={5} min={1} max={1000} onCommit={(value) => updateLiteConfig({ selfEvery: value })} />
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex items-center gap-2 text-sm">

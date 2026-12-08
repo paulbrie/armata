@@ -25,6 +25,7 @@ export const DEFAULT_CONFIG: LiteConfig = {
   duration: 300,
   blue: { infantry: 4, tank: 2, helicopter: 1, transport: 2, artillery: 1 },
   opponent: "scripted",
+  selfEvery: 20,
   sameMap: false,
   mapSeed: 1,
   fog: true,
