@@ -63,3 +63,13 @@ file (Export / Import, `LiteSaveSchema`).
   - Shots: lines that fade. Shells: rings their blast's size.
 - The worker is `new Worker(new URL("../../lib/lite/trainer.worker.ts", import.meta.url))`, bundled by Turbopack
   under `/_next/` (outside the proxy).
+- "Train" / "Go on" plays `runFor` generations (100 by default; 0 runs until Pause). The worker counts them and
+  pauses by itself (`paused`, `finished: true`).
+- The worker, the networks and the watched battle live on the window (`globalThis.__armataLite`), not in module
+  variables. The dev server's hot reload re-runs `actions/lite.ts` in an open tab. With a module variable, the old
+  copy's worker kept training while the new copy's Pause had no worker to tell.
+- "The network" (`network-card.tsx`) draws one blue unit's network as it plays the battle on screen, 5 times a
+  second (`liteNetwork(slot)`):
+  - links by weight: blue positive, red negative, thicker the larger
+  - nodes by what they carry now: its inputs, hidden layer and outputs
+  The unit is picked from a list, or by clicking it in 3D; an amber ring marks it on the field.

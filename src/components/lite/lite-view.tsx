@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label";
 import { Battlefield, SIDE_COLOR } from "@/components/lite/battlefield";
 import { LiteChart } from "@/components/lite/lite-chart";
+import { NetworkCard } from "@/components/lite/network-card";
 import { $lite } from "@/store/subjects";
 import { loadCurrentUser } from "@/store/actions/auth";
 import {
@@ -22,6 +23,7 @@ import {
   pauseLiteTraining,
   resetLiteTraining,
   setLiteWatchPlaying,
+  setLiteRunFor,
   setLiteWatchSpeed,
   startLiteTraining,
   updateLiteConfig,
@@ -97,6 +99,9 @@ export function LiteView() {
   const [notice] = useDeepSubject($lite, "notice");
   const [error] = useDeepSubject($lite, "error");
   const [savedAt] = useDeepSubject($lite, "savedAt");
+  const [runFor] = useDeepSubject($lite, "runFor");
+  const [runUntil] = useDeepSubject($lite, "runUntil");
+  const runForId = useId();
 
   useEffect(() => {
     void loadCurrentUser();
@@ -143,6 +148,24 @@ export function LiteView() {
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <Label htmlFor={runForId} className="font-normal">
+                {training === "running" ? "Next time, train" : "Train"} for
+              </Label>
+              <div className="w-20">
+                <NumberField id={runForId} value={runFor} step={10} min={0} onCommit={setLiteRunFor} />
+              </div>
+              <span>generations</span>
+              <span className="text-xs text-muted-foreground">
+                {training === "running"
+                  ? runUntil !== null
+                    ? `(this run pauses at generation ${runUntil})`
+                    : "(this run goes on until Pause)"
+                  : runFor === 0
+                    ? "(0: until Pause)"
+                    : `(to generation ${generation + runFor})`}
+              </span>
+            </div>
             <div className="flex flex-wrap gap-2">
               {training === "running" ? (
                 <Button onClick={pauseLiteTraining}>
@@ -204,6 +227,8 @@ export function LiteView() {
           </CardContent>
         </Card>
       </div>
+
+      <NetworkCard />
 
       <Card>
         <CardHeader>

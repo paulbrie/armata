@@ -3,7 +3,8 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { advanceLiteWatch, liteWatchAlpha, liteWatchShots, liteWatchWorld } from "@/store/actions/lite";
+import { $lite } from "@/store/subjects";
+import { advanceLiteWatch, liteWatchAlpha, liteWatchShots, liteWatchWorld, selectLiteUnit } from "@/store/actions/lite";
 import { FIELD } from "@/lib/lite/map";
 import type { Unit, World } from "@/lib/lite/sim";
 import { FLIGHT_HEIGHT, STATS, type Side, type UnitKind } from "@/lib/lite/units";
@@ -12,6 +13,7 @@ import { FLIGHT_HEIGHT, STATS, type Side, type UnitKind } from "@/lib/lite/units
  * #469, the lite battle in 3D (three.js): the field, its buildings as grey blocks, the three zones as discs tinted by
  * who holds them (and how far it has turned), and every unit, one shape per kind in its side's colour. Shots are
  * lines that fade; shells leave a ring their blast's size. Drag to turn round the field, scroll or pinch to zoom.
+ * The blue unit whose network is shown has an amber ring; clicking a blue unit shows its network.
  * The battle is stepped here, each frame, by `advanceLiteWatch`.
  */
 
@@ -129,6 +131,13 @@ export function Battlefield({ label }: { label: string }) {
       scene.add(ring);
       return ring;
     });
+    // the unit whose network is shown
+    const marker = new THREE.Mesh(
+      new THREE.RingGeometry(4.2, 5.2, 40).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: "#f5c542", side: THREE.DoubleSide, depthWrite: false }),
+    );
+    marker.visible = false;
+    scene.add(marker);
     const sideColors: Record<Side, THREE.Color> = { blue: new THREE.Color(SIDE_COLOR.blue), red: new THREE.Color(SIDE_COLOR.red) };
     const sky = new THREE.Color(SKY);
 
@@ -215,6 +224,11 @@ export function Battlefield({ label }: { label: string }) {
         }
       }
 
+      const selected = $lite.getValue().selected;
+      const chosen = marks.find(({ unit }) => unit.side === "blue" && unit.slot === selected);
+      marker.visible = Boolean(chosen?.unit.alive);
+      if (chosen) marker.position.set(chosen.group.position.x, chosen.unit.aboard >= 0 ? 3.2 : 0.35, chosen.group.position.z);
+
       let lines = 0;
       let rings = 0;
       for (const { shot, age } of liteWatchShots()) {
@@ -252,6 +266,24 @@ export function Battlefield({ label }: { label: string }) {
     observer.observe(box);
     resize();
 
+    // a click (not a drag) on one of blue's units shows its network
+    const raycaster = new THREE.Raycaster();
+    let downAt: [number, number] | null = null;
+    const onDown = (event: PointerEvent) => {
+      downAt = [event.clientX, event.clientY];
+    };
+    const onUp = (event: PointerEvent) => {
+      if (!downAt || Math.hypot(event.clientX - downAt[0], event.clientY - downAt[1]) > 5) return;
+      const rect = surface.getBoundingClientRect();
+      raycaster.setFromCamera(new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1), camera);
+      const blue = marks.filter(({ unit, group }) => unit.side === "blue" && unit.alive && group.visible);
+      const hit = raycaster.intersectObjects(blue.map(({ group }) => group), true)[0];
+      const mark = hit && blue.find(({ group }) => group === hit.object.parent || group === hit.object);
+      if (mark) selectLiteUnit(mark.unit.slot);
+    };
+    surface.addEventListener("pointerdown", onDown);
+    surface.addEventListener("pointerup", onUp);
+
     let frame = 0;
     let last = performance.now();
     const tick = (now: number) => {
@@ -266,6 +298,8 @@ export function Battlefield({ label }: { label: string }) {
 
     return () => {
       cancelAnimationFrame(frame);
+      surface.removeEventListener("pointerdown", onDown);
+      surface.removeEventListener("pointerup", onUp);
       observer.disconnect();
       controls.dispose();
       disposeTree(scene);

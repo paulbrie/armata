@@ -16,17 +16,24 @@ export function handleLiteRestored(save: Pick<LiteSave, "config" | "rewards" | "
     state.generation = save.generation;
     state.history = save.history.slice(-LITE_HISTORY);
     state.watch.duration = save.config.duration;
+    if (state.selected >= Object.values(save.config.blue).reduce((sum, count) => sum + count, 0)) state.selected = 0;
     state.notice = notice;
     state.error = null;
   });
 }
 
-export function handleLiteTraining(training: LiteState["training"]): void {
+/** `runUntil`: the generation a run pauses at by itself (null: until paused; any other state clears it). */
+export function handleLiteTraining(training: LiteState["training"], runUntil: number | null = null): void {
   batch(() => {
     const state = $lite.getValue();
     state.training = training;
+    state.runUntil = training === "running" ? runUntil : null;
     if (training === "running") state.error = null;
   });
+}
+
+export function handleLiteRunFor(generations: number): void {
+  $lite.getValue().runFor = generations;
 }
 
 export function handleLiteGeneration(stats: GenerationStats): void {
@@ -44,6 +51,9 @@ export function handleLiteSettings(config: LiteConfig, rewards: RewardWeights): 
     state.config = config;
     state.rewards = rewards;
     state.watch.duration = config.duration;
+    // a smaller roster: the unit shown may be gone
+    const units = Object.values(config.blue).reduce((sum, count) => sum + count, 0);
+    if (state.selected >= units) state.selected = 0;
     state.error = null;
   });
 }
@@ -72,6 +82,7 @@ export function handleLiteFailed(message: string): void {
     const state = $lite.getValue();
     state.error = message;
     state.training = state.training === "running" ? "paused" : state.training;
+    state.runUntil = null;
   });
 }
 
@@ -79,4 +90,8 @@ export function handleLiteWatch(patch: Partial<LiteWatchState>): void {
   batch(() => {
     Object.assign($lite.getValue().watch, patch);
   });
+}
+
+export function handleLiteSelected(slot: number): void {
+  $lite.getValue().selected = slot;
 }

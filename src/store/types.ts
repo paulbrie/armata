@@ -323,6 +323,12 @@ export interface LiteState {
   /** oldest first, the last LITE_HISTORY generations */
   history: GenerationStats[];
   watch: LiteWatchState;
+  /** generations "Train" / "Go on" plays before pausing by itself (0: until paused) */
+  runFor: number;
+  /** while running: the generation it pauses at (null: until paused) */
+  runUntil: number | null;
+  /** the blue unit (its slot) whose network is shown, and ringed on the field */
+  selected: number;
   /** when the networks were last kept in this browser (ms since the epoch) */
   savedAt: number | null;
   notice: string | null;

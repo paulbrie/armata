@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { $lite, initialLiteState } from "@/store/subjects";
 import {
   advanceLiteWatch,
@@ -10,13 +10,16 @@ import {
   openLite,
   pauseLiteTraining,
   resetLiteTraining,
+  liteNetwork,
+  selectLiteUnit,
   setLiteDeps,
+  setLiteRunFor,
   startLiteTraining,
   updateLiteConfig,
   updateLiteRewards,
   type LiteWorker,
 } from "@/store/actions/lite";
-import { paramCount } from "@/lib/lite/brain";
+import { INPUTS, OUTPUTS, paramCount } from "@/lib/lite/brain";
 import type { FromTrainer, ToTrainer } from "@/lib/lite/protocol";
 import type { GenerationStats } from "@/lib/lite/trainer";
 import { LiteSaveSchema } from "@/schemas/entities/lite";
@@ -183,5 +186,57 @@ describe("lite actions", () => {
     for (let frame = 0; frame < 13; frame += 1) advanceLiteWatch(0.25);
     expect(liteWatchWorld()).not.toBe(world);
     expect($lite.getValue().watch.mapSeed).toBe(102);
+  });
+
+  it("trains for the number of generations asked, then pauses by itself", () => {
+    openLite();
+    setLiteRunFor(3);
+    startLiteTraining();
+    expect(worker.last("run")!.generations).toBe(3);
+    expect($lite.getValue().runUntil).toBe(3);
+    for (let generation = 1; generation <= 3; generation += 1) worker.answer({ type: "generation", stats: stats(generation), slots: worker.last("init")!.slots! });
+    worker.answer({ type: "paused", finished: true });
+    expect($lite.getValue().training).toBe("paused");
+    expect($lite.getValue().runUntil).toBeNull();
+    expect($lite.getValue().notice).toMatch(/generation 3/);
+    expect(LiteSaveSchema.parse(JSON.parse(stored.get(LITE_STORAGE_KEY)!)).generation).toBe(3);
+    // 0: until Pause
+    setLiteRunFor(0);
+    startLiteTraining();
+    expect(worker.last("run")!.generations).toBeNull();
+    setLiteRunFor(-2);
+    expect($lite.getValue().runFor).toBe(0);
+  });
+
+  it("pauses the same trainer from a copy of this module reloaded in the tab (hot reload)", async () => {
+    openLite();
+    startLiteTraining();
+    vi.resetModules();
+    const reloaded = await import("@/store/actions/lite");
+    reloaded.pauseLiteTraining();
+    expect(worker.last("pause")).toBeDefined();
+    // and it doesn't start a second trainer when the page opens again from it
+    const spawned = worker.sent.length;
+    reloaded.openLite();
+    expect(worker.sent.length).toBe(spawned);
+    reloaded.closeLite();
+    expect(worker.terminated).toBe(true);
+  });
+
+  it("shows a unit's network and what it does in the battle on screen", () => {
+    openLite();
+    selectLiteUnit(4);
+    expect($lite.getValue().selected).toBe(4);
+    selectLiteUnit(99);
+    expect($lite.getValue().selected).toBe(4);
+    const view = liteNetwork(4)!;
+    expect(view.kind).toBe("tank");
+    expect(view.params).toHaveLength(paramCount(16));
+    expect(view.activity!.input).toHaveLength(INPUTS);
+    expect(view.activity!.output).toHaveLength(OUTPUTS);
+    for (const value of view.activity!.output) expect(Math.abs(value)).toBeLessThanOrEqual(1);
+    // a smaller roster: the unit shown is gone, the first one is shown
+    updateLiteConfig({ blue: { tank: 0, helicopter: 0, transport: 0, artillery: 0 } });
+    expect($lite.getValue().selected).toBe(0);
   });
 });

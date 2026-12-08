@@ -5,17 +5,20 @@ import {
   handleLiteNotice,
   handleLiteReset,
   handleLiteRestored,
+  handleLiteRunFor,
   handleLiteSaved,
+  handleLiteSelected,
   handleLiteSettings,
   handleLiteTraining,
   handleLiteWatch,
 } from "@/store/handlers/lite";
 import { LITE_SAVE_VERSION, LiteConfigSchema, LiteSaveSchema, RewardWeightsSchema, type LiteSave } from "@/schemas/entities/lite";
+import { features, forward, INPUTS, OUTPUTS } from "@/lib/lite/brain";
 import { seededRandom } from "@/lib/lite/map";
 import type { FromTrainer, ToTrainer } from "@/lib/lite/protocol";
 import { DT, type RewardWeights, type Shot, type World } from "@/lib/lite/sim";
 import { createMatch, createSlots, saveSlots, type LiteConfig, type SavedSlot } from "@/lib/lite/trainer";
-import { KINDS } from "@/lib/lite/units";
+import { KINDS, type UnitKind } from "@/lib/lite/units";
 
 /**
  * #469, the /lite page: a toy battle simulator whose blue units each learn their own network, all in this browser.
@@ -76,9 +79,6 @@ const WATCH_PAUSE_S = 3;
 /** battle seconds a shot stays drawn */
 const SHOT_S = 0.6;
 
-let worker: LiteWorker | null = null;
-let networks: SavedSlot[] = [];
-let unsaved = 0;
 
 interface WatchRun {
   match: ReturnType<typeof createMatch>;
@@ -88,35 +88,62 @@ interface WatchRun {
   endedFor: number;
   shots: { shot: Shot; time: number }[];
   publishedAt: number;
+  /** the networks playing it (blue's, by slot) and their hidden size */
+  brains: Float32Array[];
+  hidden: number;
 }
-let watch: WatchRun | null = null;
+/**
+ * This tab's trainer, networks and battle on screen. Kept on the window, not in module variables: the dev server's
+ * hot reload re-runs this file in an open tab, and a worker held only by the old copy went on training out of reach
+ * of Pause (#469). Every copy of the module shares this one.
+ */
+interface LiteTab {
+  worker: LiteWorker | null;
+  networks: SavedSlot[];
+  /** generations since the last copy in this browser's storage */
+  unsaved: number;
+  watch: WatchRun | null;
+}
+const tab: LiteTab = ((globalThis as typeof globalThis & { __armataLite?: LiteTab }).__armataLite ??= {
+  worker: null,
+  networks: [],
+  unsaved: 0,
+  watch: null,
+});
+
 
 const freshNetworks = (config: LiteConfig, previous?: SavedSlot[]) => saveSlots(createSlots(config, seededRandom(deps.seed()), previous));
 
 function snapshot(): LiteSave {
   const { config, rewards, generation, history } = $lite.getValue();
-  return { version: LITE_SAVE_VERSION, config, rewards, generation, slots: networks, history };
+  return { version: LITE_SAVE_VERSION, config, rewards, generation, slots: tab.networks, history };
 }
 
 function post(message: ToTrainer) {
   // the settings come from $lite, whose objects are proxies: a worker only takes plain data
-  worker?.postMessage(JSON.parse(JSON.stringify(message)) as ToTrainer);
+  tab.worker?.postMessage(JSON.parse(JSON.stringify(message)) as ToTrainer);
 }
 
 function initWorker() {
   const { config, rewards, generation } = $lite.getValue();
-  post({ type: "init", config, rewards, slots: networks, generation, seed: deps.seed() });
+  post({ type: "init", config, rewards, slots: tab.networks, generation, seed: deps.seed() });
 }
 
 function onTrainerMessage(message: FromTrainer) {
   switch (message.type) {
     case "generation":
-      networks = message.slots;
+      tab.networks = message.slots;
       handleLiteGeneration(message.stats);
-      unsaved += 1;
-      if (unsaved >= SAVE_EVERY) saveLite();
+      tab.unsaved += 1;
+      if (tab.unsaved >= SAVE_EVERY) saveLite();
       break;
     case "paused":
+      // asked to pause (it already shows), or done with the generations it was given
+      if (message.finished) {
+        handleLiteTraining("paused");
+        handleLiteNotice(`Paused at generation ${$lite.getValue().generation}, as asked.`);
+        saveLite();
+      }
       break;
     case "error":
       handleLiteFailed(`Training stopped: ${message.message}`);
@@ -126,7 +153,11 @@ function onTrainerMessage(message: FromTrainer) {
 
 /** The page opens: picks up this browser's networks (or fresh ones), starts the trainer (paused) and a battle to watch. */
 export function openLite(): void {
-  if (worker) return;
+  if (tab.worker) {
+    // a copy of this module reloaded in the tab (hot reload): the same trainer, its news comes here now
+    listen(tab.worker);
+    return;
+  }
   const raw = (() => {
     try {
       return deps.storage()?.getItem(LITE_STORAGE_KEY) ?? null;
@@ -137,34 +168,38 @@ export function openLite(): void {
   const saved = raw ? safeJson(raw) : null;
   const parsed = saved === null ? null : LiteSaveSchema.safeParse(saved);
   if (parsed?.success) {
-    networks = parsed.data.slots;
+    tab.networks = parsed.data.slots;
     handleLiteRestored(parsed.data, parsed.data.generation > 0 ? `Picked up at generation ${parsed.data.generation}, as this browser kept it.` : null);
   } else {
-    networks = freshNetworks($lite.getValue().config);
+    tab.networks = freshNetworks($lite.getValue().config);
     if (parsed) handleLiteNotice("This browser's copy couldn't be read: fresh networks.");
   }
   // the kept networks' shape may not be the settings' (an older copy): make them fit
-  networks = freshNetworks($lite.getValue().config, networks);
+  tab.networks = freshNetworks($lite.getValue().config, tab.networks);
   try {
-    worker = deps.spawn();
+    tab.worker = deps.spawn();
   } catch (error) {
     handleLiteFailed(`The trainer couldn't start here: ${error instanceof Error ? error.message : String(error)}`);
     return;
   }
-  worker.onmessage = (event) => onTrainerMessage(event.data);
-  worker.onerror = (event) => handleLiteFailed(`The trainer failed: ${event.message || "it could not start"}`);
+  listen(tab.worker);
   handleLiteTraining("idle");
   initWorker();
   newLiteWatchBattle(false);
 }
 
+function listen(worker: LiteWorker) {
+  worker.onmessage = (event) => onTrainerMessage(event.data);
+  worker.onerror = (event) => handleLiteFailed(`The trainer failed: ${event.message || "it could not start"}`);
+}
+
 /** The page closes: keeps the networks in this browser and stops the trainer. */
 export function closeLite(): void {
-  if (!worker) return;
+  if (!tab.worker) return;
   saveLite();
-  worker.terminate();
-  worker = null;
-  watch = null;
+  tab.worker.terminate();
+  tab.worker = null;
+  tab.watch = null;
   handleLiteTraining("idle");
 }
 
@@ -176,14 +211,23 @@ function safeJson(text: string): unknown {
   }
 }
 
+/** Trains: `runFor` generations more, then pauses by itself (0: until Pause). */
 export function startLiteTraining(): void {
-  if (!worker) return;
-  post({ type: "run" });
-  handleLiteTraining("running");
+  if (!tab.worker) return;
+  const { runFor, generation } = $lite.getValue();
+  post({ type: "run", generations: runFor > 0 ? runFor : null });
+  handleLiteTraining("running", runFor > 0 ? generation + runFor : null);
+  handleLiteNotice(null);
+}
+
+/** How many generations "Train" / "Go on" plays (0: until Pause); from the next start. */
+export function setLiteRunFor(generations: number): void {
+  if (Number.isInteger(generations) && generations >= 0 && generations <= 100_000) handleLiteRunFor(generations);
+  else handleLiteNotice("A whole number of generations, 0 for until Pause");
 }
 
 export function pauseLiteTraining(): void {
-  if (!worker) return;
+  if (!tab.worker) return;
   post({ type: "pause" });
   handleLiteTraining("paused");
   saveLite();
@@ -191,7 +235,7 @@ export function pauseLiteTraining(): void {
 
 /** New networks for every unit; the chart starts again. */
 export function resetLiteTraining(): void {
-  networks = freshNetworks($lite.getValue().config);
+  tab.networks = freshNetworks($lite.getValue().config);
   handleLiteReset("Fresh networks: generation 0.");
   initWorker();
   saveLite();
@@ -221,9 +265,9 @@ export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { bl
     return;
   }
   if (next.hidden !== config.hidden) {
-    networks = freshNetworks(next);
+    tab.networks = freshNetworks(next);
     handleLiteReset(`A hidden layer of ${next.hidden}: fresh networks.`);
-  } else networks = freshNetworks(next, networks);
+  } else tab.networks = freshNetworks(next, tab.networks);
   initWorker();
   saveLite();
   newLiteWatchBattle(false);
@@ -243,7 +287,7 @@ export function updateLiteRewards(patch: Partial<RewardWeights>): void {
 
 /** Keeps the networks, the settings and the chart in this browser's storage. */
 export function saveLite(): void {
-  unsaved = 0;
+  tab.unsaved = 0;
   const storage = deps.storage();
   if (!storage) return;
   try {
@@ -268,7 +312,7 @@ export async function importLite(file: Pick<File, "text" | "name">): Promise<voi
     return;
   }
   handleLiteRestored(parsed.data, `Loaded ${file.name}: generation ${parsed.data.generation}.`);
-  networks = freshNetworks(parsed.data.config, parsed.data.slots);
+  tab.networks = freshNetworks(parsed.data.config, parsed.data.slots);
   initWorker();
   saveLite();
   newLiteWatchBattle(false);
@@ -277,22 +321,22 @@ export async function importLite(file: Pick<File, "text" | "name">): Promise<voi
 // —— the battle on screen ——
 
 /** The battle on screen, for the view (null before the page opens). */
-export const liteWatchWorld = (): World | null => watch?.match.world ?? null;
+export const liteWatchWorld = (): World | null => tab.watch?.match.world ?? null;
 /** How far between the last step and the next one the view is (0…1): positions are drawn in between. */
-export const liteWatchAlpha = (): number => (watch ? Math.min(1, watch.carry / DT) : 0);
+export const liteWatchAlpha = (): number => (tab.watch ? Math.min(1, tab.watch.carry / DT) : 0);
 /** The recent shots, with how old each is (0 new … 1 gone). */
 export function liteWatchShots(): { shot: Shot; age: number }[] {
-  if (!watch) return [];
-  const now = watch.match.world.time;
-  return watch.shots.map(({ shot, time }) => ({ shot, age: Math.min(1, (now - time) / SHOT_S) }));
+  if (!tab.watch) return [];
+  const now = tab.watch.match.world.time;
+  return tab.watch.shots.map(({ shot, time }) => ({ shot, age: Math.min(1, (now - time) / SHOT_S) }));
 }
 
 function publishWatch(force = false) {
-  if (!watch) return;
+  if (!tab.watch) return;
   const now = Date.now();
-  if (!force && now - watch.publishedAt < 200) return;
-  watch.publishedAt = now;
-  const world = watch.match.world;
+  if (!force && now - tab.watch.publishedAt < 200) return;
+  tab.watch.publishedAt = now;
+  const world = tab.watch.match.world;
   handleLiteWatch({
     time: world.time,
     duration: world.duration,
@@ -310,36 +354,36 @@ function publishWatch(force = false) {
 export function newLiteWatchBattle(nextMap = true): void {
   const { config, rewards, watch: state } = $lite.getValue();
   const mapSeed = config.sameMap ? config.mapSeed : nextMap ? state.mapSeed + 1 : state.mapSeed;
-  const brains = networks.map((slot) => Float32Array.from(slot.params));
+  const brains = tab.networks.map((slot) => Float32Array.from(slot.params));
   // plain copies: the battle reads them every step, $lite's proxies are slower
   const plainConfig = JSON.parse(JSON.stringify(config)) as LiteConfig;
-  watch = { match: createMatch(plainConfig, { ...rewards }, brains, mapSeed), carry: 0, endedFor: 0, shots: [], publishedAt: 0 };
+  tab.watch = { match: createMatch(plainConfig, { ...rewards }, brains, mapSeed), carry: 0, endedFor: 0, shots: [], publishedAt: 0, brains, hidden: plainConfig.hidden };
   handleLiteWatch({ mapSeed });
   publishWatch(true);
 }
 
 /** The view's clock: `realSeconds` went by since the last frame. Steps the battle as far as the speed says. */
 export function advanceLiteWatch(realSeconds: number): void {
-  if (!watch) return;
+  if (!tab.watch) return;
   const { playing, speed } = $lite.getValue().watch;
   if (!playing) return;
-  const world = watch.match.world;
+  const world = tab.watch.match.world;
   if (world.over) {
-    watch.endedFor += realSeconds;
-    if (watch.endedFor >= WATCH_PAUSE_S) newLiteWatchBattle(true);
+    tab.watch.endedFor += realSeconds;
+    if (tab.watch.endedFor >= WATCH_PAUSE_S) newLiteWatchBattle(true);
     return;
   }
   // a frame that took long (a hidden tab) doesn't fast-forward the battle
-  watch.carry += Math.min(realSeconds, 0.25) * speed;
+  tab.watch.carry += Math.min(realSeconds, 0.25) * speed;
   let steps = 0;
-  while (watch.carry >= DT && !world.over && steps < 400) {
-    watch.match.advance();
-    for (const shot of world.shots) watch.shots.push({ shot, time: world.time });
-    watch.carry -= DT;
+  while (tab.watch.carry >= DT && !world.over && steps < 400) {
+    tab.watch.match.advance();
+    for (const shot of world.shots) tab.watch.shots.push({ shot, time: world.time });
+    tab.watch.carry -= DT;
     steps += 1;
   }
-  if (world.over) watch.carry = 0;
-  watch.shots = watch.shots.filter(({ time }) => world.time - time < SHOT_S);
+  if (world.over) tab.watch.carry = 0;
+  tab.watch.shots = tab.watch.shots.filter(({ time }) => world.time - time < SHOT_S);
   publishWatch(world.over);
 }
 
@@ -350,4 +394,42 @@ export function setLiteWatchPlaying(playing: boolean): void {
 export function setLiteWatchSpeed(speed: number): void {
   if (!Number.isFinite(speed) || speed <= 0 || speed > 64) return;
   handleLiteWatch({ speed });
+}
+
+// —— one unit's network ——
+
+/** Shows this blue unit's network (and rings it on the field). */
+export function selectLiteUnit(slot: number): void {
+  const units = Object.values($lite.getValue().config.blue).reduce((sum, count) => sum + count, 0);
+  if (Number.isInteger(slot) && slot >= 0 && slot < units) handleLiteSelected(slot);
+}
+
+export interface LiteNetworkView {
+  kind: UnitKind;
+  hidden: number;
+  /** its weights, as in `brain.ts` (input → hidden, then hidden + bias → output) */
+  params: Float32Array;
+  alive: boolean;
+  aboard: boolean;
+  /** what it sees now in the battle on screen, its hidden layer and what it decides (null once it's dead) */
+  activity: { input: Float32Array; hidden: Float32Array; output: Float32Array } | null;
+}
+
+/** A blue unit's network as it plays the battle on screen, with its activity now. */
+export function liteNetwork(slot: number): LiteNetworkView | null {
+  if (!tab.watch) return null;
+  const params = tab.watch.brains[slot];
+  const world = tab.watch.match.world;
+  const unit = world.units.find((each) => each.side === "blue" && each.slot === slot);
+  if (!params || !unit) return null;
+  let activity: LiteNetworkView["activity"] = null;
+  if (unit.alive) {
+    const input = new Float32Array(INPUTS);
+    const hidden = new Float32Array(tab.watch.hidden);
+    const output = new Float32Array(OUTPUTS);
+    features(world, unit, input);
+    forward(params, tab.watch.hidden, input, hidden, output);
+    activity = { input, hidden, output };
+  }
+  return { kind: unit.kind, hidden: tab.watch.hidden, params, alive: unit.alive, aboard: unit.aboard >= 0, activity };
 }

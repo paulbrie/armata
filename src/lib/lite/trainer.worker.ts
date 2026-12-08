@@ -10,6 +10,8 @@ const scope = self as unknown as { onmessage: ((event: MessageEvent<ToTrainer>) 
 
 let population: Population | null = null;
 let running = false;
+/** generations left to play (null: until paused) */
+let remaining: number | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 
 function loop() {
@@ -18,6 +20,15 @@ function loop() {
   try {
     const stats = runGeneration(population, () => performance.now());
     scope.postMessage({ type: "generation", stats, slots: saveSlots(population.slots) });
+    if (remaining !== null) {
+      remaining -= 1;
+      if (remaining <= 0) {
+        running = false;
+        remaining = null;
+        scope.postMessage({ type: "paused", finished: true });
+        return;
+      }
+    }
   } catch (error) {
     running = false;
     scope.postMessage({ type: "error", message: error instanceof Error ? error.message : String(error) });
@@ -41,11 +52,13 @@ scope.onmessage = (event) => {
       break;
     case "run":
       running = true;
+      remaining = message.generations;
       if (!timer) timer = setTimeout(loop, 0);
       break;
     case "pause":
       running = false;
-      scope.postMessage({ type: "paused" });
+      remaining = null;
+      scope.postMessage({ type: "paused", finished: false });
       break;
   }
 };
