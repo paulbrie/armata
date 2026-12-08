@@ -357,7 +357,7 @@ function WatchCard() {
     <Card>
       <CardHeader>
         <CardTitle>The battle</CardTitle>
-        <CardDescription>The networks as they were when it began; the next battle takes the latest. Drag to turn, scroll to zoom.</CardDescription>
+        <CardDescription>The networks as they were when it began; the next battle takes the latest. Drag to turn, scroll to zoom, double-click a unit to follow it (the ground: the whole field).</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <Battlefield label={label} />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createLead } from "./lead";
+import { createLead, GPU_RETRY_MS } from "./lead";
 import type { GpuEngine } from "./gpu/engine";
 import type { FromLead, PortLike, ToBattleWorker } from "./protocol";
 import { DEFAULT_REWARDS } from "./sim";
@@ -32,9 +32,9 @@ function helperPort(options: { stall?: boolean; fail?: string } = {}) {
   return port;
 }
 
-function lead(startGpu?: () => Promise<GpuEngine>) {
+function lead(startGpu?: () => Promise<GpuEngine>, now: () => number = () => 0) {
   const posted: FromLead[] = [];
-  const it = createLead((message) => posted.push(structuredClone(message)), () => 0, startGpu);
+  const it = createLead((message) => posted.push(structuredClone(message)), now, startGpu);
   const until = async (done: () => boolean) => {
     for (let tries = 0; tries < 4000 && !done(); tries += 1) await new Promise((resolve) => setTimeout(resolve, 1));
     expect(done()).toBe(true);
@@ -164,5 +164,44 @@ describe("lite lead", () => {
     it.receive({ type: "run", generations: 1 });
     await until(() => of("paused").length === 1);
     expect(of("generation")).toHaveLength(1);
+  });
+
+  it("keeps the GPU chosen when it can't start for now (a hidden tab), plays on the workers, and tries it again later", async () => {
+    let clock = 0;
+    let starts = 0;
+    let batches = 0;
+    const fake: GpuEngine = {
+      label: "a fake GPU",
+      play: async (playConfig, rewards, jobs) => {
+        batches += 1;
+        return jobs.map((job) => playJob(playConfig, rewards, job));
+      },
+      destroy: () => {},
+    };
+    const { lead: it, until, of } = lead(
+      async () => {
+        starts += 1;
+        if (starts === 1) throw new Error("no adapter");
+        return fake;
+      },
+      () => clock,
+    );
+    it.receive({ type: "init", epoch: 1, config, rewards: DEFAULT_REWARDS, slots: null, keep: false, generation: 0, seed: 4 });
+    it.receive({ type: "helpers", ports: [helperPort()] });
+    it.receive({ type: "engine", engine: "gpu" });
+    await until(() => of("engine").length === 1);
+    expect(of("engine")[0]).toMatchObject({ engine: "cpu", problem: expect.stringMatching(/no adapter.*again/) });
+    // within the wait: on the workers, the GPU not tried
+    it.receive({ type: "run", generations: 1 });
+    await until(() => of("paused").length === 1);
+    expect(starts).toBe(1);
+    expect(batches).toBe(0);
+    // later: tried again, and on it
+    clock = GPU_RETRY_MS + 1;
+    it.receive({ type: "run", generations: 1 });
+    await until(() => of("paused").length === 2);
+    expect(starts).toBe(2);
+    expect(batches).toBe(2);
+    expect(of("engine").at(-1)).toMatchObject({ engine: "gpu", problem: null });
   });
 });

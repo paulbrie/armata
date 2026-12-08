@@ -174,8 +174,11 @@ file (Export / Import, `LiteSaveSchema`).
   are the same, the dice aren't. With no opponent (no dice) each unit's reward matches the CPU's to 0.01. Against
   East, over 96 battles, units left, rewards and scores matched within noise (5.24 against 5.14 blue units left,
   4.14 against 4.16 red).
-- The lead plays on the GPU when asked (`{type: "engine"}`) and its worker has WebGPU. Any failure (no adapter,
-  a lost device) falls back to the battle workers, and the page says why. The battle on screen is always played on
+- The lead plays on the GPU when asked (`{type: "engine"}`) and its worker has WebGPU.
+  - Without WebGPU it plays on the battle workers for good.
+  - When the GPU can't start for now (a hidden tab can be refused an adapter) or fails (a lost device), the battle
+    workers play and the page says why. The person's choice stays the GPU, and the lead tries it again after
+    `GPU_RETRY_MS` (30 s). The battle on screen is always played on
   the CPU.
 - The page: "Battles played on" the GPU or the CPU's cores. The GPU is the default where the browser has WebGPU,
   and the choice is kept per browser (`armata_lite_engine`). The bridge's `lite set` takes `engine`.
@@ -196,6 +199,18 @@ file (Export / Import, `LiteSaveSchema`).
 - `src/components/lite/battlefield.tsx` draws `liteWatchWorld()`, positions interpolated between steps, with three.js'
   WebGPU renderer (`three/webgpu`, #470). It falls back to WebGL 2 by itself where the browser has no WebGPU, and
   says which in the view's corner. It draws once `renderer.init()` has the device; the loop is `setAnimationLoop`.
+- The machines (`components/lite/models.ts`) are built in code to their real sizes and shapes, from side profiles
+  pushed to their width:
+  - tanks: the M1A2's flat angular turret and bustle, the T-90M's rounded turret behind its reactive armour;
+  - IFVs: the Bradley's tall hull and TOW box, the BMP-3's low hull with its two barrels;
+  - helicopters: the Apache's stepped tandem cockpit, Longbow radar and tail rotor; the Ka-52's side-by-side
+    cockpit, stacked rotors and twin fins;
+  - howitzers: the Paladin's and the Msta's big turrets and muzzle brakes;
+  - a squad of five soldiers.
+
+  Their parts are merged per material (paint, dark steel, glass): three draw calls a machine, plus its rotors.
+- A double click on a unit (either side, a wreck too) glides the camera to it and follows it. On the ground, it
+  glides back to the whole field. Turning or zooming by hand lets go.
 - Fire and explosions (#470), from the battle's `flights` and `shots`:
   - Missiles and shells fly as glows with a short trail: shells on a high arc to where they were aimed, missiles
     on a flat one to their target.

@@ -20,6 +20,7 @@ import { FLIGHT_HEIGHT, type Side, type UnitKind, type Weapon } from "@/lib/lite
  * turned), and every unit, its own army's model (`models.ts`) in its side's colour, drawn 4 times life size so it
  * reads from above. Shots are lines from the shooter to where they landed, missiles and shells too (when they land);
  * shells leave a ring their blast's size. Drag to turn round the field, scroll or pinch to zoom.
+ * A double click on a unit glides the camera to it and follows it (a double click on the ground: the whole field).
  * The blue unit whose network is shown has an amber ring, and an amber line along its way to where its order sends it
  * (the simulator's way round the blocks and up the easy slopes); clicking a blue unit shows its network. Under fog of
  * war, "what blue sees" draws only the red units blue sees, and the shots of those. It also tints the ground blue's
@@ -787,12 +788,78 @@ export function Battlefield({ label }: { label: string }) {
     surface.addEventListener("pointerdown", onDown);
     surface.addEventListener("pointerup", onUp);
 
+    // a double click on a unit (either side's, a wreck too): the camera glides to it and follows it; on the ground,
+    // back to the whole field. Turning or zooming the view by hand lets it go.
+    const OVERVIEW = { target: new THREE.Vector3(0, 0, 0), camera: new THREE.Vector3(0, 1600, 1900) };
+    const CLOSE = 170;
+    let follow: UnitMark | null = null;
+    let glide: { fromTarget: THREE.Vector3; toTarget: THREE.Vector3; fromCamera: THREE.Vector3; toCamera: THREE.Vector3; started: number } | null = null;
+    const focusOf = (mark: UnitMark) => mark.group.position.clone().add(new THREE.Vector3(0, statsOf(mark.unit).air ? FLIGHT_HEIGHT : 4, 0));
+    function glideTo(target: THREE.Vector3, cameraAt: THREE.Vector3) {
+      glide = { fromTarget: controls.target.clone(), toTarget: target, fromCamera: camera.position.clone(), toCamera: cameraAt, started: performance.now() };
+    }
+    const onDouble = (event: MouseEvent) => {
+      const rect = surface.getBoundingClientRect();
+      raycaster.setFromCamera(new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1), camera);
+      const shown = marks.filter(({ group }) => group.visible);
+      const hit = raycaster.intersectObjects(
+        shown.map(({ group }) => group),
+        true,
+      )[0];
+      const mark =
+        hit &&
+        shown.find(({ group }) => {
+          let at: THREE.Object3D | null = hit.object;
+          while (at && at !== group) at = at.parent;
+          return at === group;
+        });
+      if (mark) {
+        follow = mark;
+        const target = focusOf(mark);
+        // from where the camera looks now, closer
+        const direction = camera.position.clone().sub(controls.target).normalize();
+        if (direction.y < 0.35) direction.setY(0.35).normalize();
+        glideTo(target, target.clone().add(direction.multiplyScalar(CLOSE)));
+      } else {
+        follow = null;
+        glideTo(OVERVIEW.target.clone(), OVERVIEW.camera.clone());
+      }
+    };
+    surface.addEventListener("dblclick", onDouble);
+    // the person takes the view: no more gliding or following
+    controls.addEventListener("start", () => {
+      follow = null;
+      glide = null;
+    });
+    /** Each frame: the glide under way, or the followed unit kept in the middle (the camera moving with it). */
+    function steerCamera() {
+      // a new battle: its units aren't the one followed
+      if (follow && !marks.includes(follow)) follow = null;
+      if (glide) {
+        const t = Math.min(1, (performance.now() - glide.started) / 700);
+        const eased = t * t * (3 - 2 * t);
+        // a followed unit moves while the camera glides: aim at where it is now
+        const toTarget = follow ? focusOf(follow) : glide.toTarget;
+        const shift = toTarget.clone().sub(glide.toTarget);
+        controls.target.lerpVectors(glide.fromTarget, toTarget, eased);
+        camera.position.lerpVectors(glide.fromCamera, glide.toCamera.clone().add(shift), eased);
+        if (t >= 1) glide = null;
+        return;
+      }
+      if (follow) {
+        const delta = focusOf(follow).sub(controls.target);
+        controls.target.add(delta);
+        camera.position.add(delta);
+      }
+    }
+
     let last = performance.now();
     const tick = (now: number) => {
       const seconds = Math.min(0.25, (now - last) / 1000);
       advanceLiteWatch((now - last) / 1000);
       last = now;
       draw(seconds);
+      steerCamera();
       controls.update();
       renderer.render(scene, camera);
     };
@@ -814,6 +881,7 @@ export function Battlefield({ label }: { label: string }) {
       void renderer.setAnimationLoop(null);
       surface.removeEventListener("pointerdown", onDown);
       surface.removeEventListener("pointerup", onUp);
+      surface.removeEventListener("dblclick", onDouble);
       observer.disconnect();
       controls.dispose();
       disposeTree(scene);
