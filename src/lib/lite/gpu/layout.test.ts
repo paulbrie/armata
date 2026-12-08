@@ -11,9 +11,9 @@ describe("lite GPU layout", () => {
     const tables = packTables(ARMY);
     // blue's tank: the M1A2 (side 0, kind 1)
     const abrams = 1 * M_STRIDE;
-    expect(tables[abrams + M.speed]).toBe(ARMY.blue.tank.speed);
+    expect(tables[abrams + M.speed]).toBeCloseTo(ARMY.blue.tank.speed, 5);
     expect(tables[abrams + M.front]).toBe(ARMY.blue.tank.armour.front);
-    expect(tables[abrams + M.weapons]).toBe(2);
+    expect(tables[abrams + M.weapons]).toBe(ARMY.blue.tank.weapons.length);
     const gun = tables[abrams + M.weapon0]!;
     expect(tables[WEAPONS_AT + gun * W_STRIDE + W.pen]).toBe(ARMY.blue.tank.weapons[0]!.pen);
     // red's squad rides, its Igla can't hit the ground, the rifles' ammunition is unlimited
@@ -25,7 +25,7 @@ describe("lite GPU layout", () => {
     expect(tables[WEAPONS_AT + rifles * W_STRIDE + W.ammo]).toBe(Math.fround(BIG));
     // a weapon switched off (#473) is gone from its machine
     const without = packTables(armyWith({ blue: { tank: { weapons: [true, false] } } }));
-    expect(without[abrams + M.weapons]).toBe(1);
+    expect(without[abrams + M.weapons]).toBe(ARMY.blue.tank.weapons.length - 1);
   });
 
   it("starts a battle as the simulator does, and reads it back as `result` reads a world", () => {

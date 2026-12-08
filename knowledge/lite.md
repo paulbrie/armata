@@ -18,18 +18,19 @@ networks stay in the browser's storage (`armata_lite`, every 10 generations and 
   - `sightBlocked(x0, z0, y0, x1, z1, y1)` (heights above sea level): a line passes over a roof lower than it,
     not into a hillside (the ground sampled every 20 m).
 - `units.ts`: two armies (`ARMY`), the same five kinds each (so the roster, the commander's orders and the
-  networks keep their shape), each army its own machines. Each machine has a speed, hp (100), armour (front, side,
-  rear, top in mm of steel against a dart, × `heat` against a shaped charge), up to 3 weapons with their own reload
-  and ammunition, a sight (against a tank-sized target; smaller ones, `signature`, nearer), its sights' and roof's
-  heights, seats, and whether its gun is stabilised:
+  networks keep their shape), each army its own machines. Each machine has a speed, hp, armour (front, side, rear,
+  top, against a weapon's penetration, × `heat` against a shaped charge: 1, Armata has none), up to 3 weapons with
+  their own reload and ammunition, a sight (against a tank-sized target; smaller ones, `signature`, nearer), its
+  sights' and roof's heights, seats, and whether its gun is stabilised. Since #668 the figures are Armata's own
+  (see "Sources"):
 
   | kind | West (blue) | East (red) |
   |---|---|---|
-  | infantry squad | US rifle squad: M4/M249 (500 m), Javelin (2.5 km, top attack, fire and forget, 3), Stinger (4.8 km) | motor rifle squad: AK-12/PKP, RPG-7V2 (300 m, 600 mm), Igla (5.2 km) |
-  | tank | M1A2 SEPv3: 120 mm M829A4 (3.5 km, 750 mm), .50 cal; 900 mm front, 4 km thermal sight | T-90M: 125 mm 3BM60 (3 km, 650 mm), 9M119M Refleks (5 km, guided, 4), Kord; 800 mm front, ×1.6 against HEAT (Relikt) |
-  | IFV (carries a squad) | M2A3 Bradley: 25 mm M242 (2 km), TOW-2B (3.75 km, wire-guided, top attack, 7) | BMP-3: 100 mm 2A70 HE, 9M117M1 Arkan (5.5 km, guided, 8), 30 mm 2A72 |
-  | attack helicopter | AH-64E: Hellfire AGM-114L (8 km, fire and forget, 16), 30 mm M230 | Ka-52: 9K121 Vikhr (8 km, laser beam, 12), 30 mm 2A42 |
-  | howitzer | M109A7: 155 mm, a round every 20 s, 40 m blast | 2S19M2: 152 mm, a round every 7 s, 35 m blast |
+  | infantry squad (8 × 67 hp, 600 m sight) | US rifle squad: rifles (300 m), Javelin (900 m, top attack, 200 pen, 3), Stinger (800 m) | motor rifle squad: rifles, RPG-7 (350 m, 90 pen), Igla-S (800 m) |
+  | tank (350 m sight) | M1A2 SEP v3 Trophy, 200 hp: 120 mm AP (750 m, 325 pen) and HE, HMG; front 400, side 100 | T-90M, 160 hp: 125 mm AP (700 m, 300 pen) and HE, HMG; front 350, side 115 |
+  | IFV, 90 hp (carries a squad, 500 m sight) | M2A4 Bradley: autocannon (650 m), TOW 2A (900 m, 300 pen, 3) | BMP-3: 100 mm HE (650 m), Bastion (850 m, 320 pen, 3), autocannon |
+  | attack helicopter, 150 hp (650 m sight) | AH-64E: air ATGM (650 m, 300 pen, 8), chin autocannon (400 m), rocket pod (450 m) | Ka-52M: air ATGM, chin autocannon |
+  | howitzer, 150 hp (350 m sight) | M109A7: a round every 5 s, 150–1,300 m, 36 m blast, 12 pen | 2S19M2: the same (Armata's one howitzer) |
 
   Riders are what `rides` (infantry, as the armies come); any machine with `seats` carries them, and one that carries
   never rides. A unit keeps its machine (`unit.stats`, from `WorldOptions.army ?? ARMY`): nothing in the simulator or
@@ -53,8 +54,8 @@ networks stay in the browser's storage (`armata_lite`, every 10 generations and 
   - Penetration against the armour of the face struck: front, side or rear by the angle to the target's heading,
     the roof for a top attack or a shell. A HEAT warhead meets the armour × its `heat`. Through: all of the damage
     ±25 %; not through: a twentieth (tracks, optics), a bullet nothing.
-  - Anything that takes longer than a step to get there flies (`world.flights`): a dart 1 km in 0.65 s, a Javelin
-    2.5 km in 18 s. A wire- or beam-guided missile (`saclos`) hits only if its shooter is alive and still sees the
+  - Anything that takes longer than a step to get there flies (`world.flights`): a dart 600 m in 1.5 s, a Javelin
+    800 m in 16 s (Armata's 400 and 50 m/s). A wire- or beam-guided missile (`saclos`) hits only if its shooter is alive and still sees the
     target when it arrives. Fire and forget: if the target is still there.
   - A howitzer's shell is aimed where the target is when it fires, scattered 10 m + 1.2 % of the range, and lands
     10 s + 1 s per 150 m later (`shellFlight`), on whoever is there then. Its blast hurts everyone on the ground
@@ -74,8 +75,8 @@ networks stay in the browser's storage (`armata_lite`, every 10 generations and 
   - At most 30 units a side.
   - A kill pays the killer's side a quarter of the unit's price. This share is an assumption: Armata's rules don't
     give it, only that a supply vehicle pays twice (`supply_kill_factor`).
-  - Prices are Armata's catalogue's (`KindStats.cost`): M1A2 420, T-90M 350, Apache and Ka-52 410, Bradley 210,
-    BMP-3 200, Paladin 350, Msta 340, squads 150 (West, with Javelin) and 110.
+  - Prices are Armata's catalogue's (`KindStats.cost`): M1A2 SEP v3 Trophy 480, T-90M 350, Apache and Ka-52M 410,
+    Bradley 220, BMP-3 200, Paladin 350, Msta 340; the squads lite's own, 150 (West, with Javelin) and 110.
   - Reinforcements are kept ready off the field (`unit.reserve`, up to 12 a side). One bought (`buy`) takes the
     field at its side's edge, on its kind's row.
   - Each side remembers the enemy units it has seen (`world.known`) until it learns they're destroyed.
@@ -339,22 +340,32 @@ so).
 - On the box: `npm run bridge -- lite state | train 50 --wait | pause | reset | set '<json>' | export save.json |
   import save.json`.
 
-## Sources (#470)
+## Sources (#668: Armata's own figures)
 
-No army publishes penetration or armour figures. The numbers in `units.ts` are common open-source estimates, rounded,
-and some are game-balance values: change them freely. Speeds, ranges, rates of fire, seats and calibres come from
-the makers' and armies' pages and from reference sites:
-- M1A2 SEPv3: 67 km/h road, about 48 km/h across country, the 120 mm M256 and M829A4 (army.mil, the DOT&E reports,
-  armyrecognition.com). M829A4's penetration (750 mm) is an estimate.
-- T-90M: the 125 mm 2A46M-5 with an autoloader (about 7 s), 3BM60, 9M119M Refleks, Relikt reactive armour
-  (armyrecognition.com, globalsecurity.org). 3BM60's 650 mm is an estimate; War Thunder's wiki gives less.
-- M2A3 Bradley: 66 km/h, 25 mm M242, dual TOW to 3,750 m, 7 dismounts. BMP-3: 72 km/h, the 100 mm 2A70 firing
-  guided missiles, the 30 mm 2A72, 7 dismounts (globalmilitary.net, armedforces.eu, FAS).
-- AH-64E and Ka-52: around 290–300 km/h top speed, Hellfire about 8 km, Vikhr 8–10 km (militarymachine.com,
-  Boeing).
-- M109A7 and 2S19: the M109 family's sustained rate about 1 round a minute (4 in a burst), the 2S19's 6–8 a minute,
-  10 for the M2 (armedforces.eu, national interest); both reach over 20 km, more than the field.
-- Javelin 2.5 km (CSIS), RPG-7 about 300 m and 500–600 mm, Stinger 4.8 km and Igla 5.2 km (migflug.com).
+The numbers in `units.ts` are Armata's (armata.game), read from its catalog as a battle's briefing gives it:
+`npm run armata:fetch -- --sim`, then `vendor/armata-sim/armata new --out battle.json` and
+`armata briefing battle.json blue-1` (no tick played). `rules.weapons.<id>` has each weapon, `rules.catalog[0].units`
+each machine (`body.hull`: hp and armour; `mounts`: its weapons; `sensors.ground_m`; `mobility`), `.soldiers` a
+squad's soldiers, `rules.movement.speed_factors` the off-road factors. The machines: `us_m1_abrams_sep_v3_trophy`,
+`us_m2_bradley_ifv_m2a4`, `ah_64e_guardian`, `us_m109_paladin_m109a7`, `rifle_squad` with the Javelin and Stinger
+teams' launchers; `eastern_t_90_t_90m_proryv`, `eastern_bmp_ifv_family_bmp_3`, `eastern_ka_52_alligator_ka_52m`,
+`eastern_2s19_msta_s_2s19m2`, `eastern_rifle_squad` with the RPG-7 and Igla-S teams' (`fromArmata` in `units.ts`).
+
+Taken as they are: range, minimum range, penetration, damage per round, blast radius, projectile speed, ammunition,
+armour (front, side, rear, roof), hp (a squad: its soldiers' together), sight (`ground_m`), speed (`road_kmh` ×
+the off-road factor: tracks 0.7, on foot 0.8; helicopters their `cruise_kmh`), prices. Folded into lite's model:
+- Rate of fire: Armata's sustained rate (a magazine's rounds and their interval, the aim between bursts, the reload,
+  over the magazine), fired on whole steps: a shot every reload rounded up to `DT`, carrying the rounds fired meanwhile
+  (one burst per shooter: a squad's rifles are 8 soldiers' bursts together).
+- Hit chance: Armata flies each round with a scatter (mrad). Lite's accuracy is a round's chance against a vehicle's
+  face (3.6 × 2.4 m; a soldier's, 0.6 × 1.7, for bullets) with that scatter as one standard deviation, at a tenth of
+  the range, halving (`halfRange`) so as to match it again at full range (`scatterHit`). Guided missiles (0.5 mrad):
+  0.95, flat.
+- Not modelled: Armata's partial penetration (`partial_from`: a shell's 12 pen does something to a 40 roof there,
+  next to nothing here), the shorter ranges and wider scatter against aircraft (a gun reaches a helicopter as far as
+  the ground), separate damage against soldiers, ranging in (better aim after half a minute on one spot), Trophy,
+  guided missiles fired only standing, the LMG, marksman rifle and grenade launcher (lite's 3 weapons a unit). The
+  howitzer's spread stays lite's (10 m + 1.2 % of the range), shared with the GPU's shader.
 
 ## On the home page (#584)
 

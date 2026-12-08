@@ -3,7 +3,7 @@ import { AbilityOverridesSchema, LiteConfigSchema } from "@/schemas/entities/lit
 import { DEFAULT_CONFIG } from "./defaults";
 import { createWorld, DEFAULT_REWARDS, freeTransport, step, type Action, type Unit, type World } from "./sim";
 import { createMatch } from "./trainer";
-import { abilitiesOf, ARMY, armyWith, changeAbilities, withAbilities, type AbilityOverrides, type Roster } from "./units";
+import { abilitiesOf, ARMY, armyWith, changeAbilities, DT, scatterHit, withAbilities, type AbilityOverrides, type Roster } from "./units";
 
 /** #473, each army's machines as the person changed them. */
 
@@ -91,5 +91,46 @@ describe("unit abilities", () => {
     expect(AbilityOverridesSchema.safeParse({ blue: { transport: { seats: 99 } } }).success).toBe(false);
     expect(AbilityOverridesSchema.safeParse({ red: { tank: { speed: 0 } } }).success).toBe(false);
     expect(AbilityOverridesSchema.safeParse({ red: { tank: { speed: 20, weapons: [false] } } }).success).toBe(true);
+  });
+});
+
+describe("Armata's figures (#668)", () => {
+  const named = (name: string) => [...Object.values(ARMY.blue), ...Object.values(ARMY.red)].flatMap((kind) => kind.weapons).find((weapon) => weapon.name === name)!;
+
+  it("takes its machines' ranges, penetration, damage, armour, hp, sight and speed", () => {
+    const abrams = ARMY.blue.tank;
+    expect(abrams.weapons[0]).toMatchObject({ range: 750, pen: 325, damage: 50, reload: 3.5, ammo: 20, speed: 400 });
+    expect(abrams).toMatchObject({ hp: 200, sight: 350, armour: { front: 400, side: 100, rear: 60, top: 35, heat: 1 }, cost: 480 });
+    // 60 km/h on a road, ×0.7 across country for tracks
+    expect(abrams.speed).toBeCloseTo((60 / 3.6) * 0.7, 5);
+    expect(ARMY.red.tank.armour.front).toBeGreaterThan(abrams.weapons[0]!.pen);
+    expect(named("Javelin (top attack)")).toMatchObject({ range: 900, minRange: 100, pen: 200, damage: 105, guidance: "saclos", topAttack: true });
+    expect(named("Howitzer HE")).toMatchObject({ range: 1300, minRange: 150, splash: 36, damage: 200, indirect: true });
+    // a rifle squad: 8 soldiers of 67 hp, 14 km/h on foot ×0.8
+    expect(ARMY.red.infantry.hp).toBe(8 * 67);
+    expect(ARMY.red.infantry.speed).toBeCloseTo((14 / 3.6) * 0.8, 5);
+  });
+
+  it("fires Armata's sustained rate in whole steps: bursts, the aim between them and the reload", () => {
+    for (const kind of [...Object.values(ARMY.blue), ...Object.values(ARMY.red)])
+      for (const weapon of kind.weapons) expect(weapon.reload / DT).toBeCloseTo(Math.round(weapon.reload / DT), 9);
+    // the HMG: 50 rounds of 35, 0.1 s apart, in bursts of 5 with up to 1 s between, then 3 s to reload
+    const hmg = named("HMG (12.7 mm)");
+    expect(hmg.damage / hmg.reload).toBeCloseTo((50 * 35) / (50 * 0.1 + 9 * 1 + 3), 1);
+    // the squad's rifles: 8 soldiers, 30 rounds in bursts of 3
+    const rifles = named("Rifles (8 soldiers)");
+    expect(rifles.damage / rifles.reload).toBeCloseTo((8 * 30 * 35) / (30 * 0.1 + 9 * 1), 1);
+    expect(rifles.ammo).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it("fits a gun's chance to hit to its scatter, at a tenth of its range and at the whole of it", () => {
+    expect(scatterHit(3.43, 1, [1.8, 1.2])).toBeCloseTo(1, 5);
+    const ap = ARMY.red.tank.weapons[0]!;
+    const far = scatterHit(3.43, ap.range, [1.8, 1.2]);
+    expect(far).toBeGreaterThan(0.15);
+    expect(far).toBeLessThan(0.3);
+    expect(ap.accuracy * 0.5 ** (ap.range / ap.halfRange)).toBeCloseTo(far, 2);
+    // a guided missile barely misses
+    expect(ARMY.red.transport.weapons[1]!).toMatchObject({ guidance: "saclos", halfRange: 100_000 });
   });
 });

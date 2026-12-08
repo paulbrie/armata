@@ -151,38 +151,48 @@ describe("lite battle", () => {
     const world = bare({ tank: 1 }, { tank: 1 });
     const [abrams, t90] = world.units as [Unit, Unit];
     world.random = () => 0;
+    world.fog = false;
     silence(t90);
-    place(abrams, 1000, 500);
-    place(t90, 1000, 1500, Math.PI); // facing it
-    // a dart flies 1 km in 0.65 s: it lands two steps after
-    run(world, 3 * DT);
+    // the dart alone (#668: Armata's M1A2 SEP v3 also has an HE shell and an HMG)
+    const dartOnly = () => {
+      abrams.reloads.fill(1e9);
+      abrams.reloads[0] = 0;
+    };
+    dartOnly();
+    place(abrams, 1000, 900);
+    place(t90, 1000, 1500, Math.PI); // facing it, 600 m off (Armata's AP reaches 750)
+    // a dart flies 600 m in 1.5 s
+    run(world, 2);
     expect(world.shots.filter((shot) => shot.shooter === abrams.id && shot.hit)).toHaveLength(1);
-    const front = 100 - t90.hp;
+    // Armata's figures: 325 mm against a front of 350, a side of 115
+    const front = ARMY.red.tank.hp - t90.hp;
     expect(front).toBeGreaterThan(0);
-    expect(front).toBeLessThan(10);
-    t90.hp = 100;
-    abrams.reloads.fill(0);
+    expect(front).toBeLessThan(5);
+    t90.hp = ARMY.red.tank.hp;
+    dartOnly();
     t90.heading = Math.PI / 2; // its side to it
-    run(world, 3 * DT);
-    expect(t90.hp).toBeCloseTo(25, 5);
+    run(world, 2);
+    expect(t90.hp).toBeCloseTo(ARMY.red.tank.hp - ARMY.blue.tank.weapons[0]!.damage * 0.75, 5);
   });
 
-  it("flies a Javelin for its time and strikes the roof: a T-90M from the front, killed", () => {
+  it("flies a Javelin for its time and strikes the roof: a T-90M from the front, through", () => {
     const world = bare({ infantry: 1 }, { tank: 1 });
     const [squad, t90] = world.units as [Unit, Unit];
     world.random = () => 0.5;
     silence(t90);
-    place(squad, 1000, 500);
-    place(t90, 1000, 2000, Math.PI);
+    place(squad, 1000, 1000);
+    place(t90, 1000, 1800, Math.PI); // 800 m: in the Javelin's 900, out of the rifles' 300
     world.fog = false;
     step(world, world.units.map(() => hold));
     expect(world.flights).toHaveLength(1);
     expect(squad.ammo[1]).toBe(2);
-    const flight = 1500 / ARMY.blue.infantry.weapons[1]!.speed;
+    silence(squad); // one missile (Armata's Javelin reloads in 4 s, it flies 16)
+    const flight = 800 / ARMY.blue.infantry.weapons[1]!.speed;
     run(world, flight - 1);
-    expect(t90.alive).toBe(true);
+    expect(t90.hp).toBe(ARMY.red.tank.hp);
     run(world, 2);
-    expect(t90.alive).toBe(false);
+    // the roof (40) gives way to its 200 mm: all of its damage, and its blast's (#668: one Javelin doesn't kill a T-90M)
+    expect(t90.hp).toBeLessThan(ARMY.red.tank.hp - ARMY.blue.infantry.weapons[1]!.damage);
     expect(world.flights).toHaveLength(0);
   });
 
@@ -191,36 +201,38 @@ describe("lite battle", () => {
       const world = bare({ transport: 1 }, { tank: 1 });
       const [bradley, t90] = world.units as [Unit, Unit];
       world.random = () => 0.5;
+      world.fog = false;
       silence(t90);
-      // across the field's diagonal: 2.6 km, out of the 25 mm's reach
-      place(bradley, 50, 50);
-      place(t90, 1900, 1900, Math.PI);
+      // 850 m: in the TOW's 900, out of the autocannon's 650
+      place(bradley, 1000, 1000);
+      place(t90, 1000, 1850, Math.PI / 2);
       step(world, world.units.map(() => hold));
-      expect(world.flights.map((flight) => flight.weapon)).toEqual([1]); // the TOW (the 25 mm doesn't reach)
+      expect(world.flights.map((flight) => flight.weapon)).toEqual([1]); // the TOW
       if (shooterDies) bradley.alive = false;
-      run(world, 2620 / ARMY.blue.transport.weapons[1]!.speed + 1);
-      return t90.alive;
+      run(world, 850 / ARMY.blue.transport.weapons[1]!.speed + 1);
+      return ARMY.red.tank.hp - t90.hp;
     };
-    expect(fire(false)).toBe(false);
-    expect(fire(true)).toBe(true);
+    expect(fire(false)).toBeGreaterThan(50);
+    expect(fire(true)).toBe(0);
   });
 
   it("fires a howitzer only standing still, its shell landing half a minute later where it was aimed", () => {
     const shoot = (dodge: boolean) => {
-      const world = bare({ artillery: 1 }, { tank: 1 });
-      const [gun, t90] = world.units as [Unit, Unit];
+      // #668: Armata's shell (12 mm) barely scratches a tank's roof; a BMP-3's (20) gives way when it lands close
+      const world = bare({ artillery: 1 }, { transport: 1 });
+      const [gun, bmp] = world.units as [Unit, Unit];
       world.fog = false;
       world.random = () => 0.75; // no scatter
-      silence(t90);
+      silence(bmp);
       place(gun, 1000, 100);
-      place(t90, 1000, 1500);
+      place(bmp, 1000, 1300); // 1.2 km: in Armata's 1.3
       step(world, [{ mx: 1, mz: 0, ride: 0 }, hold]);
       expect(world.flights).toHaveLength(0);
       step(world, world.units.map(() => hold));
       expect(world.flights).toHaveLength(1);
-      if (dodge) place(t90, 1100, 1500);
-      run(world, shellFlight(1400) + 1);
-      return 100 - t90.hp;
+      if (dodge) place(bmp, 1100, 1300);
+      run(world, shellFlight(1200) + 1);
+      return ARMY.red.transport.hp - bmp.hp;
     };
     expect(shoot(false)).toBeGreaterThan(50);
     expect(shoot(true)).toBe(0);
@@ -249,12 +261,13 @@ describe("lite battle", () => {
     world.fog = false;
     world.random = () => 0;
     world.rewards = { ...QUIET, damage: 0, kill: 10 };
-    place(tankA, 900, 500);
-    place(tankB, 1100, 500);
+    // 510 m: in the guns' reach (700, 750), out of the HMGs' (500); two volleys kill it
+    place(tankA, 900, 1000);
+    place(tankB, 1100, 1000);
     place(bmp, 1000, 1500, Math.PI);
     silence(bmp);
     world.orders.blue[1] = { zone: 0, stance: 1 }; // tanks: attack
-    run(world, 3 * DT);
+    run(world, 6);
     expect(bmp.alive).toBe(false);
     // half the kill each, ×1.5 on attack
     expect(tankA.reward).toBeCloseTo(7.5, 5);
@@ -266,20 +279,22 @@ describe("lite battle", () => {
   });
 
   it("costs a unit on survival orders more to die, and spends no missile on infantry", () => {
-    const world = bare({ infantry: 1 }, { tank: 1 });
-    const [squad, t90] = world.units as [Unit, Unit];
+    const world = bare({ infantry: 1 }, { transport: 1 });
+    const [squad, bmp] = world.units as [Unit, Unit];
     world.rewards = QUIET;
     world.fog = false;
     world.random = () => 0;
     world.orders.blue[0] = { zone: 0, stance: -1 };
     squad.hp = 0.5;
     silence(squad);
-    place(squad, 1000, 500);
-    place(t90, 1000, 1300);
-    step(world, world.units.map(() => hold));
+    place(squad, 1000, 1000);
+    place(bmp, 1000, 1300);
+    run(world, 1); // its shells and rounds take a few steps to cover 300 m
     expect(squad.alive).toBe(false);
     expect(squad.reward).toBeCloseTo(DEFAULT_REWARDS.death * 1.5, 5);
-    expect(t90.ammo[1]).toBe(ARMY.red.tank.weapons[1]!.ammo);
+    // the BMP-3's Bastion (its second weapon) kept
+    expect(ARMY.red.transport.weapons[1]!.guidance).toBe("saclos");
+    expect(bmp.ammo[1]).toBe(ARMY.red.transport.weapons[1]!.ammo);
   });
 
   it("counts the enemies each unit sees itself, pays for seeing one and charges for each one more", () => {
@@ -288,12 +303,12 @@ describe("lite battle", () => {
     const [tank, near, far] = world.units as [Unit, Unit, Unit];
     world.units.forEach(silence);
     place(tank, 1000, 500);
-    place(near, 1000, 800);
-    place(far, 1000, 1900); // 1400 m: a squad is made out within 4000 × 0.3
+    place(near, 1000, 580);
+    place(far, 1000, 700); // 200 m: a squad is made out within 350 × 0.3 (#668: Armata's tank sight)
     run(world, 1);
     expect(world.sight[tank.id]).toBe(1);
     expect(tank.reward).toBeCloseTo(2, 5);
-    place(far, 1100, 800);
+    place(far, 1050, 580);
     run(world, 1);
     expect(world.sight[tank.id]).toBe(2);
     expect(tank.reward).toBeCloseTo(2 - 3, 5);
@@ -322,7 +337,7 @@ describe("lite battle", () => {
     const [helicopter, gun, enemy] = world.units as [Unit, Unit, Unit];
     world.units.forEach(silence);
     place(gun, 200, 200);
-    place(enemy, 200, 1900); // in range, out of the gun's own sight
+    place(enemy, 200, 1400); // in range (1.3 km), out of the gun's own sight
     helicopter.alive = false; // nobody of blue's sees it
     run(world, 1);
     expect(gun.reward).toBe(0);

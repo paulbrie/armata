@@ -68,10 +68,13 @@ describe("lite brain", () => {
   });
 
   it("knows when its side sees an enemy it could hit from where it stands", () => {
-    // without fog: the howitzer reaches the whole field
+    // without fog, an enemy a kilometre off: in the howitzer's reach (#668: Armata's, 1.3 km)
     const world = createWorld({ mapSeed: 2, duration: 60, blue: { ...DEFAULT_CONFIG.blue }, red: DEFAULT_CONFIG.blue, rewards: DEFAULT_REWARDS, fog: false });
     const out = new Float32Array(INPUTS);
     const gun = world.units.find((unit) => unit.side === "blue" && unit.kind === "artillery")!;
+    const enemy = world.units.find((unit) => unit.side === "red" && unit.kind === "tank")!;
+    enemy.x = gun.x;
+    enemy.z = gun.z + 1000;
     features(world, gun, out);
     expect(out[FEATURES.indexOf("target in range")]).toBe(1);
     // under fog, with nobody of blue's but the gun (its own sight short): no target

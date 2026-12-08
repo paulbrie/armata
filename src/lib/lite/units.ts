@@ -1,9 +1,9 @@
 /**
- * #470, the lite simulator's units: two armies, West (blue) and East (red), five kinds each, from public figures
- * (manufacturers', armies' and reference sites'; penetration and armour are open-source estimates, no army publishes
- * them: see knowledge/lite.md, "Sources"). The kinds are the same on both sides (so a roster, the commander's orders
- * and the networks' shapes are the same), the machines aren't: an M1A2 against a T-90M, a Bradley against a BMP-3...
- * Distances are metres, times seconds, on a 2 km field.
+ * #470, the lite simulator's units: two armies, West (blue) and East (red), five kinds each. Since #668 their figures
+ * are Armata's own (armata.game's catalog: ranges, rates of fire, penetration, damage, blasts, armour, hp, sight,
+ * speed, prices; see knowledge/lite.md, "Sources"). The kinds are the same on both sides (so a roster, the commander's
+ * orders and the networks' shapes are the same), the machines aren't: an M1A2 against a T-90M, a Bradley against a
+ * BMP-3... Distances are metres, times seconds, on a 2 km field.
  */
 
 export const KINDS = ["infantry", "tank", "helicopter", "transport", "artillery"] as const;
@@ -24,7 +24,7 @@ export interface Weapon {
   class: WeaponClass;
   range: number;
   minRange: number;
-  /** mm of steel (RHA) it goes through */
+  /** what it goes through (Armata's penetration, on its armour's scale) */
   pen: number;
   /** what it does when it goes through, or to a target with no armour (a unit has 100) */
   damage: number;
@@ -50,7 +50,7 @@ export interface Weapon {
 }
 
 export interface Armour {
-  /** mm of steel equivalent, against a dart */
+  /** Armata's armour, against a weapon's penetration */
   front: number;
   side: number;
   rear: number;
@@ -94,6 +94,8 @@ export interface KindStats {
 }
 
 export const MAX_WEAPONS = 3;
+/** The simulator's step, in seconds (`sim.ts` exports it): a weapon fires at most once a step (#668) */
+export const DT = 0.5;
 const UNLIMITED = Number.POSITIVE_INFINITY;
 const SOFT: Armour = { front: 0, side: 0, rear: 0, top: 0, heat: 1 };
 
@@ -112,53 +114,169 @@ const weapon = (w: Partial<Weapon> & Pick<Weapon, "name" | "class" | "range" | "
   ...w,
 });
 
+// —— #668: Armata's own figures ——
+// Every number below is Armata's (armata.game), from its catalog as a battle's briefing gives it (`armata briefing`:
+// `rules.weapons`, `rules.catalog[0].units`, `rules.movement`). What Armata models and lite doesn't is folded in:
+// a magazine's bursts become one shot per burst, a weapon's scatter becomes lite's accuracy (`fromArmata`).
+
+/** Armata's off-road speed factors (`rules.movement.speed_factors`): lite's field is all country */
+const OFFROAD = { foot: 0.8, tracked: 0.7 } as const;
+/** km/h on a road (Armata's `road_kmh`, `cruise_kmh`) to m/s across country */
+const across = (kmh: number, factor = 1) => (kmh / 3.6) * factor;
+
+/** Half the size of what a direct shot aims at (Armata: a soldier is 0.3 m round and 1.7 m tall; a tank's face about 3.6 × 2.4 m) */
+const SOLDIER_HALF: [number, number] = [0.3, 0.85];
+const VEHICLE_HALF: [number, number] = [1.8, 1.2];
+
+/** The error function (Abramowitz and Stegun 7.1.26, to 1.5e-7) */
+function erf(x: number): number {
+  const t = 1 / (1 + 0.3275911 * Math.abs(x));
+  const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+  return x >= 0 ? y : -y;
+}
+
+/** The chance a round with this scatter (mrad, one standard deviation each way) hits a target of these half sizes at d metres */
+export function scatterHit(scatter: number, d: number, [halfWidth, halfHeight]: [number, number]): number {
+  const sigma = Math.max(1e-6, (scatter * d) / 1000) * Math.SQRT2;
+  return erf(halfWidth / sigma) * erf(halfHeight / sigma);
+}
+
+/** One of Armata's weapons as its catalog has it (`rules.weapons.<id>`) */
+interface ArmataWeapon {
+  name: string;
+  class: WeaponClass;
+  /** range_m and min_range_m (against the ground; for an air-only weapon, against the air) */
+  range: number;
+  minRange?: number;
+  /** penetration, and damage per round */
+  pen: number;
+  damage: number;
+  /** blast_radius_m */
+  splash?: number;
+  /** reload_s: after a magazine, or after each round without one */
+  reload: number;
+  /** magazine: its rounds, shot_interval_s, a burst's rounds (none: 1) and aim_max_s between bursts */
+  magazine?: { rounds: number; interval: number; burst: number; aimMax: number };
+  /** rounds carried ("unlimited": UNLIMITED) */
+  ammo: number;
+  /** speed_mps (a howitzer's: 0, lite's own flight time) */
+  speed: number;
+  /** targets.ground.scatter_mrad (targets.low_air for an air-only weapon) */
+  scatter: number;
+  /** how many fire it together (a squad's rifles: its 8 soldiers) */
+  shooters?: number;
+  guidance?: Guidance;
+  topAttack?: boolean;
+  air?: boolean;
+  ground?: boolean;
+  indirect?: boolean;
+}
+
+/**
+ * An Armata weapon as lite fires it (#668). Lite fires a weapon at most once a step and rolls one hit per shot, so:
+ * - a shot is one burst (one round without bursts) from each shooter: its damage the rounds' together, its ammunition
+ *   counted in bursts;
+ * - its reload, Armata's sustained rate: the magazine's rounds, the aim between bursts and the reload, over its bursts.
+ *   Lite fires on whole steps (`DT`), so a reload that isn't one is rounded up and each shot carries the rounds fired
+ *   meanwhile (damage and ammunition scaled alike): the rate stays Armata's;
+ * - its hit chance, fitted to the scatter: a round's chance against a vehicle's face (a soldier, for bullets) at a tenth
+ *   of its range (lite's `accuracy`, at most 0.95), halving so as to match it again at full range (`halfRange`). A guided
+ *   missile (scatter 0.5 mrad) and a shell (lite's own spread) barely miss.
+ */
+function fromArmata(a: ArmataWeapon): Weapon {
+  const burst = a.magazine?.burst ?? 1;
+  const shooters = a.shooters ?? 1;
+  let reload = a.reload;
+  if (a.magazine) {
+    const bursts = a.magazine.rounds / burst;
+    reload = (a.magazine.rounds * a.magazine.interval + (bursts - 1) * a.magazine.aimMax + a.reload) / bursts;
+  }
+  const guidance = a.guidance ?? "none";
+  let accuracy = 0.95;
+  let halfRange = 100_000;
+  if (guidance === "none" && !a.indirect) {
+    const target = a.class === "bullet" ? SOLDIER_HALF : VEHICLE_HALF;
+    accuracy = Math.min(0.95, scatterHit(a.scatter, a.range / 10, target));
+    const far = scatterHit(a.scatter, a.range, target);
+    if (far < accuracy) halfRange = Math.round((a.range * Math.LN2) / Math.log(accuracy / far));
+  }
+  // fired on whole steps: the reload rounded up, a shot carrying what Armata fires meanwhile
+  const period = Math.max(DT, Math.ceil(reload / DT - 1e-9) * DT);
+  const per = reload > 0 ? period / reload : 1;
+  return weapon({
+    name: a.name,
+    class: a.class,
+    range: a.range,
+    minRange: a.minRange ?? 0,
+    pen: a.pen,
+    damage: Math.round(a.damage * burst * shooters * per * 10) / 10,
+    reload: period,
+    ammo: a.ammo === UNLIMITED ? UNLIMITED : Math.max(1, Math.floor(a.ammo / burst / per)),
+    speed: a.speed,
+    guidance,
+    topAttack: a.topAttack ?? false,
+    air: a.air ?? false,
+    ground: a.ground ?? true,
+    indirect: a.indirect ?? false,
+    splash: a.splash ?? 0,
+    accuracy: Math.round(accuracy * 1000) / 1000,
+    halfRange,
+  });
+}
+
+// the same on both sides (Armata's generic weapons)
+const HMG = fromArmata({ name: "HMG (12.7 mm)", class: "bullet", range: 500, pen: 20, damage: 35, reload: 3, magazine: { rounds: 50, interval: 0.1, burst: 5, aimMax: 1 }, ammo: UNLIMITED, speed: 800, scatter: 10, air: true });
+const AUTOCANNON = fromArmata({ name: "Autocannon", class: "he", range: 650, pen: 25, damage: 40, splash: 3, reload: 3.5, magazine: { rounds: 30, interval: 0.3, burst: 3, aimMax: 1 }, ammo: 240, speed: 600, scatter: 4, air: true });
+const HELI_AUTOCANNON = fromArmata({ name: "Chin autocannon", class: "he", range: 400, pen: 25, damage: 40, splash: 3, reload: 3.5, magazine: { rounds: 30, interval: 0.3, burst: 3, aimMax: 1 }, ammo: 240, speed: 600, scatter: 6, air: true });
+const HELI_ATGM = fromArmata({ name: "Air ATGM", class: "heat", range: 650, minRange: 5, pen: 300, damage: 100, splash: 4, reload: 4, ammo: 8, speed: 50, scatter: 0.5, guidance: "saclos" });
+const HOWITZER = fromArmata({ name: "Howitzer HE", class: "he", range: 1300, minRange: 150, pen: 12, damage: 200, splash: 36, reload: 5, ammo: 24, speed: 0, scatter: 4, indirect: true });
+const RIFLES = fromArmata({ name: "Rifles (8 soldiers)", class: "bullet", range: 300, pen: 5, damage: 35, reload: 0, magazine: { rounds: 30, interval: 0.1, burst: 3, aimMax: 1 }, ammo: UNLIMITED, speed: 800, scatter: 8, shooters: 8, air: true });
+
 // —— West ——
-const M829A4 = weapon({ name: "120 mm M829A4 APFSDS", class: "ke", range: 3500, pen: 750, damage: 100, reload: 6, ammo: 40, speed: 1550, accuracy: 0.95, halfRange: 3500 });
-const M2HB = weapon({ name: ".50 cal M2", class: "bullet", range: 1500, pen: 20, damage: 6, reload: 1, speed: 900, accuracy: 0.6, halfRange: 800, air: true });
-const M242 = weapon({ name: "25 mm M242 Bushmaster (M919 APFSDS)", class: "ke", range: 2000, pen: 90, damage: 35, reload: 1.5, ammo: 900, speed: 1385, accuracy: 0.85, halfRange: 1600, air: true });
-const TOW2B = weapon({ name: "BGM-71F TOW-2B (top attack)", class: "heat", range: 3750, minRange: 65, pen: 600, damage: 100, reload: 25, ammo: 7, speed: 190, guidance: "saclos", topAttack: true, accuracy: 0.9, halfRange: 100_000 });
-const HELLFIRE = weapon({ name: "AGM-114L Hellfire (radar)", class: "heat", range: 8000, minRange: 500, pen: 1000, damage: 100, reload: 4, ammo: 16, speed: 425, guidance: "fireAndForget", accuracy: 0.9, halfRange: 100_000 });
-const M230 = weapon({ name: "30 mm M230 chain gun (HEDP)", class: "heat", range: 1500, pen: 25, damage: 18, reload: 1.5, ammo: 1200, speed: 805, accuracy: 0.5, halfRange: 900, splash: 3 });
-const M795 = weapon({ name: "155 mm M795 HE", class: "he", range: 22_000, minRange: 400, pen: 40, damage: 100, reload: 20, ammo: 39, speed: 0, indirect: true, splash: 40, accuracy: 1, halfRange: 100_000 });
-const M4_M249 = weapon({ name: "M4 rifles, M249 SAW", class: "bullet", range: 500, pen: 6, damage: 7, reload: 1, speed: 900, accuracy: 0.6, halfRange: 300 });
-const JAVELIN = weapon({ name: "FGM-148 Javelin (top attack)", class: "heat", range: 2500, minRange: 65, pen: 750, damage: 100, reload: 30, ammo: 3, speed: 140, guidance: "fireAndForget", topAttack: true, accuracy: 0.9, halfRange: 100_000 });
-const STINGER = weapon({ name: "FIM-92 Stinger", class: "he", range: 4800, minRange: 200, pen: 30, damage: 90, reload: 30, ammo: 2, speed: 750, guidance: "fireAndForget", air: true, ground: false, accuracy: 0.75, halfRange: 100_000 });
+const AP_SEPV3 = fromArmata({ name: "120 mm AP (advanced)", class: "ke", range: 750, pen: 325, damage: 50, reload: 3.5, ammo: 20, speed: 400, scatter: 3.43 });
+const HE_SEPV3 = fromArmata({ name: "120 mm HE (advanced)", class: "he", range: 750, pen: 20, damage: 140, splash: 8, reload: 3.5, ammo: 15, speed: 400, scatter: 3.43 });
+const TOW = fromArmata({ name: "TOW 2A", class: "heat", range: 900, minRange: 5, pen: 300, damage: 100, splash: 4, reload: 4, ammo: 3, speed: 50, scatter: 0.5, guidance: "saclos" });
+const ROCKET_POD = fromArmata({ name: "Rocket pod", class: "he", range: 450, pen: 15, damage: 60, splash: 7, reload: 4.5, magazine: { rounds: 8, interval: 0.12, burst: 1, aimMax: 0 }, ammo: 38, speed: 300, scatter: 12 });
+const JAVELIN = fromArmata({ name: "Javelin (top attack)", class: "heat", range: 900, minRange: 100, pen: 200, damage: 105, splash: 4, reload: 4, ammo: 3, speed: 50, scatter: 0.5, guidance: "saclos", topAttack: true });
+const STINGER = fromArmata({ name: "Stinger", class: "he", range: 800, minRange: 50, pen: 40, damage: 50, splash: 3, reload: 4, ammo: 8, speed: 100, scatter: 0.5, guidance: "saclos", air: true, ground: false });
 
 // —— East ——
-const BM60 = weapon({ name: "125 mm 3BM60 Svinets-2 APFSDS", class: "ke", range: 3000, pen: 650, damage: 100, reload: 7, ammo: 40, speed: 1660, accuracy: 0.9, halfRange: 3000 });
-const REFLEKS = weapon({ name: "9M119M Refleks-M (gun-launched)", class: "heat", range: 5000, minRange: 100, pen: 850, damage: 100, reload: 7, ammo: 4, speed: 350, guidance: "saclos", accuracy: 0.85, halfRange: 100_000 });
-const KORD = weapon({ name: "12.7 mm Kord", class: "bullet", range: 1500, pen: 20, damage: 6, reload: 1, speed: 860, accuracy: 0.55, halfRange: 800, air: true });
-const A2A70 = weapon({ name: "100 mm 2A70 HE-frag", class: "he", range: 4000, pen: 20, damage: 40, reload: 4, ammo: 34, speed: 250, accuracy: 0.6, halfRange: 1500, splash: 12 });
-const ARKAN = weapon({ name: "9M117M1 Arkan (gun-launched)", class: "heat", range: 5500, minRange: 100, pen: 750, damage: 100, reload: 10, ammo: 8, speed: 370, guidance: "saclos", accuracy: 0.85, halfRange: 100_000 });
-const A2A72 = weapon({ name: "30 mm 2A72 (3UBR8 APDS)", class: "ke", range: 2000, pen: 55, damage: 30, reload: 1.5, ammo: 500, speed: 1120, accuracy: 0.75, halfRange: 1400, air: true });
-const VIKHR = weapon({ name: "9K121 Vikhr (laser beam riding)", class: "heat", range: 8000, minRange: 500, pen: 900, damage: 100, reload: 3, ammo: 12, speed: 600, guidance: "saclos", accuracy: 0.85, halfRange: 100_000 });
-const A2A42 = weapon({ name: "30 mm 2A42", class: "ke", range: 1500, pen: 50, damage: 20, reload: 1.5, ammo: 460, speed: 970, accuracy: 0.45, halfRange: 900 });
-const OF45 = weapon({ name: "152 mm 3OF45 HE", class: "he", range: 24_000, minRange: 400, pen: 35, damage: 100, reload: 7, ammo: 50, speed: 0, indirect: true, splash: 35, accuracy: 1, halfRange: 100_000 });
-const AK12_PKP = weapon({ name: "AK-12 rifles, PKP Pecheneg", class: "bullet", range: 500, pen: 6, damage: 7, reload: 1, speed: 880, accuracy: 0.55, halfRange: 300 });
-const RPG7V2 = weapon({ name: "RPG-7V2 (PG-7VR tandem)", class: "heat", range: 300, pen: 600, damage: 100, reload: 8, ammo: 4, speed: 120, accuracy: 0.6, halfRange: 250 });
-const IGLA = weapon({ name: "9K38 Igla", class: "he", range: 5200, minRange: 300, pen: 30, damage: 90, reload: 30, ammo: 2, speed: 570, guidance: "fireAndForget", air: true, ground: false, accuracy: 0.65, halfRange: 100_000 });
+const AP_T90 = fromArmata({ name: "125 mm AP", class: "ke", range: 700, pen: 300, damage: 45, reload: 3.5, ammo: 20, speed: 400, scatter: 3.43 });
+const HE_T90 = fromArmata({ name: "125 mm HE", class: "he", range: 700, pen: 20, damage: 140, splash: 8, reload: 3.5, ammo: 15, speed: 400, scatter: 3.43 });
+const HE_100 = fromArmata({ name: "100 mm HE", class: "he", range: 650, pen: 15, damage: 110, splash: 10, reload: 3.5, ammo: 20, speed: 400, scatter: 4 });
+const BASTION = fromArmata({ name: "Bastion (gun-launched)", class: "heat", range: 850, minRange: 5, pen: 320, damage: 110, splash: 4, reload: 4.5, ammo: 3, speed: 50, scatter: 0.5, guidance: "saclos" });
+const RPG7 = fromArmata({ name: "RPG-7", class: "heat", range: 350, minRange: 5, pen: 90, damage: 140, splash: 4, reload: 4, ammo: 4, speed: 300, scatter: 8 });
+const IGLA = fromArmata({ name: "Igla-S", class: "he", range: 800, minRange: 50, pen: 40, damage: 50, splash: 3, reload: 4, ammo: 8, speed: 100, scatter: 0.5, guidance: "saclos", air: true, ground: false });
 
-const infantryBody = { hp: 100, armour: SOFT, air: false, captures: true, seats: 0, rides: true, radius: 2, spacing: 8, stabilized: false, eye: 1.5, height: 1.8 };
-const tankBody = { hp: 100, air: false, captures: true, seats: 0, rides: false, radius: 3.5, spacing: 10, stabilized: true, eye: 2.6, height: 2.4 };
-const ifvBody = { hp: 100, air: false, captures: true, seats: 1, rides: false, radius: 3.5, spacing: 10, stabilized: true, eye: 2.8, height: 2.9 };
-const heloBody = { hp: 100, air: true, captures: false, seats: 0, rides: false, radius: 8, spacing: 30, stabilized: true, eye: 0, height: 4 };
-const gunBody = { hp: 100, air: false, captures: false, seats: 0, rides: false, radius: 4, spacing: 15, stabilized: false, eye: 3, height: 3.3 };
+/** Armata's hull armour (front, side, rear, roof); it has no extra against shaped charges */
+const armour = (front: number, side: number, rear: number, top: number): Armour => ({ front, side, rear, top, heat: 1 });
 
-/** The two armies. A unit is a vehicle, or a squad of nine (its hp the squad's). */
+/** a rifle squad: 8 soldiers of 67 hp (Armata hurts them one by one; here the squad's hp is theirs together) */
+const infantryBody = { hp: 8 * 67, armour: SOFT, air: false, captures: true, seats: 0, rides: true, radius: 2, spacing: 8, stabilized: false, eye: 1.5, height: 1.8 };
+const tankBody = { air: false, captures: true, seats: 0, rides: false, radius: 3.5, spacing: 10, stabilized: true, eye: 2.6, height: 2.4 };
+const ifvBody = { air: false, captures: true, seats: 1, rides: false, radius: 3.5, spacing: 10, stabilized: true, eye: 2.8, height: 2.9 };
+const heloBody = { air: true, captures: false, seats: 0, rides: false, radius: 8, spacing: 30, stabilized: true, eye: 0, height: 4 };
+const gunBody = { air: false, captures: false, seats: 0, rides: false, radius: 4, spacing: 15, stabilized: false, eye: 3, height: 3.3 };
+
+/**
+ * The two armies (#668: Armata's machines, figures and prices). A unit is a vehicle, or a squad of eight. A squad
+ * carries what an Armata rifle squad and its team weapons have between them (lite's squad has three weapons): the
+ * rifles, then West's Javelin and Stinger, East's RPG-7 and Igla-S; its price is lite's own.
+ */
 export const ARMY: Record<Side, Record<UnitKind, KindStats>> = {
   blue: {
-    infantry: { ...infantryBody, name: "US rifle squad (Javelin, Stinger)", cost: 150, speed: 1.5, weapons: [M4_M249, JAVELIN, STINGER], sight: 2000, signature: 0.3 },
-    tank: { ...tankBody, name: "M1A2 SEPv3 Abrams", cost: 420, speed: 13, armour: { front: 900, side: 120, rear: 60, top: 40, heat: 1.4 }, weapons: [M829A4, M2HB], sight: 4000, signature: 1 },
-    helicopter: { ...heloBody, name: "AH-64E Apache Guardian", cost: 410, speed: 70, armour: { front: 25, side: 20, rear: 20, top: 15, heat: 1 }, weapons: [HELLFIRE, M230], sight: 8000, signature: 1.3 },
-    transport: { ...ifvBody, name: "M2A3 Bradley", cost: 210, speed: 11, armour: { front: 60, side: 35, rear: 25, top: 20, heat: 1.2 }, weapons: [M242, TOW2B], sight: 3500, signature: 0.95 },
-    artillery: { ...gunBody, name: "M109A7 Paladin", cost: 350, speed: 10, armour: { front: 25, side: 20, rear: 20, top: 15, heat: 1 }, weapons: [M795], sight: 1500, signature: 1 },
+    infantry: { ...infantryBody, name: "US rifle squad (Javelin, Stinger)", cost: 150, speed: across(14, OFFROAD.foot), weapons: [RIFLES, JAVELIN, STINGER], sight: 600, signature: 0.3 },
+    tank: { ...tankBody, name: "M1A2 SEP v3 Trophy", cost: 480, speed: across(60, OFFROAD.tracked), hp: 200, armour: armour(400, 100, 60, 35), weapons: [AP_SEPV3, HE_SEPV3, HMG], sight: 350, signature: 1 },
+    helicopter: { ...heloBody, name: "AH-64E Apache", cost: 410, speed: across(240), hp: 150, armour: armour(25, 50, 50, 25), weapons: [HELI_ATGM, HELI_AUTOCANNON, ROCKET_POD], sight: 650, signature: 1.3 },
+    transport: { ...ifvBody, name: "M2A4 Bradley", cost: 220, speed: across(65, OFFROAD.tracked), hp: 90, armour: armour(75, 40, 25, 20), weapons: [AUTOCANNON, TOW], sight: 500, signature: 0.95 },
+    artillery: { ...gunBody, name: "M109A7 Paladin", cost: 350, speed: across(58, OFFROAD.tracked), hp: 150, armour: armour(90, 55, 35, 25), weapons: [HOWITZER], sight: 350, signature: 1 },
   },
   red: {
-    infantry: { ...infantryBody, name: "Motor rifle squad (RPG-7V2, Igla)", cost: 110, speed: 1.5, weapons: [AK12_PKP, RPG7V2, IGLA], sight: 1200, signature: 0.3 },
-    tank: { ...tankBody, name: "T-90M Proryv-3", cost: 350, speed: 12, armour: { front: 800, side: 200, rear: 60, top: 40, heat: 1.6 }, weapons: [BM60, REFLEKS, KORD], sight: 3500, signature: 0.9, height: 2.2 },
-    helicopter: { ...heloBody, name: "Ka-52 Alligator", cost: 410, speed: 72, armour: { front: 30, side: 25, rear: 20, top: 15, heat: 1 }, weapons: [VIKHR, A2A42], sight: 7000, signature: 1.3 },
-    transport: { ...ifvBody, name: "BMP-3", cost: 200, speed: 12, armour: { front: 50, side: 30, rear: 20, top: 15, heat: 1.1 }, weapons: [A2A70, ARKAN, A2A72], sight: 3000, signature: 0.85, height: 2.4 },
-    artillery: { ...gunBody, name: "2S19M2 Msta-S", cost: 340, speed: 9, armour: { front: 20, side: 15, rear: 15, top: 15, heat: 1 }, weapons: [OF45], sight: 1500, signature: 1.1 },
+    infantry: { ...infantryBody, name: "Motor rifle squad (RPG-7, Igla-S)", cost: 110, speed: across(14, OFFROAD.foot), weapons: [RIFLES, RPG7, IGLA], sight: 600, signature: 0.3 },
+    tank: { ...tankBody, name: "T-90M Proryv", cost: 350, speed: across(65, OFFROAD.tracked), hp: 160, armour: armour(350, 115, 65, 40), weapons: [AP_T90, HE_T90, HMG], sight: 350, signature: 0.9, height: 2.2 },
+    helicopter: { ...heloBody, name: "Ka-52M Alligator", cost: 410, speed: across(240), hp: 150, armour: armour(25, 50, 50, 25), weapons: [HELI_ATGM, HELI_AUTOCANNON], sight: 650, signature: 1.3 },
+    transport: { ...ifvBody, name: "BMP-3", cost: 200, speed: across(65, OFFROAD.tracked), hp: 90, armour: armour(75, 40, 25, 20), weapons: [HE_100, BASTION, AUTOCANNON], sight: 500, signature: 0.85, height: 2.4 },
+    artillery: { ...gunBody, name: "2S19M2 Msta-S", cost: 340, speed: across(58, OFFROAD.tracked), hp: 150, armour: armour(90, 55, 35, 25), weapons: [HOWITZER], sight: 350, signature: 1.1 },
   },
 };
 

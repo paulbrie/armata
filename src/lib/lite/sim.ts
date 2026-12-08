@@ -1,7 +1,7 @@
 import { closestPoint, FIELD, gaussian, heightAt, insideBuilding, makeMap, seededRandom, sightBlocked, slope, type LiteMap } from "./map";
 import { navFor, wayTo, type Nav, type Way } from "./nav";
 import { ECONOMY, incomePerMinute, killReward, MAX_REINFORCEMENTS, STARTING_CREDITS, type Credits } from "./economy";
-import { ARMY, CAPTURE_S, COVER, FLIGHT_HEIGHT, KINDS, MAX_WEAPONS, rosterKinds, type KindStats, type Roster, type Side, type UnitKind, type Weapon } from "./units";
+import { ARMY, CAPTURE_S, COVER, DT, FLIGHT_HEIGHT, KINDS, MAX_WEAPONS, rosterKinds, type KindStats, type Roster, type Side, type UnitKind, type Weapon } from "./units";
 
 /**
  * #470, the lite battle: West (blue) against East (red) on a 2 km field with hills, in fixed steps of `DT` seconds.
@@ -13,7 +13,8 @@ import { ARMY, CAPTURE_S, COVER, FLIGHT_HEIGHT, KINDS, MAX_WEAPONS, rosterKinds,
  * finds the way there (`nav.ts`). Deterministic: a seed gives the same battle.
  */
 
-export const DT = 0.5;
+/** a step, in seconds (kept in units.ts: its weapons fire in whole steps, #668) */
+export { DT };
 
 /**
  * What earns a reward. A unit's: what it does, its offence (damage, kill) weighted by its order's stance, ×1.5 on
