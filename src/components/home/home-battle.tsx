@@ -1,0 +1,143 @@
+"use client";
+
+import { useEffect } from "react";
+import { useDeepSubject } from "subjecto/react";
+import { SkipForward } from "lucide-react";
+import { BattleReplay } from "@/components/lab/battle-replay";
+import { BattleLoading } from "@/components/lite/battle-loading";
+import { BattleSummary, battleSummaryOf } from "@/components/lite/battle-summary";
+import { CommanderNotes } from "@/components/lite/commander-card";
+import { Segmented } from "@/components/controls/knob";
+import { $home } from "@/store/subjects";
+import {
+  homeBattleEnded,
+  homeBattleFrames,
+  homeBattleKills,
+  homeBattleScene,
+  setHomeMapSize,
+  setHomePick,
+  setHomeShown,
+  startHomeBattle,
+  stopHomeBattle,
+} from "@/store/actions/home";
+import type { HomePick } from "@/store/types";
+
+/**
+ * #733, the home page's battle: two networks shown there fight on Lite Sim (Armata's battles distilled), played live
+ * in the visitor's own browser. The battle card (its map, its shots, its summary at the end), its stats as it plays, and
+ * each side's commander in words. The visitor picks who plays each side and the map's size; a battle over, the next.
+ */
+
+const SELECT = "h-8 rounded-md border border-[#73dbff]/30 bg-[#07141d] px-2 text-xs text-[#e6f5ff] focus-visible:outline-2 focus-visible:outline-[#73dbff]";
+
+function SidePick({ side, label }: { side: "blue" | "red"; label: string }) {
+  const [networks] = useDeepSubject($home, "networks");
+  const [pick] = useDeepSubject($home, "pick");
+  const value: HomePick = pick[side];
+  return (
+    <label className="flex items-center gap-2 text-xs text-[#a9b0bb]">
+      <span className={side === "blue" ? "text-[#73a9ff]" : "text-[#ff7a72]"}>{label}</span>
+      <select className={SELECT} value={value} onChange={(event) => setHomePick(side, event.target.value as HomePick)}>
+        <option value="random">a network at random</option>
+        {networks.map((network) => (
+          <option key={network.id} value={network.id}>
+            {network.name} (gen. {network.generation})
+          </option>
+        ))}
+        {side === "red" && <option value="rules">Lite Sim&apos;s East (its AI)</option>}
+      </select>
+    </label>
+  );
+}
+
+export function HomeBattle() {
+  const [battle] = useDeepSubject($home, "battle");
+  const [mapSize] = useDeepSubject($home, "mapSize");
+
+  useEffect(() => {
+    void startHomeBattle();
+    return () => stopHomeBattle();
+  }, []);
+
+  const scene = battle.ready ? homeBattleScene() : null;
+  // the frames so far, a new array as more come (battle.frames counts them: this redraws then)
+  const frames = homeBattleFrames().slice();
+  const kills = homeBattleKills().slice();
+  const upTo = frames.filter((frame) => frame.fightingS <= battle.shown + 0.01);
+  const live = scene && upTo.length > 1 ? battleSummaryOf(upTo, scene) : null;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <SidePick side="blue" label="West" />
+          <SidePick side="red" label="East" />
+          <Segmented
+            label="Map"
+            value={mapSize}
+            options={[
+              { value: "small", label: "Small" },
+              { value: "medium", label: "Medium" },
+              { value: "large", label: "Large" },
+            ]}
+            onChange={setHomeMapSize}
+            hint="Armata's map: small (1.8 km, 3 zones), medium (2.4 km, 5), large (3 km, 7)"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => void startHomeBattle()}
+          className="inline-flex items-center gap-1.5 border border-[#73dbff]/40 px-3 py-1.5 text-xs tracking-[0.12em] text-[#e6f5ff] uppercase hover:border-[#73dbff] hover:bg-[#73dbff]/10 focus-visible:outline-2 focus-visible:outline-[#73dbff]"
+        >
+          <SkipForward aria-hidden className="size-3.5" /> Next battle
+        </button>
+      </div>
+
+      <p className="text-xs text-[#a9b0bb]" aria-live="polite">
+        {battle.mapSeed !== null ? `Map ${battle.mapSeed} · ` : ""}
+        West: <span className="text-[#e6f5ff]">{battle.west ? `“${battle.west}”` : "fresh networks"}</span> · East:{" "}
+        <span className="text-[#e6f5ff]">{battle.east ? `“${battle.east}”` : "Lite Sim's AI"}</span> · played live in your browser on Lite Sim
+      </p>
+
+      {battle.problem ? (
+        <p role="alert" className="text-sm text-[#ff7a72]">
+          {battle.problem}
+        </p>
+      ) : scene && (battle.frames > 0 || battle.over) ? (
+        <BattleReplay
+          key={battle.id}
+          scene={scene}
+          frames={frames}
+          live={!battle.over}
+          kills={kills}
+          onFrame={(index) => setHomeShown(frames[index]?.fightingS ?? 0)}
+          onEnd={() => homeBattleEnded(battle.id)}
+          summary={() => {
+            const data = battleSummaryOf(frames, scene);
+            return data ? <BattleSummary data={data} /> : null;
+          }}
+        />
+      ) : (
+        <BattleLoading step={battle.loading === "saves" ? "map" : battle.loading} since={null} mapSeed={battle.mapSeed ?? 0} />
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <section aria-label="The battle's stats" className="rounded-lg border border-[#73dbff]/20 bg-[#07141d]/80 p-3">
+          {live ? <BattleSummary data={live} live={{ timeS: battle.shown }} /> : <p className="text-xs text-[#a9b0bb]">The battle&apos;s stats start with its first seconds.</p>}
+        </section>
+        {(["blue", "red"] as const).map((side) => (
+          <section key={side} aria-label={`${side === "blue" ? "West" : "East"}'s commander`} className="flex flex-col gap-2 rounded-lg border border-[#73dbff]/20 bg-[#07141d]/80 p-3">
+            <h3 className={`text-xs tracking-[0.12em] uppercase ${side === "blue" ? "text-[#73a9ff]" : "text-[#ff7a72]"}`}>
+              {side === "blue" ? "West" : "East"}&apos;s commander{side === "red" && !battle.east ? ": Lite Sim's AI" : ""}
+            </h3>
+            {side === "red" && !battle.east ? (
+              <p className="text-xs text-[#a9b0bb]">Lite Sim&apos;s East plays by its own rules: there&apos;s no network to put into words.</p>
+            ) : (
+              <CommanderNotes notes={battle.notes[side]} shown={battle.shown} className="max-h-80 overflow-y-auto" />
+            )}
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}

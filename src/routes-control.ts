@@ -143,8 +143,10 @@ export const routesTable: readonly RouteRule[] = [
   {
     route: "/lab/lite-worker.js",
     methods: ["GET"],
-    roles: SIGNED_IN,
-    description: "/lite's battle worker (#733): Armata's engine (loaded from the site) and decoder, playing lite's networks (public/, built by npm run lab:build)",
+    // #733: the home page's battle plays Lite Sim in it, for anyone (Lite Sim needs no engine, nothing of the account's)
+    public: true,
+    rateLimit: { limit: 60, windowMs: 60 * 1000 },
+    description: "The training's battle worker (#733): Armata's engine (loaded from the site) and decoder, or Lite Sim, playing lite's networks; the home page's battle too (public/, built by npm run lab:build)",
   },
   {
     route: "/lab/frame_reader_bg.wasm",
@@ -377,6 +379,13 @@ export const routesTable: readonly RouteRule[] = [
     public: true,
     rateLimit: { limit: 60, windowMs: 60 * 1000 },
     description: "An exposed network as a file to run (its weights; a private one is not found)",
+  },
+  {
+    route: "/api/public/maps/:seed",
+    methods: ["GET"],
+    public: true,
+    rateLimit: { limit: 30, windowMs: 60 * 1000 },
+    description: "A map for the home page's battle, to anyone: only its maps (HOME_MAP_SEEDS), of a size, against the AI or a duel's (#733)",
   },
   {
     route: "/api/public/lite/home",

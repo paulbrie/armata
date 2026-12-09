@@ -28,6 +28,14 @@ export function handleHomePick(pick: HomeState["pick"]): void {
   $home.getValue().pick = pick;
 }
 
-export function handleHomeSpeed(speed: number): void {
-  $home.getValue().speed = speed;
+export function handleHomeMapSize(size: HomeState["mapSize"]): void {
+  $home.getValue().mapSize = size;
+}
+
+/** #733: the battle on screen, as far as it's got. */
+export function handleHomeBattle(patch: Partial<HomeState["battle"]>): void {
+  batch(() => {
+    const battle = $home.getValue().battle;
+    for (const [key, value] of Object.entries(patch)) (battle as unknown as Record<string, unknown>)[key] = value;
+  });
 }

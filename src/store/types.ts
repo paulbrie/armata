@@ -454,6 +454,27 @@ export interface HomeState {
   networks: { id: string; name: string; generation: number; hidden: number; wins: number | null; maps: number | null }[];
   /** #669: what the visitor chose for West (blue) and East (red) */
   pick: { blue: HomePick; red: HomePick };
-  /** #669: seconds of battle per second on screen */
-  speed: number;
+  /** #733: the map's size the battles play on */
+  mapSize: "small" | "medium" | "large";
+  /** #733: the battle on screen (Lite Sim, in the visitor's browser) */
+  battle: HomeBattleState;
+}
+
+/** #733, the home page's battle on screen: who plays, how far it's got (its map and frames stay out: `actions/home.ts`). */
+export interface HomeBattleState {
+  /** a new battle: a new id (news of another is dropped) */
+  id: number;
+  mapSeed: number | null;
+  /** the saves playing West and East (null: fresh networks West; Lite Sim's East) */
+  west: string | null;
+  east: string | null;
+  loading: "saves" | "map" | "engine" | null;
+  ready: boolean;
+  frames: number;
+  over: boolean;
+  problem: string | null;
+  /** the replay's frame on screen, in seconds of fighting */
+  shown: number;
+  /** each side's commander in words so far (East's in a duel) */
+  notes: { blue: CommanderNote[]; red: CommanderNote[] };
 }

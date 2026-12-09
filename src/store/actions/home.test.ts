@@ -1,15 +1,30 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
-import { TINY_SAVE_VERSION as LITE_SAVE_VERSION, type TinyLiteSave as LiteSave } from "@/schemas/entities/lite";
+import { LITE_SAVE_VERSION, type LiteSave } from "@/schemas/entities/lite";
 import { $home, initialHomeState } from "@/store/subjects";
-import { homeMatchIds, loadHomeNetworks, nextHomeMatch, setHomeDeps, setHomePick, setHomeSpeed } from "@/store/actions/home";
+import {
+  homeBattleEnded,
+  homeBattleFrames,
+  homeMatchIds,
+  loadHomeNetworks,
+  nextHomeMatch,
+  setHomeDeps,
+  setHomeMapSize,
+  setHomePick,
+  startHomeBattle,
+  stopHomeBattle,
+  type HomeWorker,
+} from "@/store/actions/home";
+import type { FromArmataWorker, ToArmataWorker } from "@/lib/lite/armata/protocol";
+import type { WatchFrame } from "@/lib/lite/armata/watch";
+import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 
 const saveOf = (generation: number): LiteSave => ({
   version: LITE_SAVE_VERSION,
   config: DEFAULT_CONFIG,
   rewards: DEFAULT_REWARDS,
   generation,
-  slots: [{ kind: "tank", params: [1, 2] }],
+  slots: [{ kind: "reserve", params: [1, 2] }],
   history: [],
 });
 const ids = ["0b6f3c38-6f4a-4b5e-9a39-2a4f4f1e0a01", "0b6f3c38-6f4a-4b5e-9a39-2a4f4f1e0a02", "0b6f3c38-6f4a-4b5e-9a39-2a4f4f1e0a03"];
@@ -26,6 +41,7 @@ function fakeApi(shown = networks) {
 }
 
 afterEach(() => {
+  stopHomeBattle();
   setHomeDeps(null);
   $home.next(initialHomeState());
 });
@@ -78,16 +94,13 @@ describe("the home page's battle networks (#667, #669)", () => {
     expect(homeMatchIds({ networks: networks.slice(1), pick: { blue: ids[0]!, red: "rules" } }, () => 0)).toEqual({ blue: ids[1], red: null });
   });
 
-  it("never lets both sides pick the same save, and takes a speed", () => {
+  it("never lets both sides pick the same save", () => {
     setHomePick("blue", ids[0]!);
     setHomePick("red", ids[0]!);
     expect($home.getValue().pick).toEqual({ blue: "random", red: ids[0] });
     setHomePick("blue", "rules");
     setHomePick("red", "rules");
     expect($home.getValue().pick).toEqual({ blue: "rules", red: "rules" });
-    setHomeSpeed(16);
-    setHomeSpeed(0);
-    expect($home.getValue().speed).toBe(16);
   });
 
   it("reads a save's networks when it first plays, once, and the rules where one can't be read", async () => {
@@ -105,3 +118,101 @@ describe("the home page's battle networks (#667, #669)", () => {
     expect((await nextHomeMatch()).blue).toEqual({ name: "G.2", save: saveOf(2) });
   });
 });
+
+/** A battle worker, faked: it keeps what it's told; `answer` plays its part. */
+class FakeWorker implements HomeWorker {
+  told: ToArmataWorker[] = [];
+  terminated = false;
+  onmessage: ((event: MessageEvent<FromArmataWorker>) => void) | null = null;
+  onerror: ((event: ErrorEvent) => void) | null = null;
+  postMessage(message: ToArmataWorker) {
+    this.told.push(message);
+  }
+  terminate() {
+    this.terminated = true;
+  }
+  answer(message: FromArmataWorker) {
+    this.onmessage?.({ data: message } as MessageEvent<FromArmataWorker>);
+  }
+}
+
+const fakeMapSource = (seed: number): WasmMapSource => ({ key: String(seed), side: "blue", player: "blue-1", scenario: "{}", replay: "[]", tick: 0, briefing: {} });
+const frameAt = (fightingS: number, notes: { blue?: string; red?: string } = {}) =>
+  ({
+    tick: fightingS * 30,
+    timeS: fightingS + 60,
+    fightingS,
+    phase: "active",
+    units: [],
+    holders: {},
+    scores: { blue: 1, red: 0 },
+    result: null,
+    kills: [],
+    sides: {
+      blue: { notes: notes.blue ? [{ timeS: fightingS, lines: [{ tag: "zone", kind: "tank", text: notes.blue, reasons: [] }] }] : [] },
+      red: { notes: notes.red ? [{ timeS: fightingS, lines: [{ tag: "buy", kind: "tank", text: notes.red, reasons: [] }] }] : [] },
+    },
+    ledgers: {},
+  }) as unknown as WatchFrame;
+
+describe("the home page's battle on screen (#733: Lite Sim in the visitor's browser)", () => {
+  async function started(shown = networks) {
+    const worker = new FakeWorker();
+    const maps: { seed: number; duel: boolean; size: string }[] = [];
+    setHomeDeps({
+      api: () => fakeApi(shown),
+      random: () => 0,
+      spawnWorker: () => worker,
+      loadMap: async (seed, duel, size) => {
+        maps.push({ seed, duel, size });
+        return fakeMapSource(seed);
+      },
+    });
+    await startHomeBattle();
+    return { worker, maps };
+  }
+  const watchOf = (worker: FakeWorker) => worker.told.filter((message): message is Extract<ToArmataWorker, { type: "watch" }> => message.type === "watch").at(-1)!;
+
+  it("plays two saves shown against each other on Lite Sim, on a duel's map of the size chosen", async () => {
+    const { worker, maps } = await started();
+    const watch = watchOf(worker);
+    expect(watch.config).toMatchObject({ sim: "lite", mapSize: "small" });
+    expect(watch.job.rivals).not.toBeNull();
+    expect(maps).toEqual([{ seed: watch.job.mapSeed, duel: true, size: "small" }]);
+    expect($home.getValue().battle).toMatchObject({ id: watch.id, west: "G.0", east: "G.1", loading: "engine", mapSeed: watch.job.mapSeed });
+  });
+
+  it("plays Lite Sim's East when only one save is shown, or East is asked to be the AI", async () => {
+    const { worker, maps } = await started(networks.slice(0, 1));
+    expect(watchOf(worker).job.rivals).toBeNull();
+    expect(maps.at(-1)!.duel).toBe(false);
+    expect($home.getValue().battle).toMatchObject({ west: "G.0", east: null });
+  });
+
+  it("follows the battle as it's played (its frames, each side's commander), then plays the next once its replay ends", async () => {
+    const { worker } = await started();
+    const id = watchOf(worker).id;
+    worker.answer({ type: "scene", id, scene: { size: [1800, 1800], roads: [], forests: [], buildings: [], objectives: [], entries: [], sides: ["blue", "red"], kinds: {} } });
+    worker.answer({ type: "frames", id, frames: [frameAt(0), frameAt(5, { blue: "Tanks to the middle zone", red: "Orders a tank" })] });
+    worker.answer({ type: "watched", id, result: {} as never });
+    expect(homeBattleFrames()).toHaveLength(2);
+    const battle = $home.getValue().battle;
+    expect(battle).toMatchObject({ ready: true, frames: 2, over: true, loading: null });
+    expect(battle.notes.blue.map((note) => note.lines[0]!.text)).toEqual(["Tanks to the middle zone"]);
+    expect(battle.notes.red.map((note) => note.lines[0]!.text)).toEqual(["Orders a tank"]);
+    // news of another battle is dropped
+    worker.answer({ type: "frames", id: id + 99, frames: [frameAt(9)] });
+    expect(homeBattleFrames()).toHaveLength(2);
+    homeBattleEnded(id);
+    await vi.waitFor(() => expect(watchOf(worker).id).toBeGreaterThan(id));
+    expect(worker.told.some((message) => message.type === "unwatch" && message.id === id)).toBe(true);
+  });
+
+  it("plays the next on the map size the visitor picks", async () => {
+    const { worker, maps } = await started();
+    setHomeMapSize("large");
+    await vi.waitFor(() => expect(maps.at(-1)!.size).toBe("large"));
+    await vi.waitFor(() => expect(watchOf(worker).config.mapSize).toBe("large"));
+  });
+});
+

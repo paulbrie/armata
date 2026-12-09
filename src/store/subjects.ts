@@ -249,6 +249,12 @@ export const initialLiteState = (): LiteState => ({
 
 export const $lite = new DeepSubject<LiteState>(initialLiteState(), { name: "lite" });
 
-export const initialHomeState = (): HomeState => ({ status: "idle", networks: [], pick: { blue: "random", red: "random" }, speed: 8 });
+export const initialHomeState = (): HomeState => ({
+  status: "idle",
+  networks: [],
+  pick: { blue: "random", red: "random" },
+  mapSize: "small",
+  battle: { id: 0, mapSeed: null, west: null, east: null, loading: null, ready: false, frames: 0, over: false, problem: null, shown: 0, notes: { blue: [], red: [] } },
+});
 
 export const $home = new DeepSubject<HomeState>(initialHomeState(), { name: "home" });

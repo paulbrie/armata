@@ -12,7 +12,7 @@ two tabs can train on both; every 30 s while training and on pause), in a file (
 Import, `LiteSaveSchema`), and on the server under a name when asked (#474, "Saved on the server").
 
 Until #733, lite had a simulator of its own (a 2 km field with hills, its own sight, fire and economy, a GPU twin):
-it stays below ("Lite's own simulator") only for the home page's battle, until that plays Armata too.
+it's described below ("Lite's own simulator"); nothing plays it now (the home page's battle is Lite Sim's).
 
 ## Lite Sim (#733, `src/lib/lite/litesim/`, pure)
 
@@ -465,24 +465,22 @@ the off-road factor: tracks 0.7, on foot 0.8; helicopters their `cruise_kmh`), p
   guided missiles fired only standing, the LMG, marksman rifle and grenade launcher (lite's 3 weapons a unit). The
   howitzer's spread stays lite's (10 m + 1.2 % of the range), shared with the GPU's shader.
 
-## On the home page (#584)
+## On the home page (#584, #733)
 
-The home page's hero plays a lite battle live in the visitor's browser (`components/home/hero-battle.ts`, the view in
-`hero-battle-view.tsx`): the default roster, under fog, with Armata's credits (#667), a random map each battle at 8×
-speed. A camera follows the units still standing. It's drawn in 2D canvas in the home page's look, without three.js.
-It stops while off screen, and with reduced motion it shows a still. A change to the simulator shows there too, so
-`hero-battle.test.ts` checks that a battle still fights and ends.
+The home page plays a battle live in the visitor's browser, under its hero ("Two networks, one battle":
+`components/home/home-battle.tsx`, `store/actions/home.ts`): Armata's battles on Lite Sim, in the training's battle
+worker (`public/lab/lite-worker.js`, public; Lite Sim loads no Armata engine), on one of the home page's maps
+(`HOME_MAP_SEEDS`, `lib/lite/home-battle.ts`; `GET /api/public/maps/:seed?duel=1&size=`, public, only those seeds,
+each made once by the server's command line), 10 minutes of fighting, the map's size as the visitor picks. The battle
+card is the training's (`BattleReplay`: its map, its shots, the score over it, the summary at the end), its stats as it
+plays (the summary's charts), and each side's commander in words (`CommanderNotes`: in a duel both seats explain).
 
 Who plays (#667, #669): the saves admins show there ("Show on home" on a save of theirs in "Saved on the server":
-`lite_networks.home_at`, several at once). Anyone lists them at `GET /api/public/lite/home` (the latest 8 shown: names
-and numbers, never their owner, no networks) and reads one's networks at `GET /api/public/lite/home/:id` when it first
-plays (one not shown is not found; its history left out). Each battle two different ones fight, picked at random, or
-as the visitor picks each side over the battle (a save, "Random", or "Plain rules"; `store/actions/home.ts`,
-`homeMatchIds`); where there are too few, or one can't be read or can't play every slot (`heroNetworksOf`), that side
-plays the rules and buys as East does. Each side fields its own save's roster at its own network size; a save playing
-East sees the field mirrored, as in self-play; the machines are the first save's settings'. A save against the rules
-plays exactly as a /lite match does (the test checks it). The visitor also picks the speed (1× to 16×, `HERO_SPEEDS`),
-which changes the pace, not the battle. Under the battle, each side's commander apart: its network drawn
-(`hero-network.tsx`, lit by what it carried at its last decision) and its decisions in green mono (every order whose
-zone changes or whose stance moves to another band, attack, balanced or survival; every purchase). The saves' networks
-stay out of the store (thousands of weights, never rendered).
+`lite_networks.home_at`, several at once): since #733, saves of Armata's battles (version after 3; lite's own
+simulator's aren't listed). Anyone lists them at `GET /api/public/lite/home` (the latest 8 shown: names and numbers,
+never their owner, no networks) and reads one's networks at `GET /api/public/lite/home/:id` when it first plays (one
+not shown is not found; its history left out). Each battle two different ones fight (a duel's map), picked at random or
+as the visitor picks each side (`homeMatchIds`); East may be Lite Sim's AI ("rules"), as it is when only one save is
+shown; with none, West plays fresh networks. East's networks are fitted to West's settings, as the training's East is
+(`rivalsFrom`). The replay's own speed picker sets the pace. A battle over (its summary shown), the next starts. The
+saves' networks stay out of the store. The 2D hero battle of lite's own simulator went with #733 (git history has it).

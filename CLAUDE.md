@@ -154,7 +154,7 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
   (`trainer.ts`, `ARMATA_LAYOUT`). The battle on screen is played by a worker of its own. The lab's bridge drives it too
   (`lite` command). What West's commander and units must do, and how training applies each rule (a fixed rule, a reward
   or learnt): `knowledge/lite-doctrine.md`, changed first when the doctrine does. `src/lib/lite/*` stays pure; nothing of it reaches the server but the saves a person keeps there (#474,
-  `lite_networks`). Lite's own simulator (`sim.ts`, `nav.ts`…) is left only for the home page's battle until it plays Armata.
+  `lite_networks`). Lite's own simulator (`sim.ts`, `nav.ts`…) no longer plays anywhere (#733: the home page's battle is Lite Sim's); its types and the tiny layout remain in use.
   **Lite Sim** (`/training/lite`, `src/lib/lite/litesim/`): Armata's battle distilled behind the same `ArmataGame` (same maps,
   catalogue, rules, views and orders), a battle in well under a second, to try a training before Armata; what it keeps
   and leaves out is in `knowledge/lite.md`. A rule changed on Armata's side (a mechanic measured) changes there too.

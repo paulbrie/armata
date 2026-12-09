@@ -1,8 +1,15 @@
-import { homeLiteApiClient, type HomeLiteApiClient } from "@/services/client/lite-networks-api-client";
-import { handleHomeFailed, handleHomeLoaded, handleHomeLoading, handleHomePick, handleHomeSpeed } from "@/store/handlers/home";
+import { homeLiteApiClient, homeMapsApiClient, type HomeLiteApiClient } from "@/services/client/lite-networks-api-client";
+import { handleHomeBattle, handleHomeFailed, handleHomeLoaded, handleHomeLoading, handleHomeMapSize, handleHomePick } from "@/store/handlers/home";
 import { $home } from "@/store/subjects";
 import type { HomePick, HomeState } from "@/store/types";
-import type { TinyLiteSave as LiteSave } from "@/schemas/entities/lite";
+import type { LiteSave } from "@/schemas/entities/lite";
+import type { BattleKill, BattleScene } from "@/lib/armata/sim/frames";
+import type { WasmMapSource } from "@/lib/armata/sim/wasm";
+import { withBasePath } from "@/lib/base-path";
+import { homeMapSeed, homeSetup, type HomeMapSize } from "@/lib/lite/home-battle";
+import { mapKeyOf, type FromArmataWorker, type ToArmataWorker } from "@/lib/lite/armata/protocol";
+import type { WatchFrame } from "@/lib/lite/armata/watch";
+import type { CommanderNote } from "@/lib/lite/armata/explain";
 
 /**
  * #667, the home page's battle: the saves admins show there, listed once per page. #669: each battle, two of them fight
@@ -10,16 +17,32 @@ import type { TinyLiteSave as LiteSave } from "@/schemas/entities/lite";
  * are read when it first plays and stay out of the store (thousands of weights, read by the simulator, never rendered).
  */
 
+/** A battle worker as the home page uses it (tests: a fake). */
+export interface HomeWorker {
+  postMessage(message: ToArmataWorker): void;
+  onmessage: ((event: MessageEvent<FromArmataWorker>) => void) | null;
+  onerror: ((event: ErrorEvent) => void) | null;
+  terminate(): void;
+}
+
 export interface HomeDeps {
   api: () => Pick<HomeLiteApiClient, "home" | "homeSave">;
   random: () => number;
+  /** #733: the battle's worker (the training's, playing Lite Sim: no Armata engine) and its maps */
+  spawnWorker: () => HomeWorker;
+  loadMap: (seed: number, duel: boolean, size: HomeMapSize) => Promise<WasmMapSource>;
 }
 
 type Side = "blue" | "red";
 /** a side of a battle: a save's name and networks, or null (the plain rules) */
 export type HomePlayer = { name: string; save: LiteSave } | null;
 
-const defaults: HomeDeps = { api: () => homeLiteApiClient, random: Math.random };
+const defaults: HomeDeps = {
+  api: () => homeLiteApiClient,
+  random: Math.random,
+  spawnWorker: () => new Worker(withBasePath("/lab/lite-worker.js"), { type: "module", name: "armata-home-battle" }) as unknown as HomeWorker,
+  loadMap: async (seed, duel, size) => (await homeMapsApiClient.map(seed, duel, size)).map,
+};
 let deps: HomeDeps = defaults;
 const saves = new Map<string, Promise<LiteSave | null>>();
 
@@ -48,10 +71,15 @@ export function setHomePick(side: Side, pick: HomePick): void {
   const next = { ...current, [side]: pick } as HomeState["pick"];
   if (pick !== "random" && pick !== "rules" && next[other] === pick) next[other] = "random";
   handleHomePick(next);
+  // #733: the visitor's choice plays now
+  if (run) void startHomeBattle();
 }
 
-export function setHomeSpeed(speed: number): void {
-  if (Number.isFinite(speed) && speed > 0) handleHomeSpeed(speed);
+/** #733: the map's size; the next battle plays on it (now). */
+export function setHomeMapSize(size: HomeMapSize): void {
+  if (size === $home.getValue().mapSize) return;
+  handleHomeMapSize(size);
+  void startHomeBattle();
 }
 
 /**
@@ -101,3 +129,143 @@ export async function nextHomeMatch(): Promise<Record<Side, HomePlayer>> {
   const [blue, red] = await Promise.all([player(ids.blue), player(ids.red)]);
   return { blue, red };
 }
+
+// —— #733, the battle on screen: Lite Sim in a worker of the visitor's browser ——
+
+interface HomeRun {
+  id: number;
+  scene: BattleScene | null;
+  frames: WatchFrame[];
+  kills: BattleKill[];
+  notes: { blue: CommanderNote[]; red: CommanderNote[] };
+  done: boolean;
+  publishedAt: number;
+}
+
+let worker: HomeWorker | null = null;
+let run: HomeRun | null = null;
+let battles = 0;
+
+/** The battle on screen: its map (null until the worker has it), its frames so far, its kills. */
+export const homeBattleScene = (): BattleScene | null => run?.scene ?? null;
+export const homeBattleFrames = (): WatchFrame[] => run?.frames ?? [];
+export const homeBattleKills = (): BattleKill[] => run?.kills ?? [];
+
+const problemOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+function publish(force = false) {
+  const current = run;
+  if (!current) return;
+  const now = Date.now();
+  if (!force && now - current.publishedAt < 200) return;
+  current.publishedAt = now;
+  const shown = $home.getValue().battle;
+  handleHomeBattle({
+    ready: current.scene !== null,
+    frames: current.frames.length,
+    over: current.done,
+    ...(current.scene !== null && (current.frames.length > 0 || current.done) ? { loading: null } : {}),
+    ...(current.notes.blue.length !== shown.notes.blue.length || current.notes.red.length !== shown.notes.red.length
+      ? { notes: { blue: current.notes.blue.slice(), red: current.notes.red.slice() } }
+      : {}),
+  });
+}
+
+function heard(message: FromArmataWorker) {
+  const current = run;
+  if (!current || !("id" in message) || message.id !== current.id) {
+    if (message.type === "error" && message.id === null) handleHomeBattle({ problem: `The battle couldn't start here: ${message.message}`, loading: null });
+    return;
+  }
+  switch (message.type) {
+    case "scene":
+      current.scene = message.scene;
+      publish(true);
+      break;
+    case "frames":
+      for (const frame of message.frames) {
+        current.frames.push(frame);
+        current.kills.push(...frame.kills);
+        current.notes.blue.push(...(frame.sides.blue?.notes ?? []));
+        current.notes.red.push(...(frame.sides.red?.notes ?? []));
+      }
+      publish();
+      break;
+    case "watched":
+      current.done = true;
+      publish(true);
+      break;
+    case "error":
+      handleHomeBattle({ problem: `The battle stopped: ${message.message}`, loading: null });
+      break;
+  }
+}
+
+function ensureWorker(): HomeWorker {
+  if (worker) return worker;
+  worker = deps.spawnWorker();
+  worker.onmessage = (event) => heard(event.data);
+  worker.onerror = (event) => {
+    handleHomeBattle({ problem: `The battle's worker failed: ${event.message || "no reason given"}`, loading: null });
+    worker?.terminate();
+    worker = null;
+  };
+  return worker;
+}
+
+/**
+ * #733: a new battle on screen: two saves shown (as the visitor picked, else at random; one alone plays Lite Sim's
+ * East; none: fresh networks West) on one of the home page's maps, of the size chosen, played by Lite Sim in a worker.
+ */
+export async function startHomeBattle(): Promise<void> {
+  const id = ++battles;
+  const previous = run;
+  run = { id, scene: null, frames: [], kills: [], notes: { blue: [], red: [] }, done: false, publishedAt: 0 };
+  if (previous && worker) worker.postMessage({ type: "unwatch", id: previous.id });
+  handleHomeBattle({ id, mapSeed: null, loading: "saves", ready: false, frames: 0, over: false, problem: null, shown: 0, notes: { blue: [], red: [] } });
+  try {
+    await loadHomeNetworks();
+    const match = await nextHomeMatch();
+    if (run?.id !== id) return;
+    // West plays a save (or, with none for it, the one East would have); East another, else Lite Sim's East
+    const west = match.blue ?? match.red;
+    const east = match.blue ? match.red : null;
+    const mapSeed = homeMapSeed(deps.random);
+    const size = $home.getValue().mapSize;
+    const setup = homeSetup(west?.save ?? null, east?.save ?? null, mapSeed, size);
+    handleHomeBattle({ mapSeed, west: west?.name ?? null, east: east?.name ?? null, loading: "map" });
+    const map = await deps.loadMap(mapSeed, setup.duel, size);
+    if (run?.id !== id) return;
+    handleHomeBattle({ loading: "engine" });
+    ensureWorker().postMessage({
+      type: "watch",
+      id,
+      config: setup.config,
+      rewards: setup.rewards,
+      job: setup.job,
+      map,
+      mapKey: mapKeyOf({ seed: mapSeed, difficulty: "medium", duel: setup.duel, size }),
+    });
+  } catch (error) {
+    if (run?.id === id) handleHomeBattle({ problem: `The battle couldn't start: ${problemOf(error)}`, loading: null });
+  }
+}
+
+/** The replay of battle `id` reached its end (its summary shown): the next one. */
+export function homeBattleEnded(id: number): void {
+  if (run?.id === id) void startHomeBattle();
+}
+
+/** The replay's frame on screen (the notes and the charts follow it). */
+export function setHomeShown(fightingS: number): void {
+  if (Number.isFinite(fightingS) && fightingS !== $home.getValue().battle.shown) handleHomeBattle({ shown: fightingS });
+}
+
+/** The page closes: the worker goes. */
+export function stopHomeBattle(): void {
+  if (run && worker) worker.postMessage({ type: "unwatch", id: run.id });
+  worker?.terminate();
+  worker = null;
+  run = null;
+}
+

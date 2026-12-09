@@ -4,7 +4,7 @@ import { useDeepSubject } from "subjecto/react";
 import { cn } from "@/lib/utils";
 import { $lite } from "@/store/subjects";
 import { liteWatchFrames, liteWatchScene } from "@/store/actions/lite";
-import type { NoteTag } from "@/lib/lite/armata/explain";
+import type { CommanderNote, NoteTag } from "@/lib/lite/armata/explain";
 import { BattleSummary, battleSummaryOf } from "@/components/lite/battle-summary";
 
 /**
@@ -27,13 +27,22 @@ export function CommanderCard() {
   const [notes] = useDeepSubject($lite, "watch/notes");
   const [shown] = useDeepSubject($lite, "watch/shown");
   const [mapSeed] = useDeepSubject($lite, "watch/mapSeed");
-  const upTo = notes.filter((note) => note.timeS <= shown + 0.01);
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">
         West&apos;s commander in the battle on screen (map {mapSeed}), as the replay reaches each word, newest first: what it changed and
         the inputs that drove it (each taken out in turn, its network run again). The same networks always give the same words.
       </p>
+      <CommanderNotes notes={notes} shown={shown} />
+    </div>
+  );
+}
+
+/** A commander's words up to the replay's frame (`shown`, seconds of fighting), newest first (#733: the home page's two too). */
+export function CommanderNotes({ notes, shown, className }: { notes: readonly CommanderNote[]; shown: number; className?: string }) {
+  const upTo = notes.filter((note) => note.timeS <= shown + 0.01);
+  return (
+    <div className={className}>
       {upTo.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing yet: its first word comes when the fighting starts.</p>
       ) : (

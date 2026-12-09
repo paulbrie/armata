@@ -12,6 +12,7 @@ import {
 } from "@/schemas/api/lite";
 import { OkResponseSchema, type OkResponse } from "@/schemas/api/common";
 import type { LiteSave } from "@/schemas/entities/lite";
+import { LabMapResponseSchema, type LabMapResponse } from "@/schemas/api/tnn";
 
 /** /lite's networks saved on the server (the signed-in user's). */
 export class LiteNetworksApiClient extends BaseApiClient {
@@ -60,3 +61,20 @@ export class HomeLiteApiClient extends BaseApiClient {
 }
 
 export const homeLiteApiClient = new HomeLiteApiClient();
+
+/** #733: the home page's battle's maps (public: only its seeds). */
+export class HomeMapsApiClient extends BaseApiClient {
+  constructor(fetcher?: Fetcher, basePath?: string) {
+    super("/api/public/maps", fetcher, basePath);
+  }
+
+  map(seed: number, duel: boolean, size: string): Promise<LabMapResponse> {
+    const params = new URLSearchParams();
+    if (duel) params.set("duel", "1");
+    if (size !== "small") params.set("size", size);
+    const query = params.toString();
+    return this.get(`/${seed}${query ? `?${query}` : ""}`, LabMapResponseSchema);
+  }
+}
+
+export const homeMapsApiClient = new HomeMapsApiClient();
