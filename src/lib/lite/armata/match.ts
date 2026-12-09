@@ -143,6 +143,8 @@ export async function playArmataMatch(options: MatchOptions): Promise<ArmataBatt
       enemy: side === blueSide ? viewRed : viewBlue,
       frame,
       kills,
+      // the other seat's resales (a duel): gone from its view, not destroyed
+      enemyResold: side === blueSide ? redSeat?.resoldIds : blueSeat.resoldIds,
     });
     const blueLook = lookOf(blueSide);
     blueSeat.observe(blueLook);

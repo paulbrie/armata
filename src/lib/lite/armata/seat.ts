@@ -59,6 +59,8 @@ export interface SeatLook {
   frame: BattleFrame;
   /** units destroyed since the last look (the match report) */
   kills: BattleKill[];
+  /** the other side's units it resold (a duel's other seat): gone from its view, not destroyed */
+  enemyResold?: ReadonlySet<number>;
 }
 
 /** What a seat plays with: the networks by slot (the kinds' in `KINDS` order, then the commander's). */
@@ -205,6 +207,11 @@ export class LiteSeat {
   private counterOrdered = false;
   /** the units it resold: going home, no more orders for them */
   private readonly refunded = new Set<number>();
+
+  /** the units it resold (a duel's other seat doesn't count them destroyed) */
+  get resoldIds(): ReadonlySet<number> {
+    return this.refunded;
+  }
   private resoldS = Number.NEGATIVE_INFINITY;
   /** the match's score margin (ours − theirs) at the last look: the commander is paid for its change */
   private margin: number | null = null;
@@ -406,12 +413,14 @@ export class LiteSeat {
 
     // kills and losses, as the views show them (#733: Armata's match report comes only when a match ends by itself, and
     // a training's battles are cut before: a unit gone from its side's view is destroyed, unless we resold it)
-    if (look.enemy) {
+    // (a view that comes back empty while there were several units in it is a hiccup, not a massacre: skipped)
+    const glitch = (now: number, before: number) => now === 0 && before >= 3;
+    if (look.enemy && !glitch(look.enemy.own.length, this.enemyUnits.size)) {
       const present = new Set(look.enemy.own.map((enemy) => enemy.id));
       for (const [id, key] of [...this.enemyUnits]) {
         if (present.has(id)) continue;
         this.enemyUnits.delete(id);
-        if (this.countedKills.has(`enemy:${id}`)) continue;
+        if (this.countedKills.has(`enemy:${id}`) || look.enemyResold?.has(id)) continue;
         this.countedKills.add(`enemy:${id}`);
         this.destroyed += 1;
         commander(weights.teamKill * this.priceOf(key));
@@ -424,7 +433,7 @@ export class LiteSeat {
       }
       for (const enemy of look.enemy.own) this.enemyUnits.set(enemy.id, enemy.kind);
     }
-    {
+    if (!glitch(own.length, this.units.size)) {
       const present = new Set(own.map((unit) => unit.id));
       for (const [id, memory] of this.units) {
         if (present.has(id) || this.refunded.has(id) || this.countedKills.has(`own:${id}`)) continue;
