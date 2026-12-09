@@ -186,6 +186,8 @@ export interface BattleReplayProps {
    * sent; null for a unit it has none for. Given: an "Orders" switch shows them (on by default).
    */
   orders?: (unit: FrameUnit, frameIndex: number) => UnitOrderMark | null;
+  /** #733: the replay played to the end of a battle that's over (once) */
+  onEnd?: () => void;
 }
 
 /** A unit's orders, as drawn: a line of text, coloured by the stance, and where it's sent. */
@@ -206,7 +208,10 @@ const ORDER_LINE: Record<UnitOrderMark["tone"], string> = {
   balanced: "stroke-[#57534e] dark:stroke-[#d6d3d1]",
 };
 
-export function BattleReplay({ scene, frames, live, kills = [], orders }: BattleReplayProps) {
+export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd }: BattleReplayProps) {
+  const onEndRef = useRef(onEnd);
+  onEndRef.current = onEnd;
+  const endedRef = useRef(false);
   // #733: each unit's orders under it (when the battle has them)
   const [showOrders, setShowOrders] = useState(true);
   const [timeS, setTimeS] = useState(0);
@@ -235,7 +240,14 @@ export function BattleReplay({ scene, frames, live, kills = [], orders }: Battle
       previous = now;
       setTimeS((current) => {
         const next = Math.min(current + elapsed * speed, lastRef.current);
-        if (next >= lastRef.current && !liveRef.current) setPlaying(false);
+        if (next >= lastRef.current && !liveRef.current) {
+          setPlaying(false);
+          if (!endedRef.current) {
+            endedRef.current = true;
+            // after this render: the caller may start another battle
+            setTimeout(() => onEndRef.current?.(), 0);
+          }
+        }
         return next;
       });
       frame = requestAnimationFrame(tick);

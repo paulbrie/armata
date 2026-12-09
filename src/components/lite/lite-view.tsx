@@ -339,6 +339,9 @@ function UnitTable({ slots }: { slots: { kind: SlotKind; reward: number }[] }) {
   );
 }
 
+/** how long the end of a battle stays on screen before the next one (with the latest networks) */
+const NEXT_BATTLE_MS = 3000;
+
 /** what a unit chose to do with its orders, in a word */
 const DOING: Record<string, string> = { go: "going", engage: "engaging", hold: "holding", back: "falling back", ride: "boarding", cover: "taking cover" };
 
@@ -373,7 +376,7 @@ function WatchCard() {
         <CardTitle>The battle</CardTitle>
         <CardDescription>
           The networks as they were when it began, in Armata&apos;s engine (a worker of its own plays it as fast as it can; the
-          replay follows). The next battle takes the latest networks.
+          replay follows). When the replay reaches its end, the next map starts with the latest networks.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -383,12 +386,14 @@ function WatchCard() {
           </p>
         ) : scene ? (
           <BattleReplay
-            key={`${watch.mapSeed}:${against.choice}`}
+            key={watch.battle}
             scene={scene}
             frames={frames}
             live={!watch.over}
             kills={kills}
             orders={(unit, index) => orderMarkOf(frames, unit, index)}
+            // the next battle, with the networks as they are by then, a moment after this one's end
+            onEnd={() => setTimeout(() => newLiteWatchBattle(true), NEXT_BATTLE_MS)}
           />
         ) : (
           <p className="text-sm text-muted-foreground" aria-live="polite">
@@ -404,7 +409,7 @@ function WatchCard() {
           </Button>
           <AgainstSelect />
           <span className="ml-auto text-sm text-muted-foreground tabular-nums">
-            Map {watch.mapSeed} · {clock(watch.time)} / {clock(watch.duration)}
+            Map {watch.mapSeed} · generation {watch.generation}&apos;s networks · {clock(watch.time)} / {clock(watch.duration)}
             {watch.over ? " · over" : ""}
           </span>
         </div>

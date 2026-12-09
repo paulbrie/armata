@@ -867,7 +867,7 @@ export function newLiteWatchBattle(nextMap = true): void {
   tab.watches += 1;
   const id = tab.watches;
   tab.watch = { id, mapSeed, scene: null, frames: [], kills: [], done: false, orders: [], purchases: [], publishedAt: 0, brains, hidden: plainConfig.hidden };
-  handleLiteWatch({ mapSeed, orders: [], problem: null, frames: 0, ready: false, over: false });
+  handleLiteWatch({ mapSeed, orders: [], problem: null, frames: 0, ready: false, over: false, generation: $lite.getValue().generation, battle: id });
   publishWatch(true);
   const watcher = tab.watcher;
   if (!watcher) return;

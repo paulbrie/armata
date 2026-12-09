@@ -214,6 +214,8 @@ export const initialLiteState = (): LiteState => ({
     ready: false,
     problem: null,
     refused: {},
+    generation: 0,
+    battle: 0,
   },
   cores: 1,
   coresMax: 1,

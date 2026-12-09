@@ -412,6 +412,9 @@ export interface LiteWatchState {
   frames: number;
   ready: boolean;
   problem: string | null;
+  /** #733: the generation whose networks play the battle shown, and the battle's number in this tab (a new one: a new replay) */
+  generation: number;
+  battle: number;
   /** West's orders Armata refused so far in this battle, by kind of order and reason (the bridge reads them) */
   refused: Record<string, number>;
 }
