@@ -89,6 +89,8 @@ const ATTACK_MOVE_ABOVE = 0.3;
 const THREAT_M = 800;
 /** a zone of ours with no enemy or contact this near its centre (and nobody taking it) is quiet (metres) */
 const QUIET_M = 600;
+/** a unit this far beyond a zone's radius counts as in it, for "taking" (metres) */
+const TAKE_SLACK_M = 30;
 /** a quiet zone's garrison: the ground units nearest its centre, these many; the others there loiter */
 const GARRISON = 2;
 /** a unit this near a friend in contact supports it (metres) */
@@ -101,6 +103,10 @@ const DEFENDING = 2;
 const UNLOAD_AT_M = 150;
 /** or with an enemy its side has identified this near (metres) */
 const UNLOAD_ENEMY_M = 400;
+/** the commander's pay for a unit destroyed or lost is per this many credits of its price */
+const PRICE_UNIT = 200;
+/** moves are kept this far inside the map's edge (metres) */
+const EDGE_M = 30;
 /** a helicopter's spot: this far back from its zone, towards its side's entry (metres), spread within this */
 const OVERWATCH_M = 400;
 const OVERWATCH_SPREAD_M = 80;
@@ -267,6 +273,19 @@ export class LiteSeat {
     return trees ? { building: null, point: [Math.round(trees.point[0]), Math.round(trees.point[1])], metres: trees.metres } : null;
   }
 
+  /** a unit's price in `PRICE_UNIT`s (the catalogue's; an unknown one: one) */
+  private priceOf(key: string): number {
+    const cost = this.context.units[key]?.cost;
+    return cost ? cost / PRICE_UNIT : 1;
+  }
+
+  /** a point kept inside the map (a move beyond its edge is refused as out_of_bounds) */
+  private inside(point: readonly number[]): Point {
+    const [width, height] = this.context.mapSize;
+    const clamp = (value: number, max: number) => Math.round(Math.max(EDGE_M, Math.min(max - EDGE_M, value)));
+    return [clamp(point[0]!, width), clamp(point[1]!, height)];
+  }
+
   /** a unit's kind (lite's) as this side knows it; null: not one of its own */
   kindOf(unitId: number): UnitKind | null {
     return this.units.get(unitId)?.kind ?? null;
@@ -312,8 +331,8 @@ export class LiteSeat {
     const zone = this.zonePoints[Math.min(order.zone, this.zonePoints.length - 1)];
     if (!zone) return [this.frame.home[0], this.frame.home[1]];
     // a helicopter takes no zone: it watches over its zone from OVERWATCH_M back, towards its side's entry
-    if (kind === "helicopter") return spotOf(unitId, backFrom(this.frame, zone.center, OVERWATCH_M), OVERWATCH_SPREAD_M);
-    return spotOf(unitId, zone.center, zone.radius);
+    if (kind === "helicopter") return this.inside(spotOf(unitId, backFrom(this.frame, zone.center, OVERWATCH_M), OVERWATCH_SPREAD_M));
+    return this.inside(spotOf(unitId, zone.center, zone.radius));
   }
 
   /** The rewards since the last look: what the units did, and the commander's. */
@@ -384,13 +403,14 @@ export class LiteSeat {
     for (const kill of look.kills) {
       if (kill.victim.side === this.side) {
         this.lost += 1;
-        commander(weights.teamLoss);
+        // weighed by its price: an Apache lost is four squads lost (`PRICE_UNIT` credits a unit)
+        commander(weights.teamLoss * this.priceOf(kill.victim.kind));
         const victim = kill.victim.id === null ? undefined : this.units.get(kill.victim.id);
         const kind = victim?.kind ?? kindOfKey(this.context.units, kill.victim.kind);
         add(kind, weights.death * (1 - this.stanceOf(kind) / 2));
       } else {
         this.destroyed += 1;
-        commander(weights.teamKill);
+        commander(weights.teamKill * this.priceOf(kill.victim.kind));
         if (kill.killer?.side === this.side && kill.killer.id !== null) {
           const killer = this.units.get(kill.killer.id);
           if (killer) add(killer.kind, weights.kill * (1 + this.stanceOf(killer.kind) / 2));
@@ -414,6 +434,8 @@ export class LiteSeat {
       for (const unit of there.slice(GARRISON)) loitering.add(unit.id);
     }
     this.loitering = loitering;
+    const takingZone = (unit: OwnUnit) =>
+      situation.objectives.some((objective) => objective.owner !== "us" && distanceM(unit.position, objective.at) <= (this.context.objectives.find((each) => each.id === objective.id)?.radius ?? 50) + TAKE_SLACK_M);
     // the supply trucks of ours (a unit whose strength or ammunition rises within their reach was served by them)
     const trucks = own.filter((unit) => kindOfKey(this.context.units, unit.kind) === "supply");
 
@@ -453,6 +475,8 @@ export class LiteSeat {
         if (memory.kind !== "helicopter" && this.inCover(unit) && enemyWithin(unit.position, Math.max(THREAT_M, reachOf(unit)))) add(memory.kind, weights.cover * dt);
         // standing in a quiet zone of ours beyond its garrison
         if (loitering.has(unit.id)) add(memory.kind, weights.loiter * dt);
+        // standing in a zone not (yet) ours: taking it, or contesting it (a ground unit's: only they take zones)
+        if (memory.kind !== "helicopter" && !unit.hold && takingZone(unit)) add(memory.kind, weights.take * dt);
         // near a friend in contact: supporting it
         if (!unit.hold && inContact.some((friend) => friend.id !== unit.id && distanceM(friend.position, unit.position) <= SUPPORT_M)) add(memory.kind, weights.support * dt);
       }
@@ -810,7 +834,7 @@ export class LiteSeat {
           else this.send(wishes, memory, look.timeS, `go:a:${pointKey(goal)}`, unit.id, { kind: "attack_move", units: [unit.id], goal }, RANK.go, unit, goal);
           break;
         case "back": {
-          const to = backFrom(this.frame, unit.position, BACK_M);
+          const to = this.inside(backFrom(this.frame, unit.position, BACK_M));
           const vehicle = memory.kind !== "infantry" && memory.kind !== "helicopter";
           // a new "back" each time it's asked (it is relative to where the unit stands): at most every few seconds
           this.send(wishes, memory, look.timeS, `back:${Math.floor(look.timeS / 4)}`, unit.id, { kind: "move", units: [unit.id], goal: to, ...(vehicle ? { direction: "reverse" as const } : {}) }, RANK.back);

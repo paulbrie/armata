@@ -87,6 +87,11 @@ export function kindOrdersOf(out: ArrayLike<number>, zones: number): KindOrder[]
 const BUY_BASE = ARMATA_KINDS.length * (ZONES + 1);
 export const SPEND_OUT = BUY_BASE + ARMATA_KINDS.length;
 export const COUNTER_OUT = SPEND_OUT + 1;
+/**
+ * "counter" above this: it buys the answer to the worst threat. Below 0, so it counters unless its network learnt not
+ * to (#733: a network left to find it alone never did, and its Apaches flew into East's air defence)
+ */
+export const COUNTER_ABOVE = -0.5;
 /** above 0.5: it resells (Armata's `refund`: the unit drives home for part of its price) its least useful unit */
 export const RESELL_OUT = COUNTER_OUT + 1;
 
@@ -131,7 +136,7 @@ export function purchaseOf(
   force = false,
 ): Purchase | null {
   if (out[SPEND_OUT]! <= 0 && !force) return null;
-  if (out[COUNTER_OUT]! > 0 && threats) {
+  if (out[COUNTER_OUT]! > COUNTER_ABOVE && threats) {
     const worst = THREATS.filter((threat) => (threats[threat] ?? 0) > 0 && canBuy(COUNTERS[threat])).sort((a, b) => threats[b]! - threats[a]! || THREATS.indexOf(a) - THREATS.indexOf(b))[0];
     if (worst) return { kind: COUNTERS[worst], counters: worst };
   }

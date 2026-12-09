@@ -177,7 +177,7 @@ describe("lite on Armata (#733)", () => {
     // nobody to fight: West walks into the crossroads and takes it
     const play = (rewards: typeof DEFAULT_REWARDS) =>
       playArmataMatch({ game: new FakeArmata([]), blue: { context: fakeContext(), player: "blue-1", brains: brains("infantry", 2) }, red: null, hidden: HIDDEN, rewards, duration: 150 });
-    const quiet = { ...DEFAULT_REWARDS, follow: 0, cover: 0, support: 0, teamKill: 0, teamLoss: 0 };
+    const quiet = { ...DEFAULT_REWARDS, follow: 0, cover: 0, support: 0, take: 0, teamKill: 0, teamLoss: 0 };
     const taken = await play({ ...quiet, loiter: 0, teamZone: 100 });
     // the zone taken, once (holding a quiet zone pays nothing, however high its weight)
     expect(taken.zones.blue).toBe(1);
@@ -187,6 +187,9 @@ describe("lite on Armata (#733)", () => {
     const units = (result: typeof taken) => result.rewards.slice(0, KINDS.length).reduce((sum, value) => sum + value, 0);
     expect(units(taken)).toBe(0);
     expect(units(loitering)).toBeLessThan(0);
+    // standing in the zone while it isn't ours yet (taking it) pays
+    const taking = await play({ ...quiet, loiter: 0, take: 1 });
+    expect(units(taking)).toBeGreaterThan(0);
   });
 
   it("pays units for supporting a friend in contact, and double for hurting an enemy that fires at ours", async () => {

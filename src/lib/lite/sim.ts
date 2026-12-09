@@ -39,6 +39,8 @@ export interface RewardWeights {
   cover: number;
   /** #733, on Armata: per second a ground unit stands in a quiet zone of ours beyond its garrison (negative: move on) */
   loiter: number;
+  /** #733, on Armata: per second a ground unit stands in a zone not ours (taking or contesting it) */
+  take: number;
   /** #733, on Armata: per second a unit is within reach of a friend in contact (an enemy identified within its range) */
   support: number;
   /** #733, on Armata: a counter's damage to the threat it was bought against, on top (per whole unit's strength) */
