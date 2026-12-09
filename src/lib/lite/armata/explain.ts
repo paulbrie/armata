@@ -21,6 +21,8 @@ export type NoteTag = "zone" | "stance" | "buy" | "counter" | "resell";
 
 export interface CommanderLine {
   tag: NoteTag;
+  /** the kind it's about */
+  kind: ArmataKind;
   text: string;
   /** the inputs that drove it, strongest first (none: nothing stood out) */
   reasons: string[];
@@ -218,6 +220,7 @@ export function explainDecision(decision: DecisionInput): CommanderNote {
       const from = was ? ` (from the ${zoneName(was.zone)})` : "";
       lines.push({
         tag: "zone",
+        kind,
         text: `${capital(KIND_WORDS[kind])} to the ${zoneName(now.zone)} zone${from}, ${stanceWord(now.stance)}${sure}`,
         reasons: reasonsFor(zoneMargin(k, now.zone)),
       });
@@ -225,6 +228,7 @@ export function explainDecision(decision: DecisionInput): CommanderNote {
       const sign = Math.sign(now.stance) || 1;
       lines.push({
         tag: "stance",
+        kind,
         text: `${capital(KIND_WORDS[kind])} now ${stanceWord(now.stance)} (were ${stanceWord(was!.stance)}) at the ${zoneName(now.zone)} zone`,
         reasons: reasonsFor((out) => sign * out[k * (ZONES + 1) + ZONES]!),
       });
@@ -233,7 +237,7 @@ export function explainDecision(decision: DecisionInput): CommanderNote {
   if (purchase) {
     const k = KINDS.indexOf(purchase.kind);
     if (purchase.counters) {
-      lines.push({ tag: "counter", text: `Orders ${KIND_ONE[purchase.kind]} to answer East's ${THREAT_WORDS[purchase.counters]}`, reasons: reasonsFor((out) => out[COUNTER_OUT]!) });
+      lines.push({ tag: "counter", kind: purchase.kind, text: `Orders ${KIND_ONE[purchase.kind]} to answer East's ${THREAT_WORDS[purchase.counters]}`, reasons: reasonsFor((out) => out[COUNTER_OUT]!) });
     } else {
       const shares = armyShares(output);
       const wanted = KINDS.map((each, index) => ({ each, share: shares[index]! }))
@@ -244,11 +248,12 @@ export function explainDecision(decision: DecisionInput): CommanderNote {
       const mean = (out: ArrayLike<number>) => KINDS.reduce((sum, _, index) => sum + out[BUY_BASE + index]!, 0) / KINDS.length;
       lines.push({
         tag: "buy",
+        kind: purchase.kind,
         text: `Orders ${KIND_ONE[purchase.kind]}${forced ? " (credits past 600 are spent)" : ""}: the army it wants is ${wanted}`,
         reasons: reasonsFor((out) => out[BUY_BASE + k]! - mean(out)),
       });
     }
   }
-  if (resold) lines.push({ tag: "resell", text: `Resold ${KIND_ONE[resold]}, idle`, reasons: reasonsFor((out) => out[RESELL_OUT]!) });
+  if (resold) lines.push({ tag: "resell", kind: resold, text: `Resold ${KIND_ONE[resold]}, idle`, reasons: reasonsFor((out) => out[RESELL_OUT]!) });
   return { timeS: decision.timeS, lines };
 }

@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import Link from "next/link";
 import { useDeepSubject } from "subjecto/react";
 import { formatDistanceToNowStrict } from "date-fns";
-import { Activity, AreaChart, Cable, Crown, Expand, MessageSquareText, Shrink, Download, LineChart, ListOrdered, Network, Pause, Play, RotateCcw, Save, SkipForward, SlidersHorizontal, Swords, Trophy, Upload } from "lucide-react";
+import { Activity, AreaChart, Cable, Crown, GitFork, Expand, MessageSquareText, Shrink, Download, LineChart, ListOrdered, Network, Pause, Play, RotateCcw, Save, SkipForward, SlidersHorizontal, Swords, Trophy, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,6 +20,7 @@ import { BattleLoading } from "@/components/lite/battle-loading";
 import { BattleSummary, battleSummaryOf } from "@/components/lite/battle-summary";
 import { BattleChartsCard, CommanderCard } from "@/components/lite/commander-card";
 import { CoresProgress } from "@/components/lite/cores-progress";
+import { ChainOfCommand } from "@/components/lite/chain-of-command";
 import { OrdersCard } from "@/components/lite/orders-card";
 import { SavedCard } from "@/components/lite/saved-card";
 import { Desk, type DeskWidget } from "@/components/desk/desk";
@@ -132,16 +133,17 @@ const bare = (card: React.ReactNode) => <div className={BARE}>{card}</div>;
 const WIDGETS: Omit<DeskWidget, "children">[] = [
   { id: "battle", title: "The battle", icon: <Swords aria-hidden />, defaultAt: { c: 0, r: 0, w: 8, h: 16 }, minW: 4, minH: 6 },
   { id: "training", title: "Training", icon: <Activity aria-hidden />, defaultAt: { c: 8, r: 0, w: 4, h: 16 } },
-  { id: "commander", title: "Commander", icon: <MessageSquareText aria-hidden />, defaultAt: { c: 0, r: 16, w: 6, h: 10 } },
-  { id: "charts", title: "Battle charts", icon: <AreaChart aria-hidden />, defaultAt: { c: 6, r: 16, w: 6, h: 10 } },
-  { id: "progress", title: "Progress", icon: <LineChart aria-hidden />, defaultAt: { c: 0, r: 26, w: 6, h: 9 } },
-  { id: "network", title: "The network", icon: <Network aria-hidden />, defaultAt: { c: 6, r: 26, w: 6, h: 13 } },
-  { id: "orders", title: "Orders", icon: <ListOrdered aria-hidden />, defaultAt: { c: 0, r: 35, w: 6, h: 10 } },
-  { id: "rewards", title: "Unit rewards", icon: <Trophy aria-hidden />, defaultAt: { c: 6, r: 39, w: 6, h: 9 } },
-  { id: "commander-rewards", title: "Commander rewards", icon: <Crown aria-hidden />, defaultAt: { c: 6, r: 48, w: 6, h: 7 } },
-  { id: "settings", title: "Settings", icon: <SlidersHorizontal aria-hidden />, defaultAt: { c: 0, r: 53, w: 6, h: 9 } },
-  { id: "saved", title: "Saved on the server", icon: <Save aria-hidden />, defaultAt: { c: 0, r: 45, w: 6, h: 8 } },
-  { id: "bridge", title: "Bridge", icon: <Cable aria-hidden />, defaultAt: { c: 6, r: 55, w: 6, h: 6 } },
+  { id: "chain", title: "Chain of command", icon: <GitFork aria-hidden />, defaultAt: { c: 0, r: 16, w: 8, h: 12 }, minW: 5 },
+  { id: "commander", title: "Commander", icon: <MessageSquareText aria-hidden />, defaultAt: { c: 8, r: 16, w: 4, h: 12 } },
+  { id: "charts", title: "Battle charts", icon: <AreaChart aria-hidden />, defaultAt: { c: 6, r: 28, w: 6, h: 10 } },
+  { id: "progress", title: "Progress", icon: <LineChart aria-hidden />, defaultAt: { c: 0, r: 28, w: 6, h: 9 } },
+  { id: "network", title: "The network", icon: <Network aria-hidden />, defaultAt: { c: 6, r: 38, w: 6, h: 13 } },
+  { id: "orders", title: "Orders", icon: <ListOrdered aria-hidden />, defaultAt: { c: 0, r: 37, w: 6, h: 10 } },
+  { id: "rewards", title: "Unit rewards", icon: <Trophy aria-hidden />, defaultAt: { c: 6, r: 51, w: 6, h: 9 } },
+  { id: "commander-rewards", title: "Commander rewards", icon: <Crown aria-hidden />, defaultAt: { c: 6, r: 60, w: 6, h: 7 } },
+  { id: "settings", title: "Settings", icon: <SlidersHorizontal aria-hidden />, defaultAt: { c: 0, r: 55, w: 6, h: 9 } },
+  { id: "saved", title: "Saved on the server", icon: <Save aria-hidden />, defaultAt: { c: 0, r: 47, w: 6, h: 8 } },
+  { id: "bridge", title: "Bridge", icon: <Cable aria-hidden />, defaultAt: { c: 6, r: 67, w: 6, h: 6 } },
 ];
 
 /** this browser's choice of the page's width (a large screen: centred, or all of it) */
@@ -194,6 +196,7 @@ export function LiteView({ sim }: { sim: LiteSim }) {
   const content: Record<string, React.ReactNode> = {
     battle: bare(<WatchCard />),
     commander: <CommanderCard />,
+    chain: <ChainOfCommand />,
     charts: <BattleChartsCard />,
     training: bare(<TrainingCard sim={sim} />),
     progress: (

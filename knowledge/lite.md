@@ -360,6 +360,11 @@ engine is CPU only: it went with #733 (git history has it).
   A kind's network learns from the ranks of its own rewards: scaling all of a kind's rewards alike changes nothing,
   only their balance does. Its switch shows only what can pay the kind (resupply: supply; steady: artillery; cover
   and taking: ground kinds).
+- **Chain of command** widget (`components/lite/chain-of-command.tsx`): at the replay's frame, West's commander → each
+  kind (its units ×n, its order: zone and stance, a pip per unit for what its own network chose: going, holding,
+  engaging, falling back; colour and shape) → the zones (who holds each, who's near). A link to a zone is as thick as the
+  kind's units, coloured by its stance. When the commander speaks (a note within 4 s), its new orders travel down the
+  links to the kinds they change (SVG animateMotion; not under reduced motion), a purchase shows "+1 ordered".
 - **Battle charts** widget: the end summary's charts as the replay plays (the frames up to the one shown).
 - The battle's score is over the map's top; when a battle's replay ends, its summary shows over the map for 3 s (kept
   while hovered): who won, destroyed and lost, refunds, the points and each side's units by type over time

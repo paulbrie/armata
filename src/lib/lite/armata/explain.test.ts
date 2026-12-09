@@ -48,6 +48,7 @@ describe("the commander's decisions in words", () => {
     expect(note.lines).toEqual([
       {
         tag: "zone",
+        kind: "tank",
         text: "Tanks to the middle zone (from the left), attacking, clearly",
         // our units near the left zone change nothing: not a reason
         reasons: ["East has 4 near the middle zone"],
@@ -75,7 +76,7 @@ describe("the commander's decisions in words", () => {
     const note = explainDecision(decision);
     expect(note.lines[0]).toMatchObject({ tag: "buy", reasons: ["650 credits in hand"] });
     expect(note.lines[0]!.text).toMatch(/^Orders a tank \(credits past 600 are spent\): the army it wants is tanks \d+ %/);
-    expect(note.lines[1]).toEqual({ tag: "resell", text: "Resold a tank, idle", reasons: ["650 credits in hand"] });
+    expect(note.lines[1]).toEqual({ tag: "resell", kind: "tank", text: "Resold a tank, idle", reasons: ["650 credits in hand"] });
     const counter = explainDecision({ ...decision, purchase: { kind: "airDefense", counters: "aircraft" }, resold: null });
     expect(counter.lines[0]).toMatchObject({ tag: "counter", text: "Orders an air-defence vehicle to answer East's jets" });
     expect(explainDecision(decision)).toEqual(note);
