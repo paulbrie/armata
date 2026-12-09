@@ -451,13 +451,11 @@ export class LiteSimGame implements ArmataGame {
             refused.push({ unit: unit.id, reason: { reason: "not_refundable" } });
             continue;
           }
-          player.credits += unit.kind.cost * REFUND;
           // a carrier's squad goes home with it
-          for (const rider of this.units.filter((each) => each.hold?.host.id === unit.id && each.hold.host.kind !== "building")) {
-            player.credits += rider.kind.cost * REFUND;
-            this.remove(rider);
+          for (const each of [unit, ...this.units.filter((other) => other.hold?.host.id === unit.id && other.hold.host.kind !== "building")]) {
+            player.credits += each.kind.cost * REFUND;
+            this.refunded(each, each.kind.cost * REFUND);
           }
-          this.remove(unit);
         }
         return ok;
       case "note":
@@ -872,6 +870,12 @@ export class LiteSimGame implements ArmataGame {
       target.soldiers[index]! -= take;
       left -= take;
     }
+  }
+
+  /** A unit gone home for `amount` (#769: the match report lists it, as Armata's does, with what it returned). */
+  private refunded(unit: Unit, amount: number): void {
+    this.remove(unit);
+    this.events.push({ kind: "refund", tick: Math.round(this.timeS * this.tickHz), side: unit.side, unitId: unit.id, unitKind: unit.kind.key, owner: unit.owner, amount });
   }
 
   private destroyed(unit: Unit, killer: Unit | null): void {

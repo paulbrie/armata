@@ -115,7 +115,7 @@ export async function playArmataMatch(options: MatchOptions): Promise<ArmataBatt
   let views: Record<string, PlainView> = {};
   // each side's player (its wallet): ours, and the other side's (a seat of ours, or the built-in AI's)
   const redPlayer = red?.player ?? context.players.find((player) => player.side === redSide)?.id ?? "";
-  const ledgers = new Ledgers({ [blueSide]: blue.player, [redSide]: redPlayer });
+  const ledgers = new Ledgers({ [blueSide]: blue.player, [redSide]: redPlayer }, { tickHz: context.tickHz, price: (kind) => context.units[kind]?.cost ?? undefined });
 
   for (;;) {
     options.signal?.throwIfAborted();
@@ -158,7 +158,7 @@ export async function playArmataMatch(options: MatchOptions): Promise<ArmataBatt
     blueSeat.observe(blueLook);
     const redLook = redSeat ? lookOf(redSide) : null;
     if (redSeat && redLook) redSeat.observe(redLook);
-    ledgers.look(tick, { [blueSide]: rawBlue, [redSide]: rawRed }, frame.units);
+    ledgers.look(tick, { [blueSide]: rawBlue, [redSide]: rawRed }, frame.units, { [blueSide]: blueSeat.resoldIds, [redSide]: redSeat?.resoldIds });
     options.onLook?.({ tick, timeS, fightingS: blueSeat.fightingS(timeS), frame, kills, views, seats: { blue: blueSeat, red: redSeat }, ledgers: ledgers.now() });
 
     const over =

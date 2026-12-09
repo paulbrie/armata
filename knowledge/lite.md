@@ -30,7 +30,7 @@ network trained on one plays on the other; saves load on either (the page's simu
   outline, a tree line (×0.5) or a house (×0.2), none through smoke, a unit that fired seen; each weapon's range (slant,
   with altitude: helicopters 30 m, jets 250 m), rate, ammunition, penetration against the armour it meets (front, side
   or rear by bearing; the roof from above; an aircraft its thinnest), damage, blast on soldiers, stationary weapons;
-  suppression; carriers, houses, smoke, deploying, supply trucks' service, refunds (half), bounties (35 % of a price,
+  suppression; carriers, houses, smoke, deploying, supply trucks' service, refunds (half, at once; the report lists each with its amount), bounties (35 % of a price,
   ×2 a supply unit's), jets (180 s of fuel, withdrawing at 6 s, gone: not a kill), the report only at a match's end.
 - **What it leaves out**: terrain and roads (open ground, a speed factor per mobility), pathfinding, projectiles,
   formations, bail-out details. 0.5 s steps.
@@ -109,9 +109,12 @@ West's doctrine, the master list of what its commander and units must do and how
   are spent whatever "spend" says (`SPEND_ANYWAY`), and the commander is paid on Armata's score margin.
 - **Helicopters** take no zone (Armata counts only ground units): a helicopter's spot is an overwatch point 400 m
   back from its kind's zone towards its side's entry; its "engage" takes it to the enemy.
-- **Ledgers** (`ledger.ts`): each side's credits received (income, bounties, refunds), reimbursed (a look with a refund
-  of its own), spent, and fills (a unit's health or ammunition starting to rise), from both sides' views; the battle
-  shown lists them above its kills, at the frame shown.
+- **Ledgers** (`ledger.ts`): each side's credits received (income, bounties, refunds), reimbursed, spent, and fills (a
+  unit's health or ammunition starting to rise), from both sides' views; the battle shown lists them above its kills,
+  at the frame shown. A refund pays when its unit leaves the field, and Armata's match report (which names refunds) comes
+  only at the end (#769), so during the battle "reimbursed" is a look where a unit of the side that was leaving
+  (`withdrawing` in its view, or resold by its seat: Lite Sim's go at once) is gone: the credits' rise, less the
+  interval's income, plus what it bought meanwhile, at most the price of what left. The report's amounts replace it.
 - **East's income** (`config.funding`, `funding.ts`): Armata gives its built-in AI more income (`ai_income_bonus_percent`:
   medium +30 %, hard +60 %). "equal" takes the bonus out of the battle's rules in the worker (the rules travel in the
   scenario; this one changes nothing at tick 0, so the engine resumes it; checked with the command line: hard's East

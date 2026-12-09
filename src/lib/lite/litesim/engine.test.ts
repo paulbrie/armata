@@ -62,6 +62,27 @@ describe("Lite Sim's money", () => {
     expect(Math.hypot(carrier.position[0] - 1000, carrier.position[1] - 1490)).toBeLessThan(100);
     expect(Math.hypot(view(game).own.find((unit) => unit.id === carrier.id)!.position[0] - 900, view(game).own.find((unit) => unit.id === carrier.id)!.position[1] - 1200)).toBeLessThan(1);
   });
+
+  it("pays back half a resold unit's price, its squad's too, and its report lists each refund with what it returned (#769)", async () => {
+    const game = gameOf();
+    await fight(game);
+    const carrier = game.place(0, "us_m2_bradley_ifv_m2a4", [1000, 1400]);
+    const squad = game.place(0, "rifle_squad", [1000, 1400]);
+    squad.hold = { host: { id: carrier.id, kind: carrier.kind.key }, phase: "inside" };
+    const start = credits(game);
+    await order(game, "blue-1", { kind: "refund", units: [carrier.id] });
+    // (and a tick's income)
+    expect(credits(game) - start).toBeGreaterThanOrEqual((220 + 90) / 2);
+    expect(credits(game) - start).toBeLessThanOrEqual((220 + 90) / 2 + 1);
+    expect(game.units).toHaveLength(0);
+    for (const objective of liteBriefing.sites.objectives) game.place(1, "eastern_type_15_ztq_15_light_tank", objective.center as [number, number]);
+    await game.step([], 21 * HZ);
+    const events = (game.view("blue") as { skirmish: { report: { events: { kind: string; unitId: number; amount: number }[] } } }).skirmish.report.events;
+    expect(events.filter((event) => event.kind === "refund")).toEqual([
+      expect.objectContaining({ unitId: carrier.id, amount: 110 }),
+      expect.objectContaining({ unitId: squad.id, amount: 45 }),
+    ]);
+  });
 });
 
 describe("Lite Sim's zones", () => {
