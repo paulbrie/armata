@@ -99,6 +99,8 @@ export function handleLiteFailed(message: string): void {
     state.error = message;
     state.training = state.training === "running" ? "paused" : state.training;
     state.runUntil = null;
+    // the generation under way stopped with it (a lead worker that failed says nothing more)
+    state.progress = null;
   });
 }
 
