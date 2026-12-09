@@ -184,6 +184,8 @@ export class LiteSeat {
   private lastLookS: number | null = null;
   /** counter purchases on their way: the next unit of the kind to take the field is the counter */
   private readonly counterQueue: { kind: UnitKind; counters: Threat; timeS: number }[] = [];
+  /** whether the purchase of its last decision was a counter (at most one purchase a decision: its ack says) */
+  private counterOrdered = false;
   /** the units it resold: going home, no more orders for them */
   private readonly refunded = new Set<number>();
   private resoldS = Number.NEGATIVE_INFINITY;
@@ -223,8 +225,8 @@ export class LiteSeat {
           if (memory) this.resold[memory.kind] = Math.max(0, this.resold[memory.kind] - 1);
         }
       }
-      // a counter purchase refused: forgotten (the next unit of its kind isn't it)
-      if (ack.error && order?.kind === "confirm_purchase" && order.variant) {
+      // a counter purchase refused: forgotten (the next unit of its kind isn't it); an ordinary one leaves the queue be
+      if (ack.error && order?.kind === "confirm_purchase" && order.variant && this.counterOrdered) {
         const kind = kindOfKey(this.context.units, order.variant);
         const queued = this.counterQueue.map((each) => each.kind).lastIndexOf(kind);
         if (queued >= 0) {
@@ -237,6 +239,7 @@ export class LiteSeat {
       if (ack.error) count(index, ack.error.reason);
       for (const unit of ack.refused ?? []) count(index, unit.reason.reason);
     });
+    this.counterOrdered = false;
   }
 
   private get cover(): CoverMap {
@@ -518,6 +521,7 @@ export class LiteSeat {
     const purchase = purchaseOf(this.commanderOutput, canBuy, have, this.threatWorth(situation));
     if (!purchase) return orders;
     const buy = buys[KINDS.indexOf(purchase.kind)]!;
+    this.counterOrdered = purchase.counters !== null;
     if (purchase.counters) {
       this.counterQueue.push({ kind: purchase.kind, counters: purchase.counters, timeS: look.timeS });
       this.counters.push({ kind: purchase.kind, counters: purchase.counters, timeS: this.fightingS(look.timeS) });
