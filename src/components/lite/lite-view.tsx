@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useDeepSubject } from "subjecto/react";
 import { formatDistanceToNowStrict } from "date-fns";
-import { Activity, Cable, Download, LineChart, ListOrdered, Network, Pause, Play, RotateCcw, Save, SkipForward, SlidersHorizontal, Swords, Trophy, Upload } from "lucide-react";
+import { Activity, Cable, Expand, Shrink, Download, LineChart, ListOrdered, Network, Pause, Play, RotateCcw, Save, SkipForward, SlidersHorizontal, Swords, Trophy, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,6 +22,9 @@ import { OrdersCard } from "@/components/lite/orders-card";
 import { SavedCard } from "@/components/lite/saved-card";
 import { Desk, type DeskWidget } from "@/components/desk/desk";
 import { NumberField } from "@/components/lite/number-field";
+import { Knob, Segmented } from "@/components/controls/knob";
+import { knobLabel, rewardScale } from "@/lib/knob";
+import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
 import { BridgeCard } from "@/components/lab/bridge-card";
 import { $lite } from "@/store/subjects";
 import { loadCurrentUser } from "@/store/actions/auth";
@@ -89,7 +92,6 @@ const clock = (seconds: number) => {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 };
 
-const selectClass = "h-8 w-full rounded-lg border bg-background px-2 text-sm";
 
 const SIMS: { sim: LiteSim; href: string; label: string; hint: string }[] = [
   { sim: "armata", href: "/training", label: "Armata Sim", hint: "Armata's own engine: the real battles, about 10 s each per core" },
@@ -118,7 +120,42 @@ const WIDGETS: Omit<DeskWidget, "children">[] = [
   { id: "bridge", title: "Bridge", icon: <Cable aria-hidden />, defaultAt: { c: 0, r: 43, w: 6, h: 6 } },
 ];
 
+/** this browser's choice of the page's width (a large screen: centred, or all of it) */
+const WIDTH_KEY = "armata_training_width";
+
+const widthListeners = new Set<() => void>();
+const readWidth = () => {
+  try {
+    return localStorage.getItem(WIDTH_KEY) === "full";
+  } catch {
+    return false; // storage blocked: centred
+  }
+};
+const subscribeWidth = (listener: () => void) => {
+  widthListeners.add(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    widthListeners.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
+};
+
+/** Centred or the whole screen, as this browser chose (the server's render and the first one: centred). */
+function usePageWidth(): [boolean, (wide: boolean) => void] {
+  const wide = useSyncExternalStore(subscribeWidth, readWidth, () => false);
+  const choose = (next: boolean) => {
+    try {
+      localStorage.setItem(WIDTH_KEY, next ? "full" : "centred");
+    } catch {
+      // storage blocked: nothing kept
+    }
+    for (const listener of widthListeners) listener();
+  };
+  return [wide, choose];
+}
+
 export function LiteView({ sim }: { sim: LiteSim }) {
+  const [wide, setWide] = usePageWidth();
   const [training] = useDeepSubject($lite, "training");
   const [history] = useDeepSubject($lite, "history");
   const [notice] = useDeepSubject($lite, "notice");
@@ -161,7 +198,7 @@ export function LiteView({ sim }: { sim: LiteSim }) {
   const widgets: DeskWidget[] = WIDGETS.map((widget) => ({ ...widget, children: content[widget.id] }));
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-6 sm:px-6 2xl:max-w-[1600px]">
+    <main className={cn("mx-auto flex w-full flex-1 flex-col gap-4 px-4 py-6 sm:px-6", wide ? "max-w-none" : "max-w-6xl 2xl:max-w-[1600px]")}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Training</h1>
@@ -185,6 +222,26 @@ export function LiteView({ sim }: { sim: LiteSim }) {
             )}
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        {/* the page's width (only a screen wider than the centred page shows a difference) */}
+        <div role="group" aria-label="Page width" className="hidden rounded-lg border p-0.5 xl:inline-flex">
+          {([false, true] as const).map((full) => (
+            <button
+              key={String(full)}
+              type="button"
+              aria-pressed={wide === full}
+              title={full ? "Use the whole screen" : "Keep the cards centred"}
+              onClick={() => setWide(full)}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring",
+                wide === full ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted",
+              )}
+            >
+              {full ? <Expand aria-hidden className="size-4" /> : <Shrink aria-hidden className="size-4" />}
+              {full ? "Full width" : "Centred"}
+            </button>
+          ))}
+        </div>
         <nav aria-label="Simulator" className="inline-flex rounded-lg border p-0.5">
           {SIMS.map((each) => (
             <Link
@@ -201,6 +258,7 @@ export function LiteView({ sim }: { sim: LiteSim }) {
             </Link>
           ))}
         </nav>
+        </div>
       </div>
 
       {(error || notice) && (
@@ -532,29 +590,48 @@ function WatchCard() {
 
 function RewardsCard() {
   const [rewards] = useDeepSubject($lite, "rewards");
-  const id = useId();
+  // what the knob pointed at or focused pays for (its hint, read out below the knobs)
+  const [about, setAbout] = useState<(typeof REWARDS)[number] | null>(null);
   return (
     <Card>
       <CardHeader>
         <CardTitle>Rewards</CardTitle>
         <CardDescription>
-          What each unit and the commander are paid for, from the next generation on. The commander gives every kind of unit a zone and a
-          stance (attack or survival); the units find their way there themselves.
+          What each unit and the commander are paid for, from the next generation on. Turn a knob (drag, arrows, or click its value to
+          type one; double-click: its default); below zero, a reward becomes a penalty.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {(["unit", "commander"] as const).map((who) => (
-          <fieldset key={who} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <fieldset key={who} className="flex flex-col gap-2">
             <legend className="mb-2 text-sm font-medium">{who === "unit" ? "Each unit" : "The commander"}</legend>
-            {REWARDS.filter((reward) => reward.who === who).map((reward) => (
-              <div key={reward.key} className="flex flex-col gap-1">
-                <Label htmlFor={`${id}-${reward.key}`}>{reward.label}</Label>
-                <NumberField id={`${id}-${reward.key}`} value={rewards[reward.key]} step={0.1} onCommit={(value) => updateLiteRewards({ [reward.key]: value })} />
-                <p className="text-xs text-muted-foreground">{reward.hint}</p>
-              </div>
-            ))}
+            <div className="flex flex-wrap gap-x-1 gap-y-3">
+              {REWARDS.filter((reward) => reward.who === who).map((reward) => (
+                <div key={reward.key} onPointerEnter={() => setAbout(reward)} onFocus={() => setAbout(reward)}>
+                  <Knob
+                    label={reward.label}
+                    hint={reward.hint}
+                    value={rewards[reward.key]}
+                    scale={rewardScale(DEFAULT_REWARDS[reward.key], rewards[reward.key])}
+                    defaultValue={DEFAULT_REWARDS[reward.key]}
+                    bipolar
+                    onCommit={(value) => updateLiteRewards({ [reward.key]: value })}
+                  />
+                </div>
+              ))}
+            </div>
           </fieldset>
         ))}
+        <p className="min-h-10 text-xs text-muted-foreground" aria-live="polite">
+          {about ? (
+            <>
+              <span className="font-medium text-foreground">{about.label}</span> ({about.who === "unit" ? "each unit" : "the commander"}, now{" "}
+              {knobLabel(rewards[about.key])}, default {knobLabel(DEFAULT_REWARDS[about.key])}): {about.hint}
+            </>
+          ) : (
+            "Point at a knob for what it pays."
+          )}
+        </p>
       </CardContent>
     </Card>
   );
@@ -569,76 +646,100 @@ function SettingsCard() {
         <CardTitle>Settings</CardTitle>
         <CardDescription>A new hidden size starts every network afresh; the rest applies from the next generation.</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${id}-population`}>Battles / generation</Label>
-            <NumberField id={`${id}-population`} value={config.population} step={2} min={2} max={200} onCommit={(value) => updateLiteConfig({ population: value })} />
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${id}-sigma`}>Noise σ</Label>
-            <NumberField id={`${id}-sigma`} value={config.sigma} step={0.01} min={0.001} max={2} onCommit={(value) => updateLiteConfig({ sigma: value })} />
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${id}-lr`}>Learning rate</Label>
-            <NumberField id={`${id}-lr`} value={config.learningRate} step={0.005} min={0.0001} max={1} onCommit={(value) => updateLiteConfig({ learningRate: value })} />
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${id}-duration`} title="Seconds of fighting, after Armata's minute of preparation">
-              Battle (s)
-            </Label>
-            <NumberField id={`${id}-duration`} value={config.duration} step={30} min={10} max={1200} onCommit={(value) => updateLiteConfig({ duration: value })} />
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${id}-hidden`}>Hidden layer</Label>
-            <select id={`${id}-hidden`} className={selectClass} value={config.hidden} onChange={(event) => updateLiteConfig({ hidden: Number(event.target.value) })}>
-              {HIDDEN_SIZES.map((size) => (
-                <option key={size} value={size}>
-                  {size} neurons
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${id}-opponent`}>Opponent</Label>
-            <select id={`${id}-opponent`} className={selectClass} value={config.opponent === "self" ? "self" : "scripted"} onChange={(event) => updateLiteConfig({ opponent: event.target.value === "self" ? "self" : "scripted" })}>
-              <option value="scripted">East, Armata&apos;s AI</option>
-              <option value="self">East, self-play (these networks)</option>
-            </select>
-          </div>
-          {config.opponent === "self" ? (
-            <div className="flex flex-col gap-1">
-              <Label htmlFor={`${id}-self-every`} title="East plays a frozen copy of West's networks, taken afresh this often; the evaluation stays against Armata's AI">
-                East&apos;s copy every (generations)
-              </Label>
-              <NumberField id={`${id}-self-every`} value={config.selfEvery} step={5} min={1} max={1000} onCommit={(value) => updateLiteConfig({ selfEvery: value })} />
-            </div>
-          ) : null}
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${id}-difficulty`}>Armata&apos;s AI</Label>
-            <select id={`${id}-difficulty`} className={selectClass} value={config.difficulty} onChange={(event) => updateLiteConfig({ difficulty: event.target.value as typeof config.difficulty })}>
-              <option value="easy">easy</option>
-              <option value="medium">medium</option>
-              <option value="hard">hard</option>
-            </select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${id}-funding`} title="Armata gives its built-in AI more income: +30 % on medium, +60 % on hard. Equal: the same as West's">
-              East&apos;s income
-            </Label>
-            <select id={`${id}-funding`} className={selectClass} value={config.funding} onChange={(event) => updateLiteConfig({ funding: event.target.value === "equal" ? "equal" : "armata" })}>
-              <option value="armata">Armata&apos;s (AI bonus)</option>
-              <option value="equal">equal to West&apos;s</option>
-            </select>
-          </div>
+      <CardContent className="flex flex-col gap-5">
+        <div className="flex flex-wrap gap-x-1 gap-y-3">
+          <Knob
+            label="Battles / gen."
+            hint="Battles each generation plays (pairs of opposite nudges to the networks)"
+            value={config.population}
+            scale={{ min: 2, max: 120, step: 2 }}
+            defaultValue={DEFAULT_CONFIG.population}
+            onCommit={(value) => updateLiteConfig({ population: value })}
+          />
+          <Knob
+            label="Noise σ"
+            hint="How far each battle's networks are nudged from the training's"
+            value={config.sigma}
+            scale={{ min: 0.005, max: 1, log: true }}
+            defaultValue={DEFAULT_CONFIG.sigma}
+            onCommit={(value) => updateLiteConfig({ sigma: value })}
+          />
+          <Knob
+            label="Learning rate"
+            hint="How far each generation moves the networks towards the nudges that paid"
+            value={config.learningRate}
+            scale={{ min: 0.001, max: 0.3, log: true }}
+            defaultValue={DEFAULT_CONFIG.learningRate}
+            onCommit={(value) => updateLiteConfig({ learningRate: value })}
+          />
+          <Knob
+            label="Battle"
+            unit="s"
+            hint="Seconds of fighting, after Armata's minute of preparation"
+            value={config.duration}
+            scale={{ min: 60, max: 1200, step: 30 }}
+            defaultValue={DEFAULT_CONFIG.duration}
+            onCommit={(value) => updateLiteConfig({ duration: value })}
+          />
           {!config.sameMap && (
-            <div className="flex flex-col gap-1">
-              <Label htmlFor={`${id}-maps`} title="Training draws each pair of battles from maps 1 to this; each map is made once by the server and kept by the tab">
-                Maps
-              </Label>
-              <NumberField id={`${id}-maps`} value={config.maps} step={1} min={1} max={32} onCommit={(value) => updateLiteConfig({ maps: value })} />
-            </div>
+            <Knob
+              label="Maps"
+              hint="Training draws each pair of battles from maps 1 to this; each map is made once by the server and kept by the tab"
+              value={config.maps}
+              scale={{ min: 1, max: 32, step: 1 }}
+              defaultValue={DEFAULT_CONFIG.maps}
+              onCommit={(value) => updateLiteConfig({ maps: value })}
+            />
           )}
+          {config.opponent === "self" && (
+            <Knob
+              label="East's copy every"
+              unit="gen."
+              hint="East plays a frozen copy of West's networks, taken afresh this often; the evaluation stays against Armata's AI"
+              value={config.selfEvery}
+              scale={{ min: 1, max: 200, step: 1 }}
+              defaultValue={DEFAULT_CONFIG.selfEvery}
+              onCommit={(value) => updateLiteConfig({ selfEvery: value })}
+            />
+          )}
+        </div>
+        <div className="flex flex-wrap gap-x-5 gap-y-3">
+          <Segmented
+            label="Hidden layer"
+            hint="Neurons in each network's hidden layer: a new size starts every network afresh"
+            value={config.hidden}
+            options={HIDDEN_SIZES.map((size) => ({ value: size, label: String(size) }))}
+            onChange={(hidden) => updateLiteConfig({ hidden })}
+          />
+          <Segmented
+            label="Opponent"
+            value={config.opponent === "self" ? "self" : "scripted"}
+            options={[
+              { value: "scripted", label: "Armata's AI" },
+              { value: "self", label: "Self-play" },
+            ]}
+            onChange={(opponent) => updateLiteConfig({ opponent })}
+          />
+          <Segmented
+            label="Armata's AI"
+            value={config.difficulty}
+            options={[
+              { value: "easy", label: "Easy" },
+              { value: "medium", label: "Medium" },
+              { value: "hard", label: "Hard" },
+            ]}
+            onChange={(difficulty) => updateLiteConfig({ difficulty })}
+          />
+          <Segmented
+            label="East's income"
+            hint="Armata gives its built-in AI more income: +30 % on medium, +60 % on hard. Equal: the same as West's"
+            value={config.funding}
+            options={[
+              { value: "armata", label: "AI bonus" },
+              { value: "equal", label: "Equal" },
+            ]}
+            onChange={(funding) => updateLiteConfig({ funding })}
+          />
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex items-center gap-2 text-sm">

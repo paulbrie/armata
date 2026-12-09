@@ -50,6 +50,12 @@
 }
 
 :root {
+  /* #733: the training's knobs (components/controls/knob.tsx): a domed cap on a rim, a glow on the value's arc */
+  --knob-cap-hi: #ffffff;
+  --knob-cap-lo: #d7dbe1;
+  --knob-rim-hi: #f1f3f5;
+  --knob-rim-lo: #b3bac4;
+  --knob-glow: rgb(0 0 0 / 0.18);
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -90,6 +96,11 @@
  * carries `dark` always, so shadcn's dark variants apply too.
  */
 .dark {
+  --knob-cap-hi: #2c4254;
+  --knob-cap-lo: #07131b;
+  --knob-rim-hi: #3b566b;
+  --knob-rim-lo: #040b10;
+  --knob-glow: rgb(115 219 255 / 0.55);
   color-scheme: dark;
   --background: #050f17;
   --foreground: #e6f5ff;
