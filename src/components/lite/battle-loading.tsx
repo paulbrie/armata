@@ -18,14 +18,21 @@ const SLOW_S = 15;
  * The size of the battle it stands in for, so the page doesn't jump when it starts.
  */
 export function BattleLoading({ step, since, mapSeed }: { step: "map" | "engine" | null; since: number | null; mapSeed: number }) {
-  const [now, setNow] = useState(() => Date.now());
+  // the clock starts in the browser (the page is prerendered: no time read while rendering)
+  const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
+    const tick = () => setNow(Date.now());
+    const first = setTimeout(tick, 0);
+    const timer = setInterval(tick, 1000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
   }, []);
   const current = step ?? "map";
   const index = STEPS.findIndex((each) => each.key === current);
-  const seconds = since === null ? null : Math.max(0, Math.floor((now - since) / 1000));
+  // on this step so far
+  const seconds = since === null || now === null ? null : Math.max(0, Math.floor((now - since) / 1000));
   return (
     <div
       role="status"

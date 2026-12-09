@@ -866,8 +866,8 @@ function publishWatch(force = false) {
     bought: { blue: run.purchases.filter((each) => each.side === "blue").length, red: run.purchases.filter((each) => each.side === "red").length },
     frames: run.frames.length,
     ready: run.scene !== null,
-    // loaded once its first second is played (the replay has something to show)
-    ...(run.scene !== null && run.frames.length > 0 ? { loading: null } : {}),
+    // loaded once its first second is played (the replay has something to show), or over without one
+    ...(run.scene !== null && (run.frames.length > 0 || run.done) ? { loading: null } : {}),
     refused: blue?.refusals ?? {},
     // a new array only when the commander spoke (the card redraws then)
     ...(run.orders.length !== $lite.getValue().watch.orders.length ? { orders: run.orders.slice() } : {}),
@@ -979,7 +979,7 @@ export function newLiteWatchBattle(nextMap = true, seed?: number): void {
   deps.loadMap(ref).then(
     (map) => {
       if (tab.watch?.id !== id) return;
-      handleLiteWatch({ loading: "engine" });
+      handleLiteWatch({ loading: "engine", loadingSince: Date.now() });
       watcher.postMessage({ type: "watch", id, config: plainConfig, rewards: plain(rewards), job: { brains, mapSeed, seed: mapSeed, rivals }, map, mapKey: mapKeyOf(ref) });
     },
     (error: unknown) => {

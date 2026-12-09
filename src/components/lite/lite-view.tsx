@@ -426,7 +426,7 @@ function WatchCard() {
           <p role="alert" className="text-sm text-destructive">
             {watch.problem}
           </p>
-        ) : scene && watch.frames > 0 ? (
+        ) : scene && (watch.frames > 0 || watch.over) ? (
           <BattleReplay
             key={watch.battle}
             scene={scene}
