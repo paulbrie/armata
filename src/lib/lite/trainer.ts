@@ -38,6 +38,11 @@ export interface LiteConfig {
   difficulty: "easy" | "medium" | "hard";
   /** #733, on Armata: the maps training draws from (seeds 1 to `maps`; each made once by the server) */
   maps: number;
+  /**
+   * #733, on Armata: East's income. "armata": as Armata gives its built-in AI (medium +30 %, hard +60 %); "equal": the
+   * same as West's (the bonus taken out of the battle's rules: West learns to fight before it learns to be outspent)
+   */
+  funding: "armata" | "equal";
 }
 
 export { DEFAULT_CONFIG } from "./defaults";

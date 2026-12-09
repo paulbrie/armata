@@ -588,6 +588,15 @@ function SettingsCard() {
               <option value="hard">hard</option>
             </select>
           </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${id}-funding`} title="Armata gives its built-in AI more income: +30 % on medium, +60 % on hard. Equal: the same as West's">
+              East&apos;s income
+            </Label>
+            <select id={`${id}-funding`} className={selectClass} value={config.funding} onChange={(event) => updateLiteConfig({ funding: event.target.value === "equal" ? "equal" : "armata" })}>
+              <option value="armata">Armata&apos;s (AI bonus)</option>
+              <option value="equal">equal to West&apos;s</option>
+            </select>
+          </div>
           {!config.sameMap && (
             <div className="flex flex-col gap-1">
               <Label htmlFor={`${id}-maps`} title="Training draws each pair of battles from maps 1 to this; each map is made once by the server and kept by the tab">

@@ -78,6 +78,10 @@ What we want the commander to do, and how far each trait is in place: `knowledge
 - **Ledgers** (`ledger.ts`): each side's credits received (income, bounties, refunds), reimbursed (a look with a refund
   of its own), spent, and fills (a unit's health or ammunition starting to rise), from both sides' views; the battle
   shown lists them above its kills, at the frame shown.
+- **East's income** (`config.funding`, `funding.ts`): Armata gives its built-in AI more income (`ai_income_bonus_percent`:
+  medium +30 %, hard +60 %). "equal" takes the bonus out of the battle's rules in the worker (the rules travel in the
+  scenario; this one changes nothing at tick 0, so the engine resumes it; checked with the command line: hard's East
+  at 320 credits a minute, 200 with it out). East also earns a bounty for each West unit it destroys.
 - **Winning**: a map is won as Armata judges it, its result when the match ended, else the higher score at the cut
   (`outcome`; lite's own simulator kept its rule).
 - **The match** (`match.ts`): blue's seat against Armata's AI, or against red's seat (a duel's map: self-play, or

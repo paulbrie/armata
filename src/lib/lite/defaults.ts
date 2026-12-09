@@ -42,4 +42,5 @@ export const DEFAULT_CONFIG: LiteConfig = {
   units: {},
   difficulty: "easy",
   maps: 8,
+  funding: "armata",
 };

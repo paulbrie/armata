@@ -77,6 +77,7 @@ export const LiteConfigSchema = z.object({
   // #733, on Armata: the built-in AI's level, and the maps training draws from
   difficulty: z.enum(["easy", "medium", "hard"]).default(DEFAULT_CONFIG.difficulty),
   maps: z.number().int().min(1).max(LITE_MAX_MAPS).default(DEFAULT_CONFIG.maps),
+  funding: z.enum(["armata", "equal"]).default(DEFAULT_CONFIG.funding),
 }) satisfies z.ZodType<LiteConfig>;
 
 const weight = z.number().min(-1000).max(1000);

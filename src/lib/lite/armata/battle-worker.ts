@@ -8,6 +8,7 @@ import { decoderFactory, type ViewDecoder } from "@/lib/armata/view-decoder";
 import type { RewardWeights } from "../sim";
 import type { BattleJob, LiteConfig } from "../trainer";
 import { coverOf, type CoverMap } from "./cover";
+import { fundedSource } from "./funding";
 import { playArmataMatch, type MatchOptions } from "./match";
 import type { FromArmataWorker, ToArmataWorker } from "./protocol";
 import { watchFrameOf, type WatchFrame } from "./watch";
@@ -56,7 +57,8 @@ function start(): void {
 }
 
 /** A battle on the map: blue's seat, and red's when red is networks (a duel's map), its game and its options. */
-async function battle(config: LiteConfig, rewards: RewardWeights, job: BattleJob, source: WasmMapSource): Promise<{ game: WasmGame; options: Omit<MatchOptions, "game"> }> {
+async function battle(config: LiteConfig, rewards: RewardWeights, job: BattleJob, played: WasmMapSource): Promise<{ game: WasmGame; options: Omit<MatchOptions, "game"> }> {
+  const source = fundedSource(config, played);
   if (!ready) start();
   const { engine, decoders } = await ready!;
   const backend = new WasmBackend(engine, decoders, async () => source);
