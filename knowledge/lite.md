@@ -13,7 +13,7 @@ it stays below ("Lite's own simulator") only for the home page's battle, until t
 
 ## On Armata's engine (#733, `src/lib/lite/armata/`, pure)
 
-What we want the commander to do, and how far each trait is in place: `knowledge/commander-traits.md`.
+West's doctrine, the master list of what its commander and units must do and how training applies each rule: `knowledge/lite-doctrine.md`.
 
 - **The engine** is the one the Lab trains on (knowledge/armata-browser-sim.md): Armata's WebAssembly, loaded live
   from www.armata.game, a battle resumed from a map's tick-0 state and stepped tick by tick, its built-in AI playing

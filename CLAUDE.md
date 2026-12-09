@@ -152,5 +152,6 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
   server's maps (`/api/lab/maps/:seed`), its built-in AI as East. A commander's network (buys the army, a zone and a stance per
   kind) and one per kind of unit (Armata's orders, within its orders a second: `armata/seat.ts`); the evolution is lite's
   (`trainer.ts`, `ARMATA_LAYOUT`). The battle on screen is played by a worker of its own. The lab's bridge drives it too
-  (`lite` command). `src/lib/lite/*` stays pure; nothing of it reaches the server but the saves a person keeps there (#474,
+  (`lite` command). What West's commander and units must do, and how training applies each rule (a fixed rule, a reward
+  or learnt): `knowledge/lite-doctrine.md`, changed first when the doctrine does. `src/lib/lite/*` stays pure; nothing of it reaches the server but the saves a person keeps there (#474,
   `lite_networks`). Lite's own simulator (`sim.ts`, `nav.ts`…) is left only for the home page's battle until it plays Armata.

@@ -1,59 +1,153 @@
-# The commander we want: traits (#733)
+# West's doctrine (#733): the master document
 
-What we want /lite's commander (and the units under it) to do in Armata's battles, how the networks get each trait
-now (what they see, what they can do, what they're paid for), and what's still open. The commander is one network per
-side, deciding every 5 s (`src/lib/lite/armata/commander-net.ts`, `seat.ts`); each kind of unit has its own network
-(`unit-net.ts`). Rewards are weights on /lite's Rewards card (`RewardWeights`). A trait the networks have no input,
-output or reward for can't be learnt: each one below says which it has.
+This document lists the rules West's commander and units must follow in Armata's battles on /lite, and how training
+applies each one. When the doctrine changes, it changes here first; the code follows (`src/lib/lite/armata/*`).
 
-Status: **in place** (the networks have it, training decides how well) · **open** (to build).
+This is not an Armata AI's doctrine (#442, `agents.doctrine`). That one is the DOCTRINE section of a Claude
+commander's prompt, written for a language model. This one is for the tiny networks and the rules around them.
 
-## Economy
+## How a rule is applied
 
-| Trait | How | Status |
+Every rule is applied in one of three ways. Each rule below says which.
+
+| Way | What it means | Can training change it? |
 |---|---|---|
-| Spend its credits: in Armata credits kept do nothing | its "spend" output decides when; 600 credits or more are spent anyway (`SPEND_ANYWAY`: a run learnt to buy nothing, no units, no losses, a reward of 0, and training stood still) | in place |
-| Buy a mixed army, not one kind | a buying score per kind, read as the army's shares; each purchase goes to the kind furthest below its share | in place |
-| Buy the answer to what the enemy fields (air defence against helicopters and aircraft, tanks against armour, Bradleys against infantry, helicopters against artillery) | it sees the enemy identified by threat (aircraft apart) and its worth; its "counter" output buys the answer to the most valuable threat (`COUNTERS` in `kinds.ts`), unless its network learns not to (it counters above −0.5: left to find it alone, it never did, and its Apaches flew into East's air defence); a counter is paid more for hurting what it answers ("Counter") | in place |
-| Resell what's useless: a unit idle in a quiet zone, air defence with nothing flying (for 2 minutes), never a unit on the field under 90 s nor a garrison | it sees how many loiter and how much air defence is idle; its "resell" output refunds the dearest of them, one every 30 s at most | in place |
-| Keep the army supplied: a supply truck when units are hurt or short of ammunition | it sees the share of its army hurt and short of ammunition; supply is a kind it buys | in place |
-| Know the price of what it loses, not only the count | its pay for a unit destroyed or lost is per 200 credits of its price (an Apache lost: about four squads) | in place |
-| Save for a dear unit when it's the right answer (a tank costs 480 against a squad's 90) | it can only save below 600 credits | open |
+| **Rule** | Fixed code in `seat.ts` / `commander-net.ts`: the same situation always gives the same result | No. Only a change to the code (or its constant) can |
+| **Reward** | The networks are paid (or charged) for it; a weight on /lite's Rewards card (`RewardWeights`, `src/lib/lite/defaults.ts`) | Yes: training decides how well it's followed |
+| **Learnt** | The networks have an input to see it and an output to act on it, but are paid for nothing specific | Yes: left to the networks entirely |
 
-## Zones
+A rule makes training faster: the networks don't have to discover it. But they can't learn when it's wrong. Once a
+behaviour is well established, a rule can be turned into a reward (or an input) so the networks can adapt it.
 
-| Trait | How | Status |
+A battle itself is deterministic. The same networks on the same map always play the same battle. The randomness is
+only in training (the noise evolution adds to the networks).
+
+## Principles, in order
+
+1. **Never let East hold all three zones.** It ends the match at once, whatever the score.
+2. **Win the score.** Armata scores the zones held over time, so take and keep zones.
+3. **Trade up.** Destroy dearer than you lose. A unit's worth is its price.
+4. **Spend everything on the right army.** Credits kept do nothing. Buy a mix, and answer what East fields.
+5. **Keep the army alive and supplied.** Repair, rearm, take cover, support friends in contact.
+
+When two rules conflict, the higher principle wins (a garrison stays in a zone rather than chase a kill).
+
+## The commander
+
+The commander is one network per side, deciding every 5 s (`COMMAND_EVERY_S`).
+
+### Economy
+
+| Rule | How | Constant | Status | From |
+|---|---|---|---|---|
+| Spend credits: they do nothing kept | Learnt (its "spend" output) + **rule**: at 600 credits or more it buys anyway | `SPEND_ANYWAY` 600 | in place | A run learnt to buy nothing (no losses, reward 0) and training stood still |
+| Buy a mixed army, not one kind | **Rule**: a buying score per kind is read as the army's shares; each purchase goes to the kind furthest below its share | `MIX_SHARPNESS` 3 | in place | One-kind armies |
+| Answer what East fields (air defence against aircraft and helicopters, tanks against armour, Bradleys against infantry, helicopters against artillery, tanks against air defence) | **Rule**: the counters table, bought when its "counter" output is above −0.5. **Reward**: "Counter" pays a counter unit for hurting what it answers | `COUNTERS` (`kinds.ts`), `COUNTER_ABOVE` −0.5, a counter forgotten after `COUNTER_WAIT_S` 90 s | in place | Left alone it never countered; its Apaches flew into East's air defence |
+| Resell what's useless | Learnt (its "resell" output) + **rule** on what may go: a unit idle in a quiet zone, or air defence with nothing flying for 2 minutes; never a unit on the field under 90 s, a garrison, or a carrier with its squad; the dearest goes first, one every 30 s at most | `RESELL_AFTER_S` 90, `AIR_IDLE_S` 120, `RESELL_EVERY_S` 30 | in place | Air defence bought for jets was resold at once |
+| Keep the army supplied | Learnt: it sees the share of its army hurt and short of ammunition; supply trucks are a kind it buys | — | in place | — |
+| Know the price of a loss | **Reward**: "Enemy destroyed" and "Unit lost" per 200 credits of the unit's price | `PRICE_UNIT` 200 | in place | An Apache lost counted as a squad lost |
+| Save for a dear unit when it's the right answer | — (it can only save below 600 credits) | — | open | — |
+
+### Zones
+
+| Rule | How | Constant | Status | From |
+|---|---|---|---|---|
+| Never let East hold all three | **Reward**: the match's outcome pays the commander ("Match won" ±100) and each kind that fought (±20). **Rule**: the leash and the garrison below | `win` 100, `teamWin` 20 | in place | Generations 134–143: East took all three while our units chased its scouts |
+| Take zones | **Reward**: "Score margin" per point gained on East; "Zone taken" +30, "Zone lost" −30 | `score` 1, `capture` 30, `zoneLost` −30 | in place | — |
+| Only ground units take zones | **Rule**: the commander counts only ground units at a zone; helicopters watch over a zone from 400 m behind it, spread over 80 m | `OVERWATCH_M` 400, `OVERWATCH_SPREAD_M` 80 | in place | Lone helicopters tried to take zones |
+| Keep what we hold when attacking elsewhere | **Rule**: at a zone of ours under threat (an enemy or contact within 600 m, or being taken), the two ground units nearest its centre stay, whatever their kind's order | `GARRISON` 2, `QUIET_M` 600 | in place | Map 109, generation 231: a whole kind sent off emptied the last zone held |
+| Don't sit on a quiet zone of ours | **Reward**: "Loitering" charges each unit beyond the garrison of two, per second, in a quiet zone. "Zone held under threat" pays only while it's threatened | `loiter` −0.1, `teamZone` 0.1 | in place | Units sat on owned zones without supporting others |
+| Pick the zone where the fight can be won | Learnt: it sees our and their units near each zone | `ZONE_NEAR_M` 200 | in place | — |
+| Concentrate, then attack | — | — | open | — |
+
+## The units
+
+Each kind of unit has its own network (`unit-net.ts`). The commander gives each kind a zone and a stance; each unit
+chooses what to do about it: go, engage, hold or fall back, plus smoke, ride, cover and repair.
+
+### Fighting
+
+| Rule | How | Constant | Status | From |
+|---|---|---|---|---|
+| Attack or hold back by kind | Learnt: a stance per kind from the commander. **Rule**: below −0.3 the kind holds fire until fired on; above +0.3 it attack-moves. **Reward**: damage ×1.5 and death ×0.5 on attack orders, the reverse on survival | `HOLD_FIRE_BELOW` −0.3, `ATTACK_MOVE_ABOVE` 0.3 | in place | — |
+| Engage near the zone, don't chase | **Rule** (the leash): a unit engages only enemies within 500 m of its spot in its zone, or already in its weapons' reach | `LEASH_M` 500 | in place | Generations 134–143: units chased East's fast scouts and emptied the zones |
+| Trade up, don't die for nothing | **Reward**: "Damage" and "Kill" (shared by those aiming), "Death" once | `damage` 10, `kill` 10, `death` −20 | in place | — |
+| Defend a friend under fire | **Reward**: damage to an enemy that's firing at one of ours counts double; "Support" per second within 300 m of a friend in contact | `DEFENDING` 2, `SUPPORT_M` 300, `support` 0.2 | in place | — |
+| Take cover near the enemy (a squad in a house, a vehicle in a tree line) | Learnt (its "cover" output, the nearest house or tree line within 300 m). **Reward**: "Cover" only with an enemy within 800 m or its weapons' reach | `COVER_M` 300, `THREAT_M` 800, `TREE_LINE_M` 15, `cover` 0.3 | in place | Not paying for a quiet position (cover, loitering and holding pay only under threat) |
+| Go onto zones not ours | **Reward**: "Taking" per second a ground unit stands in a zone not ours | `TAKE_SLACK_M` 30, `take` 0.5 | in place | Generation 55: units fell back while East took all three |
+| Follow the commander's orders | **Reward**: "Following orders" per metre closer to its spot. **Rule**: an idle unit 40 m or more from its spot is sent again, every 10 s at most | `ARRIVED_M` 40, `RESEND_S` 10, `follow` 0.02 | in place | — |
+| Use smoke to break contact | Learnt (its "smoke" output), once every 15 s at most | `SMOKE_EVERY_S` 15 | in place | — |
+| Stay on the map | **Rule**: moves are kept 30 m inside the map's edge; "back" is 200 m | `EDGE_M` 30, `BACK_M` 200 | in place | — |
+| Flank: come at a zone from the side the enemy isn't facing | — | — | open | — |
+| Scout first: find the enemy before committing | — (recon units aren't a kind) | — | open | — |
+
+### Kinds with a job of their own
+
+| Rule | How | Constant | Status |
+|---|---|---|---|
+| Squads ride to the fight | **Rule**: squads are bought aboard a Bradley (Armata sells none on foot); it drops them 150 m from their spot, or with an enemy within 400 m, or when its network says so ("ride") | `UNLOAD_AT_M` 150, `UNLOAD_ENEMY_M` 400 | in place |
+| Artillery sets up out of reach and fires on what others spot | Learnt ("hold" sets it up). **Reward**: "Artillery steady" per second standing with an identified enemy in range | `steady` 0.5 | in place |
+| A hurt or empty unit gets repaired and rearmed | Learnt (its "repair" output, when below 70 % strength or 30 % ammunition). **Rule**: it goes to the nearest supply truck within 1.5 km, undeploying first | `HURT_BELOW` 0.7, `SHORT_BELOW` 0.3, `REPAIR_M` 1500 | in place |
+| Supply trucks serve the hurt | **Rule**: a truck's "engage" moves it to a hurt friend. **Reward**: "Resupply" per unit of strength or ammunition given back within 50 m | `SERVICE_M` 50, `resupply` 10 | in place |
+
+## How a battle is counted
+
+These rules decide what the rewards see. They are measurement, not behaviour.
+
+- A unit missing from its side's view two looks (seconds) in a row is gone: destroyed, unless its side resold it. Its
+  kill goes to whoever last aimed at it (`GONE_LOOKS` 2). Armata's own report lists kills only when a match ends by
+  itself, so battles cut at their duration would otherwise pay almost no kills.
+- The outcome is Armata's: holding all three zones wins outright; otherwise, at the end, the higher score wins.
+
+## Training protocol
+
+The conditions the doctrine is trained and judged under. /lite's settings card holds them. Its defaults
+(`DEFAULT_CONFIG`) are older and differ; set these explicitly.
+
+| Setting | Value | Why |
 |---|---|---|
-| Take zones: they're Armata's score | paid per point of the score margin ("Score margin"), per zone taken (+30) and lost (−30) | in place |
-| Send ground units to take a zone: helicopters can't | it counts only ground units at a zone, helicopters apart; helicopters are sent to watch over a zone from 400 m behind it, not onto it | in place |
-| Not sit on what's already ours: a garrison of two in a quiet zone, the rest moves on | units beyond a quiet zone's garrison of two cost "Loitering"; holding a zone pays only while it's threatened | in place |
-| Go onto the zones not ours, not hang back | a ground unit is paid per second it stands in a zone not ours ("Taking"; in a battle of generation 55 its units fell back while East took all three) | in place |
-| Never let the enemy hold all three zones: that ends the match | the match's outcome pays the commander (±100, "Match won") and each kind that fought (±20); units engage only enemies within 500 m of their spot or in reach (a leash: chasing East's fast scouts emptied the zones, and East took all three) | in place |
-| Keep the zones it holds when it attacks elsewhere | at a zone of ours under threat, the two ground units nearest its centre stay, whatever their kind's order (a whole kind sent off emptied the last zone held, map 109, generation 231) | in place |
-| Defend a zone under attack | holding pays while an enemy is within 600 m or taking it; damage to an enemy that fires at one of ours counts double | in place |
-| Pick the zone where the fight can be won (where the enemy is weak) | it sees our and their units near each zone | in place (learnt) |
-| Concentrate, then attack: wait for a group before going into a defended zone | — (the Lab's tiny nets had "group") | open |
+| East | Armata's built-in AI, medium | Its difficulty changes only its income, not its play |
+| East's income | Equal to West's first ("funding": equal) | In real games our networks get equal or better funding. Against Armata's +30 % (medium) or +60 % (hard), training learnt the wrong lessons |
+| Battle length | 15 minutes (900 s) | 5 minutes was too short to take zones |
+| Battles per generation | 36 | Fewer gave noisy steps |
+| Learning rate | 0.02, then 0.01 once the evaluation passes 90 % | Larger rates drifted |
+| Training maps | 24 (seeds 1–24) | 8 maps were learnt too well: 100 % on the evaluation, 4 of 6 on unseen maps |
+| Evaluation | maps 101–103 every generation. As a check: 105–115 (map 104 is the same map as 103) | — |
+| Kept networks | only when better; named `<version>.<generation>` (`equal-gen260`) | The win rate slid twice after a peak |
 
-## Fighting
+Next, raise East's income step by step: +10 %, +20 %, then Armata's +30 %, moving up once the evaluation holds 100 %.
 
-| Trait | How | Status |
-|---|---|---|
-| Attack or hold back by kind (the stance): attack-move, fire at will, or hold fire until fired on | a stance per kind (−1 survival … +1 attack), weighing the units' pay for damage and death | in place |
-| Support friends in contact rather than fight alone | a unit within 300 m of a friend in contact earns "Support" | in place |
-| Take cover: a squad in a house, a vehicle in a tree line, when the enemy is near | a "cover" output; paid for cover only with an enemy within 800 m | in place |
-| Carry the squads to the fight and drop them there | squads are bought aboard a Bradley; it drops them at the zone or with an enemy within 400 m, or when its network says so | in place |
-| Get repaired and rearmed when hurt | a hurt unit's "repair" output sends it to the nearest supply truck; the truck is paid for what it gives back | in place |
-| Artillery: set up out of reach and fire on what others spot | "hold" sets it up; paid for standing with an enemy in range ("Artillery steady") | in place |
-| Not lose units for nothing: trade up, not down | units pay for dying ("Death"); the commander for each one lost | in place |
-| Use smoke to break contact | a "smoke" output | in place |
-| Flank: come at a zone from the side the enemy isn't facing | — | open |
-| Scout first: find the enemy before committing | — (recon units aren't a kind yet) | open |
+## Open
+
+The doctrine we want but don't have yet:
+
+- **West's army as broad as East's.** West buys seven kinds, one unit each. East's AI fields some 25 different units
+  (cheap scouts, Tigrs, snipers and squads, plus tanks, air defence, rocket artillery and jets). The Armory (`/armory`)
+  lists both catalogues. Under discussion: a kind per role (infantry, anti-tank teams, air defence teams, recon, IFVs,
+  light and main tanks, attack helicopters, aircraft, artillery, air defence vehicles, supply), the unit within a kind
+  picked by price.
+- **Aircraft.** West can't buy planes. East's jets shot down several of our Apaches.
+- **Recon and scouting first**, **flanking**, **concentrating before an attack**, **saving for a dear unit**.
+
+## Changing the doctrine
+
+1. Write the rule here first: what, why (the battle that showed it: map, generation), and how it's applied (rule,
+   reward or learnt).
+2. Prefer a reward when the networks could learn it, and a rule when they can't in reasonable time or when breaking it
+   loses the match (the garrison, the leash).
+3. A new input or output for the networks changes their shape: it goes at the end, and a save of the old shape is
+   refused (`LITE_SAVE_VERSION`). Train afresh, or from a save where it fits.
+4. Check it on a battle (`npm run bridge -- lite watch <file> --map N --wait`) before a long training.
 
 ## How to read a battle for these
 
-- The battle card draws each unit's orders under it: its kind's zone and stance from the commander (attack orange,
-  survival green, balanced grey), what its network chose (going, engaging, holding, falling back, boarding, taking
-  cover, repair, serving), and a line to its spot.
+- The battle card draws each unit's orders under it. Each kind's zone and stance come from the commander: attack
+  orange, survival green, balanced grey. Beside them is what the unit's network chose (going, engaging, holding,
+  falling back, boarding, taking cover, repair, serving), with a line to its spot.
 - The Orders card logs every order, purchase, counter and resale.
-- Beside the kills, each side's credits received, reimbursed and spent, and its fills (units repaired or rearmed).
+- Beside the kills, each side's ledger shows the credits received, reimbursed and spent, and its fills (units repaired
+  or rearmed).
 - `npm run bridge -- lite state` gives the same over the bridge, with the orders Armata refused (`watch.refused`).
+  `lite watch` fetches the battle on screen unit by unit.
+- The battle card's "West plays" and "East plays" choose who fights: the training's networks, Armata's AI, or any
+  network saved on the server.
