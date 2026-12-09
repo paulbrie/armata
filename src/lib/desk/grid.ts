@@ -38,7 +38,7 @@ export function deskMetrics(width: number, columns?: number, within?: number): D
   const w = Number.isFinite(width) ? Math.max(0, width) : 0;
   // `within` (#733, a page's full width): the columns are as wide as `columns` of them over `within` px, and a wider desk
   // gets more of them (its cards keep their size, the room beyond is for more)
-  if (columns !== undefined && within !== undefined && w > within && (within + GRID.gap) / columns >= MIN_COL) {
+  if (columns !== undefined && columns >= 1 && within !== undefined && w > within && (within + GRID.gap) / Math.floor(columns) >= MIN_COL) {
     const pitch = (within + GRID.gap) / Math.floor(columns);
     return { cols: Math.max(1, Math.floor((w + GRID.gap) / pitch)), colPitch: pitch, rowPitch: GRID.row, gap: GRID.gap };
   }

@@ -176,6 +176,8 @@ describe("deskMetrics with columns laid within a width (#733: a page at full wid
     expect(wide.cols).toBe(Math.floor((2352 + GRID.gap) / centred.colPitch));
     // narrower than it: as before
     expect(deskMetrics(900, 12, 1104)).toEqual(deskMetrics(900, 12));
+    // below one column: as without one
+    expect(deskMetrics(2000, 0.5, 1104)).toEqual(deskMetrics(2000, 0.5));
   });
 });
 
