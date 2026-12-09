@@ -2,6 +2,7 @@ import { closestPoint, FIELD, gaussian, heightAt, insideBuilding, makeMap, seede
 import { navFor, wayTo, type Nav, type Way } from "./nav";
 import { ECONOMY, incomePerMinute, killReward, MAX_REINFORCEMENTS, STARTING_CREDITS, type Credits } from "./economy";
 import { ARMY, CAPTURE_S, COVER, DT, FLIGHT_HEIGHT, KINDS, MAX_WEAPONS, rosterKinds, type KindStats, type Roster, type Side, type UnitKind, type Weapon } from "./units";
+import type { KindRewards } from "./armata/kind-rewards";
 
 /**
  * #470, the lite battle: West (blue) against East (red) on a 2 km field with hills, in fixed steps of `DT` seconds.
@@ -63,6 +64,8 @@ export interface RewardWeights {
   teamLoss: number;
   /** the commander: per second, for each zone its side holds */
   teamZone: number;
+  /** #733, on Armata: a kind's own unit rewards over the shared ones (`armata/kind-rewards.ts`); absent: none */
+  byKind?: KindRewards;
 }
 
 /** A commander's order to every unit of a kind: the zone to go to (its index in `world.zones`) and how to fight. */

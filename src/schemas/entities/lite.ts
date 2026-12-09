@@ -4,6 +4,8 @@ import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
 import type { RewardWeights } from "@/lib/lite/sim";
 import type { GenerationStats, LiteConfig, SavedSlot } from "@/lib/lite/trainer";
 import { KINDS, MAX_SEATS, MAX_WEAPONS, type Abilities, type AbilityOverrides, type Roster } from "@/lib/lite/units";
+import { ARMATA_KINDS } from "@/lib/lite/armata/kinds";
+import { UNIT_REWARD_KEYS } from "@/lib/lite/armata/kind-rewards";
 
 /**
  * #469, the lite simulator's saved state: in the browser's storage, and the file "Export" downloads and "Import"
@@ -106,6 +108,10 @@ export const RewardWeightsSchema = z.object({
   teamKill: weight.default(DEFAULT_REWARDS.teamKill),
   teamLoss: weight.default(DEFAULT_REWARDS.teamLoss),
   teamZone: weight.default(DEFAULT_REWARDS.teamZone),
+  // #733: a kind's own unit rewards over the shared ones (saves from before: none)
+  byKind: z
+    .partialRecord(z.enum(ARMATA_KINDS), z.partialRecord(z.enum(UNIT_REWARD_KEYS), weight))
+    .optional(),
 }) satisfies z.ZodType<RewardWeights>;
 
 export const SavedSlotSchema = z.object({ kind: SlotKindSchema, params: z.array(z.number()).max(100_000) }) satisfies z.ZodType<SavedSlot>;

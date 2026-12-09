@@ -6,6 +6,8 @@ import {
   importLite,
   LITE_CORES_KEY,
   LITE_SIM_STORAGE_KEY,
+  setLiteKindReward,
+  clearLiteKindRewards,
   LITE_STORAGE_KEY,
   liteBridgeState,
   liteCommand,
@@ -30,6 +32,7 @@ import {
   updateLiteConfig,
   updateLiteRewards,
   refreshLiteServerSaves,
+  saveLite,
   saveLiteToServer,
   setLiteServerSaveHome,
   loadLiteFromServer,
@@ -542,6 +545,22 @@ describe("lite actions (#733: Armata's battles)", () => {
     expect(commander.economy).toMatchObject({ cap: 30, sides: { blue: { credits: 520, fielded: 1 }, red: null }, bought: [{ side: "blue", kind: "tank", time: 3 }] });
     expect(commander.economy!.wants).not.toBeNull();
     expect(tanks.economy!.wants).toBeNull();
+  });
+});
+
+describe("a kind's own unit rewards (#733)", () => {
+  it("set on its knob, kept in the copy, taken back to the shared weight", () => {
+    openLite();
+    expect(setLiteKindReward("tank", "death", -5)).toBeNull();
+    expect($lite.getValue().rewards.byKind).toEqual({ tank: { death: -5 } });
+    saveLite();
+    expect(saved().rewards.byKind).toEqual({ tank: { death: -5 } });
+    // the shared weight itself: the override goes
+    setLiteKindReward("tank", "death", $lite.getValue().rewards.death);
+    expect($lite.getValue().rewards.byKind).toEqual({});
+    setLiteKindReward("artillery", "take", 0);
+    clearLiteKindRewards("artillery");
+    expect($lite.getValue().rewards.byKind).toEqual({});
   });
 });
 

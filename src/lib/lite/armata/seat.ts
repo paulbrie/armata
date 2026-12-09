@@ -20,6 +20,7 @@ import {
   type KindOrder,
 } from "./commander-net";
 import { explainDecision, type CommanderNote } from "./explain";
+import { weightsByKind } from "./kind-rewards";
 import { inTreeLine, nearestBuilding, nearestTreeLine, NO_COVER, type CoverMap } from "./cover";
 import { backFrom, distanceM, place, sideFrame, strengthOf, turn, type SideFrame } from "./frame";
 import { AIRBORNE, ARMATA_KINDS as KINDS, kindOfKey, squadCarrierOf, threatOf, THREATS, variantsOf, type ArmataKind as UnitKind, type Threat } from "./kinds";
@@ -205,6 +206,8 @@ export class LiteSeat {
   private toldOrders: (KindOrder | null)[] | null = null;
 
   private readonly options: SeatOptions;
+  /** #733: each kind's unit rewards (the shared ones with its overrides), resolved once */
+  private readonly kindWeights: ReturnType<typeof weightsByKind>;
   private readonly units = new Map<number, UnitMemory>();
   private readonly enemyStrength = new Map<number, number>();
   /** each objective's holder at the last look (a capture or a loss is a change of it) */
@@ -260,6 +263,7 @@ export class LiteSeat {
 
   constructor(options: SeatOptions) {
     this.options = options;
+    this.kindWeights = weightsByKind(options.rewards);
     this.context = options.context;
     this.side = options.context.me.side;
     this.frame = sideFrame(options.context);
@@ -276,7 +280,7 @@ export class LiteSeat {
     const weights = this.options.rewards;
     this.rewards[COMMANDER_SLOT] = this.rewards[COMMANDER_SLOT]! + sign * weights.win;
     KINDS.forEach((kind, k) => {
-      if (this.bought[kind] > 0) this.rewards[k] = this.rewards[k]! + sign * weights.teamWin;
+      if (this.bought[kind] > 0) this.rewards[k] = this.rewards[k]! + sign * this.kindWeights[kind].teamWin;
     });
   }
 
@@ -455,9 +459,9 @@ export class LiteSeat {
         const threat = threatOf(this.context.units, enemy.kind);
         for (const id of credited) {
           const memory = this.units.get(id)!;
-          add(memory.kind, (weights.damage * defending * (before - now) * (1 + this.stanceOf(memory.kind) / 2)) / credited.length);
+          add(memory.kind, (this.kindWeights[memory.kind].damage * defending * (before - now) * (1 + this.stanceOf(memory.kind) / 2)) / credited.length);
           // a counter hurting what it was bought against
-          if (memory.counters === threat) add(memory.kind, (weights.counter * (before - now)) / credited.length);
+          if (memory.counters === threat) add(memory.kind, (this.kindWeights[memory.kind].counter * (before - now)) / credited.length);
         }
       }
     }
@@ -489,7 +493,7 @@ export class LiteSeat {
         const shooters = [...(this.lastShooters.get(id) ?? [])].filter((shooter) => this.units.has(shooter));
         for (const shooter of shooters) {
           const kind = this.units.get(shooter)!.kind;
-          add(kind, (weights.kill * (1 + this.stanceOf(kind) / 2)) / shooters.length);
+          add(kind, (this.kindWeights[kind].kill * (1 + this.stanceOf(kind) / 2)) / shooters.length);
         }
       }
       for (const enemy of look.enemy.own) this.enemyUnits.set(enemy.id, enemy.kind);
@@ -512,7 +516,7 @@ export class LiteSeat {
         this.countedKills.add(`own:${id}`);
         this.lost += 1;
         commander(weights.teamLoss * this.priceOf(this.ownKeys.get(id) ?? ""));
-        add(memory.kind, weights.death * (1 - this.stanceOf(memory.kind) / 2));
+        add(memory.kind, this.kindWeights[memory.kind].death * (1 - this.stanceOf(memory.kind) / 2));
       }
       for (const unit of own) this.ownKeys.set(unit.id, unit.kind);
     }
@@ -532,13 +536,13 @@ export class LiteSeat {
         commander(weights.teamLoss * this.priceOf(kill.victim.kind));
         const victim = kill.victim.id === null ? undefined : this.units.get(kill.victim.id);
         const kind = victim?.kind ?? kindOfKey(this.context.units, kill.victim.kind);
-        add(kind, weights.death * (1 - this.stanceOf(kind) / 2));
+        add(kind, this.kindWeights[kind].death * (1 - this.stanceOf(kind) / 2));
       } else {
         this.destroyed += 1;
         commander(weights.teamKill * this.priceOf(kill.victim.kind));
         if (kill.killer?.side === this.side && kill.killer.id !== null) {
           const killer = this.units.get(kill.killer.id);
-          if (killer) add(killer.kind, weights.kill * (1 + this.stanceOf(killer.kind) / 2));
+          if (killer) add(killer.kind, this.kindWeights[killer.kind].kill * (1 + this.stanceOf(killer.kind) / 2));
         }
       }
     }
@@ -612,26 +616,26 @@ export class LiteSeat {
       const gained = Math.max(0, strengthNow - memory.seenStrength) + Math.max(0, ammoNow - memory.seenAmmo);
       memory.seenStrength = strengthNow;
       memory.seenAmmo = ammoNow;
-      if (gained > 0 && memory.kind !== "supply" && trucks.some((truck) => distanceM(truck.position, unit.position) <= SERVICE_M + 10)) add("supply", weights.resupply * gained);
+      if (gained > 0 && memory.kind !== "supply" && trucks.some((truck) => distanceM(truck.position, unit.position) <= SERVICE_M + 10)) add("supply", this.kindWeights["supply"].resupply * gained);
       if (this.startS === null) continue;
       const goal = this.goalOf(unit.id, memory.kind);
       const metres = distanceM(unit.position, goal);
-      if (memory.goal && memory.goalM !== null && pointKey(memory.goal) === pointKey(goal)) add(memory.kind, weights.follow * (memory.goalM - metres));
+      if (memory.goal && memory.goalM !== null && pointKey(memory.goal) === pointKey(goal)) add(memory.kind, this.kindWeights[memory.kind].follow * (memory.goalM - metres));
       memory.goal = goal;
       memory.goalM = metres;
       if (dt > 0) {
         // cover: a house it occupies, or a tree line (a ground unit's: helicopters fly), with an enemy in reach
-        if (!AIRBORNE.has(memory.kind) && this.inCover(unit) && enemyWithin(unit.position, Math.max(THREAT_M, reachOf(unit)))) add(memory.kind, weights.cover * dt);
+        if (!AIRBORNE.has(memory.kind) && this.inCover(unit) && enemyWithin(unit.position, Math.max(THREAT_M, reachOf(unit)))) add(memory.kind, this.kindWeights[memory.kind].cover * dt);
         // standing in a quiet zone of ours beyond its garrison
-        if (loitering.has(unit.id)) add(memory.kind, weights.loiter * dt);
+        if (loitering.has(unit.id)) add(memory.kind, this.kindWeights[memory.kind].loiter * dt);
         // standing in a zone not (yet) ours: taking it, or contesting it (a ground unit's: only they take zones)
-        if (!AIRBORNE.has(memory.kind) && !unit.hold && takingZone(unit)) add(memory.kind, weights.take * dt);
+        if (!AIRBORNE.has(memory.kind) && !unit.hold && takingZone(unit)) add(memory.kind, this.kindWeights[memory.kind].take * dt);
         // near a friend in contact: supporting it
-        if (!unit.hold && inContact.some((friend) => friend.id !== unit.id && distanceM(friend.position, unit.position) <= SUPPORT_M)) add(memory.kind, weights.support * dt);
+        if (!unit.hold && inContact.some((friend) => friend.id !== unit.id && distanceM(friend.position, unit.position) <= SUPPORT_M)) add(memory.kind, this.kindWeights[memory.kind].support * dt);
       }
       if (memory.kind === "artillery" && unit.state === "idle" && dt > 0) {
         const reach = this.context.units[unit.kind]?.rangeM ?? 0;
-        if (situation.enemies.some((enemy) => distanceM(enemy.at, unit.position) <= reach)) add("artillery", weights.steady * dt);
+        if (situation.enemies.some((enemy) => distanceM(enemy.at, unit.position) <= reach)) add("artillery", this.kindWeights["artillery"].steady * dt);
       }
     }
     // (the units gone are forgotten above, once they've been missing GONE_LOOKS looks)

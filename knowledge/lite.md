@@ -354,7 +354,12 @@ engine is CPU only: it went with #733 (git history has it).
   done, and each core's battle (its map, how far into the fighting, battles played): the battle workers report to the
   lead (`progress`: every 0.5 s, or each minute of battle, at most every 50 ms), the lead to the page (`progress`,
   `GenerationProgress`, at most every 0.4 s), `$lite.progress` (null once paused).
-- **Unit rewards** and **Commander rewards** are two widgets (the rewards' two sides).
+- **Unit rewards** and **Commander rewards** are two widgets (the rewards' two sides). Unit rewards are every kind's
+  alike, or a kind's own (`rewards.byKind`, `lib/lite/armata/kind-rewards.ts`: its overrides over the shared weights; the
+  shared weight itself, or "the shared weights", removes them). The seat resolves each kind's weights once a battle.
+  A kind's network learns from the ranks of its own rewards: scaling all of a kind's rewards alike changes nothing,
+  only their balance does. Its switch shows only what can pay the kind (resupply: supply; steady: artillery; cover
+  and taking: ground kinds).
 - **Battle charts** widget: the end summary's charts as the replay plays (the frames up to the one shown).
 - The battle's score is over the map's top; when a battle's replay ends, its summary shows over the map for 3 s (kept
   while hovered): who won, destroyed and lost, refunds, the points and each side's units by type over time

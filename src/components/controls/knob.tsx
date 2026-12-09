@@ -47,11 +47,13 @@ export interface KnobProps {
   /** a longer explanation (the knob's description, and its tooltip) */
   hint?: string;
   unit?: string;
+  /** marked beside its label (a kind's own reward, set over the shared one) */
+  marked?: boolean;
   size?: "sm" | "md";
   className?: string;
 }
 
-export function Knob({ label, value, scale, onCommit, defaultValue, bipolar, format = knobLabel, hint, unit, size = "md", className }: KnobProps) {
+export function Knob({ label, value, scale, onCommit, defaultValue, bipolar, format = knobLabel, hint, unit, marked, size = "md", className }: KnobProps) {
   const id = useId();
   const knob = useRef<HTMLDivElement>(null);
   // the value while it's turned (shown, not yet committed)
@@ -139,8 +141,10 @@ export function Knob({ label, value, scale, onCommit, defaultValue, bipolar, for
   const ticks = Array.from({ length: 11 }, (_, index) => START + (index * SWEEP) / 10);
   return (
     <div className={cn("flex w-24 flex-col items-center gap-1", className)} title={hint}>
-      <span id={`${id}-label`} className="max-w-full truncate text-center text-xs font-medium text-foreground">
-        {label}
+      <span id={`${id}-label`} className="inline-flex max-w-full items-center gap-1 text-center text-xs font-medium text-foreground">
+        {marked && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary shadow-[0_0_4px_var(--knob-glow)]" />}
+        <span className="truncate">{label}</span>
+        {marked && <span className="sr-only">(its own)</span>}
       </span>
       <div
         ref={knob}

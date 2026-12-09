@@ -26,6 +26,7 @@ import { Desk, type DeskWidget } from "@/components/desk/desk";
 import { NumberField } from "@/components/lite/number-field";
 import { Knob, Segmented } from "@/components/controls/knob";
 import { knobLabel, rewardScale } from "@/lib/knob";
+import { appliesTo, type UnitRewardKey } from "@/lib/lite/armata/kind-rewards";
 import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
 import { BridgeCard } from "@/components/lab/bridge-card";
 import { $lite } from "@/store/subjects";
@@ -45,6 +46,8 @@ import {
   liteWatchScene,
   setLiteCores,
   setLiteRunFor,
+  setLiteKindReward,
+  clearLiteKindRewards,
   setLiteWatchShown,
   startLiteTraining,
   updateLiteConfig,
@@ -66,7 +69,10 @@ import { ARMATA_KINDS as KINDS, type ArmataKind as UnitKind } from "@/lib/lite/a
 /** the sides' colours, as the battle's drawing has them */
 const SIDE_COLOR = { blue: "#2a78d6", red: "#e34948" } as const;
 
-const REWARDS: { key: keyof RewardWeights; label: string; hint: string; who: "unit" | "commander" }[] = [
+/** a reward's weight (the numbers of RewardWeights; `byKind` is a kind's overrides of the unit ones) */
+type RewardKey = Exclude<keyof RewardWeights, "byKind">;
+
+const REWARDS: { key: RewardKey; label: string; hint: string; who: "unit" | "commander" }[] = [
   { key: "damage", label: "Damage", hint: "per whole enemy unit's strength it takes off (shared by those aiming at it); ×1.5 on attack orders, ×0.5 on survival", who: "unit" },
   { key: "kill", label: "Kill", hint: "each enemy Armata credits it with; weighted by the stance as damage", who: "unit" },
   { key: "death", label: "Death", hint: "once, when it's destroyed; ×0.5 on attack orders, ×1.5 on survival", who: "unit" },
@@ -87,6 +93,18 @@ const REWARDS: { key: keyof RewardWeights; label: string; hint: string; who: "un
   { key: "zoneLost", label: "Zone lost", hint: "each zone of its own it loses", who: "commander" },
   { key: "teamZone", label: "Zone held under threat", hint: "per second, for each zone blue holds while an enemy is within 600 m or taking it (a quiet zone pays nothing)", who: "commander" },
 ];
+
+/** each kind's name on the Unit rewards' switch */
+const KIND_LABEL: Record<UnitKind, string> = {
+  infantry: "Infantry",
+  tank: "Tanks",
+  helicopter: "Helicopters",
+  transport: "IFVs",
+  artillery: "Artillery",
+  airDefense: "Air defence",
+  supply: "Supply",
+  aircraft: "Jets",
+};
 
 const SHAPE: Record<UnitKind, string> = { infantry: "●", tank: "■", helicopter: "▲", transport: "▬", artillery: "⬢", airDefense: "◆", supply: "✚", aircraft: "✈" };
 
@@ -604,31 +622,57 @@ function RewardsCard({ who }: { who: "unit" | "commander" }) {
   const [rewards] = useDeepSubject($lite, "rewards");
   // what the knob pointed at or focused pays for (its hint, read out below the knobs)
   const [about, setAbout] = useState<(typeof REWARDS)[number] | null>(null);
+  // #733, the unit rewards: every kind alike ("all"), or one kind's own (its overrides of the shared weights)
+  const [kind, setKind] = useState<UnitKind | "all">("all");
+  const own = kind === "all" ? null : (rewards.byKind?.[kind] ?? {});
+  const overridden = (each: UnitKind) => Object.keys(rewards.byKind?.[each] ?? {}).length > 0;
+  const shown = REWARDS.filter((reward) => reward.who === who && (kind === "all" || appliesTo(reward.key as UnitRewardKey, kind)));
+  const valueOf = (key: RewardKey) => (own && key in own ? own[key as UnitRewardKey]! : rewards[key]);
   return (
     <Card>
       <CardHeader>
         <CardTitle>{who === "unit" ? "Unit rewards" : "Commander rewards"}</CardTitle>
         <CardDescription>
           {who === "unit"
-            ? "What each unit's network is paid for (every kind alike), from the next generation on."
+            ? "What each unit's network is paid for, from the next generation on: every kind alike, or a kind's own (marked; on a kind, double-click goes back to the shared weight)."
             : "What the commander's network is paid for, from the next generation on: it gives every kind a zone and a stance, and buys the army."}{" "}
           Turn a knob (drag, arrows, or click its value to type one; double-click: its default); below zero, a reward becomes a penalty.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
+        {who === "unit" && (
+          <div className="flex flex-wrap items-end gap-3">
+            <Segmented
+              label="For"
+              value={kind}
+              options={[{ value: "all" as const, label: "All kinds" }, ...KINDS.map((each) => ({ value: each, label: `${KIND_LABEL[each]}${overridden(each) ? " •" : ""}` }))]}
+              onChange={setKind}
+              hint="Every kind alike, or one kind's own rewards (• : a kind with some of its own)"
+            />
+            {kind !== "all" && overridden(kind) && (
+              <Button size="sm" variant="outline" onClick={() => clearLiteKindRewards(kind)}>
+                <RotateCcw aria-hidden /> {KIND_LABEL[kind]}: the shared weights
+              </Button>
+            )}
+          </div>
+        )}
         <fieldset className="flex flex-col gap-2">
           <legend className="sr-only">{who === "unit" ? "Each unit's rewards" : "The commander's rewards"}</legend>
           <div className="flex flex-wrap gap-x-1 gap-y-3">
-              {REWARDS.filter((reward) => reward.who === who).map((reward) => (
+              {shown.map((reward) => (
                 <div key={reward.key} onPointerEnter={() => setAbout(reward)} onFocus={() => setAbout(reward)}>
                   <Knob
                     label={reward.label}
                     hint={reward.hint}
-                    value={rewards[reward.key]}
-                    scale={rewardScale(DEFAULT_REWARDS[reward.key], rewards[reward.key])}
-                    defaultValue={DEFAULT_REWARDS[reward.key]}
+                    marked={!!own && reward.key in own}
+                    value={valueOf(reward.key)}
+                    scale={rewardScale(DEFAULT_REWARDS[reward.key], Math.max(Math.abs(valueOf(reward.key)), Math.abs(rewards[reward.key])))}
+                    // a kind's knob: back to the shared weight; else the default
+                    defaultValue={kind === "all" ? DEFAULT_REWARDS[reward.key] : rewards[reward.key]}
                     bipolar
-                    onCommit={(value) => updateLiteRewards({ [reward.key]: value })}
+                    onCommit={(value) =>
+                      kind === "all" ? updateLiteRewards({ [reward.key]: value }) : setLiteKindReward(kind, reward.key as UnitRewardKey, value)
+                    }
                   />
                 </div>
               ))}
@@ -637,8 +681,20 @@ function RewardsCard({ who }: { who: "unit" | "commander" }) {
         <p className="min-h-10 text-xs text-muted-foreground" aria-live="polite">
           {about ? (
             <>
-              <span className="font-medium text-foreground">{about.label}</span> (now{" "}
-              {knobLabel(rewards[about.key])}, default {knobLabel(DEFAULT_REWARDS[about.key])}): {about.hint}
+              <span className="font-medium text-foreground">{about.label}</span>
+              {kind === "all" ? (
+                <>
+                  {" "}
+                  (now {knobLabel(rewards[about.key])}, default {knobLabel(DEFAULT_REWARDS[about.key])})
+                </>
+              ) : (
+                <>
+                  {" "}
+                  ({KIND_LABEL[kind]}: {knobLabel(valueOf(about.key))}
+                  {own && about.key in own ? `, its own; shared ${knobLabel(rewards[about.key])}` : ", the shared weight"})
+                </>
+              )}
+              : {about.hint}
             </>
           ) : (
             "Point at a knob for what it pays."

@@ -31,6 +31,7 @@ import { ARMATA_LAYOUT } from "@/lib/lite/armata/trainer";
 import { ARMATA_UNIT_NET, UNIT_FEATURES, UNIT_OUTPUTS } from "@/lib/lite/armata/unit-net";
 import type { WatchFrame, WatchSide } from "@/lib/lite/armata/watch";
 import type { CommanderNote } from "@/lib/lite/armata/explain";
+import { withOverride, type UnitRewardKey } from "@/lib/lite/armata/kind-rewards";
 import { seededRandom } from "@/lib/lite/map";
 import type { FromLead, PortLike, ToLead } from "@/lib/lite/protocol";
 import type { LiteOrderEntry } from "@/store/types";
@@ -565,6 +566,23 @@ export function updateLiteRewards(patch: Partial<RewardWeights>): string | null 
   handleLiteSettings(config, parsed.data);
   toLead({ type: "tune", config: plain(config), rewards: plain(parsed.data) });
   return null;
+}
+
+/**
+ * #733, a kind's own unit reward (`null`, or the shared weight itself: back to the shared one): its units are paid by it
+ * from the next generation on.
+ */
+export function setLiteKindReward(kind: UnitKind, key: UnitRewardKey, value: number | null): string | null {
+  const { rewards } = $lite.getValue();
+  return updateLiteRewards({ byKind: withOverride(rewards.byKind ? plain(rewards.byKind) : undefined, kind, key, value, rewards[key]) });
+}
+
+/** #733: a kind back to the shared unit rewards. */
+export function clearLiteKindRewards(kind: UnitKind): string | null {
+  const before = $lite.getValue().rewards.byKind;
+  const byKind = before ? plain(before) : {};
+  delete byKind[kind];
+  return updateLiteRewards({ byKind });
 }
 
 /** Keeps the networks, the settings and the chart in this browser's storage. */
