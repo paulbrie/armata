@@ -24,6 +24,8 @@ export interface WatchSide {
   bought: Record<UnitKind, number>;
   /** what it resold (Armata's refund), by kind */
   resold: Record<UnitKind, number>;
+  /** the enemy it has identified, by threat: what each is worth (what its counters answer) */
+  threats: Record<string, number>;
   /** its purchases made to counter a threat (the kind, the threat, when) */
   counters: { kind: UnitKind; counters: string; timeS: number }[];
   destroyed: number;
@@ -68,6 +70,7 @@ function sideOf(seat: LiteSeat): WatchSide {
     cap: situation?.wallet?.cap ?? null,
     bought: { ...seat.bought },
     resold: { ...seat.resold },
+    threats: seat.situation ? seat.threats(seat.situation) : {},
     counters: seat.counters.map((each) => ({ ...each })),
     destroyed: seat.destroyed,
     lost: seat.lost,

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { paramCount } from "../brain";
 import { DEFAULT_REWARDS } from "../defaults";
 import { ARMATA_KINDS as KINDS, type ArmataKind as UnitKind } from "./kinds";
-import { ARMATA_COMMANDER_NET, COUNTER_OUT, purchaseOf, RESELL_OUT, ZONES } from "./commander-net";
+import { ARMATA_COMMANDER_NET, COUNTER_OUT, purchaseOf, RESELL_OUT, SPEND_OUT, ZONES } from "./commander-net";
+import { ARMATA_LAYOUT } from "./trainer";
 import { FakeArmata, fakeContext } from "./fake-armata.test-helper";
 import { place, sideFrame, strengthOf, turn } from "./frame";
 import { kindOfInfo, kindOfKey, variantsOf } from "./kinds";
@@ -75,6 +76,15 @@ describe("lite on Armata (#733)", () => {
     expect(purchaseOf(out, (kind) => kind !== "tank", [0, 0, 0, 0, 0, 0, 0])?.kind).not.toBe("tank");
     out[buyBase + KINDS.length] = -0.1;
     expect(purchaseOf(out, () => true, [0, 0, 0, 0, 0, 0, 0])).toBeNull();
+  });
+
+  it("starts a fresh commander leaning to spend (not to resell), a fresh unit leaning to go", () => {
+    const commander = ARMATA_LAYOUT.fresh("commander", HIDDEN, () => 0.5);
+    const bias = (output: number) => commander[ARMATA_COMMANDER_NET.inputs * HIDDEN + output * (HIDDEN + 1) + HIDDEN]!;
+    expect(bias(SPEND_OUT)).toBeCloseTo(0.3);
+    expect(Math.abs(bias(RESELL_OUT))).toBeLessThan(0.3);
+    const unit = ARMATA_LAYOUT.fresh("reserve", HIDDEN, () => 0.5);
+    expect(unit[ARMATA_UNIT_NET.inputs * HIDDEN + HIDDEN]).toBeCloseTo(0.55);
   });
 
   it("picks the largest of go, engage, hold and back", () => {
@@ -213,6 +223,17 @@ describe("lite on Armata (#733)", () => {
     expect(refunds.length).toBeLessThanOrEqual(Math.ceil(150 / 30));
     expect(game.refunded.length).toBe(refunds.length);
     expect(result.refused).toBe(0);
+    // a unit resold drives home: nothing more is asked of it
+    const refundedAt = new Map(game.sent.flatMap((step) => step.orders.filter((each) => each.order.kind === "refund").map((each) => [(each.order.units as number[])[0]!, step.tick] as const)));
+    for (const step of game.sent) {
+      for (const each of step.orders) {
+        if (each.order.kind === "refund") continue;
+        for (const id of (each.order.units as number[] | undefined) ?? []) {
+          const at = refundedAt.get(id);
+          expect(at === undefined || step.tick <= at).toBe(true);
+        }
+      }
+    }
   });
 
   it("pays a supply truck for what it gives back to the friends it reaches, and sends it to them", async () => {

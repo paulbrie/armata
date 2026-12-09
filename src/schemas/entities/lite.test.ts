@@ -34,4 +34,14 @@ describe("lite settings", () => {
       expect(save.rewards).toEqual(DEFAULT_REWARDS);
     }
   });
+
+  it("keeps the settings and rewards of a save of lite's own simulator (3) or of Armata's five kinds (4), not their networks (#733)", () => {
+    for (const version of [3, 4]) {
+      const old = { version, config: { ...DEFAULT_CONFIG, population: 40 }, rewards: { ...DEFAULT_REWARDS, kill: 33 }, generation: 64, slots: [{ kind: "reserve", params: [1, 2, 3] }], history: [] };
+      const save = LiteSaveSchema.parse(old);
+      expect(save).toMatchObject({ version: LITE_SAVE_VERSION, generation: 0, slots: [], history: [] });
+      expect(save.config.population).toBe(40);
+      expect(save.rewards.kill).toBe(33);
+    }
+  });
 });

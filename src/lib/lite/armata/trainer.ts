@@ -1,7 +1,7 @@
 import { initParams } from "../brain";
 import type { LiteConfig, SlotKind, SlotLayout } from "../trainer";
 import { ARMATA_KINDS as KINDS } from "./kinds";
-import { ARMATA_COMMANDER_NET } from "./commander-net";
+import { ARMATA_COMMANDER_NET, SPEND_OUT } from "./commander-net";
 import { ARMATA_UNIT_NET } from "./unit-net";
 
 /**
@@ -21,7 +21,7 @@ export const ARMATA_LAYOUT: SlotLayout = {
     const outputs = shape.inputs * hidden;
     if (kind === "commander") {
       // a fresh commander spends (its credits come every minute: saving them all is losing)
-      params[outputs + (shape.outputs - 1) * (hidden + 1) + hidden] = 0.3;
+      params[outputs + SPEND_OUT * (hidden + 1) + hidden] = 0.3;
     } else {
       // a fresh unit goes where it's sent (its "go" leans on), rather than standing
       params[outputs + hidden] = 0.55;

@@ -102,6 +102,8 @@ const UNLOAD_AT_M = 150;
 const UNLOAD_ENEMY_M = 400;
 /** the commander resells at most one unit this often (seconds of battle) */
 const RESELL_EVERY_S = 30;
+/** a counter purchase not on the field this long after it was ordered is forgotten (refused, or lost on the way) */
+const COUNTER_WAIT_S = 90;
 /** a hurt unit goes to a supply truck this far at most (metres) */
 const REPAIR_M = 1500;
 /** how far "back" takes a unit (metres) */
@@ -181,7 +183,9 @@ export class LiteSeat {
   private aimedBefore = new Map<number, Set<number>>();
   private lastLookS: number | null = null;
   /** counter purchases on their way: the next unit of the kind to take the field is the counter */
-  private readonly counterQueue: { kind: UnitKind; counters: Threat }[] = [];
+  private readonly counterQueue: { kind: UnitKind; counters: Threat; timeS: number }[] = [];
+  /** the units it resold: going home, no more orders for them */
+  private readonly refunded = new Set<number>();
   private resoldS = Number.NEGATIVE_INFINITY;
   /** this look's: the units loitering in a quiet zone of ours, and each unit's ammunition (a share; 1: never runs out) */
   private loitering = new Set<number>();
@@ -209,6 +213,15 @@ export class LiteSeat {
       this.refusals[key] = (this.refusals[key] ?? 0) + 1;
     };
     acks.forEach((ack, index) => {
+      // a refund refused: the unit stays ours (and isn't counted as resold)
+      const order = orders[index] as { kind: string; units?: number[] } | undefined;
+      if (ack.error && order?.kind === "refund") {
+        for (const id of order.units ?? []) {
+          if (!this.refunded.delete(id)) continue;
+          const memory = this.units.get(id);
+          if (memory) this.resold[memory.kind] = Math.max(0, this.resold[memory.kind] - 1);
+        }
+      }
       // the whole order, or some of its units
       if (ack.error) count(index, ack.error.reason);
       for (const unit of ack.refused ?? []) count(index, unit.reason.reason);
@@ -387,8 +400,11 @@ export class LiteSeat {
       let memory = this.units.get(unit.id);
       if (!memory) {
         const kind = kindOfKey(this.context.units, unit.kind);
-        // a counter purchase of this kind on its way: this is it
-        const queued = this.counterQueue.findIndex((each) => each.kind === kind);
+        // a counter purchase of this kind on its way: this is it (not a carrier come with a squad aboard; the queue
+        // forgets a purchase that hasn't come in COUNTER_WAIT_S)
+        while (this.counterQueue.length && look.timeS - this.counterQueue[0]!.timeS > COUNTER_WAIT_S) this.counterQueue.shift();
+        const carrying = own.some((other) => other.hold?.host.id === unit.id);
+        const queued = carrying ? -1 : this.counterQueue.findIndex((each) => each.kind === kind);
         const counters = queued >= 0 ? this.counterQueue.splice(queued, 1)[0]!.counters : null;
         const strength = strengthOf(unit, this.context.units[unit.kind]);
         memory = { kind, counters, seenStrength: strength, seenAmmo: this.ammo.get(unit.id) ?? 1, key: null, sentS: Number.NEGATIVE_INFINITY, smokeS: Number.NEGATIVE_INFINITY, deployed: false, strength, goal: null, goalM: null };
@@ -492,7 +508,7 @@ export class LiteSeat {
     if (!purchase) return orders;
     const buy = buys[KINDS.indexOf(purchase.kind)]!;
     if (purchase.counters) {
-      this.counterQueue.push({ kind: purchase.kind, counters: purchase.counters });
+      this.counterQueue.push({ kind: purchase.kind, counters: purchase.counters, timeS: look.timeS });
       this.counters.push({ kind: purchase.kind, counters: purchase.counters, timeS: this.fightingS(look.timeS) });
     }
     const zone = this.zonePoints[Math.min(this.kindOrders[KINDS.indexOf(purchase.kind)]!.zone, this.zonePoints.length - 1)];
@@ -501,6 +517,10 @@ export class LiteSeat {
   }
 
   /** The enemy it has identified, by threat: what each is worth (credits). */
+  threats(situation: Situation): Record<Threat, number> {
+    return this.threatWorth(situation);
+  }
+
   private threatWorth(situation: Situation): Record<Threat, number> {
     const worth = Object.fromEntries(THREATS.map((threat) => [threat, 0])) as Record<Threat, number>;
     for (const enemy of situation.enemies) worth[threatOf(this.context.units, enemy.kind)] += enemy.cost ?? this.context.units[enemy.kind]?.cost ?? 100;
@@ -521,12 +541,13 @@ export class LiteSeat {
    */
   private resellNow(look: SeatLook, situation: Situation): CommanderOrder | null {
     if (this.commanderOutput[RESELL_OUT]! <= 0.5 || this.startS === null || look.timeS - this.resoldS < RESELL_EVERY_S) return null;
-    const own = this.mine(look.view).filter((unit) => !unit.hold);
+    const own = this.mine(look.view).filter((unit) => !unit.hold && !this.refunded.has(unit.id));
     const idle = new Set([...this.loitering, ...this.idleAirDefence(own, situation).map((unit) => unit.id)]);
     const costOf = (unit: OwnUnit) => this.context.units[unit.kind]?.cost ?? 0;
     const pick = own.filter((unit) => idle.has(unit.id)).sort((a, b) => costOf(b) - costOf(a) || a.id - b.id)[0];
     if (!pick) return null;
     this.resoldS = look.timeS;
+    this.refunded.add(pick.id);
     const memory = this.units.get(pick.id);
     if (memory) this.resold[memory.kind] += 1;
     return { kind: "refund", units: [pick.id] };
@@ -657,7 +678,8 @@ export class LiteSeat {
 
     for (const unit of own) {
       const memory = this.units.get(unit.id);
-      if (!memory) continue;
+      // a unit resold drives home: no more orders for it
+      if (!memory || this.refunded.has(unit.id)) continue;
       const params = this.options.brains[KINDS.indexOf(memory.kind)];
       if (!params) continue;
       const aboard = !!unit.hold;

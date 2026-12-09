@@ -23,7 +23,7 @@ import { withBasePath } from "@/lib/base-path";
 import type { BattleKill, BattleScene } from "@/lib/armata/sim/frames";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import { forward, paramCount } from "@/lib/lite/brain";
-import { ARMATA_COMMANDER_NET, COMMAND_EVERY_S, COMMANDER_FEATURES, COMMANDER_OUTPUT_NAMES, purchaseOf, type KindOrder } from "@/lib/lite/armata/commander-net";
+import { ARMATA_COMMANDER_NET, COMMAND_EVERY_S, COMMANDER_FEATURES, COMMANDER_OUTPUT_NAMES, purchaseOf, SPEND_OUT, type KindOrder } from "@/lib/lite/armata/commander-net";
 import { mapKeyOf, type FromArmataWorker, type MapRef, type ToArmataWorker } from "@/lib/lite/armata/protocol";
 import { ARMATA_LAYOUT } from "@/lib/lite/armata/trainer";
 import { ARMATA_UNIT_NET, UNIT_FEATURES, UNIT_OUTPUTS } from "@/lib/lite/armata/unit-net";
@@ -946,7 +946,8 @@ function economyOf(run: WatchRun, frame: WatchFrame, commanderOutput: Float32Arr
     cap: blue.cap ?? 30,
     sides: { blue: sideEconomy(blue), red: red ? sideEconomy(red) : null },
     bought: run.purchases.slice(),
-    // what it would buy now: the kind furthest below its share of the army it wants, counting those on the field
+    // what it would buy now: the answer to a threat when it counters, else the kind furthest below its share of the army
+    // it wants, counting those on the field
     wants: commanderOutput
       ? {
           kind:
@@ -954,8 +955,9 @@ function economyOf(run: WatchRun, frame: WatchFrame, commanderOutput: Float32Arr
               commanderOutput,
               () => true,
               KINDS.map((kind) => frame.units.filter((unit) => unit.side === "blue" && blue.units[unit.id]?.kind === kind).length),
+              blue.threats,
             )?.kind ?? null,
-          spend: commanderOutput[commanderOutput.length - 1]!,
+          spend: commanderOutput[SPEND_OUT]!,
         }
       : null,
   };

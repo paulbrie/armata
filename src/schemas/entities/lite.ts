@@ -16,8 +16,10 @@ import { KINDS, MAX_SEATS, MAX_WEAPONS, type Abilities, type AbilityOverrides, t
  * (a 200 m field's): those start at the defaults, the rest of their settings are kept.
  * 4 (#733): Armata's battles, one network per kind and the commander's, Armata's inputs: networks of before don't fit
  * (their settings are kept). The home page's battle still plays lite's own simulator with saves of 3 (`TinyLiteSaveSchema`).
+ * 5 (#733): air defence and supply as kinds, the commander's inputs and outputs laid out anew (threats, counter,
+ * resell): networks of 4 don't fit (their settings and rewards are kept).
  */
-export const LITE_SAVE_VERSION = 4;
+export const LITE_SAVE_VERSION = 5;
 /** #733: the saves lite's own simulator played (the home page's battle, until it plays Armata too) */
 export const TINY_SAVE_VERSION = 3;
 /** generations kept in the chart */
@@ -154,5 +156,10 @@ const TinyToArmataSchema = TinyLiteSaveSchema.transform(
   ({ config, rewards }) => ({ version: LITE_SAVE_VERSION, config, rewards, generation: 0, slots: [], history: [] }) as z.output<typeof CurrentLiteSaveSchema>,
 );
 
-export const LiteSaveSchema = z.union([CurrentLiteSaveSchema, TinyToArmataSchema, EarlierSaveSchema]);
+/** #733: a save of Armata's battles from before air defence and supply (4): its settings and rewards kept, its networks fresh. */
+const FiveKindsSchema = saveOf(4).transform(
+  ({ config, rewards }) => ({ version: LITE_SAVE_VERSION, config, rewards, generation: 0, slots: [], history: [] }) as z.output<typeof CurrentLiteSaveSchema>,
+);
+
+export const LiteSaveSchema = z.union([CurrentLiteSaveSchema, FiveKindsSchema, TinyToArmataSchema, EarlierSaveSchema]);
 export type LiteSave = z.output<typeof LiteSaveSchema>;

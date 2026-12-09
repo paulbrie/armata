@@ -119,6 +119,7 @@ function fakeFrames(): WatchFrame[] {
           bought: { infantry: 0, tank: tanks, helicopter: 0, transport: 0, artillery: 0, airDefense: 0, supply: 0 },
           resold: { infantry: 0, tank: 0, helicopter: 0, transport: 0, artillery: 0, airDefense: 0, supply: 0 },
           counters: [],
+          threats: {},
           destroyed: 0,
           lost: 0,
           refused: 1,
