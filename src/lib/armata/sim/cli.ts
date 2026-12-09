@@ -145,10 +145,29 @@ export interface CliMap extends MapInfo {
  */
 /** maps kept in memory at most (each holds its briefings, a few MB of JSON); the rest are read again from their files */
 export const MAPS_IN_MEMORY = 24;
+/** maps made at once at most (each `new` takes a core and some 300 MB for seconds); the others wait their turn */
+export const MAPS_MADE_AT_ONCE = 2;
 
 export class CliBackend implements SimBackend {
   /** the maps made or read, the latest used last (#733: bounded: sizes and duels multiply them) */
   private readonly maps = new Map<string, Promise<CliMap>>();
+  /** maps being made now, and those waiting to be */
+  private making = 0;
+  private readonly waiting: (() => void)[] = [];
+
+  /** `make` once fewer than `MAPS_MADE_AT_ONCE` maps are being made. */
+  private async madeInTurn<T>(make: () => Promise<T>): Promise<T> {
+    // a turn: taken now, or handed over by a map finished (so none slips in between)
+    if (this.making >= MAPS_MADE_AT_ONCE) await new Promise<void>((resolve) => this.waiting.push(resolve));
+    else this.making += 1;
+    try {
+      return await make();
+    } finally {
+      const next = this.waiting.shift();
+      if (next) next();
+      else this.making -= 1;
+    }
+  }
 
   /** A map kept, marked as just used; a new one past `MAPS_IN_MEMORY` lets the least recently used go (its file stays). */
   private kept(key: string, make: () => Promise<CliMap>): Promise<CliMap> {
@@ -186,7 +205,7 @@ export class CliBackend implements SimBackend {
     // one file per map and side we command (the other side is the built-in AI's)
     const state = join(this.dirs.mapsDir, `${key}-${side}.json`);
     if (!existsSync(state)) {
-      await this.sim.newBattle(`${state}.part`, { settings, humans: [side], signal });
+      await this.madeInTurn(() => this.sim.newBattle(`${state}.part`, { settings, humans: [side], signal }));
       // made aside, then renamed: another trainer reading the cache never sees half a file
       await rename(`${state}.part`, state);
     }
@@ -205,7 +224,7 @@ export class CliBackend implements SimBackend {
     await mkdir(this.dirs.mapsDir, { recursive: true });
     const state = join(this.dirs.mapsDir, `${key}.json`);
     if (!existsSync(state)) {
-      await this.sim.newBattle(`${state}.part`, { settings, humans: ["blue", "red"], signal });
+      await this.madeInTurn(() => this.sim.newBattle(`${state}.part`, { settings, humans: ["blue", "red"], signal }));
       await rename(`${state}.part`, state);
     }
     const [blue, red] = await Promise.all([this.sim.briefing(state, "blue-1", signal), this.sim.briefing(state, "red-1", signal)]);

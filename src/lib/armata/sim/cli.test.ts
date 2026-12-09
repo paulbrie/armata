@@ -3,17 +3,26 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { sampleBriefing } from "@/lib/armata/fixtures/briefing";
-import { ArmataSim, CliBackend, MAPS_IN_MEMORY } from "./cli";
+import { ArmataSim, CliBackend, MAPS_IN_MEMORY, MAPS_MADE_AT_ONCE } from "./cli";
 
 /** The command line, faked: a map made is an empty file; a briefing is the sample's. Counts what it's asked. */
 class FakeSim extends ArmataSim {
   made = 0;
   read = 0;
+  /** maps being made now, and the most at once */
+  now = 0;
+  most = 0;
+  /** each map takes this long to make (ms) */
+  slow = 0;
   constructor() {
     super(async () => "");
   }
   override async newBattle(out: string) {
     this.made += 1;
+    this.now += 1;
+    this.most = Math.max(this.most, this.now);
+    if (this.slow) await new Promise((resolve) => setTimeout(resolve, this.slow));
+    this.now -= 1;
     writeFileSync(out, "{}");
     return {} as Awaited<ReturnType<ArmataSim["newBattle"]>>;
   }
@@ -50,3 +59,17 @@ describe("the command line's maps", () => {
     expect(sim.made).toBe(seeds.length + 1);
   });
 });
+
+describe("the command line's maps made at once", () => {
+  it("are at most MAPS_MADE_AT_ONCE: the others wait their turn, and all come", async () => {
+    dir = mkdtempSync(join(tmpdir(), "armata-maps-"));
+    const sim = new FakeSim();
+    sim.slow = 20;
+    const backend = new CliBackend(sim, { mapsDir: join(dir, "maps"), workDir: join(dir, "work") });
+    const maps = await Promise.all(Array.from({ length: 7 }, (_, index) => backend.prepare({ map: { seed: String(index + 1) } })));
+    expect(maps).toHaveLength(7);
+    expect(sim.made).toBe(7);
+    expect(sim.most).toBe(MAPS_MADE_AT_ONCE);
+  });
+});
+
