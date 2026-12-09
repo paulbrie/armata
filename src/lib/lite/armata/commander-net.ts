@@ -84,7 +84,7 @@ export function kindOrdersOf(out: ArrayLike<number>, zones: number): KindOrder[]
   });
 }
 
-const BUY_BASE = ARMATA_KINDS.length * (ZONES + 1);
+export const BUY_BASE = ARMATA_KINDS.length * (ZONES + 1);
 export const SPEND_OUT = BUY_BASE + ARMATA_KINDS.length;
 export const COUNTER_OUT = SPEND_OUT + 1;
 /**

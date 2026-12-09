@@ -195,6 +195,8 @@ export interface BattleReplayProps {
    * (kept while the pointer is on it), before `onEnd`
    */
   summary?: () => ReactNode;
+  /** #733: the frame shown changed (its index): what follows the replay elsewhere on the page */
+  onFrame?: (frameIndex: number) => void;
 }
 
 /** how long a battle's summary stays over its map */
@@ -218,7 +220,7 @@ const ORDER_LINE: Record<UnitOrderMark["tone"], string> = {
   balanced: "stroke-[#57534e] dark:stroke-[#d6d3d1]",
 };
 
-export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, aside, summary }: BattleReplayProps) {
+export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, aside, summary, onFrame }: BattleReplayProps) {
   const onEndRef = useRef(onEnd);
   onEndRef.current = onEnd;
   const endedRef = useRef(false);
@@ -286,6 +288,13 @@ export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, a
   }, [playing, speed]);
 
   const index = frameIndexAt(frames, timeS);
+  const onFrameRef = useRef(onFrame);
+  useEffect(() => {
+    onFrameRef.current = onFrame;
+  });
+  useEffect(() => {
+    onFrameRef.current?.(index);
+  }, [index]);
   const frame = index >= 0 ? frames[index]! : null;
   // step by step (#425): the frame before or after the one shown, paused
   const step = (delta: number) => {

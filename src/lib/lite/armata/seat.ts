@@ -14,10 +14,12 @@ import {
   purchaseOf,
   RESELL_OUT,
   SPEND_ANYWAY,
+  SPEND_OUT,
   ZONE_NEAR_M,
   ZONES,
   type KindOrder,
 } from "./commander-net";
+import { explainDecision, type CommanderNote } from "./explain";
 import { inTreeLine, nearestBuilding, nearestTreeLine, NO_COVER, type CoverMap } from "./cover";
 import { backFrom, distanceM, place, sideFrame, strengthOf, turn, type SideFrame } from "./frame";
 import { AIRBORNE, ARMATA_KINDS as KINDS, kindOfKey, squadCarrierOf, threatOf, THREATS, variantsOf, type ArmataKind as UnitKind, type Threat } from "./kinds";
@@ -73,6 +75,8 @@ export interface SeatOptions {
   duration: number;
   /** the map's houses and tree lines (#733: units are paid for the cover they take); none: no cover */
   cover?: CoverMap;
+  /** #733: the commander's decisions told in words (`explain.ts`), for the battle shown (training doesn't need them) */
+  explain?: boolean;
 }
 
 /** slot of a kind's network; the commander's is the last */
@@ -194,6 +198,11 @@ export class LiteSeat {
   readonly commanderOutput = new Float32Array(ARMATA_COMMANDER_NET.outputs);
   /** each unit's last decision: what its network saw and said, and what it chose (the battle watched draws them) */
   readonly decisions = new Map<number, { input: number[]; output: number[]; intent: UnitChoice }>();
+  /** #733: the commander's decisions in words (with `explain`), each word that changed something */
+  readonly notes: CommanderNote[] = [];
+  private notesTaken = 0;
+  /** the orders of its last word in the fighting (null: none yet), what the next note tells the change from */
+  private toldOrders: KindOrder[] | null = null;
 
   private readonly options: SeatOptions;
   private readonly units = new Map<number, UnitMemory>();
@@ -695,7 +704,27 @@ export class LiteSeat {
     const orders: CommanderOrder[] = [];
     const resell = this.resellNow(look, situation);
     if (resell) orders.push(resell);
-    const purchase = purchaseOf(this.commanderOutput, canBuy, have, this.threatWorth(situation), wallet.credits >= SPEND_ANYWAY);
+    const forced = wallet.credits >= SPEND_ANYWAY;
+    const purchase = purchaseOf(this.commanderOutput, canBuy, have, this.threatWorth(situation), forced);
+    if (this.options.explain && this.startS !== null) {
+      const resoldId = resell?.kind === "refund" ? resell.units[0] : undefined;
+      const note = explainDecision({
+        params,
+        hidden: this.options.hidden,
+        input: this.commanderInput,
+        output: this.commanderOutput,
+        timeS: this.fightingS(look.timeS),
+        before: this.toldOrders,
+        after: this.kindOrders,
+        zones: Math.max(1, this.zonePoints.length),
+        have,
+        purchase,
+        forced: forced && this.commanderOutput[SPEND_OUT]! <= 0,
+        resold: resoldId === undefined ? null : (this.units.get(resoldId)?.kind ?? null),
+      });
+      this.toldOrders = this.kindOrders.map((order) => ({ ...order }));
+      if (note.lines.length) this.notes.push(note);
+    }
     if (!purchase) return orders;
     const buy = buys[KINDS.indexOf(purchase.kind)]!;
     this.counterOrdered = purchase.counters !== null;
@@ -706,6 +735,13 @@ export class LiteSeat {
     const zone = this.zonePoints[Math.min(this.kindOrders[KINDS.indexOf(purchase.kind)]!.zone, this.zonePoints.length - 1)];
     orders.push({ kind: "confirm_purchase", variant: buy.variant, carrier: buy.carrier, destination: zone ? zone.center : [this.frame.home[0], this.frame.home[1]] });
     return orders;
+  }
+
+  /** The notes written since the last time they were taken (the battle shown's frames carry them). */
+  takeNotes(): CommanderNote[] {
+    const fresh = this.notes.slice(this.notesTaken);
+    this.notesTaken = this.notes.length;
+    return fresh;
   }
 
   /** The enemy it has identified, by threat: what each is worth (credits). */

@@ -343,6 +343,14 @@ engine is CPU only: it went with #733 (git history has it).
   penalty in orange); σ and the learning rate turn on a log scale. The few-choice settings are segmented buttons.
 - Armata Sim / Lite Sim: two pages (`/training`, `/training/lite`), one `LiteView`; leaving one stops its training (its
   networks kept). The first time on Lite Sim starts from Armata Sim's copy.
+- **Commander** widget (`components/lite/commander-card.tsx`): West's commander's decisions in words, up to the replay's
+  frame (`$lite.watch.shown`, the replay's `onFrame`), newest first. `lib/lite/armata/explain.ts`, deterministic: what
+  changed since its last word (a kind's zone, its stance's band, a purchase or counter, a resale; the fighting's first
+  word: every kind it fields), why (each group of its inputs set to 0 in turn and its network run again: the groups
+  whose absence weakens the decision's margin most, at least a fifth of it, two at most), how sure (a zone's lead over
+  the next: narrowly below 0.15, clearly above 0.6). Only the battle shown writes them (`explain` on its seat; the
+  frames carry `notes`); training doesn't.
+- **Battle charts** widget: the end summary's charts as the replay plays (the frames up to the one shown).
 - The battle's score is over the map's top; when a battle's replay ends, its summary shows over the map for 3 s (kept
   while hovered): who won, destroyed and lost, refunds, the points and each side's units by type over time
   (`components/lite/battle-summary.tsx`).

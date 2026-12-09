@@ -219,6 +219,8 @@ export const initialLiteState = (): LiteState => ({
     alive: { blue: 0, red: 0 },
     over: false,
     orders: [],
+    notes: [],
+    shown: 0,
     credits: null,
     bought: { blue: 0, red: 0 },
     frames: 0,

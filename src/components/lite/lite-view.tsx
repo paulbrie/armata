@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import Link from "next/link";
 import { useDeepSubject } from "subjecto/react";
 import { formatDistanceToNowStrict } from "date-fns";
-import { Activity, Cable, Expand, Shrink, Download, LineChart, ListOrdered, Network, Pause, Play, RotateCcw, Save, SkipForward, SlidersHorizontal, Swords, Trophy, Upload } from "lucide-react";
+import { Activity, AreaChart, Cable, Expand, MessageSquareText, Shrink, Download, LineChart, ListOrdered, Network, Pause, Play, RotateCcw, Save, SkipForward, SlidersHorizontal, Swords, Trophy, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,6 +18,7 @@ import { MACHINE, NetworkCard } from "@/components/lite/network-card";
 import { AgainstSelect, againstLabel, WestSelect, westLabel } from "@/components/lite/against-select";
 import { BattleLoading } from "@/components/lite/battle-loading";
 import { BattleSummary, battleSummaryOf } from "@/components/lite/battle-summary";
+import { BattleChartsCard, CommanderCard } from "@/components/lite/commander-card";
 import { OrdersCard } from "@/components/lite/orders-card";
 import { SavedCard } from "@/components/lite/saved-card";
 import { Desk, type DeskWidget } from "@/components/desk/desk";
@@ -43,6 +44,7 @@ import {
   liteWatchScene,
   setLiteCores,
   setLiteRunFor,
+  setLiteWatchShown,
   startLiteTraining,
   updateLiteConfig,
   updateLiteRewards,
@@ -111,13 +113,15 @@ const bare = (card: React.ReactNode) => <div className={BARE}>{card}</div>;
 const WIDGETS: Omit<DeskWidget, "children">[] = [
   { id: "battle", title: "The battle", icon: <Swords aria-hidden />, defaultAt: { c: 0, r: 0, w: 8, h: 16 }, minW: 4, minH: 6 },
   { id: "training", title: "Training", icon: <Activity aria-hidden />, defaultAt: { c: 8, r: 0, w: 4, h: 16 } },
-  { id: "progress", title: "Progress", icon: <LineChart aria-hidden />, defaultAt: { c: 0, r: 16, w: 6, h: 9 } },
-  { id: "network", title: "The network", icon: <Network aria-hidden />, defaultAt: { c: 6, r: 16, w: 6, h: 13 } },
-  { id: "orders", title: "Orders", icon: <ListOrdered aria-hidden />, defaultAt: { c: 0, r: 25, w: 6, h: 10 } },
-  { id: "rewards", title: "Rewards", icon: <Trophy aria-hidden />, defaultAt: { c: 6, r: 29, w: 3, h: 14 } },
-  { id: "settings", title: "Settings", icon: <SlidersHorizontal aria-hidden />, defaultAt: { c: 9, r: 29, w: 3, h: 14 } },
-  { id: "saved", title: "Saved on the server", icon: <Save aria-hidden />, defaultAt: { c: 0, r: 35, w: 6, h: 8 } },
-  { id: "bridge", title: "Bridge", icon: <Cable aria-hidden />, defaultAt: { c: 0, r: 43, w: 6, h: 6 } },
+  { id: "commander", title: "Commander", icon: <MessageSquareText aria-hidden />, defaultAt: { c: 0, r: 16, w: 6, h: 10 } },
+  { id: "charts", title: "Battle charts", icon: <AreaChart aria-hidden />, defaultAt: { c: 6, r: 16, w: 6, h: 10 } },
+  { id: "progress", title: "Progress", icon: <LineChart aria-hidden />, defaultAt: { c: 0, r: 26, w: 6, h: 9 } },
+  { id: "network", title: "The network", icon: <Network aria-hidden />, defaultAt: { c: 6, r: 26, w: 6, h: 13 } },
+  { id: "orders", title: "Orders", icon: <ListOrdered aria-hidden />, defaultAt: { c: 0, r: 35, w: 6, h: 10 } },
+  { id: "rewards", title: "Rewards", icon: <Trophy aria-hidden />, defaultAt: { c: 6, r: 39, w: 3, h: 14 } },
+  { id: "settings", title: "Settings", icon: <SlidersHorizontal aria-hidden />, defaultAt: { c: 9, r: 39, w: 3, h: 14 } },
+  { id: "saved", title: "Saved on the server", icon: <Save aria-hidden />, defaultAt: { c: 0, r: 45, w: 6, h: 8 } },
+  { id: "bridge", title: "Bridge", icon: <Cable aria-hidden />, defaultAt: { c: 0, r: 53, w: 6, h: 6 } },
 ];
 
 /** this browser's choice of the page's width (a large screen: centred, or all of it) */
@@ -169,6 +173,8 @@ export function LiteView({ sim }: { sim: LiteSim }) {
 
   const content: Record<string, React.ReactNode> = {
     battle: bare(<WatchCard />),
+    commander: <CommanderCard />,
+    charts: <BattleChartsCard />,
     training: bare(<TrainingCard sim={sim} />),
     progress: (
       <div className="flex flex-col gap-3">
@@ -522,6 +528,7 @@ function WatchCard() {
             // the next battle, with the networks as they are by then, a moment after this one's end
             onEnd={() => liteWatchEnded(watch.battle)}
             aside={(index) => <LedgerTable ledgers={frames[index]?.ledgers} />}
+            onFrame={(index) => setLiteWatchShown(frames[index]?.fightingS ?? 0)}
             summary={() => {
               const data = battleSummaryOf(frames, scene);
               return data ? <BattleSummary data={data} /> : null;

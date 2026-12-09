@@ -1,3 +1,4 @@
+import type { CommanderNote } from "./explain";
 import type { Point } from "@/schemas/armata/orders";
 import type { BattleKill, FrameUnit } from "@/lib/armata/sim/frames";
 import type { ArmataKind as UnitKind } from "./kinds";
@@ -35,6 +36,8 @@ export interface WatchSide {
   refused: number;
   refusals: Record<string, number>;
   commander: { input: number[]; output: number[] };
+  /** #733: the commander's decisions in words since the frame before (the battle shown's) */
+  notes?: CommanderNote[];
   /** by unit id: its kind (lite's), its goal, and its network's last inputs, outputs and choice */
   units: Record<number, { kind: UnitKind; goal: Point | null; input: number[]; output: number[]; intent: string }>;
 }
@@ -80,6 +83,7 @@ function sideOf(seat: LiteSeat): WatchSide {
     refused: seat.refused,
     refusals: { ...seat.refusals },
     commander: { input: Array.from(seat.commanderInput), output: Array.from(seat.commanderOutput) },
+    notes: seat.takeNotes(),
     units,
   };
 }

@@ -29,6 +29,7 @@ import { mapKeyOf, type FromArmataWorker, type MapRef, type ToArmataWorker } fro
 import { ARMATA_LAYOUT } from "@/lib/lite/armata/trainer";
 import { ARMATA_UNIT_NET, UNIT_FEATURES, UNIT_OUTPUTS } from "@/lib/lite/armata/unit-net";
 import type { WatchFrame, WatchSide } from "@/lib/lite/armata/watch";
+import type { CommanderNote } from "@/lib/lite/armata/explain";
 import { seededRandom } from "@/lib/lite/map";
 import type { FromLead, PortLike, ToLead } from "@/lib/lite/protocol";
 import type { LiteOrderEntry } from "@/store/types";
@@ -136,6 +137,8 @@ interface WatchRun {
   done: boolean;
   /** blue's commander's orders so far (published to $lite.watch.orders) */
   orders: LiteOrderEntry[];
+  /** #733: blue's commander's decisions in words so far (published to $lite.watch.notes) */
+  notes: CommanderNote[];
   /** the frame of the Orders log's last entry (what changed since is the next entry's) */
   entryFrame?: WatchFrame;
   /** every purchase so far, oldest first (from the frames' counts) */
@@ -920,7 +923,13 @@ function publishWatch(force = false) {
     refused: blue?.refusals ?? {},
     // a new array only when the commander spoke (the card redraws then)
     ...(run.orders.length !== $lite.getValue().watch.orders.length ? { orders: run.orders.slice() } : {}),
+    ...(run.notes.length !== $lite.getValue().watch.notes.length ? { notes: run.notes.slice() } : {}),
   });
+}
+
+/** The replay's frame on screen (#733: the Commander and Battle charts widgets follow it), in seconds of fighting. */
+export function setLiteWatchShown(fightingS: number): void {
+  if (Number.isFinite(fightingS) && fightingS !== $lite.getValue().watch.shown) handleLiteWatch({ shown: fightingS });
 }
 
 /** What came of the battle shown: its map, its frames (orders and purchases read from them), its end. */
@@ -946,8 +955,9 @@ function watched(message: FromArmataWorker) {
           const was = before?.sides[side]?.bought;
           for (const kind of KINDS) for (let n = was?.[kind] ?? 0; n < info.bought[kind]; n += 1) run.purchases.push({ side, kind, time: frame.fightingS });
         }
-        // the commander speaks every few seconds: its orders then (and what it bought)
+        // the commander speaks every few seconds: its orders then (and what it bought), and why (#733)
         const blue = frame.sides.blue;
+        if (blue?.notes?.length) run.notes.push(...blue.notes);
         const last = run.orders.at(-1);
         if (blue && frame.phase !== "preparation" && (!last || frame.fightingS - last.time >= COMMAND_EVERY_S - 0.01)) {
           // since the entry before: what took the field, what it resold, the counter it ordered
@@ -1019,8 +1029,8 @@ export function newLiteWatchBattle(nextMap = true, seed?: number): void {
   if (tab.watch && tab.watcher) tab.watcher.postMessage({ type: "unwatch", id: tab.watch.id });
   tab.watches += 1;
   const id = tab.watches;
-  tab.watch = { id, mapSeed, scene: null, frames: [], kills: [], done: false, orders: [], purchases: [], publishedAt: 0, brains, hidden: plainConfig.hidden };
-  handleLiteWatch({ mapSeed, orders: [], problem: null, frames: 0, ready: false, over: false, generation: $lite.getValue().generation, battle: id, loading: "map", loadingSince: Date.now() });
+  tab.watch = { id, mapSeed, scene: null, frames: [], kills: [], done: false, orders: [], notes: [], purchases: [], publishedAt: 0, brains, hidden: plainConfig.hidden };
+  handleLiteWatch({ mapSeed, orders: [], notes: [], shown: 0, problem: null, frames: 0, ready: false, over: false, generation: $lite.getValue().generation, battle: id, loading: "map", loadingSince: Date.now() });
   publishWatch(true);
   const watcher = tab.watcher;
   if (!watcher) return;

@@ -6,6 +6,7 @@ import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { LaneStatus } from "@/lib/armata/lab/pool";
 import type { PublicUser } from "@/schemas/entities/user";
 import type { ArmataKind as UnitKind } from "@/lib/lite/armata/kinds";
+import type { CommanderNote } from "@/lib/lite/armata/explain";
 import type { Impersonator } from "@/schemas/api/auth";
 import type { NetworksImportResponse } from "@/schemas/api/admin-networks";
 import type { BattleSummary } from "@/schemas/api/battles";
@@ -416,6 +417,10 @@ export interface LiteWatchState {
   over: boolean;
   /** every order blue's commander gave in this battle so far, oldest first (the Orders card) */
   orders: LiteOrderEntry[];
+  /** #733: West's commander's decisions in words so far (`explain.ts`), oldest first */
+  notes: CommanderNote[];
+  /** #733: the replay's frame on screen, in seconds of fighting (the notes and the charts follow it) */
+  shown: number;
   /** #470: each side's credits and the units it bought, in the battle on screen (null: no economy) */
   credits: { blue: number; red: number } | null;
   bought: { blue: number; red: number };

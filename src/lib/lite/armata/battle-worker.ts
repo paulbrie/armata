@@ -162,6 +162,8 @@ async function watch(message: Extract<ToArmataWorker, { type: "watch" }>): Promi
     const result = await playArmataMatch({
       ...options,
       game,
+      // the battle shown: the commander's decisions in words too
+      explain: true,
       signal: abort.signal,
       onLook: (look) => {
         batch.push(watchFrameOf(look));

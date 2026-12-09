@@ -104,7 +104,7 @@ function PointsChart({ data }: { data: BattleSummaryData }) {
 }
 
 /** One side's units on the field by type, stacked (a 1 px surface gap between the layers). */
-function UnitsChart({ side, rows, top }: { side: "blue" | "red"; rows: BattleSummaryData["units"]["blue"]; top: number }) {
+function UnitsChart({ side, rows, top, live }: { side: "blue" | "red"; rows: BattleSummaryData["units"]["blue"]; top: number; live: boolean }) {
   const t0 = rows[0]?.t ?? 0;
   const t1 = Math.max(t0 + 1, rows.at(-1)?.t ?? 1);
   const x = (t: number) => ((t - t0) / (t1 - t0)) * W;
@@ -124,7 +124,7 @@ function UnitsChart({ side, rows, top }: { side: "blue" | "red"; rows: BattleSum
   return (
     <figure className="flex flex-col gap-1">
       <figcaption className="text-xs text-muted-foreground">
-        {SIDE[side].name}&apos;s units by type ({end.reduce((sum, count) => sum + count, 0)} at the end)
+        {SIDE[side].name}&apos;s units by type ({end.reduce((sum, count) => sum + count, 0)} {live ? "now" : "at the end"})
       </figcaption>
       <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`${SIDE[side].name}'s units on the field by type at the end: ${TYPES.map((type, index) => `${type.label} ${end[index] ?? 0}`).join(", ")}`}>
         <line x1={0} x2={W} y1={H - 2} y2={H - 2} className="stroke-border" strokeWidth={1} />
@@ -136,15 +136,21 @@ function UnitsChart({ side, rows, top }: { side: "blue" | "red"; rows: BattleSum
   );
 }
 
-export function BattleSummary({ data }: { data: BattleSummaryData }) {
+/**
+ * The summary: over the map when a battle ends, or (`live`, #733) the Battle charts widget as the replay plays (the
+ * frames up to the one shown; a plain panel, its header the time and the score so far).
+ */
+export function BattleSummary({ data, live = null }: { data: BattleSummaryData; live?: { timeS: number } | null }) {
   const top = Math.max(1, ...(["blue", "red"] as const).flatMap((side) => data.units[side].map((row) => row.counts.reduce((sum, count) => sum + count, 0))));
   const ends = (side: "blue" | "red") => data.units[side].at(-1)?.counts ?? [];
   return (
-    <div className="flex w-full max-w-xl flex-col gap-3 rounded-xl border bg-card/95 p-4 text-card-foreground shadow-lg backdrop-blur-sm">
+    <div className={live ? "flex w-full flex-col gap-3" : "flex w-full max-w-xl flex-col gap-3 rounded-xl border bg-card/95 p-4 text-card-foreground shadow-lg backdrop-blur-sm"}>
       <div className="flex items-center gap-2">
         <Trophy aria-hidden className="size-5 text-muted-foreground" />
-        <p className="text-lg font-semibold">
-          {data.winner ? `${SIDE[data.winner].name} won` : "A draw"} · {data.score.blue}–{data.score.red}
+        <p className={live ? "text-sm font-semibold tabular-nums" : "text-lg font-semibold"}>
+          {live
+            ? `${clock(live.timeS)} · ${data.score.blue > data.score.red ? "West leads" : data.score.red > data.score.blue ? "East leads" : "Level"} · ${data.score.blue}–${data.score.red}`
+            : `${data.winner ? `${SIDE[data.winner].name} won` : "A draw"} · ${data.score.blue}–${data.score.red}`}
         </p>
       </div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm tabular-nums sm:grid-cols-4">
@@ -176,11 +182,11 @@ export function BattleSummary({ data }: { data: BattleSummaryData }) {
             ))}
           </div>
         </div>
-        <UnitsChart side="blue" rows={data.units.blue} top={top} />
-        <UnitsChart side="red" rows={data.units.red} top={top} />
+        <UnitsChart side="blue" rows={data.units.blue} top={top} live={!!live} />
+        <UnitsChart side="red" rows={data.units.red} top={top} live={!!live} />
       </div>
       <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs" aria-label="Units on the field at the end, by type">
-        <li className="text-muted-foreground">At the end, West · East:</li>
+        <li className="text-muted-foreground">{live ? "Now" : "At the end"}, West · East:</li>
         {TYPES.map((type, index) => (
           <li key={type.category} className="inline-flex items-center gap-1">
             <span aria-hidden className={`inline-block size-2.5 rounded-sm ${type.dot}`} />
