@@ -143,8 +143,25 @@ export interface CliMap extends MapInfo {
  * Episodes on the command line: a map's battle is made once (`new` takes seconds: it builds the map) and kept
  * in `mapsDir`; each game copies it into `workDir` (one file per slot) and ticks it there.
  */
+/** maps kept in memory at most (each holds its briefings, a few MB of JSON); the rest are read again from their files */
+export const MAPS_IN_MEMORY = 24;
+
 export class CliBackend implements SimBackend {
+  /** the maps made or read, the latest used last (#733: bounded: sizes and duels multiply them) */
   private readonly maps = new Map<string, Promise<CliMap>>();
+
+  /** A map kept, marked as just used; a new one past `MAPS_IN_MEMORY` lets the least recently used go (its file stays). */
+  private kept(key: string, make: () => Promise<CliMap>): Promise<CliMap> {
+    let map = this.maps.get(key);
+    if (map) this.maps.delete(key);
+    else {
+      map = make();
+      map.catch(() => this.maps.delete(key));
+    }
+    this.maps.set(key, map);
+    while (this.maps.size > MAPS_IN_MEMORY) this.maps.delete(this.maps.keys().next().value!);
+    return map;
+  }
 
   constructor(
     private readonly sim: ArmataSim,
@@ -160,14 +177,7 @@ export class CliBackend implements SimBackend {
     { side = "blue", duel = false, signal }: { side?: string; duel?: boolean; signal?: AbortSignal } = {},
   ): Promise<CliMap> {
     if (duel) return this.prepareDuel(settings, signal);
-    const key = `${mapKey(settings)}-${side}`;
-    let map = this.maps.get(key);
-    if (!map) {
-      map = this.make(settings, side, signal);
-      map.catch(() => this.maps.delete(key));
-      this.maps.set(key, map);
-    }
-    return map;
+    return this.kept(`${mapKey(settings)}-${side}`, () => this.make(settings, side, signal));
   }
 
   private async make(settings: SimSettings, side: string, signal?: AbortSignal): Promise<CliMap> {
@@ -188,13 +198,7 @@ export class CliBackend implements SimBackend {
   private prepareDuel(settings: SimSettings, signal?: AbortSignal): Promise<CliMap> {
     const plain: SimSettings = { ...settings, difficulty: undefined };
     const key = duelMapKey(plain);
-    let map = this.maps.get(key);
-    if (!map) {
-      map = this.makeDuel(plain, key, signal);
-      map.catch(() => this.maps.delete(key));
-      this.maps.set(key, map);
-    }
-    return map;
+    return this.kept(key, () => this.makeDuel(plain, key, signal));
   }
 
   private async makeDuel(settings: SimSettings, key: string, signal?: AbortSignal): Promise<CliMap> {
