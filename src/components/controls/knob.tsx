@@ -16,6 +16,8 @@ const START = -135;
 const SWEEP = 270;
 /** pixels of drag for the whole arc */
 const DRAG_PX = 220;
+/** a press moved less than this isn't a turn (a click to focus it, a double-click): its value stays as it is */
+const TURN_FROM_PX = 4;
 
 /** a point on the dial, rounded (the server's and the browser's trigonometry differ in the last digits: hydration) */
 const polar = (r: number, degrees: number) => {
@@ -55,7 +57,9 @@ export function Knob({ label, value, scale, onCommit, defaultValue, bipolar, for
   // the value while it's turned (shown, not yet committed)
   const [turning, setTurning] = useState<number | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const drag = useRef<{ x: number; y: number; share: number } | null>(null);
+  const drag = useRef<{ x: number; y: number; share: number; turning: boolean } | null>(null);
+  // the typed value's input closing: by Enter or Escape (its blur then mustn't commit it again, or at all)
+  const editDone = useRef(false);
   const shown = turning ?? value;
   const share = shareOf(shown, scale);
   const zeroShare = bipolar ? shareOf(0, scale) : 0;
@@ -88,11 +92,13 @@ export function Knob({ label, value, scale, onCommit, defaultValue, bipolar, for
     if (event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     event.currentTarget.focus();
-    drag.current = { x: event.clientX, y: event.clientY, share };
+    drag.current = { x: event.clientX, y: event.clientY, share, turning: false };
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const from = drag.current;
     if (!from) return;
+    if (!from.turning && Math.hypot(event.clientX - from.x, event.clientY - from.y) < TURN_FROM_PX) return;
+    from.turning = true;
     const moved = (from.y - event.clientY + (event.clientX - from.x)) / DRAG_PX;
     // Shift: a tenth as far for the same drag
     const fine = event.shiftKey ? 0.1 : 1;
@@ -117,11 +123,13 @@ export function Knob({ label, value, scale, onCommit, defaultValue, bipolar, for
       commit(scale.max);
     } else if (event.key === "Enter") {
       event.preventDefault();
+      editDone.current = false;
       setEditing(String(value));
     }
   };
   const typed = () => {
-    if (editing === null) return;
+    if (editing === null || editDone.current) return;
+    editDone.current = true;
     const parsed = Number(editing.trim());
     setEditing(null);
     if (editing.trim() !== "" && Number.isFinite(parsed)) commit(parsed);
@@ -210,7 +218,10 @@ export function Knob({ label, value, scale, onCommit, defaultValue, bipolar, for
           onBlur={typed}
           onKeyDown={(event) => {
             if (event.key === "Enter") typed();
-            if (event.key === "Escape") setEditing(null);
+            if (event.key === "Escape") {
+              editDone.current = true;
+              setEditing(null);
+            }
           }}
         />
       ) : (
@@ -218,7 +229,10 @@ export function Knob({ label, value, scale, onCommit, defaultValue, bipolar, for
           type="button"
           className="h-6 min-w-12 rounded-md px-1.5 text-xs font-medium text-foreground tabular-nums hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
           aria-label={`${label}: ${format(shown)}${unit ? ` ${unit}` : ""}, type a value`}
-          onClick={() => setEditing(String(value))}
+          onClick={() => {
+            editDone.current = false;
+            setEditing(String(value));
+          }}
         >
           {format(shown)}
           {unit && <span className="ml-0.5 text-muted-foreground">{unit}</span>}
