@@ -457,8 +457,20 @@ describe("lite actions (#733: Armata's battles)", () => {
 
   it("shows the battle as its frames come: its map, the score, the commander's orders and purchases, its end", async () => {
     openLite();
+    // what it waits for, step by step (the card shows it): the map from the server, then Armata's engine
+    expect($lite.getValue().watch).toMatchObject({ loading: "map", loadingSince: expect.any(Number) });
+    const worker = watcher();
+    const post = worker.postMessage.bind(worker);
+    const steps: unknown[] = [];
+    vi.spyOn(worker, "postMessage").mockImplementation((message) => {
+      if (message.type === "watch") steps.push($lite.getValue().watch.loading);
+      post(message);
+    });
+    await until(() => steps.length === 1);
+    expect(steps).toEqual(["engine"]);
     await until(() => $lite.getValue().watch.over);
     const watch = $lite.getValue().watch;
+    expect(watch.loading).toBeNull();
     expect(liteWatchScene()?.size).toEqual([2000, 1500]);
     expect(liteWatchFrames()).toHaveLength(12);
     expect(watch.refused).toEqual({ "move: blocked": 1 });

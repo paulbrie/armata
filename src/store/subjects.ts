@@ -224,6 +224,8 @@ export const initialLiteState = (): LiteState => ({
     frames: 0,
     ready: false,
     problem: null,
+    loading: null,
+    loadingSince: null,
     refused: {},
     generation: 0,
     battle: 0,

@@ -438,6 +438,12 @@ export interface LiteWatchState {
   frames: number;
   ready: boolean;
   problem: string | null;
+  /**
+   * #733, what a new battle waits for (null: it's playing): its map from the server, then Armata's engine in the
+   * battle's worker until the first second is played; and since when (ms since the epoch), for the card's clock
+   */
+  loading: "map" | "engine" | null;
+  loadingSince: number | null;
   /** #733: the generation whose networks play the battle shown, and the battle's number in this tab (a new one: a new replay) */
   generation: number;
   battle: number;

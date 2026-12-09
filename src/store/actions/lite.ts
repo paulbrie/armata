@@ -375,10 +375,10 @@ export function openLite(): void {
   try {
     tab.watcher = deps.spawnBattle();
     tab.watcher.onmessage = (event) => watched(event.data);
-    tab.watcher.onerror = (event) => handleLiteWatch({ problem: `The battle's worker failed: ${event.message || "no reason given"}` });
+    tab.watcher.onerror = (event) => handleLiteWatch({ problem: `The battle's worker failed: ${event.message || "no reason given"}`, loading: null });
     tab.watcher.postMessage({ type: "init" });
   } catch (error) {
-    handleLiteWatch({ problem: `The battle's worker couldn't start: ${problemOf(error)}` });
+    handleLiteWatch({ problem: `The battle's worker couldn't start: ${problemOf(error)}`, loading: null });
   }
   newLiteWatchBattle(false);
 }
@@ -866,6 +866,8 @@ function publishWatch(force = false) {
     bought: { blue: run.purchases.filter((each) => each.side === "blue").length, red: run.purchases.filter((each) => each.side === "red").length },
     frames: run.frames.length,
     ready: run.scene !== null,
+    // loaded once its first second is played (the replay has something to show)
+    ...(run.scene !== null && run.frames.length > 0 ? { loading: null } : {}),
     refused: blue?.refusals ?? {},
     // a new array only when the commander spoke (the card redraws then)
     ...(run.orders.length !== $lite.getValue().watch.orders.length ? { orders: run.orders.slice() } : {}),
@@ -876,7 +878,7 @@ function publishWatch(force = false) {
 function watched(message: FromArmataWorker) {
   const run = tab.watch;
   if (message.type === "error" && message.id === null) {
-    handleLiteWatch({ problem: `Armata's engine couldn't start: ${message.message}` });
+    handleLiteWatch({ problem: `Armata's engine couldn't start: ${message.message}`, loading: null });
     return;
   }
   if (message.type === "ready" || message.type === "played" || !run || message.id !== run.id) return;
@@ -922,7 +924,7 @@ function watched(message: FromArmataWorker) {
       publishWatch(true);
       break;
     case "error":
-      handleLiteWatch({ problem: `The battle shown stopped: ${message.message}` });
+      handleLiteWatch({ problem: `The battle shown stopped: ${message.message}`, loading: null });
       break;
   }
 }
@@ -969,7 +971,7 @@ export function newLiteWatchBattle(nextMap = true, seed?: number): void {
   tab.watches += 1;
   const id = tab.watches;
   tab.watch = { id, mapSeed, scene: null, frames: [], kills: [], done: false, orders: [], purchases: [], publishedAt: 0, brains, hidden: plainConfig.hidden };
-  handleLiteWatch({ mapSeed, orders: [], problem: null, frames: 0, ready: false, over: false, generation: $lite.getValue().generation, battle: id });
+  handleLiteWatch({ mapSeed, orders: [], problem: null, frames: 0, ready: false, over: false, generation: $lite.getValue().generation, battle: id, loading: "map", loadingSince: Date.now() });
   publishWatch(true);
   const watcher = tab.watcher;
   if (!watcher) return;
@@ -977,10 +979,11 @@ export function newLiteWatchBattle(nextMap = true, seed?: number): void {
   deps.loadMap(ref).then(
     (map) => {
       if (tab.watch?.id !== id) return;
+      handleLiteWatch({ loading: "engine" });
       watcher.postMessage({ type: "watch", id, config: plainConfig, rewards: plain(rewards), job: { brains, mapSeed, seed: mapSeed, rivals }, map, mapKey: mapKeyOf(ref) });
     },
     (error: unknown) => {
-      if (tab.watch?.id === id) handleLiteWatch({ problem: `The map ${mapSeed} couldn't be had: ${problemOf(error)}` });
+      if (tab.watch?.id === id) handleLiteWatch({ problem: `The map ${mapSeed} couldn't be had: ${problemOf(error)}`, loading: null });
     },
   );
 }

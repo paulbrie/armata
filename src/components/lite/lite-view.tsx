@@ -16,6 +16,7 @@ import { ZONE_NAMES } from "@/lib/lite/armata/commander-net";
 import { LiteChart } from "@/components/lite/lite-chart";
 import { MACHINE, NetworkCard } from "@/components/lite/network-card";
 import { AgainstSelect, againstLabel, WestSelect, westLabel } from "@/components/lite/against-select";
+import { BattleLoading } from "@/components/lite/battle-loading";
 import { OrdersCard } from "@/components/lite/orders-card";
 import { SavedCard } from "@/components/lite/saved-card";
 import { LitePanel } from "@/components/lite/lite-panel";
@@ -425,7 +426,7 @@ function WatchCard() {
           <p role="alert" className="text-sm text-destructive">
             {watch.problem}
           </p>
-        ) : scene ? (
+        ) : scene && watch.frames > 0 ? (
           <BattleReplay
             key={watch.battle}
             scene={scene}
@@ -438,9 +439,7 @@ function WatchCard() {
             aside={(index) => <LedgerTable ledgers={frames[index]?.ledgers} />}
           />
         ) : (
-          <p className="text-sm text-muted-foreground" aria-live="polite">
-            Loading map {watch.mapSeed} and Armata&apos;s engine…
-          </p>
+          <BattleLoading step={watch.loading} since={watch.loadingSince} mapSeed={watch.mapSeed} />
         )}
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => newLiteWatchBattle(false)}>

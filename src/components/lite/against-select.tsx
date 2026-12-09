@@ -1,6 +1,7 @@
 "use client";
 
 import { useId } from "react";
+import { Loader2 } from "lucide-react";
 import { useDeepSubject } from "subjecto/react";
 import { Label } from "@/components/ui/label";
 import { $lite } from "@/store/subjects";
@@ -64,6 +65,7 @@ export function AgainstSelect() {
         )}
         {saves === null && busy === "list" && <option disabled>Saved networks: reading…</option>}
       </select>
+      {against.busy && <Loader2 aria-label="Loading the save" className="size-4 text-muted-foreground motion-safe:animate-spin" />}
     </div>
   );
 }
@@ -109,6 +111,7 @@ export function WestSelect() {
         )}
         {saves === null && busy === "list" && <option disabled>Saved networks: reading…</option>}
       </select>
+      {west.busy && <Loader2 aria-label="Loading the save" className="size-4 text-muted-foreground motion-safe:animate-spin" />}
     </div>
   );
 }
