@@ -553,6 +553,23 @@ describe("lite over the bridge", () => {
     expect(liteCommand({ do: "reset" })).toEqual({ generation: 0 });
   });
 
+  it("hands the agent the battle on screen to study, and starts one on the map it asks for (#733)", async () => {
+    openLite();
+    await until(() => $lite.getValue().watch.over);
+    const report = liteCommand({ do: "watch", every: 5 }) as { over: boolean; frames: number; timeline: { t: number; units: unknown[][]; orders: Record<string, { zone: string }> }[]; purchases: unknown[]; columns: string[] };
+    expect(report.over).toBe(true);
+    expect(report.frames).toBe(12);
+    // a line every 5 s of battle (and the last)
+    expect(report.timeline.map((line) => line.t)).toEqual([0, 5, 10, 11]);
+    expect(report.columns[0]).toBe("side");
+    expect(report.timeline.at(-1)!.units).toContainEqual(["blue", 7, "tank", 100, 200, 100, null, "go", []]);
+    expect(report.timeline.at(-1)!.orders.tank!.zone).toBe("crossroads");
+    expect(report.purchases).toEqual([{ side: "blue", kind: "tank", time: 3 }]);
+    expect(liteCommand({ do: "watch", map: 101 })).toMatchObject({ mapSeed: 101, started: true });
+    await until(() => mapsLoaded.some((map) => map.seed === 101));
+    expect($lite.getValue().watch.mapSeed).toBe(101);
+  });
+
   it("hands the agent the networks and settings, and puts them back after a reset (#474)", async () => {
     openLite();
     quick();

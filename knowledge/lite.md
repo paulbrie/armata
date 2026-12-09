@@ -348,6 +348,10 @@ so).
 - `do: "train", generations?` (0: until paused), `do: "pause"`, `do: "reset"`.
 - `do: "set"`, with `config` (any of the page's settings: `difficulty`, `maps`…), `rewards`, `cores`, `runFor`.
   Settings it refuses come back as the command's error.
+- `do: "watch"` (#733): the battle on screen for the agent to study, a line every `every` seconds of it (each unit's
+  side, kind, place, health, ammunition, what its network chose, what it aims at; each side's money and fills; West's
+  orders by kind), the kills, purchases, orders log and refusals; with `map`, a new battle on that map first, with
+  the latest networks. On the box: `npm run bridge -- lite watch battle.json --map 101 --wait`.
 - `do: "export"`: the save the page's Export writes (networks, settings, chart); `do: "import", save`: one put back,
   as Import does (#474: keep a person's networks on the box before experiments overwrite them, and restore them).
 - A run that ends (its generations played, or a failure) posts a `lite` event with the last generation's numbers.

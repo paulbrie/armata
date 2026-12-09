@@ -705,7 +705,9 @@ export type LiteBridgeCommand =
   /** #474: the save Export writes (networks, settings, chart), and one put back as Import does */
   | { do: "export" }
   | { do: "import"; save: unknown }
-  | { do: "set"; config?: Record<string, unknown>; rewards?: Record<string, unknown>; cores?: number; runFor?: number };
+  | { do: "set"; config?: Record<string, unknown>; rewards?: Record<string, unknown>; cores?: number; runFor?: number }
+  /** #733: the battle on screen, every `every` seconds of it (`map`: a new battle on that map first, with the latest networks) */
+  | { do: "watch"; map?: number; every?: number };
 
 /** An agent's command for this page (the bridge's `lite`): its answer, or an error to send back. */
 export function liteCommand(command: LiteBridgeCommand): unknown {
@@ -736,6 +738,12 @@ export function liteCommand(command: LiteBridgeCommand): unknown {
       restoreLite(parsed.data, `The agent put back generation ${parsed.data.generation}'s networks and settings.`);
       return liteBridgeState(0);
     }
+    case "watch":
+      if (command.map !== undefined) {
+        newLiteWatchBattle(false, command.map);
+        return { battle: $lite.getValue().watch.battle, mapSeed: command.map, started: true };
+      }
+      return liteWatchReport(command.every ?? 10);
     case "set": {
       const problems = [
         command.config ? updateLiteConfig(command.config as Parameters<typeof updateLiteConfig>[0]) : null,
@@ -856,10 +864,12 @@ export function liteWatchEnded(battle: number): void {
 }
 
 /** A battle with the networks as they are now: the next of the training's maps (`nextMap`), or this one again. */
-export function newLiteWatchBattle(nextMap = true): void {
+export function newLiteWatchBattle(nextMap = true, seed?: number): void {
   const { config, rewards, watch: state } = $lite.getValue();
   const maps = Math.max(1, config.maps);
-  const mapSeed = config.sameMap ? config.mapSeed : nextMap ? (state.mapSeed % maps) + 1 : Math.min(Math.max(1, state.mapSeed), maps);
+  // a map asked for (the bridge's `watch`: an evaluation map…), or the training's next, or this one again
+  const mapSeed =
+    seed !== undefined ? seed : config.sameMap ? config.mapSeed : nextMap ? (state.mapSeed % maps) + 1 : Math.min(Math.max(1, state.mapSeed), maps);
   // the networks as last heard (new settings not in yet: the page's copy reshaped)
   if (!fits(config, tab.networks)) tab.networks = fitted(config, tab.networks);
   const brains = tab.networks.map((slot) => Float32Array.from(slot.params));
@@ -894,6 +904,64 @@ export function newLiteWatchBattle(nextMap = true): void {
       if (tab.watch?.id === id) handleLiteWatch({ problem: `The map ${mapSeed} couldn't be had: ${problemOf(error)}` });
     },
   );
+}
+
+/**
+ * #733, the battle on screen for an agent to study (the bridge's `lite watch`): a line every `every` seconds of it,
+ * each unit where it stands (its side, kind, place, health, ammunition; West's: what its network chose, East's: what it
+ * aims at), each side's money and fills, West's orders by kind; the kills, the purchases, the orders Armata refused.
+ */
+export function liteWatchReport(every = 10) {
+  const run = tab.watch;
+  const state = $lite.getValue().watch;
+  if (!run) return { battle: null };
+  const short = (kind: string) => kind.replace(/^(us|eastern|europe)_/, "").slice(0, 28);
+  const timeline: unknown[] = [];
+  let next = 0;
+  for (const frame of run.frames) {
+    if (frame.timeS < next && frame !== run.frames.at(-1)) continue;
+    next = frame.timeS + Math.max(1, every);
+    const blue = frame.sides.blue;
+    timeline.push({
+      t: frame.fightingS,
+      phase: frame.phase,
+      score: frame.scores,
+      holders: frame.holders,
+      ledgers: frame.ledgers,
+      orders: blue ? Object.fromEntries(KINDS.map((kind, k) => [kind, { zone: blue.zones[blue.orders[k]!.zone]?.id ?? blue.orders[k]!.zone, stance: Math.round(blue.orders[k]!.stance * 100) / 100 }])) : null,
+      units: frame.units.map((unit) => {
+        const own = frame.sides[unit.side]?.units[unit.id];
+        return [
+          unit.side,
+          unit.id,
+          own?.kind ?? short(unit.kind),
+          Math.round(unit.x),
+          Math.round(unit.y),
+          Math.round(unit.health),
+          unit.ammo ?? null,
+          own?.intent ?? null,
+          (unit.targets ?? []).map((target) => (target.kind === "unit" ? `${target.side}:${target.id}` : target.kind)),
+        ];
+      }),
+    });
+  }
+  return {
+    battle: state.battle,
+    mapSeed: run.mapSeed,
+    generation: state.generation,
+    over: run.done,
+    ready: run.scene !== null,
+    problem: state.problem,
+    frames: run.frames.length,
+    columns: ["side", "id", "kind", "x", "y", "health", "ammo", "chose", "aims at"],
+    zones: run.scene?.objectives.map((objective) => ({ id: objective.id, at: objective.center })) ?? [],
+    entries: run.scene?.entries ?? [],
+    kills: run.kills.map((kill) => ({ t: kill.timeS, victim: `${kill.victim.side}:${kill.victim.id}:${short(kill.victim.kind)}`, killer: kill.killer ? `${kill.killer.side}:${kill.killer.id}:${short(kill.killer.kind)}` : null })),
+    purchases: run.purchases,
+    orders: run.orders,
+    refused: state.refused,
+    timeline,
+  };
 }
 
 // —— one unit's network ——

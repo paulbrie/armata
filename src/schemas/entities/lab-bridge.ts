@@ -178,6 +178,8 @@ export const LiteCommandSchema = z.discriminatedUnion("do", [
     cores: z.number().int().min(1).max(64).optional(),
     runFor: z.number().int().min(0).max(100_000).optional(),
   }),
+  // #733: the battle on screen, for the agent to study (`map`: a new one on that map first)
+  z.object({ type: z.literal("lite"), do: z.literal("watch"), map: z.number().int().min(0).max(1_000_000_000).optional(), every: z.number().min(1).max(600).optional() }),
 ]);
 export type LiteCommand = z.output<typeof LiteCommandSchema>;
 

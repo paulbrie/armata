@@ -27,6 +27,7 @@
 //   npm run bridge -- lite set '{"config":{"population":32,"difficulty":"medium","maps":8},"rewards":{"kill":20},"cores":6,"runFor":50}'
 //     (train --wait: until the run's end, a `lite` event; generations 0: until paused)
 //   npm run bridge -- lite export save.json | import save.json   (#474: the page's Export / Import, over the bridge)
+//   npm run bridge -- lite watch battle.json [--map 101] [--every 10] [--wait]   (#733: the battle on screen, to study)
 //   npm run bridge -- cmd '{"type":"state"}' | forget
 //
 // ARMATA_URL: the app (default http://localhost:3022/projects/armata). The token is kept per app URL in
@@ -300,8 +301,23 @@ switch (verb) {
       console.log(`generation ${data.generation} → ${value}`);
     } else if (action === "import" && value) await command({ type: "lite", do: "import", save: JSON.parse(readFileSync(value.replace(/^@/, ""), "utf8")) });
     else if (action === "set") await command({ type: "lite", do: "set", ...JSON.parse(value ?? "{}") });
-    else {
-      console.error("lite state | train [generations] [--wait] | pause | reset | set '<json>' | export <file> | import <file>");
+    else if (action === "watch") {
+      // #733: the battle on screen (--map N: a new one on that map first, with the latest networks; --wait: until it's
+      // played out), a line every --every seconds of it, into a file or printed
+      if (options.map !== undefined) await call("POST", "/command", { type: "lite", do: "watch", map: number(options.map) });
+      const deadline = Date.now() + (number(options.timeout) ?? 900) * 1000;
+      let data;
+      for (;;) {
+        ({ data } = await call("POST", "/command", { type: "lite", do: "watch", every: number(options.every) ?? 10 }));
+        if (!options.wait || data?.over || data?.problem || Date.now() > deadline) break;
+        await new Promise((resolve) => setTimeout(resolve, 5000));
+      }
+      if (value) {
+        writeFileSync(value, JSON.stringify(data));
+        console.log(`battle ${data?.battle} on map ${data?.mapSeed} (generation ${data?.generation}'s networks): ${data?.frames} frames${data?.over ? ", over" : ", under way"} → ${value}`);
+      } else print(data);
+    } else {
+      console.error("lite state | train [generations] [--wait] | pause | reset | set '<json>' | export <file> | import <file> | watch [file] [--map N] [--every 10] [--wait]");
       process.exit(1);
     }
     break;
