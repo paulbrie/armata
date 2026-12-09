@@ -181,9 +181,34 @@ export interface BattleReplayProps {
   live: boolean;
   /** who destroyed whom (the game's report), in time order */
   kills?: BattleKill[];
+  /**
+   * #733: each unit's orders as its commander gave them (lite's networks), drawn under it with a line to where it's
+   * sent; null for a unit it has none for. Given: an "Orders" switch shows them (on by default).
+   */
+  orders?: (unit: FrameUnit, frameIndex: number) => UnitOrderMark | null;
 }
 
-export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayProps) {
+/** A unit's orders, as drawn: a line of text, coloured by the stance, and where it's sent. */
+export interface UnitOrderMark {
+  label: string;
+  tone: "attack" | "survival" | "balanced";
+  goal: [number, number] | null;
+}
+
+const ORDER_TONE: Record<UnitOrderMark["tone"], string> = {
+  attack: "fill-[#c2410c] dark:fill-[#fb923c]",
+  survival: "fill-[#15803d] dark:fill-[#4ade80]",
+  balanced: "fill-[#57534e] dark:fill-[#d6d3d1]",
+};
+const ORDER_LINE: Record<UnitOrderMark["tone"], string> = {
+  attack: "stroke-[#c2410c] dark:stroke-[#fb923c]",
+  survival: "stroke-[#15803d] dark:stroke-[#4ade80]",
+  balanced: "stroke-[#57534e] dark:stroke-[#d6d3d1]",
+};
+
+export function BattleReplay({ scene, frames, live, kills = [], orders }: BattleReplayProps) {
+  // #733: each unit's orders under it (when the battle has them)
+  const [showOrders, setShowOrders] = useState(true);
   const [timeS, setTimeS] = useState(0);
   // each unit's type beside its symbol (#416); off when the map gets crowded
   const [names, setNames] = useState(true);
@@ -397,6 +422,27 @@ export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayPr
                 )}
               </g>
             )}
+            {orders && showOrders && (
+              <g aria-hidden>
+                {frame?.units.map((unit) => {
+                  const mark = orders(unit, index);
+                  return mark?.goal ? (
+                    <line
+                      key={`order:${unit.side}:${unit.id}`}
+                      x1={unit.x}
+                      y1={unit.y}
+                      x2={mark.goal[0]}
+                      y2={mark.goal[1]}
+                      strokeWidth="1"
+                      strokeDasharray="2 5"
+                      vectorEffect="non-scaling-stroke"
+                      opacity="0.55"
+                      className={ORDER_LINE[mark.tone]}
+                    />
+                  ) : null;
+                })}
+              </g>
+            )}
             {frame?.units.map((unit) => (
               <g key={`${unit.side}:${unit.id}`}>
                 <title>{unitTitle(unit, kindName(unit), sightOf(scene, unit), unit.side === us ? them : us, targetsOf(unit))}</title>
@@ -433,6 +479,25 @@ export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayPr
                     {kindName(unit)}
                   </text>
                 )}
+                {orders &&
+                  showOrders &&
+                  (() => {
+                    const mark = orders(unit, index);
+                    return mark ? (
+                      <text
+                        x={unit.x}
+                        y={unit.y + r * 3.4}
+                        fontSize={r * 1.7}
+                        textAnchor="middle"
+                        aria-hidden
+                        className={`${ORDER_TONE[mark.tone]} stroke-[#ecebe4] dark:stroke-[#22221f]`}
+                        strokeWidth={r * 0.5}
+                        paintOrder="stroke"
+                      >
+                        {mark.label}
+                      </text>
+                    ) : null;
+                  })()}
               </g>
             ))}
           </svg>
@@ -514,6 +579,12 @@ export function BattleReplay({ scene, frames, live, kills = [] }: BattleReplayPr
           <input type="checkbox" checked={aims} onChange={(event) => setAims(event.target.checked)} className="accent-[#2a78d6]" />
           Targets
         </label>
+        {orders && (
+          <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            <input type="checkbox" checked={showOrders} onChange={(event) => setShowOrders(event.target.checked)} className="accent-[#2a78d6]" />
+            Orders
+          </label>
+        )}
       </div>
       <p className="text-sm text-muted-foreground">
         {frame ? (

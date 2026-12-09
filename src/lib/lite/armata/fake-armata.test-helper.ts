@@ -81,6 +81,9 @@ export class FakeArmata implements ArmataGame {
   private nextId = 1;
   private readonly context = fakeContext();
 
+  /** the match's narrowed shop (a squad with its carrier), as a view's `offered`; null: the whole shop */
+  offered: { kind: string; carrier: string | null }[] | null = null;
+
   constructor(red: { kind: string; at: [number, number] }[] = [{ kind: "eastern_rifle_squad", at: [888, 900] }]) {
     for (const each of red) this.spawn("red", 1, each.kind, each.at);
   }
@@ -165,10 +168,16 @@ export class FakeArmata implements ArmataGame {
         this.phase = "battle";
         break;
       case "confirm_purchase": {
-        const cost = this.context.units[order.variant as string]?.cost ?? Infinity;
+        const carrier = (order.carrier as string | null | undefined) ?? null;
+        if (this.offered && !this.offered.some((offer) => offer.kind === order.variant && offer.carrier === carrier)) return false;
+        const cost = (this.context.units[order.variant as string]?.cost ?? Infinity) + (carrier ? (this.context.units[carrier]?.cost ?? Infinity) : 0);
         if (cost > this.credits) return false;
         this.credits -= cost;
-        this.spawn("blue", 0, order.variant as string, [1000, 1490]);
+        const squad = this.spawn("blue", 0, order.variant as string, [1000, 1490]);
+        if (carrier) {
+          const ride = this.spawn("blue", 0, carrier, [1000, 1490]);
+          squad.hold = { host: { id: ride.id, kind: carrier }, phase: "inside" };
+        }
         break;
       }
       case "move":
@@ -216,7 +225,7 @@ export class FakeArmata implements ArmataGame {
       contacts: [],
       skirmish: {
         phase: this.phase,
-        players: [{ index: side === "blue" ? 0 : 1, id: side === "blue" ? "blue-1" : "red-1", credits: this.credits, cap: 30, unitCount: own.length, pending: [] }],
+        players: [{ index: side === "blue" ? 0 : 1, id: side === "blue" ? "blue-1" : "red-1", credits: this.credits, cap: 30, unitCount: own.length, pending: [], offered: this.offered }],
         scores: [0, 0],
         result: null,
         objectives,

@@ -9,7 +9,10 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { BattleReplay } from "@/components/lab/battle-replay";
+import { BattleReplay, type UnitOrderMark } from "@/components/lab/battle-replay";
+import type { FrameUnit } from "@/lib/armata/sim/frames";
+import type { WatchFrame } from "@/lib/lite/armata/watch";
+import { ZONE_NAMES } from "@/lib/lite/armata/commander-net";
 import { LiteChart } from "@/components/lite/lite-chart";
 import { NetworkCard } from "@/components/lite/network-card";
 import { AgainstSelect, againstLabel } from "@/components/lite/against-select";
@@ -336,6 +339,25 @@ function UnitTable({ slots }: { slots: { kind: SlotKind; reward: number }[] }) {
   );
 }
 
+/** what a unit chose to do with its orders, in a word */
+const DOING: Record<string, string> = { go: "going", engage: "engaging", hold: "holding", back: "falling back", ride: "boarding" };
+
+/**
+ * #733: a unit's orders as its commander gave them (its kind's zone and stance) and what its network chose at its
+ * last decision, for the units of a side the networks play.
+ */
+function orderMarkOf(frames: WatchFrame[], unit: FrameUnit, index: number): UnitOrderMark | null {
+  const side = frames[index]?.sides[unit.side];
+  const own = side?.units[unit.id];
+  if (!side || !own) return null;
+  const order = side.orders[KINDS.indexOf(own.kind)];
+  if (!order) return null;
+  const zone = side.zones[order.zone];
+  const tone = order.stance > 0.2 ? "attack" : order.stance < -0.2 ? "survival" : "balanced";
+  const zoneName = `${ZONE_NAMES[order.zone] ?? order.zone}${zone ? ` (${zone.id})` : ""}`;
+  return { label: `→ ${zoneName} · ${tone} · ${DOING[own.intent] ?? own.intent}`, tone, goal: own.goal };
+}
+
 function WatchCard() {
   const [watch] = useDeepSubject($lite, "watch");
   const [against] = useDeepSubject($lite, "against");
@@ -360,7 +382,14 @@ function WatchCard() {
             {watch.problem}
           </p>
         ) : scene ? (
-          <BattleReplay key={`${watch.mapSeed}:${against.choice}`} scene={scene} frames={frames} live={!watch.over} kills={kills} />
+          <BattleReplay
+            key={`${watch.mapSeed}:${against.choice}`}
+            scene={scene}
+            frames={frames}
+            live={!watch.over}
+            kills={kills}
+            orders={(unit, index) => orderMarkOf(frames, unit, index)}
+          />
         ) : (
           <p className="text-sm text-muted-foreground" aria-live="polite">
             Loading map {watch.mapSeed} and Armata&apos;s engine…
@@ -413,7 +442,9 @@ function WatchCard() {
           )}
         </dl>
         <p className="text-xs text-muted-foreground">
-          Blue: West, the networks. Red: East, {againstLabel(against, opponent)}
+          Under each unit the networks play: its commander&apos;s order for its kind (the zone, left to right as its side faces
+          the enemy, and the stance: attack orange, survival green, balanced grey), what it&apos;s doing about it, and a dotted line to
+          its spot in the zone. Blue: West, the networks. Red: East, {againstLabel(against, opponent)}
           {against.choice === "training" && opponent !== "self" ? ` (${difficulty})` : ""}.
         </p>
       </CardContent>

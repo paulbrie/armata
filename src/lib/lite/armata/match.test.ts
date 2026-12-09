@@ -112,6 +112,22 @@ describe("lite on Armata (#733)", () => {
     expect(result.rewards[KINDS.length]).toBeGreaterThanOrEqual(DEFAULT_REWARDS.teamKill);
   });
 
+  it("buys from the match's own shop when it narrows it: a squad with its carrier, another tank than its own", async () => {
+    const game = new FakeArmata();
+    game.offered = [
+      { kind: "rifle_squad", carrier: "us_m2_bradley_ifv_m2a4" },
+      { kind: "us_m1_abrams_sep_v2", carrier: null },
+    ];
+    const result = await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: brains("infantry", 2) }, red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 30 });
+    const purchases = game.sent.flatMap((step) => step.orders.map((each) => each.order)).filter((order) => order.kind === "confirm_purchase");
+    expect(purchases.length).toBeGreaterThan(0);
+    for (const order of purchases) expect([`rifle_squad+us_m2_bradley_ifv_m2a4`, "us_m1_abrams_sep_v2+null"]).toContain(`${String(order.variant)}+${String(order.carrier)}`);
+    // nothing refused; a squad and its Bradley both count as bought
+    expect(result.refused).toBe(0);
+    expect(result.bought.infantry).toBeGreaterThan(0);
+    expect(result.bought.transport).toBeGreaterThanOrEqual(result.bought.infantry);
+  });
+
   it("plays both sides of a duel with networks, each from its own entry", async () => {
     const game = new FakeArmata([]);
     const red = fakeContext(1);

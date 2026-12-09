@@ -330,12 +330,13 @@ export class LiteSeat {
     this.kindOrders = kindOrdersOf(this.commanderOutput, Math.max(1, this.zonePoints.length));
     const wallet = situation.wallet;
     if (!wallet) return [];
-    const variants = variantsOf(this.context.me.faction);
     const fielded = (wallet.units ?? situation.own.length) + wallet.pending.length;
     const cap = wallet.cap ?? this.context.rules.maxUnits ?? Infinity;
-    const shop = new Set(this.context.shop.map((item) => item.key));
-    const costOf = (kind: UnitKind) => this.context.units[variants[kind]]?.cost ?? Infinity;
-    const canBuy = (kind: UnitKind) => fielded < cap && shop.has(variants[kind]) && costOf(kind) <= wallet.credits;
+    const buys = KINDS.map((kind) => this.buyOf(kind, situation));
+    const canBuy = (kind: UnitKind) => {
+      const buy = buys[KINDS.indexOf(kind)];
+      return fielded < cap && !!buy && buy.cost <= wallet.credits;
+    };
     // its army by kind: on the field (aboard too) and on the way
     const have = KINDS.map(
       (kind) =>
@@ -344,8 +345,27 @@ export class LiteSeat {
     );
     const kind = purchaseOf(this.commanderOutput, canBuy, have);
     if (!kind) return [];
+    const buy = buys[KINDS.indexOf(kind)]!;
     const zone = this.zonePoints[Math.min(this.kindOrders[KINDS.indexOf(kind)]!.zone, this.zonePoints.length - 1)];
-    return [{ kind: "confirm_purchase", variant: variants[kind], carrier: null, destination: zone ? zone.center : [this.frame.home[0], this.frame.home[1]] }];
+    return [{ kind: "confirm_purchase", variant: buy.variant, carrier: buy.carrier, destination: zone ? zone.center : [this.frame.home[0], this.frame.home[1]] }];
+  }
+
+  /**
+   * What buying a kind means in this match: the faction's machine of that kind when the match offers it, else the
+   * cheapest it offers of that kind. A match may narrow the shop (`offered`: what may be bought, a squad with the
+   * carrier it rides in): then only that (#733: Armata refused the rest as "not_offered"). Null: none of the kind.
+   */
+  private buyOf(kind: UnitKind, situation: Situation): { variant: string; carrier: string | null; cost: number } | null {
+    const units = this.context.units;
+    const costOf = (key: string | null) => (key ? (units[key]?.cost ?? Infinity) : 0);
+    const items = situation.offered
+      ? situation.offered.map((offer) => ({ variant: offer.kind, carrier: offer.carrier, cost: costOf(offer.kind) + costOf(offer.carrier) }))
+      : this.context.shop.map((item) => ({ variant: item.key, carrier: null, cost: item.cost }));
+    const ofKind = items.filter((item) => Number.isFinite(item.cost) && kindOfKey(units, item.variant) === kind);
+    if (!ofKind.length) return null;
+    const own = variantsOf(this.context.me.faction)[kind];
+    const byCost = (a: { cost: number; variant: string }, b: { cost: number; variant: string }) => a.cost - b.cost || a.variant.localeCompare(b.variant);
+    return ofKind.filter((item) => item.variant === own).sort(byCost)[0] ?? ofKind.sort(byCost)[0]!;
   }
 
   commanderFeatures(look: SeatLook, situation: Situation, out: Float32Array): void {
