@@ -535,7 +535,7 @@ export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { bl
   handleLiteNotice(null);
   if (sameShape(config, next)) {
     toLead({ type: "tune", config: plain(next), rewards: plain(rewards) });
-    const battleChanged = (["duration", "opponent", "difficulty", "maps", "sameMap", "mapSeed", "funding"] as const).some((key) => next[key] !== config[key]);
+    const battleChanged = (["duration", "opponent", "difficulty", "maps", "sameMap", "mapSeed", "funding", "mapSize", "zones"] as const).some((key) => next[key] !== config[key]);
     if (battleChanged) newLiteWatchBattle(false);
     return null;
   }

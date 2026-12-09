@@ -30,6 +30,15 @@ describe("the home page's battle setup (#733)", () => {
     expect(fresh.job.brains.length).toBe(ARMATA_LAYOUT.slotKinds(fresh.config).length);
   });
 
+  it("lets each save play its kinds to the zones as it was trained to", () => {
+    const west = saveOf(16);
+    const east = { ...saveOf(16), config: { ...saveOf(16).config, zones: "split" as const } };
+    const setup = homeSetup(west, east, 101, "small");
+    expect(setup.config.zones).toBe("one");
+    expect(setup.job.rivalSplit).toBe(true);
+    expect(homeSetup(west, null, 101, "small").job.rivalSplit).toBeUndefined();
+  });
+
   it("picks one of its maps", () => {
     expect(homeMapSeed(() => 0)).toBe(HOME_MAP_SEEDS[0]);
     expect(homeMapSeed(() => 0.999)).toBe(HOME_MAP_SEEDS.at(-1));

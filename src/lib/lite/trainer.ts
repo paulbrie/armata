@@ -267,6 +267,8 @@ export interface BattleJob {
   seed: number;
   /** red's networks under self-play (#474); null: red by its rules (the evaluation) */
   rivals?: Float32Array[] | null;
+  /** #733: red's kinds split across the zones (a save of its own setting: the home page's East); absent: the settings' */
+  rivalSplit?: boolean;
 }
 
 export const playJob = (config: LiteConfig, rewards: RewardWeights, job: BattleJob): BattleResult =>

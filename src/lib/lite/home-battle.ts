@@ -42,7 +42,9 @@ export function homeSetup(west: LiteSave | null, east: LiteSave | null, mapSeed:
   };
   const brains = createSlots(config, seededRandom(mapSeed), west?.slots, ARMATA_LAYOUT).map((slot) => Float32Array.from(slot.params));
   const rivals = east ? rivalsFrom(config, east.slots, ARMATA_LAYOUT).rivals : null;
-  return { config, rewards: west?.rewards ?? DEFAULT_REWARDS, job: { brains, mapSeed, seed: mapSeed, rivals }, duel: rivals !== null };
+  // each save plays its kinds to the zones as it was trained to (one zone, or split)
+  const rivalSplit = east ? east.config.zones === "split" : undefined;
+  return { config, rewards: west?.rewards ?? DEFAULT_REWARDS, job: { brains, mapSeed, seed: mapSeed, rivals, ...(rivalSplit !== undefined ? { rivalSplit } : {}) }, duel: rivals !== null };
 }
 
 /** A map to play, at random. */

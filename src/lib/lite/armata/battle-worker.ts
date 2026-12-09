@@ -85,7 +85,7 @@ function liteBattle(config: LiteConfig, rewards: RewardWeights, job: BattleJob, 
   let red: MatchOptions["red"] = null;
   if (rivals) {
     if (!source.rival) throw new Error(`The map ${source.key} has no seat for ${context.enemySide}: not a duel's map`);
-    red = { context: buildBattleContext(BriefingSchema.parse(source.rival.briefing)), player: source.rival.player, brains: rivals };
+    red = { context: buildBattleContext(BriefingSchema.parse(source.rival.briefing)), player: source.rival.player, brains: rivals, splitZones: job.rivalSplit };
   }
   const { briefing, cover } = liteMapOf(source);
   const game = new LiteSimGame({
@@ -115,7 +115,7 @@ async function battle(config: LiteConfig, rewards: RewardWeights, job: BattleJob
   if (rivals) {
     const seat = await backend.prepare(settings, { side: blue.context.enemySide });
     if (seat.side === blue.side) throw new Error(`The map ${source.key} has no seat for ${blue.context.enemySide}: not a duel's map`);
-    red = { context: seat.context, player: seat.player, brains: rivals };
+    red = { context: seat.context, player: seat.player, brains: rivals, splitZones: job.rivalSplit };
   }
   const game = (await backend.open(blue)) as WasmGame;
   return {
