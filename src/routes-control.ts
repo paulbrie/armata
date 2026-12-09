@@ -143,9 +143,10 @@ export const routesTable: readonly RouteRule[] = [
   {
     route: "/lab/lite-worker.js",
     methods: ["GET"],
-    // #733: the home page's battle plays Lite Sim in it, for anyone (Lite Sim needs no engine, nothing of the account's)
+    // #733: the home page's battle plays Lite Sim in it, for anyone (Lite Sim needs no engine, nothing of the account's);
+    // a training asks for it once per core at each start (a static file: a limit only against a flood)
     public: true,
-    rateLimit: { limit: 60, windowMs: 60 * 1000 },
+    rateLimit: { limit: 1200, windowMs: 60 * 1000 },
     description: "The training's battle worker (#733): Armata's engine (loaded from the site) and decoder, or Lite Sim, playing lite's networks; the home page's battle too (public/, built by npm run lab:build)",
   },
   {
@@ -337,7 +338,13 @@ export const routesTable: readonly RouteRule[] = [
   },
   { route: "/api/lab/agent/events", methods: ["GET"], ...EXTENSION, description: "What the agent's tab said (long-poll)" },
   { route: "/api/networks", methods: ["GET"], roles: SIGNED_IN, description: "The user's kept tiny nets (with their weights)" },
-  { route: "/api/lite/networks", methods: ["GET", "POST"], roles: SIGNED_IN, description: "The user's /lite networks saved on the server (no weights in the list), and saving one" },
+  {
+    route: "/api/lite/networks",
+    methods: ["GET", "POST"],
+    roles: SIGNED_IN,
+    rateLimit: { limit: 60, windowMs: 60 * 1000 },
+    description: "The user's /lite networks saved on the server (no weights in the list), and saving one",
+  },
   {
     route: "/api/lite/networks/:id",
     methods: ["GET", "DELETE"],

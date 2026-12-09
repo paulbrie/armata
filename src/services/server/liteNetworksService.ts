@@ -1,7 +1,7 @@
 import "server-only";
 import { and, count, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { liteNetworks, type LiteNetworkRow } from "@/lib/db/schema";
+import { liteNetworks, users, type LiteNetworkRow } from "@/lib/db/schema";
 import { withAuditLog } from "@/lib/audit";
 import { ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import type { SessionClaims } from "@/schemas/common/auth";
@@ -67,13 +67,18 @@ export async function getLiteNetwork(viewer: Viewer, id: string): Promise<LiteNe
 export const saveLiteNetwork = withAuditLog(
   "lite.network.save",
   async (viewer: Viewer, input: { name: string; save: LiteSave }): Promise<LiteNetworkSummary> => {
-    const [{ kept }] = await db.select({ kept: count() }).from(liteNetworks).where(eq(liteNetworks.ownerId, viewer.sub));
-    if (kept >= LITE_SAVES_MAX) throw new ConflictError(`At most ${LITE_SAVES_MAX} saves: delete one first`);
-    const [row] = await db
-      .insert(liteNetworks)
-      .values({ ownerId: viewer.sub, name: input.name, generation: input.save.generation, hidden: input.save.config.hidden, save: input.save })
-      .returning({ id: liteNetworks.id });
-    return summaryById(row!.id);
+    // counted and kept in one transaction, its owner's row locked: saves sent at once can't pass the limit together
+    const id = await db.transaction(async (tx) => {
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, viewer.sub)).for("update");
+      const [{ kept }] = await tx.select({ kept: count() }).from(liteNetworks).where(eq(liteNetworks.ownerId, viewer.sub));
+      if (kept >= LITE_SAVES_MAX) throw new ConflictError(`At most ${LITE_SAVES_MAX} saves: delete one first`);
+      const [row] = await tx
+        .insert(liteNetworks)
+        .values({ ownerId: viewer.sub, name: input.name, generation: input.save.generation, hidden: input.save.config.hidden, save: input.save })
+        .returning({ id: liteNetworks.id });
+      return row!.id;
+    });
+    return summaryById(id);
   },
   { describe: ([viewer, input]) => ({ userId: viewer.sub, name: input.name, generation: input.save.generation }) },
 );

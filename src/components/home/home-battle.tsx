@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useDeepSubject } from "subjecto/react";
-import { SkipForward } from "lucide-react";
+import { Play, SkipForward } from "lucide-react";
 import { BattleReplay } from "@/components/lab/battle-replay";
 import { BattleLoading } from "@/components/lite/battle-loading";
 import { BattleSummary, battleSummaryOf } from "@/components/lite/battle-summary";
@@ -50,14 +50,39 @@ function SidePick({ side, label }: { side: "blue" | "red"; label: string }) {
   );
 }
 
+/** the system's "reduce motion", as React reads a store (the server's render: no) */
+const CALM = "(prefers-reduced-motion: reduce)";
+const readCalm = () => window.matchMedia(CALM).matches;
+const subscribeCalm = (listener: () => void) => {
+  const query = window.matchMedia(CALM);
+  query.addEventListener("change", listener);
+  return () => query.removeEventListener("change", listener);
+};
+
 export function HomeBattle() {
   const [battle] = useDeepSubject($home, "battle");
   const [mapSize] = useDeepSubject($home, "mapSize");
+  const root = useRef<HTMLDivElement>(null);
+  // it plays only on screen (a worker, a map of a few MB, a replay drawn each frame: not for a section scrolled away),
+  // and with reduced motion only once asked
+  const [visible, setVisible] = useState(false);
+  const calm = useSyncExternalStore(subscribeCalm, readCalm, () => false);
+  const [asked, setAsked] = useState(false);
+  const active = visible && (!calm || asked);
 
   useEffect(() => {
+    const element = root.current;
+    if (!element) return;
+    const observer = new IntersectionObserver(([entry]) => setVisible(!!entry?.isIntersecting), { rootMargin: "200px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!active) return;
     void startHomeBattle();
     return () => stopHomeBattle();
-  }, []);
+  }, [active]);
 
   const scene = battle.ready ? homeBattleScene() : null;
   // the frames so far, a new array as more come (battle.frames counts them: this redraws then)
@@ -67,7 +92,7 @@ export function HomeBattle() {
   const live = scene && upTo.length > 1 ? battleSummaryOf(upTo, scene) : null;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={root} className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <SidePick side="blue" label="West" />
@@ -99,7 +124,24 @@ export function HomeBattle() {
         <span className="text-[#e6f5ff]">{battle.east ? `“${battle.east}”` : "Lite Sim's AI"}</span> · played live in your browser on Lite Sim
       </p>
 
-      {battle.problem ? (
+      {!active ? (
+        <div className="flex aspect-[4/3] max-h-[70vh] w-full flex-col items-center justify-center gap-3 rounded-lg border border-[#73dbff]/20 bg-[#07141d]/80">
+          {calm && !asked ? (
+            <>
+              <p className="max-w-sm text-center text-xs text-[#a9b0bb]">Your system asks for less motion: the battle starts when you ask.</p>
+              <button
+                type="button"
+                onClick={() => setAsked(true)}
+                className="inline-flex items-center gap-1.5 border border-[#73dbff]/40 px-3 py-1.5 text-xs tracking-[0.12em] text-[#e6f5ff] uppercase hover:border-[#73dbff] hover:bg-[#73dbff]/10 focus-visible:outline-2 focus-visible:outline-[#73dbff]"
+              >
+                <Play aria-hidden className="size-3.5" /> Play a battle
+              </button>
+            </>
+          ) : (
+            <p className="text-xs text-[#a9b0bb]">The battle starts as you reach it.</p>
+          )}
+        </div>
+      ) : battle.problem ? (
         <p role="alert" className="text-sm text-[#ff7a72]">
           {battle.problem}
         </p>

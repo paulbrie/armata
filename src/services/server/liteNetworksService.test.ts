@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/pglite";
 import { ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
@@ -91,6 +92,15 @@ describe("liteNetworksService (/lite's networks on the server)", () => {
     const values = Array.from({ length: lite.LITE_SAVES_MAX }, (_, n) => ({ ownerId: bob.sub, name: `n${n}`, generation: 0, hidden: 16, save: save(1) }));
     await db.insert(liteNetworks).values(values);
     await expect(lite.saveLiteNetwork(bob, { name: "one more", save: save(1) })).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  it("doesn't pass the limit with saves sent at once (#733: counted and kept in one transaction)", async () => {
+    await db.delete(liteNetworks).where(eq(liteNetworks.ownerId, bob.sub));
+    const values = Array.from({ length: lite.LITE_SAVES_MAX - 2 }, (_, n) => ({ ownerId: bob.sub, name: `n${n}`, generation: 0, hidden: 16, save: save(1) }));
+    await db.insert(liteNetworks).values(values);
+    const tries = await Promise.allSettled(Array.from({ length: 5 }, (_, n) => lite.saveLiteNetwork(bob, { name: `at once ${n}`, save: save(1) })));
+    expect(tries.filter((each) => each.status === "fulfilled")).toHaveLength(2);
+    expect(tries.filter((each) => each.status === "rejected" && each.reason instanceof ConflictError)).toHaveLength(3);
   });
 
   it("shows an admin's saves on the home page, several at once, to anyone, without their owner (#667, #669)", async () => {
