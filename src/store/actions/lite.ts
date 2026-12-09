@@ -1,6 +1,7 @@
 import { $lite } from "@/store/subjects";
 import {
   handleLiteAgainst,
+  handleLiteWest,
   handleLiteCores,
   handleLiteFailed,
   handleLiteGenerations,
@@ -166,6 +167,8 @@ interface LiteTab {
   watches: number;
   /** the save red plays in the evaluation and the battle shown (its networks as kept), when one is chosen */
   against: SavedSlot[] | null;
+  /** #733: the save blue (West) plays in the battle shown, when one is chosen (else the training's networks) */
+  west: SavedSlot[] | null;
 }
 const tab: LiteTab = ((globalThis as typeof globalThis & { __armataLiteTab2?: LiteTab }).__armataLiteTab2 ??= {
   open: false,
@@ -182,6 +185,7 @@ const tab: LiteTab = ((globalThis as typeof globalThis & { __armataLiteTab2?: Li
   watcher: null,
   watches: 0,
   against: null,
+  west: null,
 });
 
 /** $lite's settings are proxies: the workers (and the battles) take plain copies. */
@@ -394,6 +398,8 @@ export function closeLite(): void {
   tab.watch = null;
   tab.against = null;
   handleLiteAgainst({ choice: "training", saveId: null, name: null, busy: false });
+  tab.west = null;
+  handleLiteWest({ saveId: null, name: null, generation: null, busy: false });
   for (const resolve of tab.waiting.values()) resolve(tab.networks);
   tab.waiting.clear();
   handleLiteTraining("idle");
@@ -665,12 +671,45 @@ export async function setLiteAgainst(choice: string): Promise<void> {
     const { fitted, of } = rivalsFrom(plain($lite.getValue().config), save.slots, ARMATA_LAYOUT);
     handleLiteAgainst({ choice: "save", saveId: id, name: network.name, busy: false });
     handleLiteNotice(
-      `Red plays “${network.name}” (generation ${network.generation}) in the evaluation and the battle shown${fitted < of ? `: ${fitted} of the ${of} networks these settings need fit, the others start fresh` : ""}.`,
+      `East plays “${network.name}” (generation ${network.generation}) in the evaluation and the battle shown${fitted < of ? `: ${fitted} of the ${of} networks these settings need fit, the others start fresh` : ""}.`,
     );
     sendAgainst();
     newLiteWatchBattle(false);
   } catch (error) {
     handleLiteAgainst({ busy: false });
+    handleLiteNotice(`Not loaded: ${problemOf(error)}`);
+  }
+}
+
+/**
+ * #733, who West is in the battle on screen: "training" (the training's networks as they are) or `save:<id>` (networks
+ * saved on the server, fitted to these settings as East's are). The training and its evaluation play their own.
+ */
+export async function setLiteWest(choice: string): Promise<void> {
+  if (choice === "training") {
+    tab.west = null;
+    handleLiteWest({ saveId: null, name: null, generation: null, busy: false });
+    handleLiteNotice(null);
+    newLiteWatchBattle(false);
+    return;
+  }
+  const id = choice.startsWith("save:") ? choice.slice("save:".length) : "";
+  if (!id) {
+    handleLiteNotice(`Not a network for West: ${choice}`);
+    return;
+  }
+  handleLiteWest({ busy: true });
+  try {
+    const { network, save } = await deps.api().load(id);
+    tab.west = save.slots;
+    const { fitted, of } = rivalsFrom(plain($lite.getValue().config), save.slots, ARMATA_LAYOUT);
+    handleLiteWest({ saveId: id, name: network.name, generation: network.generation, busy: false });
+    handleLiteNotice(
+      `West plays “${network.name}” (generation ${network.generation}) in the battle shown${fitted < of ? `: ${fitted} of the ${of} networks these settings need fit, the others start fresh` : ""}. The training goes on with its own.`,
+    );
+    newLiteWatchBattle(false);
+  } catch (error) {
+    handleLiteWest({ busy: false });
     handleLiteNotice(`Not loaded: ${problemOf(error)}`);
   }
 }
@@ -872,19 +911,21 @@ export function newLiteWatchBattle(nextMap = true, seed?: number): void {
     seed !== undefined ? seed : config.sameMap ? config.mapSeed : nextMap ? (state.mapSeed % maps) + 1 : Math.min(Math.max(1, state.mapSeed), maps);
   // the networks as last heard (new settings not in yet: the page's copy reshaped)
   if (!fits(config, tab.networks)) tab.networks = fitted(config, tab.networks);
-  const brains = tab.networks.map((slot) => Float32Array.from(slot.params));
+  const training = tab.networks.map((slot) => Float32Array.from(slot.params));
   const plainConfig = plain(config);
+  // blue as chosen (#733): the training's networks, or a save's
+  const brains = tab.west ? rivalsFrom(plainConfig, tab.west, ARMATA_LAYOUT).rivals : training;
   // red as chosen (as in training: the built-in AI, or blue's own networks under self-play)
   const { choice } = $lite.getValue().against;
   const rivals =
     choice === "rules"
       ? null
       : choice === "mirror"
-        ? brains
+        ? training
         : choice === "save" && tab.against
           ? rivalsFrom(plainConfig, tab.against, ARMATA_LAYOUT).rivals
           : plainConfig.opponent === "self"
-            ? brains
+            ? training
             : null;
   if (tab.watch && tab.watcher) tab.watcher.postMessage({ type: "unwatch", id: tab.watch.id });
   tab.watches += 1;

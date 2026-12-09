@@ -21,6 +21,7 @@ import {
   LITE_SOUND_KEY,
   setLiteDeps,
   setLiteAgainst,
+  setLiteWest,
   setLiteRunFor,
   startLiteTraining,
   updateLiteConfig,
@@ -698,7 +699,7 @@ describe("lite networks saved on the server (#474)", () => {
     await setLiteAgainst(`save:${id}`);
     expect(api.load).toHaveBeenCalledWith(id);
     expect($lite.getValue().against).toEqual({ choice: "save", saveId: id, name: "Rival", busy: false });
-    expect($lite.getValue().notice).toMatch(/Red plays “Rival”/);
+    expect($lite.getValue().notice).toMatch(/East plays “Rival”/);
     // the save as kept: a network per kind, the commander
     expect(against().at(-1)!.against).toHaveLength(KINDS.length + 1);
     // the battle shown: East by the save's networks, on a duel's map
@@ -714,6 +715,35 @@ describe("lite networks saved on the server (#474)", () => {
     await setLiteAgainst("save:00000000-0000-4000-8000-000000000099");
     expect($lite.getValue().notice).toMatch(/Not loaded/);
     expect($lite.getValue().against).toMatchObject({ choice: "rules", busy: false });
+  });
+
+  it("plays West as a save in the battle shown, the training's networks again on request (#733)", async () => {
+    const api = fakeServer();
+    openLite();
+    expect(await saveLiteToServer("Champion")).toBe(true);
+    const id = $lite.getValue().serverSaves![0]!.id;
+    await until(() => watcher().watches.length >= 1);
+    const training = watcher().watches.at(-1)!.job.brains;
+
+    await setLiteWest(`save:${id}`);
+    expect(api.load).toHaveBeenCalledWith(id);
+    expect($lite.getValue().west).toEqual({ saveId: id, name: "Champion", generation: 0, busy: false });
+    expect($lite.getValue().notice).toMatch(/West plays “Champion”/);
+    // the battle shown: West by the save's networks (a network per kind, the commander), East still Armata's AI
+    await until(() => watcher().watches.length >= 2);
+    expect(watcher().watches.at(-1)!.job.brains).toHaveLength(KINDS.length + 1);
+    expect(watcher().watches.at(-1)!.job.rivals).toBeNull();
+
+    // East the training's networks while West is the save: a duel's map
+    await setLiteAgainst("mirror");
+    await until(() => watcher().watches.at(-1)?.job.rivals !== null && watcher().watches.length >= 3);
+    expect(watcher().watches.at(-1)!.job.rivals!.map((brain) => Array.from(brain))).toEqual(training.map((brain) => Array.from(brain)));
+
+    await setLiteWest("training");
+    expect($lite.getValue().west).toMatchObject({ saveId: null, name: null });
+    await setLiteWest("save:00000000-0000-4000-8000-000000000099");
+    expect($lite.getValue().notice).toMatch(/Not loaded/);
+    expect($lite.getValue().west).toMatchObject({ saveId: null, busy: false });
   });
 
   it("says what went wrong, and stays usable", async () => {

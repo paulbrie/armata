@@ -355,6 +355,8 @@ export interface LiteState {
   serverBusy: "list" | "save" | "load" | "delete" | "home" | null;
   /** who red is in the evaluation and the battle shown (this tab's choice) */
   against: LiteAgainst;
+  /** #733: who blue (West) is in the battle shown: the training's networks, or a save (this tab's choice) */
+  west: LiteWest;
   notice: string | null;
   error: string | null;
 }
@@ -368,6 +370,18 @@ export interface LiteAgainst {
   choice: "training" | "rules" | "mirror" | "save";
   saveId: string | null;
   name: string | null;
+  /** a save being read */
+  busy: boolean;
+}
+
+/**
+ * West in the battle shown (#733): the training's networks as they are (`saveId` null), or networks kept on the server
+ * (`saveId`, its `name` and `generation`). The training and its evaluation always play the training's own.
+ */
+export interface LiteWest {
+  saveId: string | null;
+  name: string | null;
+  generation: number | null;
   /** a save being read */
   busy: boolean;
 }

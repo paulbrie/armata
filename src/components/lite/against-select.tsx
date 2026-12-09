@@ -4,8 +4,8 @@ import { useId } from "react";
 import { useDeepSubject } from "subjecto/react";
 import { Label } from "@/components/ui/label";
 import { $lite } from "@/store/subjects";
-import { refreshLiteServerSaves, setLiteAgainst } from "@/store/actions/lite";
-import type { LiteAgainst } from "@/store/types";
+import { refreshLiteServerSaves, setLiteAgainst, setLiteWest } from "@/store/actions/lite";
+import type { LiteAgainst, LiteWest } from "@/store/types";
 
 /** The choice as the select's value: "training", "rules", "mirror", or `save:<id>`. */
 const valueOf = (against: LiteAgainst) => (against.choice === "save" ? `save:${against.saveId}` : against.choice);
@@ -36,8 +36,8 @@ export function AgainstSelect() {
   const missing = against.choice === "save" && !listed.some((save) => save.id === against.saveId);
   return (
     <div className="flex items-center gap-1.5">
-      <Label htmlFor={id} className="text-sm" title="Red's side in the evaluation (the Training card's numbers, the chart's line) and in the battle on screen">
-        Red plays
+      <Label htmlFor={id} className="text-sm" title="East (red) in the evaluation (the Training card's numbers, the chart's line) and in the battle on screen">
+        East plays
       </Label>
       <select
         id={id}
@@ -55,6 +55,51 @@ export function AgainstSelect() {
         {(listed.length > 0 || missing) && (
           <optgroup label="Saved on the server">
             {missing && <option value={value}>{against.name ?? "This save"}</option>}
+            {listed.map((save) => (
+              <option key={save.id} value={`save:${save.id}`}>
+                {save.name} (gen {save.generation})
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {saves === null && busy === "list" && <option disabled>Saved networks: reading…</option>}
+      </select>
+    </div>
+  );
+}
+
+/** Who West (blue) is in the battle on screen: the training's networks as they are, or networks kept on the server. */
+export function westLabel(west: LiteWest, generation: number): string {
+  return west.saveId ? `“${west.name ?? "a save"}” (gen ${west.generation ?? "?"})` : `the training's networks (gen ${generation})`;
+}
+
+export function WestSelect() {
+  const [west] = useDeepSubject($lite, "west");
+  const [saves] = useDeepSubject($lite, "serverSaves");
+  const [busy] = useDeepSubject($lite, "serverBusy");
+  const id = useId();
+  const value = west.saveId ? `save:${west.saveId}` : "training";
+  const listed = saves ?? [];
+  const missing = west.saveId !== null && !listed.some((save) => save.id === west.saveId);
+  return (
+    <div className="flex items-center gap-1.5">
+      <Label htmlFor={id} className="text-sm" title="West (blue) in the battle on screen; the training and its evaluation always play the training's networks">
+        West plays
+      </Label>
+      <select
+        id={id}
+        className="h-8 max-w-56 rounded-lg border bg-background px-2 text-sm"
+        value={value}
+        disabled={west.busy}
+        onFocus={() => {
+          if ($lite.getValue().serverSaves === null) void refreshLiteServerSaves();
+        }}
+        onChange={(event) => void setLiteWest(event.target.value)}
+      >
+        <option value="training">The training&apos;s networks</option>
+        {(listed.length > 0 || missing) && (
+          <optgroup label="Saved on the server">
+            {missing && <option value={value}>{west.name ?? "This save"}</option>}
             {listed.map((save) => (
               <option key={save.id} value={`save:${save.id}`}>
                 {save.name} (gen {save.generation})

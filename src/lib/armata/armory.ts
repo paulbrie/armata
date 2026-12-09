@@ -27,7 +27,8 @@ const UnitEntry = z.looseObject({
     })
     .nullable()
     .optional(),
-  mobility: z.record(z.string(), z.looseObject({ road_kmh: num, cruise_kmh: num, flight: z.string().nullable().optional() })).nullable().optional(),
+  // a record of anything: a value that isn't an object is skipped, not the unit (Armata's briefing is a third party's)
+  mobility: z.record(z.string(), z.unknown()).nullable().optional(),
   sensors: z.looseObject({ ground_m: num, low_air_m: num, high_air_m: num }).nullable().optional(),
   capabilities: z.looseObject({ carriage: z.looseObject({ seats: num }).nullable().optional() }).nullable().optional(),
   mounts: z.array(Mount).default([]),
@@ -48,8 +49,19 @@ const Weapon = z.looseObject({
   guidance: z.string().nullable().optional(),
   top_attack: z.unknown().optional(),
   stationary: z.boolean().nullable().optional(),
-  targets: z.record(z.string(), z.looseObject({ range_m: num })).nullable().optional(),
+  targets: z.record(z.string(), z.unknown()).nullable().optional(),
 });
+const Move = z.looseObject({ road_kmh: num, cruise_kmh: num, flight: z.string().nullable().optional() });
+const Target = z.looseObject({ range_m: num });
+/** a record's entries that are what `schema` reads (the rest skipped) */
+function entriesOf<T>(record: Record<string, unknown> | null | undefined, schema: z.ZodType<T>): [string, T][] {
+  return Object.entries(record ?? {}).flatMap(([key, value]) => {
+    const parsed = schema.safeParse(value);
+    return parsed.success ? [[key, parsed.data] as [string, T]] : [];
+  });
+}
+/** a figure, or null when it isn't a finite number */
+const finite = (value: number) => (Number.isFinite(value) ? value : null);
 const BriefingCatalogue = z.looseObject({
   rules: z.looseObject({
     catalog: z.array(z.looseObject({ units: z.record(z.string(), z.unknown()).default({}), soldiers: z.record(z.string(), z.unknown()).default({}) })),
@@ -63,7 +75,7 @@ function weaponOf(id: string, raw: unknown, mount: string | null): ArmoryWeapon 
   const parsed = Weapon.safeParse(raw);
   if (!parsed.success) return null;
   const w = parsed.data;
-  const targets = w.targets ?? {};
+  const targets = Object.fromEntries(entriesOf(w.targets, Target));
   return {
     id,
     name: w.name ?? id,
@@ -76,7 +88,8 @@ function weaponOf(id: string, raw: unknown, mount: string | null): ArmoryWeapon 
     reloadS: round(w.reload_s),
     aimS: round(w.aim_s),
     magazine: w.magazine?.rounds ?? null,
-    ammo: w.ammo === undefined || w.ammo === null ? null : w.ammo === "unlimited" ? null : Number(w.ammo),
+    // a count of rounds; "unlimited" (or anything not a number): null
+    ammo: typeof w.ammo === "number" ? finite(w.ammo) : typeof w.ammo === "string" && w.ammo !== "unlimited" ? finite(Number(w.ammo)) : null,
     trajectory: w.trajectory ?? null,
     guided: !!w.guidance,
     topAttack: !!w.top_attack,
@@ -119,7 +132,7 @@ export function armoryOf(briefing: unknown): ArmoryUnit[] {
         }
       }
       const soldierHp = squadSlots.map((slot) => Soldier.safeParse(soldiers[slot])).filter((s) => s.success).map((s) => s.data!.hp ?? 0);
-      const [moveKind, move] = Object.entries(u.mobility ?? {})[0] ?? [null, null];
+      const [moveKind, move] = entriesOf(u.mobility, Move)[0] ?? [null, null];
       const armour = u.body?.hull?.armor ?? null;
       units.push({
         key,

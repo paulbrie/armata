@@ -15,7 +15,7 @@ import type { WatchFrame } from "@/lib/lite/armata/watch";
 import { ZONE_NAMES } from "@/lib/lite/armata/commander-net";
 import { LiteChart } from "@/components/lite/lite-chart";
 import { MACHINE, NetworkCard } from "@/components/lite/network-card";
-import { AgainstSelect, againstLabel } from "@/components/lite/against-select";
+import { AgainstSelect, againstLabel, WestSelect, westLabel } from "@/components/lite/against-select";
 import { OrdersCard } from "@/components/lite/orders-card";
 import { SavedCard } from "@/components/lite/saved-card";
 import { LitePanel } from "@/components/lite/lite-panel";
@@ -281,7 +281,7 @@ export function LiteView() {
               <CardTitle>Progress</CardTitle>
               <CardDescription>
                 The evaluation is the networks as they are, on the same maps every generation, against red as chosen on the battle
-                card (&quot;Red plays&quot;; a new choice moves the line); the mean is that generation&apos;s battles (each unit&apos;s weights nudged).
+                card (&quot;East plays&quot;; a new choice moves the line); the mean is that generation&apos;s battles (each unit&apos;s weights nudged).
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -404,6 +404,7 @@ function LedgerTable({ ledgers }: { ledgers: WatchFrame["ledgers"] | undefined }
 function WatchCard() {
   const [watch] = useDeepSubject($lite, "watch");
   const [against] = useDeepSubject($lite, "against");
+  const [west] = useDeepSubject($lite, "west");
   const [opponent] = useDeepSubject($lite, "config/opponent");
   const [difficulty] = useDeepSubject($lite, "config/difficulty");
   // the frames so far, a new array as more come ($lite.watch.frames counts them: this card redraws then)
@@ -448,9 +449,10 @@ function WatchCard() {
           <Button size="sm" variant="outline" onClick={() => newLiteWatchBattle(true)}>
             <SkipForward aria-hidden /> Next map
           </Button>
+          <WestSelect />
           <AgainstSelect />
           <span className="ml-auto text-sm text-muted-foreground tabular-nums">
-            Map {watch.mapSeed} · generation {watch.generation}&apos;s networks · {clock(watch.time)} / {clock(watch.duration)}
+            Map {watch.mapSeed} · {west.saveId ? `West: “${west.name ?? "a save"}”` : `generation ${watch.generation}'s networks`} · {clock(watch.time)} / {clock(watch.duration)}
             {watch.over ? " · over" : ""}
           </span>
         </div>
@@ -490,7 +492,7 @@ function WatchCard() {
         <p className="text-xs text-muted-foreground">
           Under each unit the networks play: its commander&apos;s order for its kind (the zone, left to right as its side faces
           the enemy, and the stance: attack orange, survival green, balanced grey), what it&apos;s doing about it, and a dotted line to
-          its spot in the zone. Blue: West, the networks. Red: East, {againstLabel(against, opponent)}
+          its spot in the zone. Blue: West, {westLabel(west, watch.generation)}. Red: East, {againstLabel(against, opponent)}
           {against.choice === "training" && opponent !== "self" ? ` (${difficulty})` : ""}.
         </p>
       </CardContent>

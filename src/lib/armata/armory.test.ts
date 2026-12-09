@@ -92,6 +92,17 @@ describe("armoryOf", () => {
     expect(unit("jet")).toMatchObject({ movement: "fixed_wing", speedKmh: 650, weapons: [] });
   });
 
+  it("skips a value it can't read, not the unit or the weapon", () => {
+    const odd = structuredClone(briefing) as typeof briefing & Record<string, never>;
+    const rules = odd.rules as unknown as { weapons: Record<string, Record<string, unknown>>; catalog: { units: Record<string, Record<string, unknown>> }[] };
+    rules.weapons.hmg!.ammo = "3 salvos";
+    (rules.weapons.hmg!.targets as Record<string, unknown>).high_air = null;
+    (rules.catalog[0]!.units.vbl!.mobility as Record<string, unknown>).amphibious = true;
+    const vbl = armoryOf(odd).find((each) => each.key === "vbl")!;
+    expect(vbl).toMatchObject({ movement: "wheeled", speedKmh: 100 });
+    expect(vbl.weapons[0]).toMatchObject({ id: "hmg", ammo: null, air: true, airRangeM: 300 });
+  });
+
   it("is empty for something that isn't a briefing", () => {
     expect(armoryOf({ nope: true })).toEqual([]);
   });
