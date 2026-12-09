@@ -28,6 +28,11 @@ export function handleHomePick(pick: HomeState["pick"]): void {
   $home.getValue().pick = pick;
 }
 
+/** #733: the signed-in visitor's own saves it can play. */
+export function handleHomeOwn(own: HomeState["own"]): void {
+  $home.getValue().own = own;
+}
+
 export function handleHomeMapSize(size: HomeState["mapSize"]): void {
   $home.getValue().mapSize = size;
 }

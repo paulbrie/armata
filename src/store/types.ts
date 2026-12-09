@@ -456,6 +456,8 @@ export interface HomeState {
   pick: { blue: HomePick; red: HomePick };
   /** #733: the map's size the battles play on */
   mapSize: "small" | "medium" | "large";
+  /** #733: a signed-in visitor's own saves it can play (picked as `own:<id>`; nobody else sees them) */
+  own: { id: string; name: string; generation: number }[];
   /** #733: the battle on screen (Lite Sim, in the visitor's browser) */
   battle: HomeBattleState;
 }

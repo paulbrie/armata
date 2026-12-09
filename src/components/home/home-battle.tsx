@@ -15,6 +15,8 @@ import {
   homeBattleFrames,
   homeBattleKills,
   homeBattleScene,
+  loadOwnHomeNetworks,
+  OWN,
   setHomeMapSize,
   setHomePick,
   setHomeShown,
@@ -33,6 +35,7 @@ const SELECT = "h-8 rounded-md border border-[#73dbff]/30 bg-[#07141d] px-2 text
 
 function SidePick({ side, label }: { side: "blue" | "red"; label: string }) {
   const [networks] = useDeepSubject($home, "networks");
+  const [own] = useDeepSubject($home, "own");
   const [pick] = useDeepSubject($home, "pick");
   const value: HomePick = pick[side];
   return (
@@ -40,11 +43,24 @@ function SidePick({ side, label }: { side: "blue" | "red"; label: string }) {
       <span className={side === "blue" ? "text-[#73a9ff]" : "text-[#ff7a72]"}>{label}</span>
       <select className={SELECT} value={value} onChange={(event) => setHomePick(side, event.target.value as HomePick)}>
         <option value="random">a network at random</option>
-        {networks.map((network) => (
-          <option key={network.id} value={network.id}>
-            {network.name} (gen. {network.generation})
-          </option>
-        ))}
+        {networks.length > 0 && (
+          <optgroup label="Shown on the home page">
+            {networks.map((network) => (
+              <option key={network.id} value={network.id}>
+                {network.name} (gen. {network.generation})
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {own.length > 0 && (
+          <optgroup label="Your networks (only you see these)">
+            {own.map((network) => (
+              <option key={network.id} value={`${OWN}${network.id}`}>
+                {network.name} (gen. {network.generation})
+              </option>
+            ))}
+          </optgroup>
+        )}
         {side === "red" && <option value="rules">Lite Sim&apos;s East (its AI)</option>}
       </select>
     </label>
@@ -77,6 +93,11 @@ export function HomeBattle() {
     const observer = new IntersectionObserver(([entry]) => setVisible(!!entry?.isIntersecting), { rootMargin: "200px" });
     observer.observe(element);
     return () => observer.disconnect();
+  }, []);
+
+  // a signed-in visitor's own saves, to pick from (signed out: none; read once, the first battle waits for them)
+  useEffect(() => {
+    void loadOwnHomeNetworks();
   }, []);
 
   useEffect(() => {

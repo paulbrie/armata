@@ -7,6 +7,7 @@ import {
   homeBattleFrames,
   homeMatchIds,
   loadHomeNetworks,
+  loadOwnHomeNetworks,
   nextHomeMatch,
   setHomeDeps,
   setHomeMapSize,
@@ -226,6 +227,41 @@ describe("the home page's battle on screen (#733: Lite Sim in the visitor's brow
     expect(loads).toHaveLength(0);
     // the size waits for the next battle
     expect($home.getValue().mapSize).toBe("medium");
+  });
+});
+
+describe("the home page's battle with the visitor's own saves (#733)", () => {
+  const own = [
+    { id: "0b6f3c38-6f4a-4b5e-9a39-2a4f4f1e0b01", name: "Mine A", generation: 40, version: LITE_SAVE_VERSION },
+    { id: "0b6f3c38-6f4a-4b5e-9a39-2a4f4f1e0b02", name: "Mine B", generation: 50, version: LITE_SAVE_VERSION },
+    // lite's own simulator's: nothing plays it now
+    { id: "0b6f3c38-6f4a-4b5e-9a39-2a4f4f1e0b03", name: "Old tiny", generation: 9, version: 3 },
+  ];
+  const ownApi = () => ({
+    list: vi.fn(async () => ({ networks: own.map((each) => ({ ...each, hidden: 16, units: 10, wins: null, maps: null, createdAt: new Date(0).toISOString(), home: false })) })),
+    load: vi.fn(async (id: string) => ({ network: {} as never, save: saveOf(own.find((each) => each.id === id)!.generation) })),
+  });
+
+  it("lists a signed-in visitor's saves of Armata's battles to pick from (signed out: none)", async () => {
+    setHomeDeps({ ownApi });
+    await loadOwnHomeNetworks();
+    expect($home.getValue().own.map((each) => each.name)).toEqual(["Mine A", "Mine B"]);
+    setHomeDeps({ ownApi: () => ({ list: async () => Promise.reject(new Error("401")), load: async () => Promise.reject(new Error("401")) }) });
+    await loadOwnHomeNetworks();
+    expect($home.getValue().own).toEqual([]);
+  });
+
+  it("plays two of them against each other, picked or at random (none shown on the home page)", async () => {
+    const api = ownApi();
+    const worker = new FakeWorker();
+    setHomeDeps({ api: () => fakeApi([]), ownApi: () => api, random: () => 0, spawnWorker: () => worker, loadMap: async (seed) => fakeMapSource(seed) });
+    await startHomeBattle();
+    // at random: two of the visitor's own
+    expect($home.getValue().battle).toMatchObject({ west: "Mine A", east: "Mine B" });
+    expect(api.load).toHaveBeenCalledWith(own[0]!.id);
+    setHomePick("blue", `own:${own[1]!.id}`);
+    setHomePick("red", "rules");
+    await vi.waitFor(() => expect($home.getValue().battle).toMatchObject({ west: "Mine B", east: null }));
   });
 });
 

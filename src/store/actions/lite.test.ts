@@ -673,7 +673,7 @@ describe("lite networks saved on the server (#474)", () => {
       list: vi.fn(async () => ({ networks: [...kept.values()].map((entry) => entry.network).reverse() })),
       save: vi.fn(async (name: string, save: LiteSave) => {
         const id = `00000000-0000-4000-8000-${String(++next).padStart(12, "0")}`;
-        const network = { id, name, generation: save.generation, hidden: save.config.hidden, units: 10, wins: null, maps: null, createdAt: new Date().toISOString(), home: false };
+        const network = { id, name, generation: save.generation, hidden: save.config.hidden, units: 10, wins: null, maps: null, createdAt: new Date().toISOString(), home: false, version: save.version };
         kept.set(id, { network, save: JSON.parse(JSON.stringify(save)) });
         return { network };
       }),

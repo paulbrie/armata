@@ -254,6 +254,7 @@ export const initialHomeState = (): HomeState => ({
   networks: [],
   pick: { blue: "random", red: "random" },
   mapSize: "small",
+  own: [],
   battle: { id: 0, mapSeed: null, west: null, east: null, loading: null, ready: false, frames: 0, over: false, problem: null, shown: 0, notes: { blue: [], red: [] } },
 });
 

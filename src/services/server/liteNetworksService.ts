@@ -31,9 +31,10 @@ const SUMMARY_COLUMNS = {
   units: sql<number>`(select coalesce(sum(value::int), 0) from jsonb_each_text(${liteNetworks.save}->'config'->'blue'))`.mapWith(Number),
   wins: sql<number | null>`(${liteNetworks.save}->'history'->-1->>'wins')::int`,
   maps: sql<number | null>`(${liteNetworks.save}->'history'->-1->>'maps')::int`,
+  version: sql<number>`coalesce((${liteNetworks.save}->>'version')::int, 0)`.mapWith(Number),
 };
 
-type SummaryRow = Pick<LiteNetworkRow, "id" | "name" | "generation" | "hidden" | "createdAt"> & { home: boolean; units: number; wins: number | null; maps: number | null };
+type SummaryRow = Pick<LiteNetworkRow, "id" | "name" | "generation" | "hidden" | "createdAt"> & { home: boolean; units: number; wins: number | null; maps: number | null; version: number };
 
 const summaryOf = (row: SummaryRow): LiteNetworkSummary => LiteNetworkSummarySchema.parse({ ...row, createdAt: row.createdAt.toISOString() });
 

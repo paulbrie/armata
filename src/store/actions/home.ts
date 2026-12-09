@@ -1,5 +1,6 @@
-import { homeLiteApiClient, homeMapsApiClient, type HomeLiteApiClient } from "@/services/client/lite-networks-api-client";
-import { handleHomeBattle, handleHomeFailed, handleHomeLoaded, handleHomeLoading, handleHomeMapSize, handleHomePick } from "@/store/handlers/home";
+import { homeLiteApiClient, homeMapsApiClient, liteNetworksApiClient, type HomeLiteApiClient, type LiteNetworksApiClient } from "@/services/client/lite-networks-api-client";
+import { handleHomeBattle, handleHomeFailed, handleHomeLoaded, handleHomeLoading, handleHomeMapSize, handleHomeOwn, handleHomePick } from "@/store/handlers/home";
+import { TINY_SAVE_VERSION } from "@/schemas/entities/lite";
 import { $home } from "@/store/subjects";
 import type { HomePick, HomeState } from "@/store/types";
 import type { LiteSave } from "@/schemas/entities/lite";
@@ -31,6 +32,8 @@ export interface HomeDeps {
   /** #733: the battle's worker (the training's, playing Lite Sim: no Armata engine) and its maps */
   spawnWorker: () => HomeWorker;
   loadMap: (seed: number, duel: boolean, size: HomeMapSize) => Promise<WasmMapSource>;
+  /** #733: a signed-in visitor's own saves (anyone else: refused, none) */
+  ownApi: () => Pick<LiteNetworksApiClient, "list" | "load">;
 }
 
 type Side = "blue" | "red";
@@ -42,6 +45,7 @@ const defaults: HomeDeps = {
   random: Math.random,
   spawnWorker: () => new Worker(withBasePath("/lab/lite-worker.js"), { type: "module", name: "armata-home-battle" }) as unknown as HomeWorker,
   loadMap: async (seed, duel, size) => (await homeMapsApiClient.map(seed, duel, size)).map,
+  ownApi: () => liteNetworksApiClient,
 };
 let deps: HomeDeps = defaults;
 const saves = new Map<string, Promise<LiteSave | null>>();
@@ -50,6 +54,7 @@ const saves = new Map<string, Promise<LiteSave | null>>();
 export function setHomeDeps(next: Partial<HomeDeps> | null): void {
   deps = next ? { ...defaults, ...next } : defaults;
   saves.clear();
+  ownRead = null;
 }
 
 /** Lists the saves the home page shows (once; a failure leaves the battle on plain rules). */
@@ -62,6 +67,26 @@ export async function loadHomeNetworks(): Promise<void> {
   } catch {
     handleHomeFailed();
   }
+}
+
+/** a pick of one of the visitor's own saves (`own:<id>`) */
+export const OWN = "own:";
+
+/**
+ * #733: a signed-in visitor's own saves of Armata's battles, to pick a side from (read once a page; signed out, or
+ * unreadable: none).
+ */
+let ownRead: Promise<void> | null = null;
+export function loadOwnHomeNetworks(): Promise<void> {
+  ownRead ??= (async () => {
+    try {
+      const { networks } = await deps.ownApi().list();
+      handleHomeOwn(networks.filter((network) => network.version > TINY_SAVE_VERSION).map(({ id, name, generation }) => ({ id, name, generation })));
+    } catch {
+      handleHomeOwn([]);
+    }
+  })();
+  return ownRead;
 }
 
 /** The visitor picks who plays a side; the other side, if it had the same save, goes back to random (two different). */
@@ -87,14 +112,17 @@ export function setHomeMapSize(size: HomeMapSize): void {
  * Who plays the next battle, by id (null: the plain rules): each side as the visitor picked it; a random side, a save
  * shown that the other side doesn't play (none left: the rules). A picked save no longer shown counts as random.
  */
-export function homeMatchIds(state: Pick<HomeState, "networks" | "pick">, random: () => number): Record<Side, string | null> {
+export function homeMatchIds(state: Pick<HomeState, "networks" | "pick"> & Partial<Pick<HomeState, "own">>, random: () => number): Record<Side, string | null> {
   const shown = new Set(state.networks.map((network) => network.id));
-  const fixed = (pick: HomePick): string | null | undefined => (pick === "rules" ? null : pick !== "random" && shown.has(pick) ? pick : undefined);
+  const own = new Set((state.own ?? []).map((network) => `${OWN}${network.id}`));
+  // a save shown, or one of the visitor's own (#733); one no longer there: random
+  const fixed = (pick: HomePick): string | null | undefined => (pick === "rules" ? null : pick !== "random" && (shown.has(pick) || own.has(pick)) ? pick : undefined);
   const chosen: Record<Side, string | null | undefined> = { blue: fixed(state.pick.blue), red: fixed(state.pick.red) };
   for (const side of ["blue", "red"] as const) {
     if (chosen[side] !== undefined) continue;
     const taken = new Set([chosen.blue, chosen.red]);
-    const pool = state.networks.map((network) => network.id).filter((id) => !taken.has(id));
+    // at random: a save shown, or (#733) one of the signed-in visitor's own
+    const pool = [...state.networks.map((network) => network.id), ...own].filter((id) => !taken.has(id));
     chosen[side] = pool.length ? pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))]! : null;
   }
   return { blue: chosen.blue ?? null, red: chosen.red ?? null };
@@ -103,9 +131,9 @@ export function homeMatchIds(state: Pick<HomeState, "networks" | "pick">, random
 function saveOf(id: string): Promise<LiteSave | null> {
   let read = saves.get(id);
   if (!read) {
-    read = deps
-      .api()
-      .homeSave(id)
+    // one of the visitor's own (#733): read with its session; else a save shown on the home page
+    const reading = id.startsWith(OWN) ? deps.ownApi().load(id.slice(OWN.length)) : deps.api().homeSave(id);
+    read = reading
       .then(({ save }) => save)
       .catch(() => {
         // read again next time (a passing failure); this battle plays the rules
@@ -124,7 +152,7 @@ export async function nextHomeMatch(): Promise<Record<Side, HomePlayer>> {
   const player = async (id: string | null): Promise<HomePlayer> => {
     if (!id) return null;
     const save = await saveOf(id);
-    const network = state.networks.find((each) => each.id === id);
+    const network = id.startsWith(OWN) ? state.own.find((each) => `${OWN}${each.id}` === id) : state.networks.find((each) => each.id === id);
     return save && network ? { name: network.name, save } : null;
   };
   const [blue, red] = await Promise.all([player(ids.blue), player(ids.red)]);
@@ -225,7 +253,7 @@ export async function startHomeBattle(): Promise<void> {
   if (previous && worker) worker.postMessage({ type: "unwatch", id: previous.id });
   handleHomeBattle({ id, mapSeed: null, loading: "saves", ready: false, frames: 0, over: false, problem: null, shown: 0, notes: { blue: [], red: [] } });
   try {
-    await loadHomeNetworks();
+    await Promise.all([loadHomeNetworks(), loadOwnHomeNetworks()]);
     const match = await nextHomeMatch();
     if (run?.id !== id) return;
     // West plays a save (or, with none for it, the one East would have); East another, else Lite Sim's East

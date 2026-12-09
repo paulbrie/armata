@@ -490,7 +490,9 @@ simulator's aren't listed). Anyone lists them at `GET /api/public/lite/home` (th
 never their owner, no networks) and reads one's networks at `GET /api/public/lite/home/:id` when it first plays (one
 not shown is not found; its history left out). Each battle two different ones fight (a duel's map), picked at random or
 as the visitor picks each side (`homeMatchIds`); East may be Lite Sim's AI ("rules"), as it is when only one save is
-shown; with none, West plays fresh networks. East's networks are fitted to West's settings, as the training's East is
+shown; with none, West plays fresh networks. A signed-in visitor also picks from their own saves of Armata's battles
+("Your networks", only they see them: `own:<id>`, read with their session from `/api/lite/networks`; the summaries carry
+the save's `version`), and "at random" draws from them too. East's networks are fitted to West's settings, as the training's East is
 (`rivalsFrom`). The replay's own speed picker sets the pace. A battle over (its summary shown), the next starts. It plays only while on screen (an IntersectionObserver: scrolled
 away, its worker goes; back, a new battle), and with reduced motion only once the visitor asks ("Play a battle"). The
 saves' networks stay out of the store. The 2D hero battle of lite's own simulator went with #733 (git history has it).

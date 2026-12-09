@@ -16,6 +16,8 @@ export const LiteNetworkSummarySchema = z.object({
   createdAt: z.iso.datetime({ offset: true }),
   /** #667: the home page's battle plays it */
   home: z.boolean(),
+  /** #733: its save's version (3 and before: lite's own simulator's, which nothing plays now) */
+  version: z.number().int(),
 });
 export type LiteNetworkSummary = z.output<typeof LiteNetworkSummarySchema>;
 
