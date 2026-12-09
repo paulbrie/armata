@@ -8,6 +8,7 @@ import {
   LITE_STORAGE_KEY,
   liteCommand,
   liteNetwork,
+  liteWatchEnded,
   liteWatchFrames,
   liteWatchScene,
   newLiteWatchBattle,
@@ -468,6 +469,26 @@ describe("lite actions (#733: Armata's battles)", () => {
     expect($lite.getValue().watch.mapSeed).toBe(1);
     expect($lite.getValue().watch.frames).toBe(0);
     expect($lite.getValue().watch.orders).toEqual([]);
+  });
+
+  it("moves on to the next map with the latest networks when the replay ends, unless another battle is on screen by then", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      openLite();
+      updateLiteConfig({ maps: 3 });
+      const ended = $lite.getValue().watch.battle;
+      liteWatchEnded(ended);
+      vi.advanceTimersByTime(3000);
+      expect($lite.getValue().watch.battle).toBe(ended + 1);
+      expect($lite.getValue().watch.mapSeed).toBe(2);
+      // the end of a battle no longer on screen: nothing
+      const shown = $lite.getValue().watch.battle;
+      liteWatchEnded(ended);
+      vi.advanceTimersByTime(3000);
+      expect($lite.getValue().watch.battle).toBe(shown);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("plays East as a copy of these networks under self-play, on a duel's map", async () => {

@@ -842,6 +842,19 @@ function watched(message: FromArmataWorker) {
   }
 }
 
+/** how long the end of a battle stays on screen before the next one (with the latest networks) */
+export const LITE_NEXT_BATTLE_MS = 3000;
+
+/**
+ * The replay of battle `battle` reached its end: the next map, with the latest networks, a moment later, unless another
+ * battle is on screen by then (Again, Next map, new settings).
+ */
+export function liteWatchEnded(battle: number): void {
+  setTimeout(() => {
+    if (tab.open && tab.watch?.id === battle) newLiteWatchBattle(true);
+  }, LITE_NEXT_BATTLE_MS);
+}
+
 /** A battle with the networks as they are now: the next of the training's maps (`nextMap`), or this one again. */
 export function newLiteWatchBattle(nextMap = true): void {
   const { config, rewards, watch: state } = $lite.getValue();

@@ -33,6 +33,7 @@ import {
   openLite,
   pauseLiteTraining,
   resetLiteTraining,
+  liteWatchEnded,
   liteWatchFrames,
   liteWatchKills,
   liteWatchScene,
@@ -339,9 +340,6 @@ function UnitTable({ slots }: { slots: { kind: SlotKind; reward: number }[] }) {
   );
 }
 
-/** how long the end of a battle stays on screen before the next one (with the latest networks) */
-const NEXT_BATTLE_MS = 3000;
-
 /** what a unit chose to do with its orders, in a word */
 const DOING: Record<string, string> = { go: "going", engage: "engaging", hold: "holding", back: "falling back", ride: "boarding", cover: "taking cover" };
 
@@ -393,7 +391,7 @@ function WatchCard() {
             kills={kills}
             orders={(unit, index) => orderMarkOf(frames, unit, index)}
             // the next battle, with the networks as they are by then, a moment after this one's end
-            onEnd={() => setTimeout(() => newLiteWatchBattle(true), NEXT_BATTLE_MS)}
+            onEnd={() => liteWatchEnded(watch.battle)}
           />
         ) : (
           <p className="text-sm text-muted-foreground" aria-live="polite">
