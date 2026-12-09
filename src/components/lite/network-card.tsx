@@ -44,6 +44,7 @@ const INTENT: Record<string, string> = {
   hold: "holds where it is (a howitzer sets up)",
   back: "falls back towards its entry",
   ride: "boards a carrier near it (a carrier: lets its squad off)",
+  cover: "takes cover (a squad: the nearest house; a vehicle: the nearest tree line), or stays in it",
 };
 
 export const stanceName = (stance: number) => (stance > 0.2 ? `attack ${stance.toFixed(1)}` : stance < -0.2 ? `survival ${stance.toFixed(1)}` : `balanced ${stance.toFixed(1)}`);

@@ -29,6 +29,8 @@ export const COMMANDER_FEATURES = [
   "destroyed",
   "lost",
   "score",
+  // #733: only ground units take a zone; helicopters near it (/ 5), apart (added at the end)
+  ...Array.from({ length: ZONES }, (_, zone) => `zone ${zone + 1} helicopters near`),
 ] as const;
 
 export const COMMANDER_OUTPUT_NAMES = [

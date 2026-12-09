@@ -7,6 +7,7 @@ import { WasmBackend, type GameEngine, type WasmGame, type WasmMapSource } from 
 import { decoderFactory, type ViewDecoder } from "@/lib/armata/view-decoder";
 import type { RewardWeights } from "../sim";
 import type { BattleJob, LiteConfig } from "../trainer";
+import { coverOf, type CoverMap } from "./cover";
 import { playArmataMatch, type MatchOptions } from "./match";
 import type { FromArmataWorker, ToArmataWorker } from "./protocol";
 import { watchFrameOf, type WatchFrame } from "./watch";
@@ -22,6 +23,17 @@ declare const self: DedicatedWorkerGlobalScope;
 let ready: Promise<{ engine: GameEngine; decoders: () => ViewDecoder }> | null = null;
 const maps = new Map<string, WasmMapSource>();
 const watches = new Map<number, AbortController>();
+/** each map's houses and tree lines, read once (its scenario is a few MB of JSON) */
+const covers = new Map<string, CoverMap>();
+const coverFor = (source: WasmMapSource): CoverMap => {
+  let cover = covers.get(source.key);
+  if (!cover) {
+    cover = coverOf(source.scenario);
+    if (covers.size >= 16) covers.delete(covers.keys().next().value!);
+    covers.set(source.key, cover);
+  }
+  return cover;
+};
 
 async function loadDecoder(): Promise<() => ViewDecoder> {
   const response = await fetch(new URL("frame_reader_bg.wasm", self.location.href));
@@ -60,7 +72,7 @@ async function battle(config: LiteConfig, rewards: RewardWeights, job: BattleJob
   const game = (await backend.open(blue)) as WasmGame;
   return {
     game,
-    options: { blue: { context: blue.context, player: blue.player, brains: job.brains }, red, hidden: config.hidden, rewards, duration: config.duration },
+    options: { blue: { context: blue.context, player: blue.player, brains: job.brains }, red, hidden: config.hidden, rewards, duration: config.duration, cover: coverFor(source) },
   };
 }
 

@@ -12,6 +12,7 @@ export const DEFAULT_REWARDS: RewardWeights = {
   seeOne: 0.2,
   seeMany: -0.2,
   steady: 0.5,
+  cover: 0.3,
   teamKill: 20,
   teamLoss: -20,
   teamZone: 0.1,

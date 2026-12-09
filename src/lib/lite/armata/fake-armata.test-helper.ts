@@ -199,6 +199,13 @@ export class FakeArmata implements ArmataGame {
       case "stop":
         for (const unit of units) unit.goal = null;
         break;
+      case "occupy_building":
+        // a squad walks in at once (the test's)
+        for (const unit of units) {
+          unit.hold = { host: { id: order.building as number, kind: "building" }, phase: "inside" };
+          unit.goal = null;
+        }
+        break;
       case "unload":
         for (const carrier of units) for (const unit of this.units) if (unit.hold?.host.id === carrier.id) unit.hold = null;
         break;

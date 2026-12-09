@@ -5,7 +5,8 @@ import type { NetShape } from "../brain";
  * side's terms: `frame.ts`) → one tanh hidden layer → what it does (`UNIT_OUTPUTS`). Every unit of a kind plays its
  * kind's network. Its commander's order is a point (its kind's zone) and a stance; the network says how to get on
  * with it: go there, engage the nearest enemy its side has identified, hold (a howitzer sets up), fall back, smoke,
- * ride (a squad boards a carrier near it; a carrier lets its squad off). The orders are Armata's own (`seat.ts`).
+ * ride (a squad boards a carrier near it; a carrier lets its squad off), take cover (a squad occupies the nearest house,
+ * a vehicle drives into the nearest tree line; in cover, it stays). The orders are Armata's own (`seat.ts`).
  */
 
 export const UNIT_FEATURES = [
@@ -36,9 +37,15 @@ export const UNIT_FEATURES = [
   "moving",
   "carrying",
   "smoke ready",
+  // in cover (a house it occupies, a tree line), and the nearest cover it could take (a squad: a house or a tree line;
+  // a vehicle: a tree line), added at the end: networks from before keep their weights
+  "in cover",
+  "cover across",
+  "cover ahead",
+  "cover distance",
 ] as const;
 
-export const UNIT_OUTPUTS = ["go", "engage", "hold", "back", "smoke", "ride"] as const;
+export const UNIT_OUTPUTS = ["go", "engage", "hold", "back", "smoke", "ride", "cover"] as const;
 export type UnitIntent = "go" | "engage" | "hold" | "back";
 export const INTENTS: readonly UnitIntent[] = ["go", "engage", "hold", "back"];
 
@@ -64,3 +71,6 @@ export function intentOf(out: ArrayLike<number>): UnitIntent {
 
 export const SMOKE_OUT = 4;
 export const RIDE_OUT = 5;
+export const COVER_OUT = 6;
+/** cover this near is taken when the network asks (metres) */
+export const COVER_M = 300;

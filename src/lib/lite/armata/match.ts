@@ -6,6 +6,7 @@ import { frameOf, killKey, killsOf, type BattleFrame, type BattleKill } from "@/
 import { toWireOrders } from "@/lib/armata/orders";
 import type { RewardWeights } from "../sim";
 import { KINDS, type UnitKind } from "../units";
+import type { CoverMap } from "./cover";
 import { LiteSeat } from "./seat";
 
 /**
@@ -41,6 +42,8 @@ export interface MatchOptions {
   duration: number;
   /** seconds of battle between two looks */
   everyS?: number;
+  /** the map's houses and tree lines (`cover.ts`), for the cover reward and the cover the units take */
+  cover?: CoverMap;
   /** the preparation at most this long (seconds), should a side never say ready */
   preparationMaxS?: number;
   signal?: AbortSignal;
@@ -86,7 +89,8 @@ export async function playArmataMatch(options: MatchOptions): Promise<ArmataBatt
   const context = blue.context;
   const blueSide = context.me.side;
   const redSide = context.enemySide;
-  const seat = (each: MatchSeat) => new LiteSeat({ context: each.context, hidden: options.hidden, brains: each.brains, rewards: options.rewards, duration: options.duration });
+  const seat = (each: MatchSeat) =>
+    new LiteSeat({ context: each.context, hidden: options.hidden, brains: each.brains, rewards: options.rewards, duration: options.duration, cover: options.cover });
   const blueSeat = seat(blue);
   const redSeat = red ? seat(red) : null;
   const ticks = Math.max(1, Math.round(context.tickHz * everyS));

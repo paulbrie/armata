@@ -17,12 +17,15 @@ import {
   ZONES,
   type KindOrder,
 } from "./commander-net";
+import { inTreeLine, nearestBuilding, nearestTreeLine, NO_COVER, type CoverMap } from "./cover";
 import { backFrom, distanceM, place, sideFrame, strengthOf, turn, type SideFrame } from "./frame";
 import { kindOfKey, squadCarrierOf, variantsOf } from "./kinds";
 import {
   ARMATA_UNIT_NET,
   clampKm,
   CLOSE_FRIEND_M,
+  COVER_M,
+  COVER_OUT,
   FAR_KM,
   intentOf,
   NEAR_ENEMY_M,
@@ -61,6 +64,8 @@ export interface SeatOptions {
   rewards: RewardWeights;
   /** seconds of fighting after the preparation */
   duration: number;
+  /** the map's houses and tree lines (#733: units are paid for the cover they take); none: no cover */
+  cover?: CoverMap;
 }
 
 /** slot of a kind's network; the commander's is the last */
@@ -132,7 +137,7 @@ export class LiteSeat {
   readonly commanderInput = new Float32Array(ARMATA_COMMANDER_NET.inputs);
   readonly commanderOutput = new Float32Array(ARMATA_COMMANDER_NET.outputs);
   /** each unit's last decision: what its network saw and said, and what it chose (the battle watched draws them) */
-  readonly decisions = new Map<number, { input: number[]; output: number[]; intent: UnitIntent | "ride" }>();
+  readonly decisions = new Map<number, { input: number[]; output: number[]; intent: UnitIntent | "ride" | "cover" }>();
 
   private readonly options: SeatOptions;
   private readonly units = new Map<number, UnitMemory>();
@@ -166,6 +171,25 @@ export class LiteSeat {
       if (ack.error) count(index, ack.error.reason);
       for (const unit of ack.refused ?? []) count(index, unit.reason.reason);
     });
+  }
+
+  private get cover(): CoverMap {
+    return this.options.cover ?? NO_COVER;
+  }
+
+  /** In cover: inside a house (it occupies it), or in a tree line. */
+  inCover(unit: OwnUnit): boolean {
+    if (unit.hold?.host.kind === "building") return true;
+    return !unit.hold && inTreeLine(this.cover, unit.position[0], unit.position[1]);
+  }
+
+  /** The cover a unit could take: a squad a house or a tree line, a vehicle a tree line (null: none within `within`). */
+  private coverFor(unit: OwnUnit, kind: UnitKind, within: number): { building: number | null; point: Point; metres: number } | null {
+    if (kind === "helicopter") return null;
+    const trees = nearestTreeLine(this.cover, unit.position[0], unit.position[1], within);
+    const house = kind === "infantry" ? nearestBuilding(this.cover, unit.position[0], unit.position[1], within) : null;
+    if (house && (!trees || house.metres <= trees.metres)) return { building: house.id, point: house.point, metres: house.metres };
+    return trees ? { building: null, point: [Math.round(trees.point[0]), Math.round(trees.point[1])], metres: trees.metres } : null;
   }
 
   /** a unit's kind (lite's) as this side knows it; null: not one of its own */
@@ -297,6 +321,8 @@ export class LiteSeat {
       if (memory.goal && memory.goalM !== null && pointKey(memory.goal) === pointKey(goal)) add(memory.kind, weights.follow * (memory.goalM - metres));
       memory.goal = goal;
       memory.goalM = metres;
+      // cover: a house it occupies, or a tree line (a ground unit's: helicopters fly)
+      if (dt > 0 && memory.kind !== "helicopter" && this.inCover(unit)) add(memory.kind, weights.cover * dt);
       if (memory.kind === "artillery" && unit.state === "idle" && dt > 0) {
         const reach = this.context.units[unit.kind]?.rangeM ?? 0;
         if (situation.enemies.some((enemy) => distanceM(enemy.at, unit.position) <= reach)) add("artillery", weights.steady * dt);
@@ -401,7 +427,8 @@ export class LiteSeat {
       put(1);
       put(objective.owner === "us" ? 1 : objective.owner === "them" ? -1 : 0);
       put(objective.capturing === "us" ? objective.progress : objective.capturing === "them" ? -objective.progress : 0);
-      put(own.filter((unit) => distanceM(unit.position, point.center) <= ZONE_NEAR_M).length / 5);
+      // only ground units take a zone (helicopters apart, at the end)
+      put(own.filter((unit) => !this.flies(unit) && distanceM(unit.position, point.center) <= ZONE_NEAR_M).length / 5);
       put(situation.enemies.filter((enemy) => distanceM(enemy.at, point.center) <= ZONE_NEAR_M * 1.5).length / 5);
       const [across, ahead] = place(this.frame, point.center);
       put(across);
@@ -415,6 +442,15 @@ export class LiteSeat {
     put(this.destroyed / 10);
     put(this.lost / 10);
     put(situation.scores ? (situation.scores.us - situation.scores.them) / 500 : 0);
+    for (let zone = 0; zone < ZONES; zone += 1) {
+      const point = this.zonePoints[zone];
+      put(point ? own.filter((unit) => this.flies(unit) && distanceM(unit.position, point.center) <= ZONE_NEAR_M).length / 5 : 0);
+    }
+  }
+
+  private flies(unit: OwnUnit): boolean {
+    const category = this.context.units[unit.kind]?.category;
+    return category === "hel" || category === "air";
   }
 
   /** Each unit's network: what it'd do, as orders (only what changes, the most urgent first, at most `budget`). */
@@ -454,7 +490,7 @@ export class LiteSeat {
       forward(params, this.options.hidden, this.unitInput, this.scratch, this.unitOutput);
       const stance = this.stanceOf(memory.kind);
       const out = this.unitOutput;
-      const decision: { input: number[]; output: number[]; intent: UnitIntent | "ride" } = { input: Array.from(this.unitInput), output: Array.from(out), intent: intentOf(out) };
+      const decision: { input: number[]; output: number[]; intent: UnitIntent | "ride" | "cover" } = { input: Array.from(this.unitInput), output: Array.from(out), intent: intentOf(out) };
       this.decisions.set(unit.id, decision);
 
       // fire discipline by the stance
@@ -481,6 +517,22 @@ export class LiteSeat {
         decision.intent = "ride";
         this.send(wishes, memory, look.timeS, "unload", unit.id, { kind: "unload", units: [unit.id], goal: null }, RANK.ride);
         continue;
+      }
+
+      // cover, when its network asks: in it already, it stays; else a squad occupies the nearest house, a vehicle drives
+      // into the nearest tree line (within COVER_M)
+      if (out[COVER_OUT]! > 0.5 && memory.kind !== "helicopter") {
+        if (this.inCover(unit)) {
+          decision.intent = "cover";
+          continue;
+        }
+        const cover = this.coverFor(unit, memory.kind, COVER_M);
+        if (cover) {
+          decision.intent = "cover";
+          if (cover.building !== null) this.send(wishes, memory, look.timeS, `house:${cover.building}`, unit.id, { kind: "occupy_building", units: [unit.id], building: cover.building }, RANK.back);
+          else this.send(wishes, memory, look.timeS, `trees:${pointKey(cover.point)}`, unit.id, { kind: "move", units: [unit.id], goal: cover.point }, RANK.back, unit, cover.point);
+          continue;
+        }
       }
 
       const intent: UnitIntent = intentOf(out);
@@ -621,6 +673,18 @@ export class LiteSeat {
     put(unit.state === "idle" ? 0 : 1);
     put(own.some((other) => other.hold?.host.id === unit.id) ? 1 : 0);
     put((unit.smoke ?? 0) > 0 ? 1 : 0);
+    put(this.inCover(unit) ? 1 : 0);
+    const cover = this.coverFor(unit, memory.kind, FAR_KM * 1000);
+    if (cover) {
+      const [across, ahead] = turn(this.frame, cover.point[0] - unit.position[0], cover.point[1] - unit.position[1]);
+      put(clampKm(across));
+      put(clampKm(ahead));
+      put(Math.min(FAR_KM, cover.metres / 1000));
+    } else {
+      put(0);
+      put(0);
+      put(FAR_KM);
+    }
     return nearest ? { id: nearest.id, at: nearest.at } : null;
   }
 }

@@ -87,6 +87,7 @@ export const RewardWeightsSchema = z.object({
   seeOne: weight.default(DEFAULT_REWARDS.seeOne),
   seeMany: weight.default(DEFAULT_REWARDS.seeMany),
   steady: weight.default(DEFAULT_REWARDS.steady),
+  cover: weight.default(DEFAULT_REWARDS.cover),
   teamKill: weight.default(DEFAULT_REWARDS.teamKill),
   teamLoss: weight.default(DEFAULT_REWARDS.teamLoss),
   teamZone: weight.default(DEFAULT_REWARDS.teamZone),

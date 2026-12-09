@@ -7,7 +7,7 @@ import { FakeArmata, fakeContext } from "./fake-armata.test-helper";
 import { place, sideFrame, strengthOf, turn } from "./frame";
 import { kindOfInfo, kindOfKey, variantsOf } from "./kinds";
 import { playArmataMatch } from "./match";
-import { ARMATA_UNIT_NET, intentOf } from "./unit-net";
+import { ARMATA_UNIT_NET, COVER_OUT, intentOf } from "./unit-net";
 
 const HIDDEN = 4;
 
@@ -132,6 +132,25 @@ describe("lite on Armata (#733)", () => {
     expect(result.refused).toBe(0);
     expect(result.bought.infantry).toBeGreaterThan(0);
     expect(result.bought.transport).toBeGreaterThanOrEqual(result.bought.infantry);
+  });
+
+  it("takes cover when its network asks: a squad the nearest house, and is paid for every second in it", async () => {
+    const game = new FakeArmata([]);
+    // units that ask for cover (and would otherwise go to their zone)
+    const nets = brains("infantry", 2);
+    const coverSeeking = biased(ARMATA_UNIT_NET, { 0: 1, [COVER_OUT]: 1 });
+    nets[0] = coverSeeking;
+    // a house by the crossroads, where the Bradleys let their squads off
+    const cover = { buildings: [[880, 960]] as [number, number][], forests: [] };
+    const result = await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: nets }, red: null, hidden: HIDDEN, rewards: { ...DEFAULT_REWARDS, follow: 0 }, duration: 120, cover });
+    const orders = game.sent.flatMap((step) => step.orders.map((each) => each.order));
+    expect(orders.find((order) => order.kind === "occupy_building")).toMatchObject({ building: 0 });
+    // the squads' pay: only the seconds in the house here (nothing to fight, following not paid)
+    expect(result.rewards[KINDS.indexOf("infantry")]).toBeGreaterThan(DEFAULT_REWARDS.cover * 5);
+    // no cover on the map: nothing asked of it
+    const bare = new FakeArmata([]);
+    await playArmataMatch({ game: bare, blue: { context: fakeContext(), player: "blue-1", brains: nets }, red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 20 });
+    expect(bare.sent.flatMap((step) => step.orders).some((each) => each.order.kind === "occupy_building")).toBe(false);
   });
 
   it("plays both sides of a duel with networks, each from its own entry", async () => {

@@ -69,6 +69,7 @@ const REWARDS: { key: keyof RewardWeights; label: string; hint: string; who: "un
   { key: "kill", label: "Kill", hint: "each enemy Armata credits it with; weighted by the stance as damage", who: "unit" },
   { key: "death", label: "Death", hint: "once, when it's destroyed; ×0.5 on attack orders, ×1.5 on survival", who: "unit" },
   { key: "follow", label: "Following orders", hint: "per metre closer to its spot in the zone its commander sends it to", who: "unit" },
+  { key: "cover", label: "Cover", hint: "per second a ground unit spends in cover: a house it occupies (a squad), a tree line", who: "unit" },
   { key: "steady", label: "Artillery steady", hint: "artillery: per second it stands still with an enemy its side has identified in range", who: "unit" },
   { key: "teamKill", label: "Enemy destroyed", hint: "each enemy unit lost, whoever got it", who: "commander" },
   { key: "teamLoss", label: "Unit lost", hint: "each of its own lost", who: "commander" },
@@ -340,7 +341,7 @@ function UnitTable({ slots }: { slots: { kind: SlotKind; reward: number }[] }) {
 }
 
 /** what a unit chose to do with its orders, in a word */
-const DOING: Record<string, string> = { go: "going", engage: "engaging", hold: "holding", back: "falling back", ride: "boarding" };
+const DOING: Record<string, string> = { go: "going", engage: "engaging", hold: "holding", back: "falling back", ride: "boarding", cover: "taking cover" };
 
 /**
  * #733: a unit's orders as its commander gave them (its kind's zone and stance) and what its network chose at its

@@ -35,6 +35,8 @@ export interface RewardWeights {
   seeMany: number;
   /** a howitzer: per second it stands still with a target its side sees in range (stop and fire) */
   steady: number;
+  /** #733, on Armata: per second a ground unit spends in cover (a house it occupies, a tree line) */
+  cover: number;
   /** the commander: each enemy unit destroyed */
   teamKill: number;
   /** the commander: each of its own lost */
