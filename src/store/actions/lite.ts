@@ -808,7 +808,9 @@ export function liteCommand(command: LiteBridgeCommand): unknown {
         if (command.east !== undefined) {
           await setLiteAgainst(command.east);
           const { against, notice } = $lite.getValue();
-          if ((against.choice === "save" ? `save:${against.saveId}` : against.choice) !== command.east) throw new Error(`East not changed: ${notice ?? command.east}`);
+          if ((against.choice === "save" ? `save:${against.saveId}` : against.choice) !== command.east) {
+            throw new Error(`East not changed: ${notice ?? command.east}${command.west !== undefined ? ` (West was: ${command.west})` : ""}`);
+          }
         }
         const { against, notice, watch } = $lite.getValue();
         return { west: westOf(), east: plain(against), notice, battle: watch.battle };

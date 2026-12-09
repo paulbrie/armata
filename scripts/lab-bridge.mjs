@@ -307,7 +307,9 @@ switch (verb) {
     else if (action === "sides") {
       // #733: who fights on each side of the battle on screen. --west training | <a save's name or id>; --east training |
       // rules | mirror | <a save's name or id>
-      const { data } = await call("POST", "/command", { type: "lite", do: "saves" });
+      // the saves only when a side is given by a save's name
+      const byName = [options.west, options.east].some((value) => typeof value === "string" && !value.startsWith("save:") && !["training", "rules", "mirror"].includes(value));
+      const data = byName ? (await call("POST", "/command", { type: "lite", do: "saves" })).data : { saves: [] };
       const choice = (value, fixed) => {
         if (value === undefined) return undefined;
         if (typeof value !== "string") {
