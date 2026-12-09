@@ -307,24 +307,26 @@ switch (verb) {
     else if (action === "sides") {
       // #733: who fights on each side of the battle on screen. --west training | <a save's name or id>; --east training |
       // rules | mirror | <a save's name or id>
-      // the saves only when a side is given by a save's name
-      const byName = [options.west, options.east].some((value) => typeof value === "string" && !value.startsWith("save:") && !["training", "rules", "mirror"].includes(value));
-      const data = byName ? (await call("POST", "/command", { type: "lite", do: "saves" })).data : { saves: [] };
-      const choice = (value, fixed) => {
-        if (value === undefined) return undefined;
-        if (typeof value !== "string") {
-          console.error(`lite sides --west <save name|id|${fixed.join("|")}> --east …: a side needs a value`);
+      // a side: a fixed word (West: training; East: training, rules, mirror; a save with such a name is given by its
+      // id), "save:<id>", or a save's name or id (the saves are read only then)
+      const FIXED = { west: ["training"], east: ["training", "rules", "mirror"] };
+      for (const side of ["west", "east"]) {
+        if (options[side] !== undefined && typeof options[side] !== "string") {
+          console.error(`lite sides --${side} <save name|id|${FIXED[side].join("|")}>: a side needs a value`);
           process.exit(1);
         }
-        if (value.startsWith("save:")) return value;
-        // a save's name or id first (a save may be named "rules"), then the fixed choices
-        const named = data.saves.filter((save) => save.id === value || save.name === value);
-        if (named.length === 1) return `save:${named[0].id}`;
-        if (fixed.includes(value)) return value;
-        console.error(`${named.length ? "Several" : "No"} saved networks named “${value}” (use its id): ${data.saves.map((save) => `${save.name} (${save.id})`).join(", ")}`);
+      }
+      const named = (side) => typeof options[side] === "string" && !options[side].startsWith("save:") && !FIXED[side].includes(options[side]);
+      const data = named("west") || named("east") ? (await call("POST", "/command", { type: "lite", do: "saves" })).data : { saves: [] };
+      const choice = (side) => {
+        const value = options[side];
+        if (value === undefined || !named(side)) return value;
+        const found = data.saves.filter((save) => save.id === value || save.name === value);
+        if (found.length === 1) return `save:${found[0].id}`;
+        console.error(`${found.length ? "Several" : "No"} saved networks named “${value}” (use its id): ${data.saves.map((save) => `${save.name} (${save.id})`).join(", ")}`);
         process.exit(1);
       };
-      await command({ type: "lite", do: "sides", west: choice(options.west, ["training"]), east: choice(options.east, ["training", "rules", "mirror"]) });
+      await command({ type: "lite", do: "sides", west: choice("west"), east: choice("east") });
     }
     else if (action === "watch") {
       // #733: the battle on screen (--map N: a new one on that map first, with the latest networks; --wait: until it's
