@@ -6,7 +6,7 @@ import { ARMATA_COMMANDER_NET, COUNTER_OUT, purchaseOf, RESELL_OUT, SPEND_OUT, Z
 import { ARMATA_LAYOUT } from "./trainer";
 import { FakeArmata, fakeContext } from "./fake-armata.test-helper";
 import { place, sideFrame, strengthOf, turn } from "./frame";
-import { kindOfInfo, kindOfKey, variantsOf } from "./kinds";
+import { kindOfInfo, kindOfKey, threatOf, variantsOf } from "./kinds";
 import { playArmataMatch } from "./match";
 import { ARMATA_UNIT_NET, COVER_OUT, intentOf } from "./unit-net";
 
@@ -39,7 +39,7 @@ describe("lite on Armata (#733)", () => {
     expect(kindOfInfo({ category: "sup", roles: ["air_defense"], seats: null })).toBe("airDefense");
     expect(kindOfInfo({ category: "inf", roles: ["air_defense"], seats: null })).toBe("airDefense");
     expect(kindOfInfo({ category: "sup", roles: ["logistics"], seats: null })).toBe("supply");
-    expect(kindOfInfo({ category: "air", roles: ["recon"], seats: null })).toBe("helicopter");
+    expect(kindOfInfo({ category: "air", roles: ["recon"], seats: null })).toBe("aircraft");
     expect(kindOfInfo({ category: "rec", roles: ["recon"], seats: null })).toBe("infantry");
     expect(kindOfKey(fakeContext().units, "us_m1_abrams_sep_v3_trophy")).toBe("tank");
     expect(variantsOf("eastern").tank).toBe("eastern_t_90_t_90m_proryv");
@@ -308,6 +308,27 @@ describe("lite on Armata (#733)", () => {
     // the kill paid to the squads that shot it, and to the commander (by the squad's price: 90 of 200)
     expect(result.rewards[KINDS.indexOf("infantry")]).toBeGreaterThan(DEFAULT_REWARDS.kill + DEFAULT_REWARDS.damage * 0.99);
     expect(result.rewards[KINDS.length]).toBeGreaterThanOrEqual(DEFAULT_REWARDS.teamKill * (90 / 200));
+  });
+
+  it("counts a jet that leaves out of fuel (withdrawing) as neither a kill nor a loss, one gone without it as a kill", async () => {
+    const commanderReward = async (withdraw: boolean) => {
+      const game = new FakeArmata([{ kind: "eastern_mig_29_fulcrum_mig_29smt", at: [100, 100] }]);
+      game.report = false;
+      game.departures.push({ id: game.units[0]!.id, withdrawS: 70, goneS: 75, withdraw });
+      const result = await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: brains("infantry", 2) }, red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 120 });
+      return result.rewards[KINDS.length]!;
+    };
+    const left = await commanderReward(true);
+    const shotDown = await commanderReward(false);
+    // the jet's price is 300: a kill pays the commander 300 / 200 of "Enemy destroyed"
+    expect(shotDown - left).toBeCloseTo(DEFAULT_REWARDS.teamKill * (300 / 200), 5);
+  });
+
+  it("counts any of Armata's jets as the aircraft kind, and West buys the F-16C for it", () => {
+    const context = fakeContext();
+    expect(kindOfKey(context.units, "eastern_mig_29_fulcrum_mig_29smt")).toBe("aircraft");
+    expect(threatOf(context.units, "eastern_mig_29_fulcrum_mig_29smt")).toBe("aircraft");
+    expect(variantsOf("us").aircraft).toBe("f_16c_block_50");
   });
 
   it("keeps engaging units on a leash: an enemy far from their spot and out of reach isn't chased", async () => {

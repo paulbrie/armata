@@ -42,6 +42,8 @@ export function fakeBriefing(you = 0) {
               body: { hull: { hp: 60 } },
               capabilities: { deploy: {}, supply: {} },
             },
+            eastern_mig_29_fulcrum_mig_29smt: { name: "MiG-29SMT", roles: ["recon"], cost: 300, roster: { factions: ["eastern"], category: "air" }, body: { hull: { hp: 120 } } },
+            f_16c_block_50: { name: "F-16C", roles: ["recon"], cost: 370, roster: { factions: ["us", "europe"], category: "air" }, body: { hull: { hp: 120 } } },
             eastern_ka_52_alligator_ka_52m: { name: "Ka-52M", roles: ["helicopter"], cost: 410, roster: { factions: ["eastern"], category: "hel" }, body: { hull: { hp: 150 } } },
             eastern_bmp_ifv_family_bmp_3: { name: "BMP-3", roles: ["light_vehicle"], cost: 200, roster: { factions: ["eastern"], category: "veh" }, body: { hull: { hp: 90 } }, capabilities: { carriage: { seats: 8 } } },
             us_m109_paladin_m109a7: {
@@ -75,6 +77,8 @@ interface FakeUnit {
   target: number | null;
   engagement: string;
   hold: { host: { id: number; kind: string }; phase: string } | null;
+  /** a jet out of fuel, on its way out by its side's edge */
+  withdrawing?: boolean;
 }
 
 interface KillEvent {
@@ -105,6 +109,9 @@ export class FakeArmata implements ArmataGame {
   readonly score = { blue: 0, red: 0 };
   /** whether the views carry the match report (Armata's comes only when a match ends by itself) */
   report = true;
+  /** units that leave by themselves (a jet out of fuel): withdrawing from `withdrawS`, gone at `goneS` (seconds of
+   * battle); `withdraw` false: gone without withdrawing, as a unit shot down out of sight */
+  readonly departures: { id: number; withdrawS: number; goneS: number; withdraw: boolean }[] = [];
   /** units refunded (sent home: gone) */
   readonly refunded: number[] = [];
   /** the match's narrowed shop (a squad with its carrier), as a view's `offered`; null: the whole shop */
@@ -151,6 +158,12 @@ export class FakeArmata implements ArmataGame {
       this.tick += 1;
       if (this.phase === "preparation" && this.tick / this.tickHz >= 60) this.phase = "battle";
       if (this.phase !== "battle") continue;
+      for (const departure of this.departures) {
+        const unit = this.units.find((each) => each.id === departure.id);
+        if (!unit) continue;
+        if (departure.withdraw && this.tick / this.tickHz >= departure.withdrawS) unit.withdrawing = true;
+        if (this.tick / this.tickHz >= departure.goneS) this.units.splice(this.units.indexOf(unit), 1);
+      }
       if (this.scoring) {
         for (const objective of this.context.objectives) {
           const near = (side: string) => this.units.some((unit) => unit.side === side && Math.hypot(unit.x - objective.center[0], unit.y - objective.center[1]) <= objective.radius);
@@ -288,7 +301,7 @@ export class FakeArmata implements ArmataGame {
         suppression: "none",
         goal: unit.goal,
         smoke: null,
-        withdrawing: false,
+        withdrawing: unit.withdrawing ?? false,
         hold: unit.hold,
         steps: [],
         mounts: [{ ammo: [null], target: unit.target === null ? null : { kind: "identified", id: unit.target } }],

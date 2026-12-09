@@ -24,10 +24,11 @@ West's doctrine, the master list of what its commander and units must do and how
   training (`init`, then a port to the lead) and one for the battle on screen (`watch` / `unwatch`). The lead
   (`lead.ts`) loads each map once (`lead.worker.ts` fetches it with the person's session) and sends it to a worker
   with the first battle it plays there; a worker keeps 12 (`MAPS_PER_WORKER`, `drop` past that).
-- **The units**: seven kinds (`kinds.ts`, `ARMATA_KINDS`): lite's five as Armata's machines (#668's, by faction),
+- **The units**: eight kinds (`kinds.ts`, `ARMATA_KINDS`): lite's five as Armata's machines (#668's, by faction),
   rifle_squad (bought aboard an M2A4 Bradley: Armata sells no squad on foot), M1A2 SEP v3 Trophy, M2A4 Bradley,
-  AH-64E, M109A7, and air defence (M-SHORAD Stryker) and supply (M977 HEMTT: set up, it repairs vehicles, replaces
-  soldiers and gives first aid within 50 m) for West; East's when a network plays East (self-play).
+  AH-64E, M109A7, air defence (M-SHORAD Stryker), supply (M977 HEMTT: set up, it repairs vehicles, replaces
+  soldiers and gives first aid within 50 m) and aircraft (F-16C: ~10 s after it's bought, it circles where it's sent
+  with 180 s of fuel, then withdraws and leaves; save version 6) for West; East's when a network plays East.
 - **Counters, resupply, resale** (#733): the commander sees the enemy by threat (aircraft apart from helicopters)
   and its worth; its "counter" output buys the answer to the most valuable threat identified (`COUNTERS`: air
   defence against anything that flies, tanks against armour and air defence, Bradleys against infantry, helicopters

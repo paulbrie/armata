@@ -88,6 +88,7 @@ chooses what to do about it: go, engage, hold or fall back, plus smoke, ride, co
 | Squads ride to the fight | **Rule**: squads are bought aboard a Bradley (Armata sells none on foot); it drops them 150 m from their spot, or with an enemy within 400 m, or when its network says so ("ride") | `UNLOAD_AT_M` 150, `UNLOAD_ENEMY_M` 400 | in place |
 | Artillery sets up out of reach and fires on what others spot | Learnt ("hold" sets it up). **Reward**: "Artillery steady" per second standing with an identified enemy in range | `steady` 0.5 | in place |
 | A hurt or empty unit gets repaired and rearmed | Learnt (its "repair" output, when below 70 % strength or 30 % ammunition). **Rule**: it goes to the nearest supply truck within 1.5 km, undeploying first | `HURT_BELOW` 0.7, `SHORT_BELOW` 0.3, `REPAIR_M` 1500 | in place |
+| Jets strike where their kind is sent (an F-16C: air-to-air missiles against helicopters and jets, air-to-ground missiles against armour). A jet arrives ~10 s after it's bought, circles its destination with 180 s of fuel, then withdraws to its side's edge and leaves: a one-off strike for its price, nothing refunded | **Rule**: a jet's spot is its zone (it circles over it, it takes no zone and no cover); it engages enemies within 1.5 km of its spot; it isn't repaired nor resold. Learnt: when the commander buys one (it's one of the kinds) | `AIR_LEASH_M` 1500 | in place |
 | Supply trucks serve the hurt | **Rule**: a truck's "engage" moves it to a hurt friend. **Reward**: "Resupply" per unit of strength or ammunition given back within 50 m | `SERVICE_M` 50, `resupply` 10 | in place |
 
 ## How a battle is counted
@@ -97,6 +98,8 @@ These rules decide what the rewards see. They are measurement, not behaviour.
 - A unit missing from its side's view two looks (seconds) in a row is gone: destroyed, unless its side resold it. Its
   kill goes to whoever last aimed at it (`GONE_LOOKS` 2). Armata's own report lists kills only when a match ends by
   itself, so battles cut at their duration would otherwise pay almost no kills.
+- A jet last seen withdrawing (out of fuel, leaving by its side's edge) is neither a kill nor a loss when it's gone.
+  Until generation 313 East's departing jets were counted as our kills.
 - The outcome is Armata's: holding all three zones wins outright; otherwise, at the end, the higher score wins.
 
 ## Training protocol
@@ -121,12 +124,11 @@ Next, raise East's income step by step: +10 %, +20 %, then Armata's +30 %, movin
 
 The doctrine we want but don't have yet:
 
-- **West's army as broad as East's.** West buys seven kinds, one unit each. East's AI fields some 25 different units
+- **West's army as broad as East's.** West buys eight kinds (aircraft since #733's restart), one unit each. East's AI fields some 25 different units
   (cheap scouts, Tigrs, snipers and squads, plus tanks, air defence, rocket artillery and jets). The Armory (`/armory`)
   lists both catalogues. Under discussion: a kind per role (infantry, anti-tank teams, air defence teams, recon, IFVs,
   light and main tanks, attack helicopters, aircraft, artillery, air defence vehicles, supply), the unit within a kind
   picked by price.
-- **Aircraft.** West can't buy planes. East's jets shot down several of our Apaches.
 - **Recon and scouting first**, **flanking**, **concentrating before an attack**, **saving for a dear unit**.
 
 ## Changing the doctrine

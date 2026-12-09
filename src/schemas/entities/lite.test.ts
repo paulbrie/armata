@@ -44,4 +44,9 @@ describe("lite settings", () => {
       expect(save.rewards.kill).toBe(33);
     }
   });
+
+  it("keeps all of a save from before aircraft (5): its networks are fitted to the eight kinds where they're used (#733)", () => {
+    const old = { version: 5, config: { ...DEFAULT_CONFIG, population: 36 }, rewards: DEFAULT_REWARDS, generation: 313, slots: [{ kind: "reserve", params: [1, 2, 3] }], history: [] };
+    expect(LiteSaveSchema.parse(old)).toMatchObject({ version: LITE_SAVE_VERSION, generation: 313, slots: [{ kind: "reserve", params: [1, 2, 3] }] });
+  });
 });

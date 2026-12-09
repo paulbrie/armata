@@ -20,7 +20,7 @@ import {
 } from "./commander-net";
 import { inTreeLine, nearestBuilding, nearestTreeLine, NO_COVER, type CoverMap } from "./cover";
 import { backFrom, distanceM, place, sideFrame, strengthOf, turn, type SideFrame } from "./frame";
-import { ARMATA_KINDS as KINDS, kindOfKey, squadCarrierOf, threatOf, THREATS, variantsOf, type ArmataKind as UnitKind, type Threat } from "./kinds";
+import { AIRBORNE, ARMATA_KINDS as KINDS, kindOfKey, squadCarrierOf, threatOf, THREATS, variantsOf, type ArmataKind as UnitKind, type Threat } from "./kinds";
 import {
   ARMATA_UNIT_NET,
   clampKm,
@@ -126,6 +126,8 @@ const COUNTER_WAIT_S = 90;
 const REPAIR_M = 1500;
 /** a unit engages an enemy this near its spot in its zone (or within its weapons' reach), not farther (metres) */
 const LEASH_M = 500;
+/** an aircraft's leash: it circles ~500 m around where it's sent at 650 km/h (metres) */
+const AIR_LEASH_M = 1500;
 /** how far "back" takes a unit (metres) */
 const BACK_M = 200;
 
@@ -211,6 +213,9 @@ export class LiteSeat {
   /** looks each unit has been missing from its side's view (one gone `GONE_LOOKS` looks in a row is gone for good) */
   private readonly enemyMissing = new Map<number, number>();
   private readonly ownMissing = new Map<number, number>();
+  /** units last seen withdrawing ("own:id", "enemy:id"): a jet out of fuel leaving by its side's edge; gone, it's
+   * neither a kill nor a loss (#733: East's jets leaving were counted as our kills) */
+  private readonly departing = new Set<string>();
   /** who last aimed at each enemy unit (its kill goes to them) */
   private readonly lastShooters = new Map<number, Set<number>>();
   private lastLookS: number | null = null;
@@ -313,7 +318,7 @@ export class LiteSeat {
 
   /** The cover a unit could take: a squad a house or a tree line, a vehicle a tree line (null: none within `within`). */
   private coverFor(unit: OwnUnit, kind: UnitKind, within: number): { building: number | null; point: Point; metres: number } | null {
-    if (kind === "helicopter") return null;
+    if (AIRBORNE.has(kind)) return null;
     const trees = nearestTreeLine(this.cover, unit.position[0], unit.position[1], within);
     const house = kind === "infantry" ? nearestBuilding(this.cover, unit.position[0], unit.position[1], within) : null;
     if (house && (!trees || house.metres <= trees.metres)) return { building: house.id, point: house.point, metres: house.metres };
@@ -452,6 +457,9 @@ export class LiteSeat {
     // a training's battles are cut before): a unit missing from its side's view `GONE_LOOKS` looks in a row is
     // destroyed, unless it was resold (a view that comes back empty for a look is a hiccup, not a massacre)
     for (const [id, shooters] of aimed) this.lastShooters.set(id, shooters);
+    // a jet withdrawing (out of fuel, to its side's edge) leaves: when it's gone, nobody destroyed it
+    for (const unit of own) if (unit.withdrawing && this.context.units[unit.kind]?.category === "air") this.departing.add(`own:${unit.id}`);
+    for (const enemy of look.enemy?.own ?? []) if (enemy.withdrawing && this.context.units[enemy.kind]?.category === "air") this.departing.add(`enemy:${enemy.id}`);
     if (look.enemy) {
       const present = new Set(look.enemy.own.map((enemy) => enemy.id));
       for (const [id, key] of [...this.enemyUnits]) {
@@ -464,7 +472,7 @@ export class LiteSeat {
         if (missing < GONE_LOOKS) continue;
         this.enemyUnits.delete(id);
         this.enemyMissing.delete(id);
-        if (this.countedKills.has(`enemy:${id}`) || look.enemyResold?.has(id)) continue;
+        if (this.countedKills.has(`enemy:${id}`) || look.enemyResold?.has(id) || this.departing.has(`enemy:${id}`)) continue;
         this.countedKills.add(`enemy:${id}`);
         this.destroyed += 1;
         commander(weights.teamKill * this.priceOf(key));
@@ -491,7 +499,7 @@ export class LiteSeat {
         this.units.delete(id);
         this.decisions.delete(id);
         this.ownMissing.delete(id);
-        if (this.refunded.has(id) || this.countedKills.has(`own:${id}`)) continue;
+        if (this.refunded.has(id) || this.countedKills.has(`own:${id}`) || this.departing.has(`own:${id}`)) continue;
         this.countedKills.add(`own:${id}`);
         this.lost += 1;
         commander(weights.teamLoss * this.priceOf(this.ownKeys.get(id) ?? ""));
@@ -604,11 +612,11 @@ export class LiteSeat {
       memory.goalM = metres;
       if (dt > 0) {
         // cover: a house it occupies, or a tree line (a ground unit's: helicopters fly), with an enemy in reach
-        if (memory.kind !== "helicopter" && this.inCover(unit) && enemyWithin(unit.position, Math.max(THREAT_M, reachOf(unit)))) add(memory.kind, weights.cover * dt);
+        if (!AIRBORNE.has(memory.kind) && this.inCover(unit) && enemyWithin(unit.position, Math.max(THREAT_M, reachOf(unit)))) add(memory.kind, weights.cover * dt);
         // standing in a quiet zone of ours beyond its garrison
         if (loitering.has(unit.id)) add(memory.kind, weights.loiter * dt);
         // standing in a zone not (yet) ours: taking it, or contesting it (a ground unit's: only they take zones)
-        if (memory.kind !== "helicopter" && !unit.hold && takingZone(unit)) add(memory.kind, weights.take * dt);
+        if (!AIRBORNE.has(memory.kind) && !unit.hold && takingZone(unit)) add(memory.kind, weights.take * dt);
         // near a friend in contact: supporting it
         if (!unit.hold && inContact.some((friend) => friend.id !== unit.id && distanceM(friend.position, unit.position) <= SUPPORT_M)) add(memory.kind, weights.support * dt);
       }
@@ -817,7 +825,8 @@ export class LiteSeat {
     let best: OwnUnit | null = null;
     let bestM = Infinity;
     for (const friend of own) {
-      if (friend.id === unit.id || friend.hold || kindOfKey(this.context.units, friend.kind) === "supply") continue;
+      // (a jet isn't served: it lands nowhere)
+      if (friend.id === unit.id || friend.hold || this.context.units[friend.kind]?.category === "air" || kindOfKey(this.context.units, friend.kind) === "supply") continue;
       const needs = strengthOf(friend, this.context.units[friend.kind]) < HURT_BELOW || (this.ammo.get(friend.id) ?? 1) < SHORT_BELOW;
       const metres = distanceM(friend.position, unit.position);
       if (needs && metres < bestM) {
@@ -911,7 +920,8 @@ export class LiteSeat {
 
       // repaired, when its network asks and it needs it: to the nearest supply truck (within its reach: it stays there)
       const needsService = strengthOf(unit, info) < HURT_BELOW || (this.ammo.get(unit.id) ?? 1) < SHORT_BELOW;
-      if (out[REPAIR_OUT]! > 0.5 && needsService && memory.kind !== "supply") {
+      // (a jet isn't: it lands nowhere)
+      if (out[REPAIR_OUT]! > 0.5 && needsService && memory.kind !== "supply" && memory.kind !== "aircraft") {
         const truck = this.nearestTruck(unit, own, REPAIR_M);
         if (truck) {
           decision.intent = "repair";
@@ -930,7 +940,7 @@ export class LiteSeat {
 
       // cover, when its network asks: in it already, it stays; else a squad occupies the nearest house, a vehicle drives
       // into the nearest tree line (within COVER_M)
-      if (out[COVER_OUT]! > 0.5 && memory.kind !== "helicopter") {
+      if (out[COVER_OUT]! > 0.5 && !AIRBORNE.has(memory.kind)) {
         if (this.inCover(unit)) {
           decision.intent = "cover";
           continue;
@@ -962,7 +972,7 @@ export class LiteSeat {
             const at: Point = friend ? [Math.round(friend.position[0]), Math.round(friend.position[1])] : goal;
             if (friend) decision.intent = "serve";
             this.send(wishes, memory, look.timeS, `serve:${pointKey(at)}`, unit.id, { kind: "move", units: [unit.id], goal: at }, RANK.go, unit, at);
-          } else if (nearest && (distanceM(nearest.at, goal) <= LEASH_M || distanceM(nearest.at, unit.position) <= (info?.rangeM ?? 0))) {
+          } else if (nearest && (distanceM(nearest.at, goal) <= (memory.kind === "aircraft" ? AIR_LEASH_M : LEASH_M) || distanceM(nearest.at, unit.position) <= (info?.rangeM ?? 0))) {
             this.send(wishes, memory, look.timeS, `attack:${nearest.id}`, unit.id, { kind: "attack", units: [unit.id], target: { kind: "identified", id: nearest.id } }, RANK.engage);
           } else {
             // on a leash (#733: units chasing East's fast scouts across the map left the zones empty, and East took all
@@ -972,7 +982,7 @@ export class LiteSeat {
           break;
         case "back": {
           const to = this.inside(backFrom(this.frame, unit.position, BACK_M));
-          const vehicle = memory.kind !== "infantry" && memory.kind !== "helicopter";
+          const vehicle = memory.kind !== "infantry" && !AIRBORNE.has(memory.kind);
           // a new "back" each time it's asked (it is relative to where the unit stands): at most every few seconds
           this.send(wishes, memory, look.timeS, `back:${Math.floor(look.timeS / 4)}`, unit.id, { kind: "move", units: [unit.id], goal: to, ...(vehicle ? { direction: "reverse" as const } : {}) }, RANK.back);
           break;

@@ -21,7 +21,7 @@ function fakeResult(job: BattleJob): ArmataBattleResult {
     start: { blue: 4, red: 3 },
     rewards,
     time: 10,
-    bought: { infantry: 2, tank: 1, helicopter: 0, transport: 1, artillery: 0, airDefense: 0, supply: 0 },
+    bought: { infantry: 2, tank: 1, helicopter: 0, transport: 1, artillery: 0, airDefense: 0, supply: 0, aircraft: 0 },
     ticks: 100,
     refused: 0,
     outcome: "won",

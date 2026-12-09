@@ -80,7 +80,7 @@ const REWARDS: { key: keyof RewardWeights; label: string; hint: string; who: "un
   { key: "teamZone", label: "Zone held under threat", hint: "per second, for each zone blue holds while an enemy is within 600 m or taking it (a quiet zone pays nothing)", who: "commander" },
 ];
 
-const SHAPE: Record<UnitKind, string> = { infantry: "●", tank: "■", helicopter: "▲", transport: "▬", artillery: "⬢", airDefense: "◆", supply: "✚" };
+const SHAPE: Record<UnitKind, string> = { infantry: "●", tank: "■", helicopter: "▲", transport: "▬", artillery: "⬢", airDefense: "◆", supply: "✚", aircraft: "✈" };
 
 const clock = (seconds: number) => {
   const whole = Math.max(0, Math.floor(seconds));

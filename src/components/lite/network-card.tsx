@@ -39,6 +39,7 @@ export const MACHINE: Record<UnitKind, string> = {
   artillery: "M109A7",
   airDefense: "M-SHORAD Stryker",
   supply: "M977 HEMTT",
+  aircraft: "F-16C",
 };
 
 const INTENT: Record<string, string> = {
