@@ -6,7 +6,8 @@ import { BUY_BASE, COMMANDER_FEATURES, COUNTER_OUT, RESELL_OUT, ZONES, ZONE_NAME
  * #733, the commander's decisions in words, worked out from its network, deterministically (no language model):
  *
  * 1. What it decided: each change since its last word (a kind sent to another zone, its stance moved into another
- *    band, a purchase, a resale), from the orders it gave; the first word of the fighting tells every kind it fields.
+ *    band, a purchase ordered: the game may still refuse it, a resale), from the orders it gave; a kind is told whole
+ *    the first time it's fielded (every kind it fields at the fighting's first word).
  * 2. Why: the inputs that drove it. Each group of its inputs (East near a zone, its credits, the jets it has seen…) is
  *    taken out in turn (set to 0, "none"), the network run again, and the decision's margin measured: the groups whose
  *    absence weakens it most are its reasons (occlusion: a few dozen runs of a network of microseconds).
@@ -148,8 +149,8 @@ export interface DecisionInput {
   output: Float32Array;
   /** seconds of fighting */
   timeS: number;
-  /** each kind's order before this word (null: the fighting's first), and now */
-  before: readonly KindOrder[] | null;
+  /** each kind's order as told before this word (null: the fighting's first; a kind's null: never told, not fielded then), and now */
+  before: readonly (KindOrder | null)[] | null;
   after: readonly KindOrder[];
   /** the zones the map has (of `ZONES`) */
   zones: number;
@@ -207,7 +208,7 @@ export function explainDecision(decision: DecisionInput): CommanderNote {
   KINDS.forEach((kind, k) => {
     if ((have[k] ?? 0) <= 0) return;
     const now = after[k]!;
-    const was = before?.[k];
+    const was = before?.[k] ?? undefined;
     const moved = !was || was.zone !== now.zone;
     const turned = !was || band(was.stance) !== band(now.stance);
     if (!moved && !turned) return;
@@ -232,7 +233,7 @@ export function explainDecision(decision: DecisionInput): CommanderNote {
   if (purchase) {
     const k = KINDS.indexOf(purchase.kind);
     if (purchase.counters) {
-      lines.push({ tag: "counter", text: `Bought ${KIND_ONE[purchase.kind]} to answer East's ${THREAT_WORDS[purchase.counters]}`, reasons: reasonsFor((out) => out[COUNTER_OUT]!) });
+      lines.push({ tag: "counter", text: `Orders ${KIND_ONE[purchase.kind]} to answer East's ${THREAT_WORDS[purchase.counters]}`, reasons: reasonsFor((out) => out[COUNTER_OUT]!) });
     } else {
       const shares = armyShares(output);
       const wanted = KINDS.map((each, index) => ({ each, share: shares[index]! }))
@@ -243,7 +244,7 @@ export function explainDecision(decision: DecisionInput): CommanderNote {
       const mean = (out: ArrayLike<number>) => KINDS.reduce((sum, _, index) => sum + out[BUY_BASE + index]!, 0) / KINDS.length;
       lines.push({
         tag: "buy",
-        text: `Bought ${KIND_ONE[purchase.kind]}${forced ? " (credits past 600 are spent)" : ""}: the army it wants is ${wanted}`,
+        text: `Orders ${KIND_ONE[purchase.kind]}${forced ? " (credits past 600 are spent)" : ""}: the army it wants is ${wanted}`,
         reasons: reasonsFor((out) => out[BUY_BASE + k]! - mean(out)),
       });
     }

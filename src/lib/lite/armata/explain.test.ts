@@ -63,6 +63,9 @@ describe("the commander's decisions in words", () => {
     const first = explainDecision({ params, hidden: HIDDEN, input, output, timeS: 0, before: null, after: orders, zones: 3, have, purchase: null, forced: false, resold: null });
     // the first word: every kind it fields (tanks only), none of the others
     expect(first.lines.map((line) => line.text)).toEqual(["Tanks to the middle zone, attacking, clearly"]);
+    // a kind fielded later (never told: null) is told whole then, though its order didn't change
+    const later = explainDecision({ params, hidden: HIDDEN, input, output, timeS: 200, before: orders.map(() => null), after: orders, zones: 3, have, purchase: null, forced: false, resold: null });
+    expect(later.lines.map((line) => line.text)).toEqual(["Tanks to the middle zone, attacking, clearly"]);
   });
 
   it("says why it bought and resold, and is the same every time", () => {
@@ -71,10 +74,10 @@ describe("the commander's decisions in words", () => {
     const decision = { params, hidden: HIDDEN, input, output, timeS: 60, before: orders, after: orders, zones: 3, have, purchase: { kind: "tank" as const, counters: null }, forced: true, resold: "tank" as const };
     const note = explainDecision(decision);
     expect(note.lines[0]).toMatchObject({ tag: "buy", reasons: ["650 credits in hand"] });
-    expect(note.lines[0]!.text).toMatch(/^Bought a tank \(credits past 600 are spent\): the army it wants is tanks \d+ %/);
+    expect(note.lines[0]!.text).toMatch(/^Orders a tank \(credits past 600 are spent\): the army it wants is tanks \d+ %/);
     expect(note.lines[1]).toEqual({ tag: "resell", text: "Resold a tank, idle", reasons: ["650 credits in hand"] });
     const counter = explainDecision({ ...decision, purchase: { kind: "airDefense", counters: "aircraft" }, resold: null });
-    expect(counter.lines[0]).toMatchObject({ tag: "counter", text: "Bought an air-defence vehicle to answer East's jets" });
+    expect(counter.lines[0]).toMatchObject({ tag: "counter", text: "Orders an air-defence vehicle to answer East's jets" });
     expect(explainDecision(decision)).toEqual(note);
   });
 });

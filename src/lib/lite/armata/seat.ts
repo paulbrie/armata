@@ -202,7 +202,7 @@ export class LiteSeat {
   readonly notes: CommanderNote[] = [];
   private notesTaken = 0;
   /** the orders of its last word in the fighting (null: none yet), what the next note tells the change from */
-  private toldOrders: KindOrder[] | null = null;
+  private toldOrders: (KindOrder | null)[] | null = null;
 
   private readonly options: SeatOptions;
   private readonly units = new Map<number, UnitMemory>();
@@ -722,7 +722,8 @@ export class LiteSeat {
         forced: forced && this.commanderOutput[SPEND_OUT]! <= 0,
         resold: resoldId === undefined ? null : (this.units.get(resoldId)?.kind ?? null),
       });
-      this.toldOrders = this.kindOrders.map((order) => ({ ...order }));
+      // a kind not fielded isn't told: it is, whole, once it's fielded
+      this.toldOrders = this.kindOrders.map((order, k) => ((have[k] ?? 0) > 0 ? { ...order } : null));
       if (note.lines.length) this.notes.push(note);
     }
     if (!purchase) return orders;
