@@ -687,6 +687,9 @@ export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, a
  * Who destroyed whom, up to the playhead, newest first (the game's report; a kill nobody is credited with says so).
  * Always shown, so the layout doesn't jump when the first kill comes: left of the map on wide screens (#418).
  */
+/** the kills listed at most (the latest; the count above has them all): the card doesn't grow a scroll */
+const KILLS_LISTED = 5;
+
 function KillList({ kills, upTo, name, className }: { kills: BattleKill[]; upTo: number; name: (kind: string) => string; className?: string }) {
   const shown = kills.filter((kill) => kill.timeS <= upTo);
   const bySide = (side: string) => shown.filter((kill) => kill.killer?.side === side).length;
@@ -708,9 +711,9 @@ function KillList({ kills, upTo, name, className }: { kills: BattleKill[]; upTo:
       {shown.length === 0 ? (
         <p className="text-xs text-muted-foreground">None yet at this point of the battle.</p>
       ) : (
-        <ol className="flex max-h-56 flex-col gap-0.5 overflow-y-auto rounded-md border p-2 text-xs lg:max-h-[70vh]">
+        <ol className="flex flex-col gap-0.5 rounded-md border p-2 text-xs" aria-label={`The latest ${Math.min(KILLS_LISTED, shown.length)} kills, newest first`}>
           {shown
-            .slice()
+            .slice(-KILLS_LISTED)
             .reverse()
             .map((kill, index) => (
               <li key={`${kill.tick}:${kill.victim.side}:${kill.victim.id ?? index}`} className="flex flex-wrap gap-x-1.5">
@@ -726,6 +729,7 @@ function KillList({ kills, upTo, name, className }: { kills: BattleKill[]; upTo:
                 )}
               </li>
             ))}
+          {shown.length > KILLS_LISTED && <li className="text-muted-foreground">and {shown.length - KILLS_LISTED} before</li>}
         </ol>
       )}
     </section>
