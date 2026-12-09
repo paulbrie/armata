@@ -310,13 +310,17 @@ switch (verb) {
       const { data } = await call("POST", "/command", { type: "lite", do: "saves" });
       const choice = (value, fixed) => {
         if (value === undefined) return undefined;
-        if (fixed.includes(value) || value.startsWith("save:")) return value;
-        const found = data.saves.filter((save) => save.id === value || save.name === value);
-        if (found.length !== 1) {
-          console.error(`${found.length ? "Several" : "No"} saved networks named “${value}”: ${data.saves.map((save) => `${save.name} (${save.id})`).join(", ")}`);
+        if (typeof value !== "string") {
+          console.error(`lite sides --west <save name|id|${fixed.join("|")}> --east …: a side needs a value`);
           process.exit(1);
         }
-        return `save:${found[0].id}`;
+        if (value.startsWith("save:")) return value;
+        // a save's name or id first (a save may be named "rules"), then the fixed choices
+        const named = data.saves.filter((save) => save.id === value || save.name === value);
+        if (named.length === 1) return `save:${named[0].id}`;
+        if (fixed.includes(value)) return value;
+        console.error(`${named.length ? "Several" : "No"} saved networks named “${value}” (use its id): ${data.saves.map((save) => `${save.name} (${save.id})`).join(", ")}`);
+        process.exit(1);
       };
       await command({ type: "lite", do: "sides", west: choice(options.west, ["training"]), east: choice(options.east, ["training", "rules", "mirror"]) });
     }

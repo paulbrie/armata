@@ -754,6 +754,11 @@ describe("lite networks saved on the server (#474)", () => {
     const sides = (await liteCommand({ do: "sides", west: `save:${id}`, east: "rules" })) as { west: unknown; east: { choice: string } };
     expect(sides.west).toEqual({ saveId: id, name: "Champion", generation: 0 });
     expect(sides.east.choice).toBe("rules");
+    // a save that can't be had: the agent hears it, the side stays as it was
+    await expect(liteCommand({ do: "sides", west: "save:00000000-0000-4000-8000-000000000099", east: "mirror" }) as Promise<unknown>).rejects.toThrow(/West not changed: Not loaded/);
+    expect($lite.getValue().west.saveId).toBe(id);
+    api.list.mockRejectedValueOnce(new Error("Down for a moment"));
+    await expect(liteCommand({ do: "saves" }) as Promise<unknown>).rejects.toThrow(/couldn't be read: Down for a moment/);
     await setLiteWest("training");
     await setLiteWest("save:00000000-0000-4000-8000-000000000099");
     expect($lite.getValue().notice).toMatch(/Not loaded/);

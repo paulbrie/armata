@@ -572,14 +572,18 @@ function restoreLite(save: LiteSave, notice: string) {
 const problemOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Reads this person's saves on the server (the list: names, generations, no networks). */
-export async function refreshLiteServerSaves(): Promise<void> {
+/** Reads the saves kept on the server again; resolves to what went wrong, or null. */
+export async function refreshLiteServerSaves(): Promise<string | null> {
   handleLiteServerSaves({ serverBusy: "list" });
   try {
     const { networks } = await deps.api().list();
     handleLiteServerSaves({ serverSaves: networks, serverBusy: null });
+    return null;
   } catch (error) {
     handleLiteServerSaves({ serverBusy: null });
-    handleLiteNotice(`The saved networks couldn't be read: ${problemOf(error)}`);
+    const problem = `The saved networks couldn't be read: ${problemOf(error)}`;
+    handleLiteNotice(problem);
+    return problem;
   }
 }
 
@@ -789,13 +793,23 @@ export function liteCommand(command: LiteBridgeCommand): unknown {
       return liteBridgeState(0);
     }
     case "saves":
-      return refreshLiteServerSaves().then(() => ({
-        saves: ($lite.getValue().serverSaves ?? []).map((save) => ({ id: save.id, name: save.name, generation: save.generation })),
-      }));
+      return refreshLiteServerSaves().then((problem) => {
+        if (problem) throw new Error(problem);
+        return { saves: ($lite.getValue().serverSaves ?? []).map((save) => ({ id: save.id, name: save.name, generation: save.generation })) };
+      });
     case "sides":
+      // each side's choice must take, or the agent hears why (a battle studied as a save's must be the save's)
       return (async () => {
-        if (command.west !== undefined) await setLiteWest(command.west);
-        if (command.east !== undefined) await setLiteAgainst(command.east);
+        if (command.west !== undefined) {
+          await setLiteWest(command.west);
+          const { west, notice } = $lite.getValue();
+          if ((west.saveId ? `save:${west.saveId}` : "training") !== command.west) throw new Error(`West not changed: ${notice ?? command.west}`);
+        }
+        if (command.east !== undefined) {
+          await setLiteAgainst(command.east);
+          const { against, notice } = $lite.getValue();
+          if ((against.choice === "save" ? `save:${against.saveId}` : against.choice) !== command.east) throw new Error(`East not changed: ${notice ?? command.east}`);
+        }
         const { against, notice, watch } = $lite.getValue();
         return { west: westOf(), east: plain(against), notice, battle: watch.battle };
       })();
