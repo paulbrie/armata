@@ -114,6 +114,10 @@ const EDGE_M = 30;
 /** a helicopter's spot: this far back from its zone, towards its side's entry (metres), spread within this */
 const OVERWATCH_M = 400;
 const OVERWATCH_SPREAD_M = 80;
+/** a unit is resold only once it's been on the field this long (seconds of battle) */
+const RESELL_AFTER_S = 90;
+/** air defence is idle once nothing flying has been identified this long (seconds of battle) */
+const AIR_IDLE_S = 120;
 /** the commander resells at most one unit this often (seconds of battle) */
 const RESELL_EVERY_S = 30;
 /** a counter purchase not on the field this long after it was ordered is forgotten (refused, or lost on the way) */
@@ -226,6 +230,12 @@ export class LiteSeat {
   private margin: number | null = null;
   /** this look's: the units loitering in a quiet zone of ours, and each unit's ammunition (a share; 1: never runs out) */
   private loitering = new Set<number>();
+  /** this look's garrisons: units that stay at a threatened zone of ours (unit → the zone) */
+  private garrison = new Map<number, { center: Point; radius: number }>();
+  /** when something flying of the enemy's was last identified (seconds of battle) */
+  private airSeenS = Number.NEGATIVE_INFINITY;
+  /** when each unit of ours took the field (seconds of battle) */
+  private readonly arrivedS = new Map<number, number>();
   private ammo = new Map<number, number>();
   private commandedS = Number.NEGATIVE_INFINITY;
   private readonly preparation = startPreparation();
@@ -364,6 +374,10 @@ export class LiteSeat {
 
   /** Where a unit's order sends it: a spot of its own in its kind's zone (the entry when the map has none). */
   private goalOf(unitId: number, kind: UnitKind): Point {
+    // a garrison of a threatened zone of ours stays there, whatever its kind's order (#733: a whole kind sent elsewhere
+    // left the last zone held empty, East took all three, which ends a match)
+    const kept = this.garrison.get(unitId);
+    if (kept) return this.inside(spotOf(unitId, kept.center, kept.radius));
     const order = this.kindOrders[KINDS.indexOf(kind)]!;
     const zone = this.zonePoints[Math.min(order.zone, this.zonePoints.length - 1)];
     if (!zone) return [this.frame.home[0], this.frame.home[1]];
@@ -528,6 +542,29 @@ export class LiteSeat {
       for (const unit of there.slice(GARRISON)) loitering.add(unit.id);
     }
     this.loitering = loitering;
+    // the garrison of each zone of ours under threat (an enemy or contact within QUIET_M, or being taken): the two ground
+    // units nearest its centre stay there
+    const garrison = new Map<number, { center: Point; radius: number }>();
+    for (const objective of situation.objectives) {
+      if (objective.owner !== "us") continue;
+      const threatened =
+        objective.capturing === "them" ||
+        objective.contested ||
+        enemyWithin(objective.at, QUIET_M) ||
+        situation.contacts.some((contact) => distanceM(contact.at, objective.at) <= QUIET_M);
+      if (!threatened) continue;
+      const radius = this.context.objectives.find((each) => each.id === objective.id)?.radius ?? 50;
+      own
+        .filter((unit) => !unit.hold && !this.flies(unit) && !this.refunded.has(unit.id) && distanceM(unit.position, objective.at) <= ZONE_NEAR_M)
+        .sort((a, b) => distanceM(a.position, objective.at) - distanceM(b.position, objective.at) || a.id - b.id)
+        .slice(0, GARRISON)
+        .forEach((unit) => garrison.set(unit.id, { center: objective.at, radius }));
+    }
+    this.garrison = garrison;
+    if (situation.enemies.some((enemy) => {
+      const threat = threatOf(this.context.units, enemy.kind);
+      return threat === "helicopter" || threat === "aircraft";
+    })) this.airSeenS = look.timeS;
     const takingZone = (unit: OwnUnit) =>
       situation.objectives.some((objective) => objective.owner !== "us" && distanceM(unit.position, objective.at) <= (this.context.objectives.find((each) => each.id === objective.id)?.radius ?? 50) + TAKE_SLACK_M);
     // the supply trucks of ours (a unit whose strength or ammunition rises within their reach was served by them)
@@ -548,6 +585,7 @@ export class LiteSeat {
         const strength = strengthOf(unit, this.context.units[unit.kind]);
         memory = { kind, counters, seenStrength: strength, seenAmmo: this.ammo.get(unit.id) ?? 1, key: null, sentS: Number.NEGATIVE_INFINITY, smokeS: Number.NEGATIVE_INFINITY, deployed: false, strength, goal: null, goalM: null };
         this.units.set(unit.id, memory);
+        this.arrivedS.set(unit.id, look.timeS);
         // every unit of a side is one it bought: counted as it takes the field (an order the game refused isn't)
         this.bought[memory.kind] += 1;
       }
@@ -676,7 +714,8 @@ export class LiteSeat {
   /** Air defence with nothing flying identified: it answers nothing now. */
   private idleAirDefence(own: OwnUnit[], situation: Situation): OwnUnit[] {
     const worth = this.threatWorth(situation);
-    if (worth.helicopter > 0 || worth.aircraft > 0) return [];
+    // nothing flying identified now, nor for AIR_IDLE_S (jets come and go: air defence bought for them was resold at once)
+    if (worth.helicopter > 0 || worth.aircraft > 0 || (this.lastLookS ?? 0) - this.airSeenS < AIR_IDLE_S) return [];
     return own.filter((unit) => kindOfKey(this.context.units, unit.kind) === "airDefense");
   }
 
@@ -692,7 +731,9 @@ export class LiteSeat {
     const own = all.filter((unit) => !unit.hold && !this.refunded.has(unit.id) && !all.some((other) => other.hold?.host.id === unit.id));
     const idle = new Set([...this.loitering, ...this.idleAirDefence(own, situation).map((unit) => unit.id)]);
     const costOf = (unit: OwnUnit) => this.context.units[unit.kind]?.cost ?? 0;
-    const pick = own.filter((unit) => idle.has(unit.id)).sort((a, b) => costOf(b) - costOf(a) || a.id - b.id)[0];
+    // on the field RESELL_AFTER_S at least (a unit just bought isn't idle: it's on its way)
+    const settled = (unit: OwnUnit) => look.timeS - (this.arrivedS.get(unit.id) ?? look.timeS) >= RESELL_AFTER_S;
+    const pick = own.filter((unit) => idle.has(unit.id) && settled(unit) && !this.garrison.has(unit.id)).sort((a, b) => costOf(b) - costOf(a) || a.id - b.id)[0];
     if (!pick) return null;
     this.resoldS = look.timeS;
     this.refunded.add(pick.id);

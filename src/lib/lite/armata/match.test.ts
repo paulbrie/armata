@@ -321,6 +321,29 @@ describe("lite on Armata (#733)", () => {
     expect(orders.some((order) => order.kind === "attack_move")).toBe(true);
   });
 
+  it("keeps a garrison of two at a threatened zone of ours when its kind is sent elsewhere", async () => {
+    // four squads of ours at the crossroads (888, 900), which is ours; an enemy 550 m north of it (a threat, out of reach)
+    const game = new FakeArmata([{ kind: "eastern_rifle_squad", at: [888, 350], hp: 20_000 }]);
+    for (const at of [
+      [888, 900],
+      [900, 905],
+      [880, 930],
+      [870, 960],
+    ] as [number, number][])
+      game.spawn("blue", 0, "rifle_squad", at);
+    // the commander sends every kind to the hill (the left zone), and buys nothing
+    const nets = brains("infantry", 0);
+    nets[KINDS.length]![ARMATA_COMMANDER_NET.inputs * HIDDEN + SPEND_OUT * (HIDDEN + 1) + HIDDEN] = -1;
+    game.credits = 0;
+    await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: nets }, red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 30 });
+    const goals = new Map<number, [number, number]>();
+    for (const step of game.sent) for (const each of step.orders) if (each.order.kind === "move" || each.order.kind === "attack_move") for (const id of each.order.units as number[]) goals.set(id, each.order.goal as [number, number]);
+    const atCrossroads = [...goals.values()].filter(([x, y]) => Math.hypot(x - 888, y - 900) <= 60).length;
+    const toHill = [...goals.values()].filter(([x, y]) => Math.hypot(x - 160, y - 220) <= 60).length;
+    expect(atCrossroads).toBe(2);
+    expect(toHill).toBe(2);
+  });
+
   it("plays both sides of a duel with networks, each from its own entry", async () => {
     const game = new FakeArmata([]);
     const red = fakeContext(1);
