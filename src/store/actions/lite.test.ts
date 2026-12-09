@@ -748,6 +748,13 @@ describe("lite networks saved on the server (#474)", () => {
     await setLiteWest("training");
     expect($lite.getValue().west).toMatchObject({ saveId: null, name: null });
     expect(liteBridgeState(0).west).toBeNull();
+
+    // over the bridge: the saves, then both sides at once
+    expect(await liteCommand({ do: "saves" })).toEqual({ saves: [{ id, name: "Champion", generation: 0 }] });
+    const sides = (await liteCommand({ do: "sides", west: `save:${id}`, east: "rules" })) as { west: unknown; east: { choice: string } };
+    expect(sides.west).toEqual({ saveId: id, name: "Champion", generation: 0 });
+    expect(sides.east.choice).toBe("rules");
+    await setLiteWest("training");
     await setLiteWest("save:00000000-0000-4000-8000-000000000099");
     expect($lite.getValue().notice).toMatch(/Not loaded/);
     expect($lite.getValue().west).toMatchObject({ saveId: null, busy: false });

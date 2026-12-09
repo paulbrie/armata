@@ -28,6 +28,8 @@
 //     (train --wait: until the run's end, a `lite` event; generations 0: until paused)
 //   npm run bridge -- lite export save.json | import save.json   (#474: the page's Export / Import, over the bridge)
 //   npm run bridge -- lite watch battle.json [--map 101] [--every 10] [--wait]   (#733: the battle on screen, to study)
+//   npm run bridge -- lite saves | sides --west <save name|id|training> --east <save name|id|rules|mirror|training>
+//     (#733: who fights on each side of the battle on screen, as the battle card's "West plays" / "East plays")
 //   npm run bridge -- cmd '{"type":"state"}' | forget
 //
 // ARMATA_URL: the app (default http://localhost:3022/projects/armata). The token is kept per app URL in
@@ -301,6 +303,23 @@ switch (verb) {
       console.log(`generation ${data.generation} → ${value}`);
     } else if (action === "import" && value) await command({ type: "lite", do: "import", save: JSON.parse(readFileSync(value.replace(/^@/, ""), "utf8")) });
     else if (action === "set") await command({ type: "lite", do: "set", ...JSON.parse(value ?? "{}") });
+    else if (action === "saves") await command({ type: "lite", do: "saves" });
+    else if (action === "sides") {
+      // #733: who fights on each side of the battle on screen. --west training | <a save's name or id>; --east training |
+      // rules | mirror | <a save's name or id>
+      const { data } = await call("POST", "/command", { type: "lite", do: "saves" });
+      const choice = (value, fixed) => {
+        if (value === undefined) return undefined;
+        if (fixed.includes(value) || value.startsWith("save:")) return value;
+        const found = data.saves.filter((save) => save.id === value || save.name === value);
+        if (found.length !== 1) {
+          console.error(`${found.length ? "Several" : "No"} saved networks named “${value}”: ${data.saves.map((save) => `${save.name} (${save.id})`).join(", ")}`);
+          process.exit(1);
+        }
+        return `save:${found[0].id}`;
+      };
+      await command({ type: "lite", do: "sides", west: choice(options.west, ["training"]), east: choice(options.east, ["training", "rules", "mirror"]) });
+    }
     else if (action === "watch") {
       // #733: the battle on screen (--map N: a new one on that map first, with the latest networks; --wait: until it's
       // played out), a line every --every seconds of it, into a file or printed
@@ -322,7 +341,7 @@ switch (verb) {
         console.log(`battle ${data?.battle} on map ${data?.mapSeed} (${data?.west ? `West: the save “${data.west.name}”, generation ${data.west.generation}` : `generation ${data?.generation}'s networks`}): ${data?.frames} frames${data?.over ? ", over" : ", under way"} → ${value}`);
       } else print(data);
     } else {
-      console.error("lite state | train [generations] [--wait] | pause | reset | set '<json>' | export <file> | import <file> | watch [file] [--map N] [--every 10] [--wait]");
+      console.error("lite state | train [generations] [--wait] | pause | reset | set '<json>' | export <file> | import <file> | watch [file] [--map N] [--every 10] [--wait] | saves | sides [--west training|<save>] [--east training|rules|mirror|<save>]");
       process.exit(1);
     }
     break;

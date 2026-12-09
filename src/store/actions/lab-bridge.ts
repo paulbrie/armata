@@ -246,6 +246,10 @@ const describeLite = (command: LiteCommand): string => {
       return "Put back lite networks and settings the agent kept";
     case "watch":
       return command.map !== undefined ? `Show a lite battle on map ${command.map} with the latest networks` : "Send the lite battle on screen to the agent";
+    case "saves":
+      return "List the lite networks saved on the server";
+    case "sides":
+      return `Choose who fights the lite battle on screen${command.west ? ` (West: ${command.west})` : ""}${command.east ? ` (East: ${command.east})` : ""}`;
     case "set":
       return `Set the lite training's ${[command.config && "settings", command.rewards && "rewards", command.cores !== undefined && `cores (${command.cores})`, command.runFor !== undefined && `generations per run (${command.runFor})`].filter(Boolean).join(", ") || "nothing"}`;
   }

@@ -754,7 +754,10 @@ export type LiteBridgeCommand =
   | { do: "import"; save: unknown }
   | { do: "set"; config?: Record<string, unknown>; rewards?: Record<string, unknown>; cores?: number; runFor?: number }
   /** #733: the battle on screen, every `every` seconds of it (`map`: a new battle on that map first, with the latest networks) */
-  | { do: "watch"; map?: number; every?: number };
+  | { do: "watch"; map?: number; every?: number }
+  /** #733: the networks saved on the server; who fights on each side of the battle on screen (the battle card's choices) */
+  | { do: "saves" }
+  | { do: "sides"; west?: string; east?: string };
 
 /** An agent's command for this page (the bridge's `lite`): its answer, or an error to send back. */
 export function liteCommand(command: LiteBridgeCommand): unknown {
@@ -785,6 +788,17 @@ export function liteCommand(command: LiteBridgeCommand): unknown {
       restoreLite(parsed.data, `The agent put back generation ${parsed.data.generation}'s networks and settings.`);
       return liteBridgeState(0);
     }
+    case "saves":
+      return refreshLiteServerSaves().then(() => ({
+        saves: ($lite.getValue().serverSaves ?? []).map((save) => ({ id: save.id, name: save.name, generation: save.generation })),
+      }));
+    case "sides":
+      return (async () => {
+        if (command.west !== undefined) await setLiteWest(command.west);
+        if (command.east !== undefined) await setLiteAgainst(command.east);
+        const { against, notice, watch } = $lite.getValue();
+        return { west: westOf(), east: plain(against), notice, battle: watch.battle };
+      })();
     case "watch":
       if (command.map !== undefined) {
         newLiteWatchBattle(false, command.map);

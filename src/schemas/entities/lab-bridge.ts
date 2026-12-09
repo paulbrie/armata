@@ -180,6 +180,10 @@ export const LiteCommandSchema = z.discriminatedUnion("do", [
   }),
   // #733: the battle on screen, for the agent to study (`map`: a new one on that map first)
   z.object({ type: z.literal("lite"), do: z.literal("watch"), map: z.number().int().min(0).max(1_000_000_000).optional(), every: z.number().min(1).max(600).optional() }),
+  // #733: the networks saved on the server (to choose a side's), and who fights on each side of the battle on screen
+  // (west: "training" or "save:<id>"; east: "training", "rules", "mirror" or "save:<id>", as the battle card's choices)
+  z.object({ type: z.literal("lite"), do: z.literal("saves") }),
+  z.object({ type: z.literal("lite"), do: z.literal("sides"), west: z.string().max(80).optional(), east: z.string().max(80).optional() }),
 ]);
 export type LiteCommand = z.output<typeof LiteCommandSchema>;
 
