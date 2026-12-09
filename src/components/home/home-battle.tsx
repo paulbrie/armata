@@ -52,13 +52,15 @@ function SidePick({ side, label }: { side: "blue" | "red"; label: string }) {
             ))}
           </optgroup>
         )}
-        {own.length > 0 && (
+        {own.some((network) => !networks.some((shown) => shown.id === network.id)) && (
           <optgroup label="Your networks (only you see these)">
-            {own.map((network) => (
-              <option key={network.id} value={`${OWN}${network.id}`}>
-                {network.name} (gen. {network.generation})
-              </option>
-            ))}
+            {own
+              .filter((network) => !networks.some((shown) => shown.id === network.id))
+              .map((network) => (
+                <option key={network.id} value={`${OWN}${network.id}`}>
+                  {network.name} (gen. {network.generation})
+                </option>
+              ))}
           </optgroup>
         )}
         {side === "red" && <option value="rules">Lite Sim&apos;s East (its AI)</option>}
@@ -95,9 +97,10 @@ export function HomeBattle() {
     return () => observer.disconnect();
   }, []);
 
-  // a signed-in visitor's own saves, to pick from (signed out: none; read once, the first battle waits for them)
+  // a signed-in visitor's own saves, to pick from: read anew each time the page shows (signed out: none); the first
+  // battle waits for them
   useEffect(() => {
-    void loadOwnHomeNetworks();
+    void loadOwnHomeNetworks(true);
   }, []);
 
   useEffect(() => {

@@ -77,12 +77,23 @@ export const OWN = "own:";
  * unreadable: none).
  */
 let ownRead: Promise<void> | null = null;
-export function loadOwnHomeNetworks(): Promise<void> {
+/**
+ * `again`: read anew (the page shown again: whoever is signed in now). Signed out (refused), the list and the own saves
+ * already read go; another account's list replaces the last one's, and the saves read of it go too.
+ */
+export function loadOwnHomeNetworks(again = false): Promise<void> {
+  if (again) ownRead = null;
   ownRead ??= (async () => {
+    const forget = (keep: ReadonlySet<string>) => {
+      for (const key of [...saves.keys()]) if (key.startsWith(OWN) && !keep.has(key)) saves.delete(key);
+    };
     try {
       const { networks } = await deps.ownApi().list();
-      handleHomeOwn(networks.filter((network) => network.version > TINY_SAVE_VERSION).map(({ id, name, generation }) => ({ id, name, generation })));
+      const playable = networks.filter((network) => network.version > TINY_SAVE_VERSION).map(({ id, name, generation }) => ({ id, name, generation }));
+      forget(new Set(playable.map((network) => `${OWN}${network.id}`)));
+      handleHomeOwn(playable);
     } catch {
+      forget(new Set());
       handleHomeOwn([]);
     }
   })();
@@ -114,7 +125,8 @@ export function setHomeMapSize(size: HomeMapSize): void {
  */
 export function homeMatchIds(state: Pick<HomeState, "networks" | "pick"> & Partial<Pick<HomeState, "own">>, random: () => number): Record<Side, string | null> {
   const shown = new Set(state.networks.map((network) => network.id));
-  const own = new Set((state.own ?? []).map((network) => `${OWN}${network.id}`));
+  // (a save of the visitor's that's shown on the home page counts once: as shown)
+  const own = new Set((state.own ?? []).filter((network) => !shown.has(network.id)).map((network) => `${OWN}${network.id}`));
   // a save shown, or one of the visitor's own (#733); one no longer there: random
   const fixed = (pick: HomePick): string | null | undefined => (pick === "rules" ? null : pick !== "random" && (shown.has(pick) || own.has(pick)) ? pick : undefined);
   const chosen: Record<Side, string | null | undefined> = { blue: fixed(state.pick.blue), red: fixed(state.pick.red) };

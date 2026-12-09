@@ -246,8 +246,9 @@ describe("the home page's battle with the visitor's own saves (#733)", () => {
     setHomeDeps({ ownApi });
     await loadOwnHomeNetworks();
     expect($home.getValue().own.map((each) => each.name)).toEqual(["Mine A", "Mine B"]);
+    // signed out since: read anew, none (and nothing of theirs left to play)
     setHomeDeps({ ownApi: () => ({ list: async () => Promise.reject(new Error("401")), load: async () => Promise.reject(new Error("401")) }) });
-    await loadOwnHomeNetworks();
+    await loadOwnHomeNetworks(true);
     expect($home.getValue().own).toEqual([]);
   });
 
@@ -262,6 +263,15 @@ describe("the home page's battle with the visitor's own saves (#733)", () => {
     setHomePick("blue", `own:${own[1]!.id}`);
     setHomePick("red", "rules");
     await vi.waitFor(() => expect($home.getValue().battle).toMatchObject({ west: "Mine B", east: null }));
+  });
+});
+
+describe("a visitor's save also shown on the home page (#733)", () => {
+  it("counts once: never against itself", () => {
+    const shown = [{ id: ids[0]!, name: "Both", generation: 1, hidden: 16, wins: null, maps: null }];
+    const state = { networks: shown, own: [{ id: ids[0]!, name: "Both", generation: 1 }], pick: { blue: "random", red: "random" } as const };
+    // the pool: the shown one, and nothing else (its own twin left out)
+    expect(homeMatchIds(state, () => 0)).toEqual({ blue: ids[0], red: null });
   });
 });
 
