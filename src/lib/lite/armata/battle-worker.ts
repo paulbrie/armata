@@ -7,7 +7,7 @@ import { WasmBackend, type GameEngine, type WasmGame, type WasmMapSource } from 
 import { decoderFactory, type ViewDecoder } from "@/lib/armata/view-decoder";
 import { BriefingSchema } from "@/schemas/armata/briefing";
 import { buildBattleContext } from "@/lib/armata/situation";
-import { liteBonusOf, LiteSimGame } from "../litesim/engine";
+import { liteBonusOf, liteBriefingOf, LiteSimGame } from "../litesim/engine";
 import type { RewardWeights } from "../sim";
 import type { BattleJob, LiteConfig } from "../trainer";
 import { coverOf, type CoverMap } from "./cover";
@@ -62,6 +62,19 @@ function start(): void {
 
 type Game = ArmataGame & { free(): void };
 
+/** each map as Lite Sim plays it (its scenario read once: a few MB of JSON): its catalogue and rules, and its cover */
+const liteMaps = new Map<string, { briefing: unknown; cover: CoverMap }>();
+const liteMapOf = (source: WasmMapSource) => {
+  let map = liteMaps.get(source.key);
+  if (!map) {
+    const scenario = JSON.parse(source.scenario) as unknown;
+    map = { briefing: liteBriefingOf(scenario), cover: coverOf(scenario) };
+    if (liteMaps.size >= 16) liteMaps.delete(liteMaps.keys().next().value!);
+    liteMaps.set(source.key, map);
+  }
+  return map;
+};
+
 /**
  * A battle on Lite Sim (#733): the same map, briefing and seats, played by Lite's engine (no Armata engine needed).
  * Its dice are the map's: the same networks on the same map play the same battle, as on Armata.
@@ -74,12 +87,12 @@ function liteBattle(config: LiteConfig, rewards: RewardWeights, job: BattleJob, 
     if (!source.rival) throw new Error(`The map ${source.key} has no seat for ${context.enemySide}: not a duel's map`);
     red = { context: buildBattleContext(BriefingSchema.parse(source.rival.briefing)), player: source.rival.player, brains: rivals };
   }
-  const cover = coverFor(source);
+  const { briefing, cover } = liteMapOf(source);
   const game = new LiteSimGame({
-    briefing: source.briefing,
+    briefing,
     cover,
     seed: job.mapSeed,
-    aiBonusPercent: config.funding === "equal" ? 0 : liteBonusOf(source.briefing),
+    aiBonusPercent: config.funding === "equal" ? 0 : liteBonusOf(briefing),
     duel: !!rivals,
   });
   return {

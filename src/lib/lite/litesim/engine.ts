@@ -1044,6 +1044,27 @@ export class LiteSimGame implements ArmataGame {
   free(): void {}
 }
 
+/**
+ * What Lite Sim plays from, out of a map's scenario (the JSON the engine resumes, which the tab has whole): its players,
+ * size, sites, the match's rules (`skirmish.rules`, with the AI's income bonus) and the whole catalogue with its weapons.
+ * Not the tab's briefing: the server trims that to what bots read (no armour, speeds, squads' soldiers…).
+ */
+export function liteBriefingOf(scenario: unknown): unknown {
+  const s = (scenario ?? {}) as {
+    players?: unknown;
+    map?: { size?: unknown };
+    rules?: { tick_hz?: unknown; catalog?: unknown; weapons?: unknown };
+    skirmish?: { rules?: unknown; sites?: unknown };
+  };
+  return {
+    players: s.players,
+    map: { size: s.map?.size },
+    rules: { tick_hz: s.rules?.tick_hz, catalog: s.rules?.catalog, weapons: s.rules?.weapons },
+    match_rules: s.skirmish?.rules,
+    sites: s.skirmish?.sites,
+  };
+}
+
 /** The built-in AI's extra income as the battle's briefing has it (Armata's `ai_income_bonus_percent`; none: 0). */
 export function liteBonusOf(briefing: unknown): number {
   const rules = (briefing as { match_rules?: { ai_income_bonus_percent?: unknown } } | null)?.match_rules;

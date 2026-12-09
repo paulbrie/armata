@@ -26,9 +26,10 @@ interface ScenarioMap {
   forests?: { shape?: { ring?: unknown[] } }[];
 }
 
-/** The houses and forests of a scenario (the command line's JSON, as the engine resumes it). */
-export function coverOf(scenarioJson: string): CoverMap {
-  const map = ((JSON.parse(scenarioJson) as { map?: ScenarioMap }).map ?? {}) as ScenarioMap;
+/** The houses and forests of a scenario (the command line's JSON, as the engine resumes it; or already parsed). */
+export function coverOf(scenario: string | unknown): CoverMap {
+  const parsed = typeof scenario === "string" ? (JSON.parse(scenario) as unknown) : scenario;
+  const map = (((parsed ?? {}) as { map?: ScenarioMap }).map ?? {}) as ScenarioMap;
   const buildings = (map.buildings ?? []).map((building) => pointOf(building.geometry?.frame?.translation) ?? [Number.NaN, Number.NaN]) as CoverPoint[];
   const forests = (map.forests ?? [])
     .map((forest) => (forest.shape?.ring ?? []).map(pointOf).filter((p): p is CoverPoint => p !== null))

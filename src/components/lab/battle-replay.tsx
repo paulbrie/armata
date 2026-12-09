@@ -385,13 +385,18 @@ export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, a
               className="absolute inset-0 z-20 flex items-center justify-center overflow-auto bg-background/40 p-3 motion-safe:animate-in motion-safe:fade-in"
               role="dialog"
               aria-label="The battle's summary"
-              onPointerEnter={() => (hoveredRef.current = true)}
-              onPointerLeave={() => {
-                hoveredRef.current = false;
-                if (dueRef.current) finish();
-              }}
             >
-              {summary()}
+              {/* the pointer on the summary itself keeps it (not anywhere on the map: a resting mouse would stop the battles) */}
+              <div
+                className="w-full max-w-xl"
+                onPointerEnter={() => (hoveredRef.current = true)}
+                onPointerLeave={() => {
+                  hoveredRef.current = false;
+                  if (dueRef.current) finish();
+                }}
+              >
+                {summary()}
+              </div>
             </div>
           )}
           <svg

@@ -10,7 +10,7 @@ import { ARMATA_LAYOUT } from "../armata/trainer";
 import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "../defaults";
 import { seededRandom } from "../map";
 import { createSlots } from "../trainer";
-import { BOUNTY, LiteSimGame } from "./engine";
+import { BOUNTY, liteBonusOf, liteBriefingOf, LiteSimGame } from "./engine";
 import { liteBriefing } from "./briefing.test-helper";
 
 const HZ = 30;
@@ -189,3 +189,17 @@ describe("a match on Lite Sim", () => {
     expect(second).toEqual(first);
   });
 });
+
+describe("Lite Sim's map", () => {
+  it("is read from the scenario (the tab's briefing is trimmed): its catalogue, its rules and the AI's income bonus", async () => {
+    const { players, map, rules, match_rules, sites } = liteBriefing;
+    const scenario = { players, map, rules, skirmish: { rules: { ...match_rules, ai_income_bonus_percent: 30 }, sites }, units: [] };
+    const briefing = liteBriefingOf(JSON.parse(JSON.stringify(scenario)));
+    expect(liteBonusOf(briefing)).toBe(30);
+    const game = new LiteSimGame({ briefing, cover: NO_COVER, seed: 1, duel: true });
+    expect(game.kind("rifle_squad")).toMatchObject({ soldiers: 8, hp: 536 });
+    expect(game.kind("us_m1_abrams_sep_v3_trophy")?.armour.front).toBe(400);
+    expect(game.kind("us_m1_abrams_sep_v3_trophy")?.weapons.map((weapon) => weapon.name)).toEqual(["AP Shell", "HMG"]);
+  });
+});
+
