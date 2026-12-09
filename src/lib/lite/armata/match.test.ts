@@ -290,6 +290,16 @@ describe("lite on Armata (#733)", () => {
     }
   });
 
+  it("counts kills and losses from the views when the match report never comes (a battle cut before its end)", async () => {
+    const game = new FakeArmata();
+    game.report = false;
+    const result = await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: brains("infantry", 2) }, red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 120 });
+    expect(result.alive.red).toBe(0);
+    // the kill paid to the squads that shot it, and to the commander (by the squad's price: 90 of 200)
+    expect(result.rewards[KINDS.indexOf("infantry")]).toBeGreaterThan(DEFAULT_REWARDS.kill + DEFAULT_REWARDS.damage * 0.99);
+    expect(result.rewards[KINDS.length]).toBeGreaterThanOrEqual(DEFAULT_REWARDS.teamKill * (90 / 200));
+  });
+
   it("plays both sides of a duel with networks, each from its own entry", async () => {
     const game = new FakeArmata([]);
     const red = fakeContext(1);

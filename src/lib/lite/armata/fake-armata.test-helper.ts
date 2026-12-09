@@ -103,6 +103,8 @@ export class FakeArmata implements ArmataGame {
   /** a point a second for each objective a side holds (Armata's score), when set */
   scoring = false;
   readonly score = { blue: 0, red: 0 };
+  /** whether the views carry the match report (Armata's comes only when a match ends by itself) */
+  report = true;
   /** units refunded (sent home: gone) */
   readonly refunded: number[] = [];
   /** the match's narrowed shop (a squad with its carrier), as a view's `offered`; null: the whole shop */
@@ -299,7 +301,7 @@ export class FakeArmata implements ArmataGame {
         scores: [Math.round(this.score.blue), Math.round(this.score.red)],
         result: null,
         objectives,
-        report: { events: this.events },
+        report: this.report ? { events: this.events } : null,
       },
       notes: [],
     };

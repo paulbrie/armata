@@ -191,6 +191,13 @@ export class LiteSeat {
   /** the enemies whose weapons aimed at one of ours, this look and the last */
   private firingBefore = new Set<number>();
   private aimedBefore = new Map<number, Set<number>>();
+  /** the enemy's units seen in its own view (id → its kind's key): one gone from it is destroyed */
+  private readonly enemyUnits = new Map<number, string>();
+  /** our units' kind keys (id → key), for the price of one lost */
+  private readonly ownKeys = new Map<number, string>();
+  /** the units counted destroyed or lost already (by the views; the match report, which comes only when a match ends
+   * by itself, then adds only the others) */
+  private readonly countedKills = new Set<string>();
   private lastLookS: number | null = null;
   /** counter purchases on their way: the next unit of the kind to take the field is the counter */
   private readonly counterQueue: { kind: UnitKind; counters: Threat; timeS: number }[] = [];
@@ -396,11 +403,48 @@ export class LiteSeat {
         }
       }
     }
+
+    // kills and losses, as the views show them (#733: Armata's match report comes only when a match ends by itself, and
+    // a training's battles are cut before: a unit gone from its side's view is destroyed, unless we resold it)
+    if (look.enemy) {
+      const present = new Set(look.enemy.own.map((enemy) => enemy.id));
+      for (const [id, key] of [...this.enemyUnits]) {
+        if (present.has(id)) continue;
+        this.enemyUnits.delete(id);
+        if (this.countedKills.has(`enemy:${id}`)) continue;
+        this.countedKills.add(`enemy:${id}`);
+        this.destroyed += 1;
+        commander(weights.teamKill * this.priceOf(key));
+        // the kill goes to those who aimed at it at the end
+        const shooters = [...new Set([...(aimed.get(id) ?? []), ...(this.aimedBefore.get(id) ?? [])])].filter((shooter) => this.units.has(shooter));
+        for (const shooter of shooters) {
+          const kind = this.units.get(shooter)!.kind;
+          add(kind, (weights.kill * (1 + this.stanceOf(kind) / 2)) / shooters.length);
+        }
+      }
+      for (const enemy of look.enemy.own) this.enemyUnits.set(enemy.id, enemy.kind);
+    }
+    {
+      const present = new Set(own.map((unit) => unit.id));
+      for (const [id, memory] of this.units) {
+        if (present.has(id) || this.refunded.has(id) || this.countedKills.has(`own:${id}`)) continue;
+        this.countedKills.add(`own:${id}`);
+        this.lost += 1;
+        commander(weights.teamLoss * this.priceOf(this.ownKeys.get(id) ?? ""));
+        add(memory.kind, weights.death * (1 - this.stanceOf(memory.kind) / 2));
+      }
+      for (const unit of own) this.ownKeys.set(unit.id, unit.kind);
+    }
+
+    // this look's aims, for the next (a round hits a while after it's fired)
     this.aimedBefore = aimed;
     this.firingBefore = firing;
 
-    // kills and losses, as the match report has them
+    // kills and losses the match report has that the views didn't show (its end)
     for (const kill of look.kills) {
+      const counted = kill.victim.id === null ? null : `${kill.victim.side === this.side ? "own" : "enemy"}:${kill.victim.id}`;
+      if (counted && this.countedKills.has(counted)) continue;
+      if (counted) this.countedKills.add(counted);
       if (kill.victim.side === this.side) {
         this.lost += 1;
         // weighed by its price: an Apache lost is four squads lost (`PRICE_UNIT` credits a unit)
