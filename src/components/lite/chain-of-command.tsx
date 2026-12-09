@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { useDeepSubject } from "subjecto/react";
 import { cn } from "@/lib/utils";
 import { $lite } from "@/store/subjects";
@@ -12,7 +13,7 @@ import type { WatchFrame } from "@/lib/lite/armata/watch";
  * #733, the chain of command in the battle on screen, at the replay's frame: West's commander, its order to each kind
  * (a zone and a stance, drawn as a link to the zone: as thick as the kind's units, coloured by the stance), and what
  * each unit's own network made of it (a pip per unit: going, holding, engaging, falling back). When the commander
- * speaks, its new orders travel down the links to the kinds they change.
+ * speaks, its new orders travel down the links to the kinds they change, then on to their zones.
  */
 
 const W = 900;
@@ -62,6 +63,43 @@ function Pip({ x, y, choice }: { x: number; y: number; choice: (typeof CHOICES)[
   if (choice.id === "hold") return <rect x={x - r} y={y - r} width={r * 2} height={r * 2} rx={1} className={choice.fill} />;
   if (choice.id === "engage") return <polygon points={`${x},${y - r * 1.3} ${x + r * 1.3},${y} ${x},${y + r * 1.3} ${x - r * 1.3},${y}`} className={choice.fill} />;
   return <polygon points={`${x - r * 1.2},${y - r} ${x + r * 1.2},${y - r} ${x},${y + r * 1.1}`} className={choice.fill} />;
+}
+
+/**
+ * An order on its way: a dot along `path`, after `delayMs`, for `durationMs` (mounted with the commander's word, keyed
+ * by it: a new word starts it again). Driven by the frame clock (SMIL would time it from when the drawing appeared, not
+ * from the word); none under reduced motion.
+ */
+function Packet({ path, delayMs = 0, durationMs = 1100, className }: { path: string; delayMs?: number; durationMs?: number; className: string }) {
+  const track = useRef<SVGPathElement>(null);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const line = track.current;
+    if (!line || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const length = line.getTotalLength();
+    const start = performance.now() + delayMs;
+    let frame = requestAnimationFrame(function step(now) {
+      const t = (now - start) / durationMs;
+      if (t > 1) {
+        setAt(null);
+        return;
+      }
+      if (t >= 0) {
+        // ease in and out along the link
+        const eased = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+        const point = line.getPointAtLength(eased * length);
+        setAt({ x: point.x, y: point.y });
+      }
+      frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [delayMs, durationMs]);
+  return (
+    <>
+      <path ref={track} d={path} fill="none" stroke="none" />
+      {at && <circle cx={at.x} cy={at.y} r={4.5} className={className} />}
+    </>
+  );
 }
 
 const curve = (x1: number, y1: number, x2: number, y2: number) => {
@@ -122,9 +160,7 @@ export function ChainOfCommand() {
               <path d={path} fill="none" strokeWidth={sent.has(kind) ? 2.2 : 1.2} className={cn(sent.has(kind) ? STANCE[tone].stroke : "stroke-border", !fielded && "opacity-40")} />
               {sent.has(kind) && (
                 // the order on its way (a new word: keyed by its time, so it travels again)
-                <circle key={`${fresh!.timeS}-${kind}`} r={4.5} className={cn(STANCE[tone].fill, "motion-reduce:hidden")}>
-                  <animateMotion dur="1.1s" repeatCount="1" fill="freeze" path={path} />
-                </circle>
+                <Packet key={`${fresh!.timeS}-${kind}`} path={path} className={STANCE[tone].fill} />
               )}
             </g>
           );
@@ -141,10 +177,8 @@ export function ChainOfCommand() {
             <g key={kind}>
               <path d={path} fill="none" strokeWidth={Math.min(14, 1.5 + count * 2)} strokeLinecap="round" className={cn(STANCE[tone].stroke, "opacity-55")} />
               {sent.has(kind) && (
-                <circle key={`${fresh!.timeS}-${kind}-zone`} r={4} className={cn(STANCE[tone].fill, "motion-reduce:hidden")} opacity={0}>
-                  <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.9;1" begin="1s" dur="1.1s" fill="freeze" />
-                  <animateMotion begin="1s" dur="1.1s" repeatCount="1" fill="freeze" path={path} />
-                </circle>
+                // then on from the kind to its zone
+                <Packet key={`${fresh!.timeS}-${kind}-zone`} path={path} delayMs={1000} className={STANCE[tone].fill} />
               )}
             </g>
           );
