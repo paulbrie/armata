@@ -225,9 +225,22 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
   // #767: a commander that plays the seat itself is asked every second of battle (its decisions are written to the
   // feed every decision interval, with the orders of the seconds between: `pending`)
   const everySecond = play.commander.pace === "second";
-  let pending: { orders: WireOrder[]; outcomes: OrderOutcome[]; rationale: string[]; explanation: string[]; errors: string[] } | null = null;
+  let pending: { orders: WireOrder[]; outcomes: OrderOutcome[]; rationale: string[]; explanation: string[]; errors: string[]; last: DecisionRecord | null } | null = null;
   let lastWrittenAt = 0;
   let recordedPhase: string | null = null;
+  /** the error last written (one that persists is written once an interval, not every second) */
+  let recordedError: string | null = null;
+
+  // (read through a function: the decisions that set it run beside the loop)
+  const lastUnwritten = (): DecisionRecord | null => pending?.last ?? null;
+
+  const writeDecision = async (record: DecisionRecord): Promise<void> => {
+    await play.recorder.decision(play.battleId, record).catch((failure) => log.error({ err: message(failure) }, "could not record a decision"));
+    log.info(
+      { tick: record.tick, orders: record.outcomes.length, admitted: record.outcomes.filter((o) => o.status === "admitted").length, error: record.error, ms: record.durationMs },
+      "decided",
+    );
+  };
   let lastSecond = -1;
 
   const readView = (): { plain: PlainView; raw: unknown } | null => {
@@ -298,27 +311,30 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
     ].slice(-3);
 
     let recorded = { orders: wire, outcomes, rationale: decision?.rationale ?? "", explanation: decision?.explanation?.trim() ?? "", error };
+    let write = true;
     if (everySecond) {
-      // this second's with those since the last written; written when the interval is up, at a change of phase, a
-      // failure, or a person's instruction seen
-      pending ??= { orders: [], outcomes: [], rationale: [], explanation: [], errors: [] };
+      // this second's with those since the last written; written when the interval is up, at a change of phase, a new
+      // failure, or a person's instruction seen (the rest wait in `pending`; the battle's end writes them too)
+      pending ??= { orders: [], outcomes: [], rationale: [], explanation: [], errors: [], last: null };
       pending.orders.push(...wire);
       pending.outcomes.push(...outcomes);
       if (recorded.rationale) pending.rationale.push(recorded.rationale);
       if (recorded.explanation) pending.explanation.push(recorded.explanation);
       if (error) pending.errors.push(error);
-      const write = started - lastWrittenAt >= play.decisionIntervalMs || situation.phase !== recordedPhase || error !== null || seen.length > 0;
-      if (!write) return;
+      write = started - lastWrittenAt >= play.decisionIntervalMs || situation.phase !== recordedPhase || (error !== null && error !== recordedError) || seen.length > 0;
       recorded = {
-        orders: pending.orders,
-        outcomes: pending.outcomes,
+        orders: [...pending.orders],
+        outcomes: [...pending.outcomes],
         rationale: lastLines(pending.rationale, DECISION_TEXT_MAX.rationale),
         explanation: lastLines(pending.explanation, DECISION_TEXT_MAX.explanation),
         error: pending.errors.length ? [...new Set(pending.errors)].join(" ") : null,
       };
-      pending = null;
-      lastWrittenAt = started;
-      recordedPhase = situation.phase;
+      if (write) {
+        pending = null;
+        lastWrittenAt = started;
+        recordedPhase = situation.phase;
+        recordedError = error;
+      }
     }
 
     const record: DecisionRecord = {
@@ -342,11 +358,11 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
       durationMs: Date.now() - started,
       payload: play.commander.lastPayload ?? null,
     };
-    await play.recorder.decision(play.battleId, record).catch((failure) => log.error({ err: message(failure) }, "could not record a decision"));
-    log.info(
-      { tick: record.tick, orders: record.outcomes.length, admitted: record.outcomes.filter((o) => o.status === "admitted").length, error: record.error, ms: record.durationMs },
-      "decided",
-    );
+    if (!write) {
+      if (pending) pending.last = record;
+      return;
+    }
+    await writeDecision(record);
   };
 
   const stallMs = play.stallMs ?? 20_000;
@@ -454,6 +470,9 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
     clearInterval(instructionPoll);
   }
   if (deciding) await Promise.race([deciding, sleep(5000)]);
+  // #767: the seconds since the last decision written (their orders went to the game)
+  const unwritten = lastUnwritten();
+  if (unwritten) await writeDecision(unwritten);
   const final = opened ? readView() : null;
   const situation = final ? buildSituation(context, final.plain) : null;
   return {

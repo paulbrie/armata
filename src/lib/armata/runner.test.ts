@@ -402,5 +402,27 @@ describe("runAgent with a commander that plays the seat itself (#767)", () => {
     expect(merged.explanation).toMatch(/because why$/);
     // the plan: the last second's
     expect(merged.plan).toBe(`plan ${1 + merged.orders.length}`);
+    // the battle over (here: the agent stopped), the seconds since the last written are written too: every order once
+    expect(run.decisions.flatMap((decision) => decision.orders)).toHaveLength(inputs.length);
+  });
+
+  it("writes a failure that persists once, not every second", async () => {
+    let calls = 0;
+    const failing: Commander = {
+      kind: "lite",
+      model: "T.12",
+      pace: "second",
+      decide: async () => {
+        calls += 1;
+        throw new Error("the seat broke");
+      },
+    };
+    const run = session({ commander: failing, stream: tickingStream });
+    await until(() => calls >= 5);
+    run.controller.abort();
+    await run.done;
+    // the first failure written at once; the interval is a minute: then only what's left at the end
+    expect(run.decisions.length).toBeLessThanOrEqual(2);
+    expect(run.decisions[0]!.error).toMatch(/the seat broke/);
   });
 });
