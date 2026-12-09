@@ -28,6 +28,7 @@ Status: **in place** (the networks have it, training decides how well) · **open
 | Send ground units to take a zone: helicopters can't | it counts only ground units at a zone, helicopters apart; helicopters are sent to watch over a zone from 400 m behind it, not onto it | in place |
 | Not sit on what's already ours: a garrison of two in a quiet zone, the rest moves on | units beyond a quiet zone's garrison of two cost "Loitering"; holding a zone pays only while it's threatened | in place |
 | Go onto the zones not ours, not hang back | a ground unit is paid per second it stands in a zone not ours ("Taking"; in a battle of generation 55 its units fell back while East took all three) | in place |
+| Never let the enemy hold all three zones: that ends the match | the match's outcome pays the commander (±100, "Match won") and each kind that fought (±20); units engage only enemies within 500 m of their spot or in reach (a leash: chasing East's fast scouts emptied the zones, and East took all three) | in place |
 | Defend a zone under attack | holding pays while an enemy is within 600 m or taking it; damage to an enemy that fires at one of ours counts double | in place |
 | Pick the zone where the fight can be won (where the enemy is weak) | it sees our and their units near each zone | in place (learnt) |
 | Concentrate, then attack: wait for a group before going into a defended zone | — (the Lab's tiny nets had "group") | open |

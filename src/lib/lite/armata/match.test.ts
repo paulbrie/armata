@@ -267,11 +267,21 @@ describe("lite on Armata (#733)", () => {
     nets[KINDS.length]![ARMATA_COMMANDER_NET.inputs * HIDDEN + SPEND_OUT * (HIDDEN + 1) + HIDDEN] = -1;
     const game = new FakeArmata([]);
     game.scoring = true;
-    const result = await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: nets }, red: null, hidden: HIDDEN, rewards: { ...DEFAULT_REWARDS, capture: 0, teamZone: 0, score: 1 }, duration: 150 });
+    const result = await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: nets }, red: null, hidden: HIDDEN, rewards: { ...DEFAULT_REWARDS, capture: 0, teamZone: 0, score: 1, win: 0, teamWin: 0 }, duration: 150 });
     expect(Object.values(result.bought).reduce((sum, count) => sum + count, 0)).toBeGreaterThan(0);
     expect(result.score.blue).toBeGreaterThan(0);
     // judged as Armata judges it: the score when it was cut
     expect(result.outcome).toBe("won");
+    // the match won pays the commander and each kind that fought
+    const paid = await playArmataMatch({
+      game: Object.assign(new FakeArmata([]), { scoring: true }),
+      blue: { context: fakeContext(), player: "blue-1", brains: nets },
+      red: null,
+      hidden: HIDDEN,
+      rewards: { ...DEFAULT_REWARDS, capture: 0, teamZone: 0, score: 1, win: 100, teamWin: 20 },
+      duration: 150,
+    });
+    expect(paid.rewards[KINDS.length]! - (paid.score.blue - paid.score.red)).toBeCloseTo(100, 0);
     // the commander's pay: the margin it gained (no kills, no losses, no captures paid here)
     expect(result.rewards[KINDS.length]).toBeCloseTo(result.score.blue - result.score.red, 0);
   });
@@ -298,6 +308,17 @@ describe("lite on Armata (#733)", () => {
     // the kill paid to the squads that shot it, and to the commander (by the squad's price: 90 of 200)
     expect(result.rewards[KINDS.indexOf("infantry")]).toBeGreaterThan(DEFAULT_REWARDS.kill + DEFAULT_REWARDS.damage * 0.99);
     expect(result.rewards[KINDS.length]).toBeGreaterThanOrEqual(DEFAULT_REWARDS.teamKill * (90 / 200));
+  });
+
+  it("keeps engaging units on a leash: an enemy far from their spot and out of reach isn't chased", async () => {
+    // units that always engage, sent to the crossroads (888, 900); an enemy 700 m east of it, seen on the way
+    const nets = brains("infantry", 2);
+    for (let k = 0; k < KINDS.length; k += 1) nets[k] = biased(ARMATA_UNIT_NET, { 1: 1 });
+    const game = new FakeArmata([{ kind: "eastern_rifle_squad", at: [1590, 900], hp: 20_000 }]);
+    await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: nets }, red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 90 });
+    const orders = game.sent.flatMap((step) => step.orders.map((each) => each.order));
+    expect(orders.some((order) => order.kind === "attack")).toBe(false);
+    expect(orders.some((order) => order.kind === "attack_move")).toBe(true);
   });
 
   it("plays both sides of a duel with networks, each from its own entry", async () => {

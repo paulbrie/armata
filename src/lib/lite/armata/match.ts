@@ -193,6 +193,9 @@ export async function playArmataMatch(options: MatchOptions): Promise<ArmataBatt
       : ours < theirs
         ? "lost"
         : "draw";
+  // the outcome pays both seats (a duel's red the other way round)
+  blueSeat.finish(outcome);
+  redSeat?.finish(outcome === "won" ? "lost" : outcome === "lost" ? "won" : "draw");
   return {
     outcome,
     score: { blue: Math.round(usBlue ? scoreBlue : scoreRed), red: Math.round(usBlue ? scoreRed : scoreBlue) },

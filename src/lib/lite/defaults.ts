@@ -19,6 +19,8 @@ export const DEFAULT_REWARDS: RewardWeights = {
   counter: 10,
   resupply: 10,
   score: 1,
+  win: 100,
+  teamWin: 20,
   capture: 30,
   zoneLost: -30,
   teamKill: 20,

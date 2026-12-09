@@ -120,6 +120,8 @@ const RESELL_EVERY_S = 30;
 const COUNTER_WAIT_S = 90;
 /** a hurt unit goes to a supply truck this far at most (metres) */
 const REPAIR_M = 1500;
+/** a unit engages an enemy this near its spot in its zone (or within its weapons' reach), not farther (metres) */
+const LEASH_M = 500;
 /** how far "back" takes a unit (metres) */
 const BACK_M = 200;
 
@@ -238,6 +240,20 @@ export class LiteSeat {
     this.side = options.context.me.side;
     this.frame = sideFrame(options.context);
     this.scratch = new Float32Array(options.hidden);
+  }
+
+  /**
+   * The match's outcome (#733): the commander is paid `win` for a win (minus for a loss), each kind that fought
+   * `teamWin` (holding every zone ends a match: the whole side wins or loses it).
+   */
+  finish(outcome: "won" | "lost" | "draw"): void {
+    const sign = outcome === "won" ? 1 : outcome === "lost" ? -1 : 0;
+    if (!sign) return;
+    const weights = this.options.rewards;
+    this.rewards[COMMANDER_SLOT] = this.rewards[COMMANDER_SLOT]! + sign * weights.win;
+    KINDS.forEach((kind, k) => {
+      if (this.bought[kind] > 0) this.rewards[k] = this.rewards[k]! + sign * weights.teamWin;
+    });
   }
 
   /** What the game made of this side's orders (`match.ts` passes it the step's acks, in the orders' order). */
@@ -905,8 +921,13 @@ export class LiteSeat {
             const at: Point = friend ? [Math.round(friend.position[0]), Math.round(friend.position[1])] : goal;
             if (friend) decision.intent = "serve";
             this.send(wishes, memory, look.timeS, `serve:${pointKey(at)}`, unit.id, { kind: "move", units: [unit.id], goal: at }, RANK.go, unit, at);
-          } else if (nearest) this.send(wishes, memory, look.timeS, `attack:${nearest.id}`, unit.id, { kind: "attack", units: [unit.id], target: { kind: "identified", id: nearest.id } }, RANK.engage);
-          else this.send(wishes, memory, look.timeS, `go:a:${pointKey(goal)}`, unit.id, { kind: "attack_move", units: [unit.id], goal }, RANK.go, unit, goal);
+          } else if (nearest && (distanceM(nearest.at, goal) <= LEASH_M || distanceM(nearest.at, unit.position) <= (info?.rangeM ?? 0))) {
+            this.send(wishes, memory, look.timeS, `attack:${nearest.id}`, unit.id, { kind: "attack", units: [unit.id], target: { kind: "identified", id: nearest.id } }, RANK.engage);
+          } else {
+            // on a leash (#733: units chasing East's fast scouts across the map left the zones empty, and East took all
+            // three, which ends a match): an enemy far from its spot and out of reach isn't chased; it fights its way there
+            this.send(wishes, memory, look.timeS, `go:a:${pointKey(goal)}`, unit.id, { kind: "attack_move", units: [unit.id], goal }, RANK.go, unit, goal);
+          }
           break;
         case "back": {
           const to = this.inside(backFrom(this.frame, unit.position, BACK_M));
