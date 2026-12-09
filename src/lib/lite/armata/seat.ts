@@ -206,20 +206,31 @@ export class LiteSeat {
   }
 
   /** What the game made of this side's orders (`match.ts` passes it the step's acks, in the orders' order). */
-  settle(orders: readonly { kind: string }[], acks: readonly { error?: { reason: string } | null; refused?: readonly { reason: { reason: string } }[] }[]): void {
+  settle(orders: readonly { kind: string }[], acks: readonly { error?: { reason: string } | null; refused?: readonly { unit?: number; reason: { reason: string } }[] }[]): void {
     const count = (index: number, reason: string) => {
       this.refused += 1;
       const key = `${orders[index]?.kind ?? "order"}: ${reason}`;
       this.refusals[key] = (this.refusals[key] ?? 0) + 1;
     };
     acks.forEach((ack, index) => {
-      // a refund refused: the unit stays ours (and isn't counted as resold)
-      const order = orders[index] as { kind: string; units?: number[] } | undefined;
-      if (ack.error && order?.kind === "refund") {
-        for (const id of order.units ?? []) {
+      const order = orders[index] as { kind: string; units?: number[]; variant?: string } | undefined;
+      // a refund refused (whole, or for its unit): the unit stays ours, and isn't counted as resold
+      if (order?.kind === "refund") {
+        const refusedIds = ack.error ? (order.units ?? []) : (ack.refused ?? []).map((each) => (each as { unit?: number }).unit ?? -1);
+        for (const id of refusedIds) {
           if (!this.refunded.delete(id)) continue;
           const memory = this.units.get(id);
           if (memory) this.resold[memory.kind] = Math.max(0, this.resold[memory.kind] - 1);
+        }
+      }
+      // a counter purchase refused: forgotten (the next unit of its kind isn't it)
+      if (ack.error && order?.kind === "confirm_purchase" && order.variant) {
+        const kind = kindOfKey(this.context.units, order.variant);
+        const queued = this.counterQueue.map((each) => each.kind).lastIndexOf(kind);
+        if (queued >= 0) {
+          const [dropped] = this.counterQueue.splice(queued, 1);
+          const logged = this.counters.map((each) => each.kind === kind && each.counters === dropped!.counters).lastIndexOf(true);
+          if (logged >= 0) this.counters.splice(logged, 1);
         }
       }
       // the whole order, or some of its units
@@ -541,7 +552,9 @@ export class LiteSeat {
    */
   private resellNow(look: SeatLook, situation: Situation): CommanderOrder | null {
     if (this.commanderOutput[RESELL_OUT]! <= 0.5 || this.startS === null || look.timeS - this.resoldS < RESELL_EVERY_S) return null;
-    const own = this.mine(look.view).filter((unit) => !unit.hold && !this.refunded.has(unit.id));
+    const all = this.mine(look.view);
+    // not a passenger, nor a carrier with its squad aboard (it would take it home)
+    const own = all.filter((unit) => !unit.hold && !this.refunded.has(unit.id) && !all.some((other) => other.hold?.host.id === unit.id));
     const idle = new Set([...this.loitering, ...this.idleAirDefence(own, situation).map((unit) => unit.id)]);
     const costOf = (unit: OwnUnit) => this.context.units[unit.kind]?.cost ?? 0;
     const pick = own.filter((unit) => idle.has(unit.id)).sort((a, b) => costOf(b) - costOf(a) || a.id - b.id)[0];
@@ -727,6 +740,11 @@ export class LiteSeat {
         if (truck) {
           decision.intent = "repair";
           if (distanceM(truck.position, unit.position) > SERVICE_M * 0.6) {
+            // a set-up unit packs up first
+            if (info?.deploys && memory.deployed) {
+              memory.deployed = false;
+              wish("undeploy", unit.id, { kind: "set_deployment", units: [unit.id], deployed: false }, RANK.back, () => (memory.deployed = true));
+            }
             const at: Point = [Math.round(truck.position[0]), Math.round(truck.position[1])];
             this.send(wishes, memory, look.timeS, `repair:${truck.id}:${pointKey(at)}`, unit.id, { kind: "move", units: [unit.id], goal: at }, RANK.back, unit, at);
           }
