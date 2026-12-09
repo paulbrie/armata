@@ -67,6 +67,20 @@ export function tabBriefing(briefing: unknown): Briefing {
 }
 
 /**
+ * #733, the whole catalogue as a battle's briefing has it (every faction's units and weapons, all their figures: the
+ * Armory's source), from map 1's (made once, like any map). Unparsed: the tab's briefing keeps only what bots read.
+ */
+export async function catalogueBriefing(): Promise<unknown> {
+  try {
+    const map = await cliBackend().prepare({ map: { seed: "1" } }, { side: "blue" });
+    return map.briefing;
+  } catch (error) {
+    if (error instanceof SimFailedError) throw new UnavailableError(`The server could not make the map: ${error.message}`);
+    throw error;
+  }
+}
+
+/**
  * `difficulty`: the built-in AI's level, part of the battle (absent: easy, a battle's own). `duel` (#416): no built-in
  * AI, both sides played in the tab: blue's seat, and red's as `rival`.
  */

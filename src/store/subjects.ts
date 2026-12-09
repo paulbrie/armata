@@ -1,6 +1,7 @@
 import { DeepSubject, Subject } from "subjecto";
 import type {
   AdminUsersState,
+  ArmoryState,
   BattleReviewState,
   BattlesState,
   AgentLogState,
@@ -45,6 +46,16 @@ export const initialAgentsState = (): AgentsState => ({
 });
 
 export const $agents = new DeepSubject<AgentsState>(initialAgentsState(), { name: "agents" });
+
+export const initialArmoryState = (): ArmoryState => ({
+  units: [],
+  status: "idle",
+  error: null,
+  filter: { faction: "all", category: "all", query: "", sort: "cost", descending: false },
+  open: null,
+});
+
+export const $armory = new DeepSubject<ArmoryState>(initialArmoryState(), { name: "armory" });
 
 export const initialTokensState = (): TokensState => ({
   list: [],

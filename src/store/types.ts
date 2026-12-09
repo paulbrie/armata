@@ -1,3 +1,5 @@
+import type { ArmoryUnit } from "@/schemas/api/armory";
+import type { ArmoryFilter } from "@/lib/armata/armory";
 import type { LiteNetworkSummary } from "@/schemas/api/lite";
 import type { BattleFrame, BattleScene, BattleKill } from "@/lib/armata/sim/frames";
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
@@ -57,6 +59,16 @@ export interface DoctrineEditorState {
 }
 
 /** The user's browser-extension tokens (the Agents page). */
+/** #733, the Armory page: Armata's catalogue and the table's filter. */
+export interface ArmoryState {
+  units: ArmoryUnit[];
+  status: LoadStatus;
+  error: string | null;
+  filter: ArmoryFilter;
+  /** the unit whose details are open */
+  open: string | null;
+}
+
 export interface TokensState {
   list: PublicApiToken[];
   status: LoadStatus;

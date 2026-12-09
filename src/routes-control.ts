@@ -99,6 +99,7 @@ export const routesTable: readonly RouteRule[] = [
   { route: "/lab", methods: ["GET"], roles: SIGNED_IN, description: "Train tiny neural networks on Armata's simulation; keep them" },
   { route: "/lab/watch", methods: ["GET"], roles: SIGNED_IN, description: "Watch a kept network play a battle, drawn from above" },
   { route: "/lite", methods: ["GET"], roles: SIGNED_IN, description: "A toy battle simulator whose units each learn their own network, all in the browser (#469)" },
+  { route: "/armory", methods: ["GET"], roles: SIGNED_IN, description: "Armata's catalogue: every faction's units with their figures and weapons, to compare (#733)" },
   {
     route: "/admin/terminal",
     methods: ["GET"],
@@ -260,6 +261,7 @@ export const routesTable: readonly RouteRule[] = [
     rateLimit: { limit: 240, windowMs: 60 * 1000 },
     description: "The playing tab's reports: status, generations, progress, end (under its lease; tnnService checks)",
   },
+  { route: "/api/armory", methods: ["GET"], roles: SIGNED_IN, description: "Armata's catalogue from a battle's briefing: every unit's figures and weapons (#733)" },
   {
     route: "/api/lab/maps/:seed",
     methods: ["GET"],

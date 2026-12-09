@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bot, Boxes, Eye, FlaskConical, Gamepad2, LayoutDashboard, LogIn, LogOut, SquareTerminal, Swords, Users } from "lucide-react";
+import { Bot, Boxes, Crosshair, Eye, FlaskConical, Gamepad2, LayoutDashboard, LogIn, LogOut, SquareTerminal, Swords, Users } from "lucide-react";
 import { useDeepSubject } from "subjecto/react";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -97,6 +97,17 @@ export function HeaderBar({ variant, className }: { variant: HeaderVariant; clas
           <FlaskConical aria-hidden />
           {!compact && "Lab"}
         </Link>
+        {signedIn && (
+          <Link
+            href="/armory"
+            aria-label={compact ? "Armory" : undefined}
+            title="Every unit Armata sells, with its figures and weapons"
+            className={buttonVariants({ variant: "ghost", size: compact ? "icon" : "default" })}
+          >
+            <Crosshair aria-hidden />
+            {!compact && "Armory"}
+          </Link>
+        )}
         <Link
           href="/networks"
           aria-label={compact ? "Networks" : undefined}
