@@ -1,4 +1,6 @@
-import type { CommanderDecision } from "@/schemas/armata/orders";
+import type { CommanderDecision, WireOrder } from "@/schemas/armata/orders";
+import type { PlainView } from "@/schemas/armata/view";
+import type { SendResult } from "@/lib/armata/battle";
 import type { Commander as CommanderKind } from "@/schemas/entities/agent";
 import type { BattleContext, Situation } from "@/lib/armata/situation";
 
@@ -24,6 +26,8 @@ export interface DecisionInput {
   instructions: Instruction[];
   /** the agent's general instructions: standing orders for every battle (absent or "" = none) */
   general?: string;
+  /** #767: the battle's view as decoded this tick (parsed, and as the decoder gave it): a commander that plays the seat itself reads it */
+  view?: { plain: PlainView; raw: unknown };
 }
 
 /** #454: exactly what a commander was sent for a decision (Claude's: its system prompt and the decision's message). */
@@ -44,6 +48,28 @@ export interface Commander {
   decide(input: DecisionInput, signal?: AbortSignal): Promise<CommanderDecision>;
   /** what the last `decide` sent, set before it asks (so a failed decision has it too); none for local commanders */
   readonly lastPayload?: CommanderPayload | null;
+  /**
+   * #767, "second": it plays the whole seat itself, every second of battle (its units, its purchases, its own ready), as
+   * /training's networks do; the runner asks it each second (with `view`) and writes a decision to the feed every
+   * decision interval, with the orders of the seconds between. Absent: asked every decision interval.
+   */
+  readonly pace?: "second";
+  /** what the game made of the orders of its last decision (with `pace`), in the orders' order; null: none sent */
+  settle?(orders: readonly WireOrder[], result: SendResult | null): void;
 }
 
 export const emptyMemory = (): CommanderMemory => ({ plan: null, recent: [] });
+
+/** Text lines kept whole, the newest, within `max` characters (a commander's notes over several seconds). */
+export function lastLines(parts: readonly string[], max: number): string {
+  const lines = parts.flatMap((part) => part.split("\n")).filter(Boolean);
+  const kept: string[] = [];
+  let size = -1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]!;
+    if (size + 1 + line.length > max) break;
+    size += 1 + line.length;
+    kept.unshift(line);
+  }
+  return kept.join("\n");
+}

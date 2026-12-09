@@ -213,10 +213,13 @@ function AgentLine({ agent }: { agent: PublicAgent }) {
       ? `Claude CLI${agent.model ? ` (${agent.model})` : ""}`
       : agent.commander === "tnn"
         ? `Tiny net${agent.networkId ? "" : " (no network: pick one on Agents)"}`
-        : "Scripted baseline";
+        : agent.commander === "lite"
+          ? `Training network${agent.liteNetworkId ? "" : " (no network: pick one on Agents)"}`
+          : "Scripted baseline";
   return (
     <p className="text-xs text-muted-foreground">
-      {who} · every {agent.decisionIntervalS}s{!agent.enabled && " · disabled"}
+      {who} · {agent.commander === "lite" ? `acts every second, written every ${agent.decisionIntervalS}s` : `every ${agent.decisionIntervalS}s`}
+      {!agent.enabled && " · disabled"}
       {agent.statusDetail && <span className="block">{agent.statusDetail}</span>}
       {agent.generalInstructions && (
         <span className="mt-1 line-clamp-2 block text-foreground/80" title={agent.generalInstructions}>

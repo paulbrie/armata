@@ -32,7 +32,7 @@ function session(
     briefing?: unknown;
     commander?: Commander;
     stream?: (request: FakeRequest) => Response;
-    timing?: { stallMs?: number; giveUpMs?: number; instructionPollMs?: number };
+    timing?: { stallMs?: number; giveUpMs?: number; instructionPollMs?: number; decisionIntervalMs?: number };
     /** the person's instructions the recorder hands out (the test may push more) */
     instructions?: { id: number; text: string }[];
     /** the agent's general instructions (the test may change `text`) */
@@ -361,5 +361,46 @@ describe("runAgent with a person's instructions", () => {
     expect(run.decisions[0]).toMatchObject({ instructions: ["Push"], seenInstructionIds: [], reply: "" });
     run.controller.abort();
     await run.done;
+  });
+});
+
+describe("runAgent with a commander that plays the seat itself (#767)", () => {
+  it("asks it every second of battle with the view, tells it what the game made of its orders, and writes the seconds between as one decision", async () => {
+    const inputs: DecisionInput[] = [];
+    const settled: number[] = [];
+    let second = 0;
+    const seat: Commander = {
+      kind: "lite",
+      model: "T.12",
+      pace: "second",
+      decide: async (input) => {
+        inputs.push(input);
+        second += 1;
+        return { plan: `plan ${second}`, rationale: `0:0${second} zone: word ${second}`, explanation: `0:0${second} zone: word ${second} because why`, orders: [{ kind: "stop", units: [1] }], reply: "" };
+      },
+      settle: (orders, result) => void settled.push(orders.length, result?.acks.length ?? -1),
+    };
+    const run = session({ commander: seat, stream: tickingStream, timing: { decisionIntervalMs: 250 } });
+    await until(() => run.decisions.length === 2);
+    run.controller.abort();
+    await run.done;
+
+    // every second (10 ticks of 10 ms): the view handed over, parsed and raw
+    expect(inputs.length).toBeGreaterThanOrEqual(3);
+    expect(inputs[0]!.view?.plain.tick).toBeDefined();
+    expect(inputs[0]!.view?.raw).toBeDefined();
+    expect(settled.slice(0, 2)).toEqual([1, 1]);
+    // it readies itself: the runner adds no ready
+    expect(run.decisions.flatMap((decision) => decision.orders).some((order) => order.kind === "ready")).toBe(false);
+    // the first second written at once; then the seconds since, as one decision: their orders and words
+    expect(run.decisions[0]!.orders).toHaveLength(1);
+    const merged = run.decisions[1]!;
+    expect(merged.orders.length).toBeGreaterThanOrEqual(2);
+    expect(merged.outcomes).toHaveLength(merged.orders.length);
+    expect(merged.rationale.split("\n")).toHaveLength(merged.orders.length);
+    expect(merged.rationale).toMatch(/^0:02 zone: word 2\n/);
+    expect(merged.explanation).toMatch(/because why$/);
+    // the plan: the last second's
+    expect(merged.plan).toBe(`plan ${1 + merged.orders.length}`);
   });
 });

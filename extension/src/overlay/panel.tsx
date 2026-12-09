@@ -25,7 +25,7 @@ import { onPanelKey } from "./keyboard";
 const SUGGESTIONS = ["Focus the enemy coming from the left lane", "Hold the nearest objective, don't push", "Fall back and regroup at our entry", "Buy anti-tank"];
 
 /** #463: what kind of commander an agent has, in the picker; only a Claude one reads the chat */
-const COMMANDER_LABEL: Record<PublicAgent["commander"], string> = { claude: "Claude", tnn: "tiny net", scripted: "scripted" };
+const COMMANDER_LABEL: Record<PublicAgent["commander"], string> = { claude: "Claude", tnn: "tiny net", lite: "Training network", scripted: "scripted" };
 
 const STATUS_LABEL: Record<AgentStatus, string> = {
   offline: "offline (worker not running)",

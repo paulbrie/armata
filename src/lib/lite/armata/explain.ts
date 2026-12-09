@@ -34,7 +34,7 @@ export interface CommanderNote {
   lines: CommanderLine[];
 }
 
-const KIND_WORDS: Record<ArmataKind, string> = {
+export const KIND_WORDS: Record<ArmataKind, string> = {
   infantry: "infantry",
   tank: "tanks",
   helicopter: "helicopters",

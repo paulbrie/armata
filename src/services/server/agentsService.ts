@@ -1,7 +1,8 @@
 import "server-only";
 import { and, asc, eq, inArray, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { agents, battles, tnnNetworks, users, type AgentRow } from "@/lib/db/schema";
+import { agents, battles, liteNetworks, tnnNetworks, users, type AgentRow } from "@/lib/db/schema";
+import { TINY_SAVE_VERSION } from "@/schemas/entities/lite";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { withAuditLog } from "@/lib/audit";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -32,6 +33,7 @@ export function toPublicAgent(row: AgentRow): PublicAgent {
     model: row.model,
     decisionIntervalS: row.decisionIntervalS,
     networkId: row.networkId,
+    liteNetworkId: row.liteNetworkId,
     generalInstructions: row.generalInstructions,
     customDoctrine: row.doctrine !== null,
     enabled: row.enabled,
@@ -88,10 +90,11 @@ export async function getAgentRow(viewer: Viewer, id: string): Promise<AgentRow>
 }
 
 /**
- * A "tnn" commander plays a network the agent's owner may use (their own; an admin's agent any): checked
- * whenever the commander or the network changes.
+ * A "tnn" commander plays a network the agent's owner may use (their own; an admin's agent any), a "lite" one a save
+ * from /training likewise, of a version that plays Armata (#767): checked whenever the commander or the network changes.
  */
-async function checkNetwork(viewer: Viewer, commander: string, networkId: string | null | undefined): Promise<void> {
+async function checkNetwork(viewer: Viewer, commander: string, networkId: string | null | undefined, liteNetworkId?: string | null): Promise<void> {
+  if (commander === "lite") return checkLiteNetwork(viewer, liteNetworkId);
   if (commander !== "tnn") return;
   if (!networkId) throw new ValidationError("Pick the network this AI plays", [{ path: "networkId", message: "Pick a network" }]);
   const [network] = await db
@@ -102,15 +105,28 @@ async function checkNetwork(viewer: Viewer, commander: string, networkId: string
   if (!network) throw new ValidationError("That network isn't yours", [{ path: "networkId", message: "Not one of your networks" }]);
 }
 
+async function checkLiteNetwork(viewer: Viewer, liteNetworkId: string | null | undefined): Promise<void> {
+  if (!liteNetworkId) throw new ValidationError("Pick the network this AI plays", [{ path: "liteNetworkId", message: "Pick a network" }]);
+  const [save] = await db
+    .select({ version: sql<number>`(${liteNetworks.save}->>'version')::int` })
+    .from(liteNetworks)
+    .where(and(eq(liteNetworks.id, liteNetworkId), viewer.role === "admin" ? undefined : eq(liteNetworks.ownerId, viewer.sub)))
+    .limit(1);
+  if (!save) throw new ValidationError("That network isn't yours", [{ path: "liteNetworkId", message: "Not one of your networks" }]);
+  if (save.version <= TINY_SAVE_VERSION) {
+    throw new ValidationError("That save is of lite's own simulator: it can't play Armata", [{ path: "liteNetworkId", message: "Not a network that plays Armata" }]);
+  }
+}
+
 export const createAgent = withAuditLog(
   "agent.create",
   async (viewer: Viewer, input: CreateAgentInput): Promise<PublicAgent> => {
-    const { name, credential, commander, model, decisionIntervalS, networkId } = CreateAgentInputSchema.parse(input);
-    await checkNetwork(viewer, commander, networkId);
+    const { name, credential, commander, model, decisionIntervalS, networkId, liteNetworkId } = CreateAgentInputSchema.parse(input);
+    await checkNetwork(viewer, commander, networkId, liteNetworkId);
     try {
       const [row] = await db
         .insert(agents)
-        .values({ ownerId: viewer.sub, name, credential, commander, model: model || null, decisionIntervalS, networkId: networkId ?? null })
+        .values({ ownerId: viewer.sub, name, credential, commander, model: model || null, decisionIntervalS, networkId: networkId ?? null, liteNetworkId: liteNetworkId ?? null })
         .returning();
       return toPublicAgent(row);
     } catch (error) {
@@ -126,8 +142,13 @@ export const updateAgent = withAuditLog(
   async (viewer: Viewer, id: string, input: UpdateAgentInput): Promise<PublicAgent> => {
     const patch = UpdateAgentInputSchema.parse(input);
     const current = await getAgentRow(viewer, id);
-    if (patch.commander !== undefined || patch.networkId !== undefined) {
-      await checkNetwork(viewer, patch.commander ?? current.commander, patch.networkId === undefined ? current.networkId : patch.networkId);
+    if (patch.commander !== undefined || patch.networkId !== undefined || patch.liteNetworkId !== undefined) {
+      await checkNetwork(
+        viewer,
+        patch.commander ?? current.commander,
+        patch.networkId === undefined ? current.networkId : patch.networkId,
+        patch.liteNetworkId === undefined ? current.liteNetworkId : patch.liteNetworkId,
+      );
     }
     // general instructions alone don't restart the agent (the worker restarts one whose updatedAt moved): a
     // battle under way reads them within seconds instead

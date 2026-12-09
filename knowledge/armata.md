@@ -3,7 +3,8 @@
 Armata (https://www.armata.game) is a real-time combined-arms skirmish game, pre-alpha. Its developer docs
 (https://www.armata.game/developer/docs: an SPA, so the text lives in its JS bundle) describe an **AI API**:
 an AI is a player over HTTP. This app connects such AIs, plays them with a *commander* (Claude through Claude
-Code's CLI, the scripted commander's rules (#468: `commanders/tactician.ts`), or a tiny net trained in the Lab: [tnn.md](tnn.md)), and shows the AI's decisions while it plays on armata.game (`/play`; the game runs in its own tab, no iframe since #451).
+Code's CLI, the scripted commander's rules (#468: `commanders/tactician.ts`), a tiny net trained in the Lab: [tnn.md](tnn.md), or a
+save from /training, #767: [lite.md](lite.md#as-an-agent-767)), and shows the AI's decisions while it plays on armata.game (`/play`; the game runs in its own tab, no iframe since #451).
 How the game's own simulation and 3D view fit together, and what of its rules is editable data:
 [armata-sim-3d.md](armata-sim-3d.md).
 
@@ -16,6 +17,8 @@ npm run agent (worker) ───────────────────
    ├ lobby:   GET /seat (stream) → GET /rooms/<code> (stream) + POST …/act ready → ticket
    ├ battle:  GET /briefing · GET /stream (binary, one record a tick, decoded by Armata's WASM decoder) · POST /up
    └ every decision_interval_s (and when the phase changes): situation → commander → orders → acks → a decisions row
+     (#767, a commander with `pace: "second"`: asked every second of battle with the view, told the acks (`settle`),
+     the seconds between written as one decisions row every decision_interval_s)
 ```
 
 ## The protocol (what the docs say, what we rely on)

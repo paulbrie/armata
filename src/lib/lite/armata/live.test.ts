@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vitest";
+import { PlainViewSchema } from "@/schemas/armata/view";
+import { LiteSaveSchema, type LiteSave } from "@/schemas/entities/lite";
+import { toWireOrders } from "@/lib/armata/orders";
+import { buildSituation } from "@/lib/armata/situation";
+import { emptyMemory, lastLines } from "@/lib/armata/commanders/types";
+import { paramCount } from "../brain";
+import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "../defaults";
+import { ARMATA_COMMANDER_NET, ZONES } from "./commander-net";
+import { FakeArmata, fakeContext } from "./fake-armata.test-helper";
+import { ARMATA_KINDS as KINDS } from "./kinds";
+import { LITE_REPLY, LiteCommander, notesText } from "./live";
+import { ARMATA_UNIT_NET } from "./unit-net";
+
+const HIDDEN = 8;
+
+/** A network that says only its output biases (tanh'd), whatever it sees. */
+function biased(shape: { inputs: number; outputs: number }, biases: Record<number, number>): number[] {
+  const params = new Array<number>(paramCount(HIDDEN, shape)).fill(0);
+  const base = shape.inputs * HIDDEN;
+  for (const [output, bias] of Object.entries(biases)) params[base + Number(output) * (HIDDEN + 1) + HIDDEN] = bias;
+  return params;
+}
+
+/** A save whose units go where they're sent and whose commander sends every kind right and buys infantry. */
+function save(overrides: Partial<LiteSave["config"]> = {}): LiteSave {
+  const commander: Record<number, number> = {};
+  KINDS.forEach((_, k) => (commander[k * (ZONES + 1) + 2] = 1));
+  const buyBase = KINDS.length * (ZONES + 1);
+  commander[buyBase + KINDS.indexOf("infantry")] = 1;
+  commander[buyBase + KINDS.length] = 1;
+  return LiteSaveSchema.parse({
+    version: 6,
+    config: { ...DEFAULT_CONFIG, sim: "armata", hidden: HIDDEN, duration: 120, ...overrides },
+    rewards: DEFAULT_REWARDS,
+    generation: 12,
+    slots: [...KINDS.map(() => ({ kind: "reserve", params: biased(ARMATA_UNIT_NET, { 0: 1 }) })), { kind: "commander", params: biased(ARMATA_COMMANDER_NET, commander) }],
+    history: [],
+  });
+}
+
+/** The agent runner's part, a second at a time: the view, the commander's orders, what the game made of them. */
+async function play(commander: LiteCommander, game: FakeArmata, seconds: number, instructions = [] as { id: number; text: string; fresh: boolean }[]) {
+  const context = fakeContext();
+  const decisions = [];
+  let gesture = 0;
+  for (let second = 0; second < seconds; second++) {
+    const raw = game.view("blue");
+    const plain = PlainViewSchema.parse(raw);
+    const decision = await commander.decide({ context, situation: buildSituation(context, plain), memory: emptyMemory(), instructions, view: { plain, raw } });
+    decisions.push(decision);
+    const wire = toWireOrders(decision.orders, ++gesture);
+    const stepped = await game.step(
+      wire.map((order) => ({ player: "blue-1", order })),
+      context.tickHz,
+    );
+    commander.settle(wire, { acks: stepped.acks.map((each) => each.ack), refused: [] });
+  }
+  return decisions;
+}
+
+describe("a save from /training as an agent's commander (#767)", () => {
+  it("plays the seat every second as in training: buys, says ready, sends its units, and tells its orders", async () => {
+    const game = new FakeArmata();
+    const decisions = await play(new LiteCommander("T.12", save({ zones: "one" })), game, 40);
+    const sent = game.sent.flatMap((step) => step.orders.map((each) => each.order.kind));
+    expect(sent).toContain("confirm_purchase");
+    expect(sent).toContain("ready");
+    expect(sent).toContain("move");
+    // never more than Armata takes a second
+    for (const step of game.sent) expect(step.orders.length).toBeLessThanOrEqual(8);
+    // its standing orders: each kind fielded, its zone and stance
+    expect(decisions.at(-1)!.plan).toMatch(/infantry: the right zone, balanced/);
+    expect(decisions.at(-1)!.plan).toMatch(/Bought so far: \d+ infantry/);
+    // its words, a line each: "m:ss tag: text" (#768 reads them back)
+    const words = decisions.map((decision) => decision.rationale).filter(Boolean);
+    expect(words.length).toBeGreaterThan(0);
+    for (const line of words.join("\n").split("\n")) expect(line).toMatch(/^\d+:\d\d (zone|stance|buy|counter|resell): \S/);
+  });
+
+  it("splits a kind across the zones when its save trained that way", async () => {
+    const decisions = await play(new LiteCommander("S.12", save({ zones: "split" })), new FakeArmata(), 40);
+    expect(decisions.at(-1)!.plan).toMatch(/infantry: the right zone \(\d+%\)/);
+  });
+
+  it("starts anew for a new battle, answers a person that it can't read, and refuses lite's own simulator's saves", async () => {
+    const commander = new LiteCommander("T.12", save());
+    await play(commander, new FakeArmata(), 5);
+    // another battle (a new context): a new seat, its first word again
+    const again = await play(commander, new FakeArmata(), 5, [{ id: 1, text: "hold the bridge", fresh: true }]);
+    expect(again[0]!.reply).toBe(LITE_REPLY);
+    expect(again[0]!.plan).toBe("No units on the field yet. Units lost 0.");
+    const tiny = { ...save(), version: 3 } as unknown as LiteSave;
+    expect(() => new LiteCommander("old", tiny)).toThrow(/can't play Armata/);
+  });
+
+  it("keeps the newest whole lines that fit", () => {
+    expect(lastLines(["a\nbb", "ccc"], 7)).toBe("bb\nccc");
+    expect(lastLines(["a\nbb", "ccc"], 3)).toBe("ccc");
+    expect(lastLines([], 10)).toBe("");
+    const note = { timeS: 65, lines: [{ tag: "stance" as const, kind: "tank" as const, text: "Tanks now attacking", reasons: ["we hold the middle zone", "East has 2"] }] };
+    expect(notesText([note], 4000)).toBe("1:05 stance: Tanks now attacking because we hold the middle zone; East has 2");
+  });
+});

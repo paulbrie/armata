@@ -48,6 +48,8 @@ export interface AgentsState {
   busyIds: string[];
   /** #442: the doctrine editor, open on one agent at a time (null: closed) */
   doctrine: DoctrineEditorState | null;
+  /** #767: the person's saves from /training that play Armata (the "lite" commander's picker), newest first */
+  liteNetworks: LiteNetworkSummary[];
 }
 
 /** #442: a Claude agent's doctrine being read or edited. */

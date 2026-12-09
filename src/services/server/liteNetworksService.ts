@@ -141,3 +141,11 @@ export async function getHomeLiteSave(id: string): Promise<HomeLiteSaveResponse>
   // its training's history stays out (the battle doesn't need it): the networks only, with their settings
   return { network, save: { ...save.data, history: [] } };
 }
+
+/** #767, the agent worker: a save a "lite" agent plays, whole (its owner was checked when the agent picked it); null: gone or unreadable. */
+export async function getLiteNetworkForAgent(id: string): Promise<{ name: string; save: LiteSave } | null> {
+  const [row] = await db.select({ name: liteNetworks.name, save: liteNetworks.save }).from(liteNetworks).where(eq(liteNetworks.id, id)).limit(1);
+  if (!row) return null;
+  const save = LiteSaveSchema.safeParse(row.save);
+  return save.success ? { name: row.name, save: { ...save.data, history: [] } } : null;
+}

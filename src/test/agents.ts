@@ -9,6 +9,7 @@ export const agent = (overrides: Partial<PublicAgent> = {}): PublicAgent => ({
   model: "sonnet",
   decisionIntervalS: 15,
   networkId: null,
+  liteNetworkId: null,
   generalInstructions: "",
   customDoctrine: false,
   enabled: true,

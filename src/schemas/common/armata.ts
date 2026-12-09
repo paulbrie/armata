@@ -1,7 +1,7 @@
 // Imported by src/lib/db/schema.ts with a relative path (drizzle-kit doesn't resolve the "@/" alias), so no imports.
 
-/** Who decides an agent's orders: Claude Code's CLI (`claude -p`), the scripted baseline, or a trained tiny net. */
-export const COMMANDERS = ["claude", "scripted", "tnn"] as const;
+/** Who decides an agent's orders: Claude Code's CLI (`claude -p`), the scripted baseline, a trained tiny net (the Lab's), or networks saved from /training (#767: a commander and one per kind of unit). */
+export const COMMANDERS = ["claude", "scripted", "tnn", "lite"] as const;
 
 /** Where an agent's worker has it: not running, waiting on the seat stream, seated in a room, in a battle. */
 export const AGENT_STATUSES = ["offline", "waiting", "seated", "playing", "error"] as const;

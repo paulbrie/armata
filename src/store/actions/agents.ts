@@ -4,6 +4,7 @@ import {
   handleAgentBusy,
   handleAgentFormFailed,
   handleAgentFormStarted,
+  handleAgentLiteNetworks,
   handleAgentRemoved,
   handleAgentSaved,
   handleAgentsFailed,
@@ -16,6 +17,8 @@ import {
   handleDoctrineSaving,
 } from "@/store/handlers/agents";
 import { agentsApiClient } from "@/services/client/agents-api-client";
+import { liteNetworksApiClient } from "@/services/client/lite-networks-api-client";
+import { playsOnArmata } from "@/schemas/entities/lite";
 import { savedDoctrine } from "@/lib/armata/commanders/doctrine";
 import type { CreateAgentRequest, UpdateAgentRequest } from "@/schemas/api/agents";
 
@@ -28,6 +31,19 @@ export async function loadAgents(): Promise<void> {
     handleAgentsLoaded(agents);
   } catch (error) {
     handleAgentsFailed(error);
+  }
+}
+
+/**
+ * #767: the person's saves from /training that play Armata, for the "lite" commander's picker (newest first). Can't be
+ * read: none to pick (the agents still load; an agent already on one keeps it).
+ */
+export async function loadAgentLiteNetworks(): Promise<void> {
+  try {
+    const { networks } = await liteNetworksApiClient.list();
+    handleAgentLiteNetworks(networks.filter(playsOnArmata));
+  } catch {
+    handleAgentLiteNetworks([]);
   }
 }
 

@@ -25,6 +25,8 @@ import { agentDoctrine, agentGeneralInstructions, listRunnableAgents, markAgents
 import { finishBattle, recordDecision, startBattle } from "@/services/server/battlesService";
 import { battleInstructions } from "@/services/server/agentMessagesService";
 import { getNetworkRow } from "@/services/server/tnnService";
+import { getLiteNetworkForAgent } from "@/services/server/liteNetworksService";
+import { LiteCommander } from "@/lib/lite/armata/live";
 import { appendAgentLogs, pruneAgentLogs } from "@/services/server/agentLogsService";
 
 const POLL_MS = 10_000;
@@ -58,6 +60,12 @@ async function commanderFor(row: AgentRow): Promise<Commander> {
     if (!network) throw new Error("No network to play: pick one on the Agents page");
     // throws for a network trained on other inputs than this code's
     return new TnnCommander({ name: network.name, hidden: network.hidden, weights: network.weights, inputVersion: network.inputVersion });
+  }
+  if (row.commander === "lite") {
+    // #767: a save from /training (its commander and one network per kind), playing the seat every second
+    const network = row.liteNetworkId ? await getLiteNetworkForAgent(row.liteNetworkId) : null;
+    if (!network) throw new Error("No network to play: pick one from Training on the Agents page");
+    return new LiteCommander(network.name, network.save);
   }
   // the agent's own doctrine (#442), read before each decision: saving it doesn't restart the agent
   return new ClaudeCliCommander({ bin: env.CLAUDE_BIN, model: row.model, decisionIntervalS: row.decisionIntervalS, doctrine: () => agentDoctrine(row.id) });
@@ -95,7 +103,7 @@ async function main(): Promise<void> {
   const start = (row: AgentRow) => {
     const controller = new AbortController();
     const agentLog = log.child({ agent: row.id, name: row.name });
-    agentLog.info({ commander: row.commander, model: row.model, network: row.networkId }, "starting");
+    agentLog.info({ commander: row.commander, model: row.model, network: row.networkId ?? row.liteNetworkId }, "starting");
     const done = commanderFor(row)
       .then(
         (commander) =>

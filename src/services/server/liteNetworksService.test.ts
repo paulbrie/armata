@@ -137,6 +137,35 @@ describe("liteNetworksService (/lite's networks on the server)", () => {
     await expect(lite.getHomeLiteSave(second.id)).rejects.toBeInstanceOf(NotFoundError);
   });
 
+  it("lets an agent play one of its owner's saves that plays Armata, and gives it whole to the worker (#767)", async () => {
+    const agents = await import("@/services/server/agentsService");
+    const credential = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    // (ana and bob have as many saves as they may keep by now)
+    const [cy, dan] = await db
+      .insert(users)
+      .values([{ email: "cy@example.com", status: "approved" }, { email: "dan@example.com", status: "approved" }])
+      .returning({ id: users.id });
+    const viewer = { sub: cy!.id, role: "user" as const };
+    const mine = await lite.saveLiteNetwork(viewer, { name: "T8.104", save: save(104) });
+    const theirs = await lite.saveLiteNetwork({ sub: dan!.id }, { name: "Dan's", save: save(3) });
+    const [old] = await db
+      .insert(liteNetworks)
+      .values({ ownerId: viewer.sub, name: "Tiny", generation: 1, hidden: 32, save: { ...save(1), version: TINY_SAVE_VERSION } })
+      .returning({ id: liteNetworks.id });
+    await expect(agents.createAgent(viewer, { name: "Net", credential, commander: "lite" })).rejects.toThrow(/Pick the network/);
+    await expect(agents.createAgent(viewer, { name: "Net", credential, commander: "lite", liteNetworkId: theirs.id })).rejects.toThrow(/isn't yours/);
+    await expect(agents.createAgent(viewer, { name: "Net", credential, commander: "lite", liteNetworkId: old!.id })).rejects.toThrow(/can't play Armata/);
+    const agent = await agents.createAgent(viewer, { name: "Net", credential, commander: "lite", liteNetworkId: mine.id });
+    expect(agent).toMatchObject({ commander: "lite", liteNetworkId: mine.id, networkId: null });
+
+    const played = await lite.getLiteNetworkForAgent(mine.id);
+    expect(played).toMatchObject({ name: "T8.104", save: { generation: 104, history: [] } });
+    // the save deleted: the agent has none (it says so when it starts), and the worker finds none
+    await lite.deleteLiteNetwork(viewer, mine.id);
+    expect((await agents.getAgentRow(viewer, agent.id)).liteNetworkId).toBeNull();
+    expect(await lite.getLiteNetworkForAgent(mine.id)).toBeNull();
+  });
+
   it("takes a request's save as the page's Import does (a name trimmed, an old save's networks dropped)", () => {
     const parsed = SaveLiteNetworkRequestSchema.parse({ name: "  Kept  ", save: { version: 1, config: { ...DEFAULT_CONFIG } } });
     expect(parsed.name).toBe("Kept");

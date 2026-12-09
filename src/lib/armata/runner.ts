@@ -1,7 +1,7 @@
 import type { Logger } from "pino";
 import { SUPPORTED_API, type Briefing } from "@/schemas/armata/briefing";
 import { BattleStatusSchema, StreamOpenSchema, type Ticket } from "@/schemas/armata/lobby";
-import type { CommanderDecision, CommanderOrder, WireOrder } from "@/schemas/armata/orders";
+import { DECISION_TEXT_MAX, type CommanderDecision, type CommanderOrder, type WireOrder } from "@/schemas/armata/orders";
 import { PlainViewSchema, type PlainView } from "@/schemas/armata/view";
 import type { AgentStatus, BattleStatus, Commander as CommanderKind, DecisionSnapshot, OrderOutcome } from "@/schemas/entities/agent";
 import { BattleConnection, type SendResult } from "@/lib/armata/battle";
@@ -10,7 +10,7 @@ import { seatUpdates, takeSeat } from "@/lib/armata/lobby";
 import { orderOutcomes, toWireOrders, unitNamesOf } from "@/lib/armata/orders";
 import { buildBattleContext, buildSituation, snapshotOf, type BattleContext, type Situation } from "@/lib/armata/situation";
 import { ArmataHttpError, publicationTick, publicationWords, recordJson, type Fetcher } from "@/lib/armata/stream";
-import { emptyMemory, type Commander, type CommanderMemory, type CommanderPayload, type Instruction } from "@/lib/armata/commanders/types";
+import { emptyMemory, lastLines, type Commander, type CommanderMemory, type CommanderPayload, type Instruction } from "@/lib/armata/commanders/types";
 
 /**
  * One AI seat, played end to end (developer docs, "A whole session"): wait on the seat stream, take the seat
@@ -222,20 +222,29 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
   await fetchInstructions();
   const instructionPoll = setInterval(() => void fetchInstructions(), play.instructionPollMs ?? 2000);
 
-  const readView = (): PlainView | null => {
-    const parsed = PlainViewSchema.safeParse(decoder.plainView());
+  // #767: a commander that plays the seat itself is asked every second of battle (its decisions are written to the
+  // feed every decision interval, with the orders of the seconds between: `pending`)
+  const everySecond = play.commander.pace === "second";
+  let pending: { orders: WireOrder[]; outcomes: OrderOutcome[]; rationale: string[]; explanation: string[]; errors: string[] } | null = null;
+  let lastWrittenAt = 0;
+  let recordedPhase: string | null = null;
+  let lastSecond = -1;
+
+  const readView = (): { plain: PlainView; raw: unknown } | null => {
+    const raw = decoder.plainView();
+    const parsed = PlainViewSchema.safeParse(raw);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
       log.warn({ issue }, "the view doesn't read as expected");
       reportTrouble(`no decision: the battle's view doesn't read (${issue ? `${issue.path.join(".") || "view"}: ${issue.message}` : "?"})`);
       return null;
     }
-    return parsed.data;
+    return { plain: parsed.data, raw };
   };
 
-  const decide = async (view: PlainView): Promise<void> => {
+  const decide = async (view: { plain: PlainView; raw: unknown }): Promise<void> => {
     const started = Date.now();
-    const situation = buildSituation(context, view);
+    const situation = buildSituation(context, view.plain);
     let decision: CommanderDecision | null = null;
     let error: string | null = null;
     const given: Instruction[] = instructions
@@ -245,14 +254,15 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
     const standing = general;
     generalTried = standing;
     try {
-      decision = await play.commander.decide({ context, situation, memory, instructions: given, general: standing }, signal);
+      decision = await play.commander.decide({ context, situation, memory, instructions: given, general: standing, ...(everySecond ? { view } : {}) }, signal);
     } catch (failure) {
       error = `The commander failed: ${message(failure)}`;
     }
     reportTrouble(error ? `the last decision failed: ${error.replace(/^The commander failed: /, "").slice(0, 200)}` : null);
     const orders: CommanderOrder[] = [...(decision?.orders ?? [])];
-    // the agent readies after the first purchases (or on its second look), so preparation never stalls on it
-    if (situation.phase === "preparation" && !preparation.readySent) {
+    // the agent readies after the first purchases (or on its second look), so preparation never stalls on it (one
+    // that plays the seat itself readies when it's done)
+    if (situation.phase === "preparation" && !preparation.readySent && !everySecond) {
       const buys = orders.some((order) => order.kind === "confirm_purchase");
       if ((buys || preparation.decisions >= 1) && !orders.some((order) => order.kind === "ready")) orders.push({ kind: "ready" });
       preparation.decisions += 1;
@@ -268,6 +278,7 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
         error = [error, `Sending failed: ${message(failure)}`].filter(Boolean).join(" ");
       }
     }
+    if (wire.length) play.commander.settle?.(wire, result);
     const outcomes = orderOutcomes(orders, result, context, unitNamesOf(situation));
     const seen = decision ? given.filter((item) => item.fresh).map((item) => item.id) : [];
     if (decision) {
@@ -286,6 +297,30 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
       },
     ].slice(-3);
 
+    let recorded = { orders: wire, outcomes, rationale: decision?.rationale ?? "", explanation: decision?.explanation?.trim() ?? "", error };
+    if (everySecond) {
+      // this second's with those since the last written; written when the interval is up, at a change of phase, a
+      // failure, or a person's instruction seen
+      pending ??= { orders: [], outcomes: [], rationale: [], explanation: [], errors: [] };
+      pending.orders.push(...wire);
+      pending.outcomes.push(...outcomes);
+      if (recorded.rationale) pending.rationale.push(recorded.rationale);
+      if (recorded.explanation) pending.explanation.push(recorded.explanation);
+      if (error) pending.errors.push(error);
+      const write = started - lastWrittenAt >= play.decisionIntervalMs || situation.phase !== recordedPhase || error !== null || seen.length > 0;
+      if (!write) return;
+      recorded = {
+        orders: pending.orders,
+        outcomes: pending.outcomes,
+        rationale: lastLines(pending.rationale, DECISION_TEXT_MAX.rationale),
+        explanation: lastLines(pending.explanation, DECISION_TEXT_MAX.explanation),
+        error: pending.errors.length ? [...new Set(pending.errors)].join(" ") : null,
+      };
+      pending = null;
+      lastWrittenAt = started;
+      recordedPhase = situation.phase;
+    }
+
     const record: DecisionRecord = {
       tick: situation.tick,
       timeS: situation.timeS,
@@ -295,21 +330,21 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
       situation,
       snapshot: snapshotOf(situation),
       plan: decision?.plan ?? memory.plan ?? "",
-      rationale: decision?.rationale ?? "",
-      explanation: decision?.explanation?.trim() ?? "",
-      orders: wire,
-      outcomes,
+      rationale: recorded.rationale,
+      explanation: recorded.explanation,
+      orders: recorded.orders,
+      outcomes: recorded.outcomes,
       instructions: given.map((item) => item.text),
       generalInstructions: standing,
       seenInstructionIds: seen,
       reply: seen.length ? (decision?.reply.trim() ?? "") : "",
-      error,
+      error: recorded.error,
       durationMs: Date.now() - started,
       payload: play.commander.lastPayload ?? null,
     };
     await play.recorder.decision(play.battleId, record).catch((failure) => log.error({ err: message(failure) }, "could not record a decision"));
     log.info(
-      { tick: record.tick, orders: outcomes.length, admitted: outcomes.filter((o) => o.status === "admitted").length, error, ms: record.durationMs },
+      { tick: record.tick, orders: record.outcomes.length, admitted: record.outcomes.filter((o) => o.status === "admitted").length, error: record.error, ms: record.durationMs },
       "decided",
     );
   };
@@ -373,17 +408,20 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
           if (!fresh || deciding) continue;
 
           const tick = publicationTick(record);
-          const due = Date.now() - lastDecisionAt >= play.decisionIntervalMs || instructionDue();
+          const second = Math.floor(tick / ticksPerSecond);
+          // every second of battle (#767), or every decision interval
+          const due = everySecond ? second !== lastSecond : Date.now() - lastDecisionAt >= play.decisionIntervalMs || instructionDue();
           const phaseCheck = tick % ticksPerSecond === 0;
           if (!due && !phaseCheck) continue;
           const view = readView();
           if (!view) continue;
-          const phase = view.skirmish?.phase ?? null;
+          const phase = view.plain.skirmish?.phase ?? null;
           const phaseChanged = phase !== lastPhase;
           lastPhase = phase;
           if (!due && !phaseChanged) continue;
           if (phase === "finished") continue;
 
+          lastSecond = second;
           deciding = decide(view).finally(() => {
             deciding = null;
             lastDecisionAt = Date.now();
@@ -417,7 +455,7 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
   }
   if (deciding) await Promise.race([deciding, sleep(5000)]);
   const final = opened ? readView() : null;
-  const situation = final ? buildSituation(context, final) : null;
+  const situation = final ? buildSituation(context, final.plain) : null;
   return {
     status: ended ?? "abandoned",
     result: situation?.result ?? null,

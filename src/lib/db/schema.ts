@@ -129,6 +129,8 @@ export const agents = pgTable(
     decisionIntervalS: integer("decision_interval_s").notNull().default(15),
     // the trained network a "tnn" commander plays (null for the others; set null when the network is deleted)
     networkId: uuid("network_id").references((): AnyPgColumn => tnnNetworks.id, { onDelete: "set null" }),
+    // #767: the save from /training a "lite" commander plays (null for the others; set null when the save is deleted)
+    liteNetworkId: uuid("lite_network_id").references((): AnyPgColumn => liteNetworks.id, { onDelete: "set null" }),
     // standing orders the commander reads with every decision; written without bumping updatedAt (no restart)
     generalInstructions: text("general_instructions").notNull().default(""),
     // #442: how a Claude commander fights (the doctrine part of its prompt), when its owner saved their own; null:

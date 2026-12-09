@@ -473,6 +473,23 @@ the off-road factor: tracks 0.7, on foot 0.8; helicopters their `cruise_kmh`), p
   guided missiles fired only standing, the LMG, marksman rifle and grenade launcher (lite's 3 weapons a unit). The
   howitzer's spread stays lite's (10 m + 1.2 % of the range), shared with the GPU's shader.
 
+## As an agent (#767)
+
+A save kept on the server (`lite_networks`, version > 3: a commander and one network per kind) plays live battles on
+armata.game as an agent: on /agents, Commander "Training network" and the save (its owner's own; `agents.lite_network_id`,
+set null when the save is deleted). `LiteCommander` (`armata/live.ts`) is the training's seat (`seat.ts`) fed by the
+agent's own view each second: the runner asks it every second (`Commander.pace = "second"`, the view in
+`DecisionInput.view`, the acks back through `settle`), it buys, readies and orders its units itself, within Armata's
+orders a second. The agent's "Every (s)" is how often a decision is written to the feed, with the orders of the
+seconds between; `plan` is each kind's standing order (its zone or zones and stance) and what it bought, `rationale` /
+`explanation` its commander's decisions in words, a line each: `<m:ss> <tag>: <text>` (and ` because <r1>; <r2>`),
+`<tag>` one of zone, stance, buy, counter, resell (the browser extension reads them back as the Commander card, #768).
+
+What differs from training, a live battle showing only our side: no enemy view (its rewards don't matter, but the
+commander's "destroyed" input counts only the match report's kills, which come at its end: 0 until then), no map
+scenario (no houses or tree lines: the units take no cover), and the time input reads the battle's length the save
+trained with (`config.duration`).
+
 ## On the home page (#584, #733)
 
 The home page plays a battle live in the visitor's browser, under its hero ("Two networks, one battle":

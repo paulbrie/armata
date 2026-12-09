@@ -2,6 +2,7 @@ import { batch } from "subjecto";
 import { $agents, $play } from "@/store/subjects";
 import { ApiError } from "@/services/client/base-api-client";
 import type { AgentFeedResponse } from "@/schemas/api/agents";
+import type { LiteNetworkSummary } from "@/schemas/api/lite";
 import type { CommanderPayload, PublicAgent } from "@/schemas/entities/agent";
 import type { DrawerView } from "@/store/types";
 
@@ -35,6 +36,11 @@ export function handleAgentsLoaded(list: PublicAgent[]): void {
     state.status = "ready";
     state.error = null;
   });
+}
+
+/** #767: the person's saves from /training an agent can play. */
+export function handleAgentLiteNetworks(networks: LiteNetworkSummary[]): void {
+  $agents.getValue().liteNetworks = networks;
 }
 
 export function handleAgentsFailed(error: unknown): void {

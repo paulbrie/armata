@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { $agents, $play, initialAgentsState, initialPlayState } from "@/store/subjects";
-import { changeAgent, closeDoctrine, connectAgent, loadAgents, openDoctrine, removeAgent, saveDoctrine } from "@/store/actions/agents";
+import { changeAgent, closeDoctrine, connectAgent, loadAgentLiteNetworks, loadAgents, openDoctrine, removeAgent, saveDoctrine } from "@/store/actions/agents";
+import { liteNetworksApiClient } from "@/services/client/lite-networks-api-client";
 import { refreshFeed, selectAgent, showDrawerView, startPlay, stopFeed } from "@/store/actions/play";
 import { agentsApiClient } from "@/services/client/agents-api-client";
 import { ApiError } from "@/services/client/base-api-client";
@@ -19,6 +20,21 @@ describe("agents actions", () => {
     vi.spyOn(agentsApiClient, "list").mockResolvedValue({ agents: [agent()] });
     await loadAgents();
     expect($agents.getValue()).toMatchObject({ status: "ready", list: [{ name: "Claude" }] });
+  });
+
+  it("lists the saves from /training an agent can play: those that play Armata; none when they can't be read (#767)", async () => {
+    const summary = { name: "T8.104", generation: 104, hidden: 16, units: 10, wins: 2, maps: 3, createdAt: "2026-12-09T20:00:00.000Z", home: false };
+    vi.spyOn(liteNetworksApiClient, "list").mockResolvedValueOnce({
+      networks: [
+        { ...summary, id: B1, version: 6 },
+        { ...summary, id: OTHER, name: "Tiny", version: 3 },
+      ],
+    });
+    await loadAgentLiteNetworks();
+    expect($agents.getValue().liteNetworks.map((network) => network.name)).toEqual(["T8.104"]);
+    vi.spyOn(liteNetworksApiClient, "list").mockRejectedValueOnce(new ApiError("Your session expired", 401, "unauthorized"));
+    await loadAgentLiteNetworks();
+    expect($agents.getValue().liteNetworks).toEqual([]);
   });
 
   it("connects an AI, or keeps the form's error", async () => {

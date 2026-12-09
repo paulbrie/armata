@@ -68,6 +68,8 @@ export const PublicAgentSchema = z.object({
   decisionIntervalS: z.number().int(),
   /** the trained network a "tnn" commander plays */
   networkId: UuidSchema.nullable(),
+  /** #767: the save from /training a "lite" commander plays */
+  liteNetworkId: UuidSchema.nullable().default(null),
   /** standing orders for every battle ("" = none) */
   generalInstructions: z.string(),
   /** #442: its own doctrine (GET /api/agents/:id/doctrine has the text), not the built-in one */
@@ -91,6 +93,7 @@ export const CreateAgentInputSchema = z.object({
   model: z.union([ModelSchema, z.literal("")]).optional(),
   decisionIntervalS: DecisionIntervalSchema.default(15),
   networkId: UuidSchema.nullable().optional(),
+  liteNetworkId: UuidSchema.nullable().optional(),
 });
 export type CreateAgentInput = z.input<typeof CreateAgentInputSchema>;
 
@@ -101,6 +104,7 @@ export const UpdateAgentInputSchema = z
     model: z.union([ModelSchema, z.literal("")]).nullable(),
     decisionIntervalS: DecisionIntervalSchema,
     networkId: UuidSchema.nullable(),
+    liteNetworkId: UuidSchema.nullable(),
     enabled: z.boolean(),
     /** changing only these doesn't restart a battle under way: the worker reads them every few seconds */
     generalInstructions: GeneralInstructionsSchema,

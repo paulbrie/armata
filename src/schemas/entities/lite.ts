@@ -24,6 +24,8 @@ import { UNIT_REWARD_KEYS } from "@/lib/lite/armata/kind-rewards";
 export const LITE_SAVE_VERSION = 6;
 /** #733: the saves lite's own simulator played (the home page's battle, until it plays Armata too) */
 export const TINY_SAVE_VERSION = 3;
+/** #767: a save that plays Armata (a commander and one network per kind: after lite's own simulator's) */
+export const playsOnArmata = (save: { version: number }) => save.version > TINY_SAVE_VERSION;
 /** generations kept in the chart */
 export const LITE_HISTORY = 1000;
 /** #733: the maps a training on Armata draws from, at most (each one ~7 MB the tab keeps) */

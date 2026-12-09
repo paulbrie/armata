@@ -24,7 +24,8 @@ import {
 import { DOCTRINE } from "@/lib/armata/commanders/doctrine";
 import type { PublicNetwork } from "@/schemas/entities/tnn";
 import { $agents, $lab } from "@/store/subjects";
-import { changeAgent, closeDoctrine, connectAgent, loadAgents, openDoctrine, removeAgent, saveDoctrine } from "@/store/actions/agents";
+import { changeAgent, closeDoctrine, connectAgent, loadAgentLiteNetworks, loadAgents, openDoctrine, removeAgent, saveDoctrine } from "@/store/actions/agents";
+import type { LiteNetworkSummary } from "@/schemas/api/lite";
 import { loadNetworks } from "@/store/actions/lab";
 import { ExtensionCard } from "@/components/agents/extension-card";
 
@@ -38,6 +39,7 @@ export function AgentsView() {
   useEffect(() => {
     void loadAgents();
     void loadNetworks();
+    void loadAgentLiteNetworks();
   }, []);
 
   return (
@@ -45,11 +47,15 @@ export function AgentsView() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Agents</h1>
-          <p className="text-muted-foreground">AIs that play Armata: Claude (through Claude Code&apos;s CLI), the scripted baseline, or a tiny net trained in the{" "}
+          <p className="text-muted-foreground">AIs that play Armata: Claude (through Claude Code&apos;s CLI), the scripted baseline, a tiny net trained in the{" "}
             <Link href="/lab" className="underline">
               Lab
             </Link>
-            .</p>
+            , or networks trained on{" "}
+            <Link href="/training" className="underline">
+              Training
+            </Link>{" "}
+            (a commander and one network per kind of unit, acting every second).</p>
         </div>
         <Link href="/play" className={buttonVariants({ variant: "outline" })}>
           Open the game
@@ -112,6 +118,7 @@ function ConnectForm() {
   const [saving] = useDeepSubject($agents, "saving");
   const [formError] = useDeepSubject($agents, "formError");
   const [networks] = useDeepSubject($lab, "networks");
+  const [liteNetworks] = useDeepSubject($agents, "liteNetworks");
   const {
     register,
     handleSubmit,
@@ -127,6 +134,7 @@ function ConnectForm() {
       model: "sonnet",
       decisionIntervalS: 15,
       networkId: null as string | null,
+      liteNetworkId: null as string | null,
     },
   });
   const commander = useWatch({ control, name: "commander" });
@@ -177,6 +185,7 @@ function ConnectForm() {
                 <option value="claude">Claude CLI</option>
                 <option value="scripted">Scripted</option>
                 <option value="tnn">Tiny net</option>
+                <option value="lite">Training network</option>
               </select>
             </div>
             {/* only Claude has a model: hidden, it isn't sent (shouldUnregister), and comes back as "sonnet" */}
@@ -210,6 +219,26 @@ function ConnectForm() {
               {fieldError("networkId")}
             </div>
           )}
+          {commander === "lite" && (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="agent-lite-network">Network</Label>
+              <select
+                id="agent-lite-network"
+                className={selectClass}
+                {...field("liteNetworkId")}
+                {...register("liteNetworkId", { setValueAs: (value: string) => value || null })}
+              >
+                <option value="">{liteNetworks.length ? "Pick a network" : "None saved yet: save one on Training"}</option>
+                {liteNetworks.map((network) => (
+                  <option key={network.id} value={network.id}>
+                    {liteNetworkLabel(network)}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-muted-foreground">It acts every second, as in training; “Every (s)” is how often a decision is written to the feed.</p>
+              {fieldError("liteNetworkId")}
+            </div>
+          )}
           {commander === "claude" && fieldError("model")}
           {fieldError("decisionIntervalS")}
           {formError && (
@@ -232,9 +261,16 @@ function networkLabel(network: PublicNetwork): string {
   return `${network.name}${network.generation != null ? ` · gen ${network.generation}` : ""}${exam}`;
 }
 
+/** "T8.10 · gen 104 · 2/3 won" (#767: a save from /training) */
+function liteNetworkLabel(network: LiteNetworkSummary): string {
+  const won = network.wins !== null && network.maps ? ` · ${network.wins}/${network.maps} won` : "";
+  return `${network.name} · gen ${network.generation}${won}`;
+}
+
 function AgentCard({ agent }: { agent: PublicAgent }) {
   const [busyIds] = useDeepSubject($agents, "busyIds");
   const [networks] = useDeepSubject($lab, "networks");
+  const [liteNetworks] = useDeepSubject($agents, "liteNetworks");
   const busy = busyIds.includes(agent.id);
   return (
     <li>
@@ -264,15 +300,19 @@ function AgentCard({ agent }: { agent: PublicAgent }) {
               disabled={busy}
               onChange={(event) => {
                 const commander = event.target.value as PublicAgent["commander"];
-                // a tiny net needs its network: the one it had, or the newest kept
+                // a tiny net needs its network: the one it had, or the newest kept (a Training network likewise)
                 const networkId = commander === "tnn" ? (agent.networkId ?? networks[0]?.id) : undefined;
-                void changeAgent(agent.id, networkId ? { commander, networkId } : { commander });
+                const liteNetworkId = commander === "lite" ? (agent.liteNetworkId ?? liteNetworks[0]?.id) : undefined;
+                void changeAgent(agent.id, networkId ? { commander, networkId } : liteNetworkId ? { commander, liteNetworkId } : { commander });
               }}
             >
               <option value="claude">Claude CLI{agent.model ? ` (${agent.model})` : ""}</option>
               <option value="scripted">Scripted</option>
               <option value="tnn" disabled={!networks.length && agent.commander !== "tnn"}>
                 Tiny net{networks.length ? "" : " (train one in the Lab)"}
+              </option>
+              <option value="lite" disabled={!liteNetworks.length && agent.commander !== "lite"}>
+                Training network{liteNetworks.length ? "" : " (save one on Training)"}
               </option>
             </select>
             {agent.commander === "tnn" && (
@@ -296,7 +336,30 @@ function AgentCard({ agent }: { agent: PublicAgent }) {
                 </select>
               </>
             )}
-            <span className="text-muted-foreground">every {agent.decisionIntervalS}s</span>
+            {agent.commander === "lite" && (
+              <>
+                <label className="sr-only" htmlFor={`lite-network-${agent.id}`}>
+                  Network
+                </label>
+                <select
+                  id={`lite-network-${agent.id}`}
+                  className="h-7 max-w-48 rounded-lg border bg-background px-2 text-sm"
+                  value={agent.liteNetworkId ?? ""}
+                  disabled={busy}
+                  onChange={(event) => event.target.value && void changeAgent(agent.id, { liteNetworkId: event.target.value })}
+                >
+                  {!agent.liteNetworkId && <option value="">No network: pick one</option>}
+                  {/* one picked that isn't listed (another's, an admin's agent): kept as it is */}
+                  {agent.liteNetworkId && !liteNetworks.some((network) => network.id === agent.liteNetworkId) && <option value={agent.liteNetworkId}>A network not of yours</option>}
+                  {liteNetworks.map((network) => (
+                    <option key={network.id} value={network.id}>
+                      {liteNetworkLabel(network)}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+            <span className="text-muted-foreground">{agent.commander === "lite" ? `acts every second, written every ${agent.decisionIntervalS}s` : `every ${agent.decisionIntervalS}s`}</span>
             <div className="ml-auto flex gap-2">
               <Link href={`/agents/${agent.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
                 Live log
