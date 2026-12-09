@@ -19,6 +19,9 @@ describe("East's income (#733)", () => {
     const even = fundedSource({ funding: "equal" }, map);
     expect(JSON.parse(even.scenario).skirmish.rules).toEqual({ credits_per_minute: 200, ai_income_bonus_percent: 0 });
     expect(even.replay).toBe(map.replay);
+    // started afresh (its recording no longer matches it)
+    expect(even.fresh).toBe(true);
+    expect(map.fresh).toBeUndefined();
     // made once per map
     expect(fundedSource({ funding: "equal" }, map)).toBe(even);
   });

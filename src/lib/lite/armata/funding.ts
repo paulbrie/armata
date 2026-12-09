@@ -10,8 +10,9 @@ const evenly = new Map<string, WasmMapSource>();
 
 /**
  * The map as the settings want it (#733): with `funding` "equal", the built-in AI's income bonus out of the battle's
- * rules (Armata's medium gives it +30 %, hard +60 %). The rules travel in the scenario, and this one changes nothing at
- * tick 0, so the engine resumes it.
+ * rules (Armata's medium gives it +30 %, hard +60 %). The rules travel in the scenario; the browser's engine refuses
+ * to resume a recording whose scenario was edited, so such a map is started afresh (`fresh`: `new Battle(scenario,
+ * seed)`, the recording's seed).
  */
 export function fundedSource(config: Pick<LiteConfig, "funding">, source: WasmMapSource): WasmMapSource {
   if (config.funding !== "equal") return source;
@@ -19,7 +20,8 @@ export function fundedSource(config: Pick<LiteConfig, "funding">, source: WasmMa
   if (!even) {
     const scenario = JSON.parse(source.scenario) as { skirmish?: { rules?: Record<string, unknown> } };
     if (scenario.skirmish?.rules) scenario.skirmish.rules.ai_income_bonus_percent = 0;
-    even = { ...source, scenario: JSON.stringify(scenario) };
+    // its recording no longer matches it: the battle starts afresh from it, with the recording's seed
+    even = { ...source, scenario: JSON.stringify(scenario), fresh: true };
     if (evenly.size >= 12) evenly.delete(evenly.keys().next().value!);
     evenly.set(source.key, even);
   }

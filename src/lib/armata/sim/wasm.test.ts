@@ -8,36 +8,40 @@ import type { ViewDecoder } from "@/lib/armata/view-decoder";
 /** A fake engine: a battle that counts ticks, ends at `endAt`, and publishes `[tick]` as its words. */
 function fakeEngine({ endAt = Infinity, refuse = false } = {}) {
   const memory = new WebAssembly.Memory({ initial: 1 });
-  const calls = { orders: [] as unknown[][], resumed: [] as unknown[][], freed: 0, published: [] as string[] };
-  const engine: GameEngine = {
-    memory,
-    Battle: {
-      resume(scenario, replay, tick) {
-        if (refuse) throw new Error("the state was made by another build");
-        calls.resumed.push([scenario, replay, tick]);
-        let now = tick;
-        const battle: EngineBattle = {
-          tick: () => now,
-          finished: () => now >= endAt,
-          digest: () => `d${now}`,
-          step: () => void (now += 1),
-          accept_order: (side, player, order, queued) => {
-            calls.orders.push([side, player, JSON.parse(order), queued]);
-            return JSON.stringify({ seq: calls.orders.length, applied_tick: now + 1, error: null });
-          },
-          publish: (side) => {
-            calls.published.push(side);
-            new Uint32Array(memory.buffer, 64, 1)[0] = now;
-            return 1;
-          },
-          publication_ptr: () => 64,
-          observation_layout: () => "layout-1",
-          free: () => void (calls.freed += 1),
-        };
-        return battle;
+  const calls = { orders: [] as unknown[][], resumed: [] as unknown[][], fresh: [] as unknown[][], freed: 0, published: [] as string[] };
+  const make = (tick: number): EngineBattle => {
+    let now = tick;
+    return {
+      tick: () => now,
+      finished: () => now >= endAt,
+      digest: () => `d${now}`,
+      step: () => void (now += 1),
+      accept_order: (side, player, order, queued) => {
+        calls.orders.push([side, player, JSON.parse(order), queued]);
+        return JSON.stringify({ seq: calls.orders.length, applied_tick: now + 1, error: null });
       },
-    },
+      publish: (side) => {
+        calls.published.push(side);
+        new Uint32Array(memory.buffer, 64, 1)[0] = now;
+        return 1;
+      },
+      publication_ptr: () => 64,
+      observation_layout: () => "layout-1",
+      free: () => void (calls.freed += 1),
+    };
   };
+  class Battle {
+    constructor(scenario: string, seed: bigint) {
+      calls.fresh.push([scenario, seed]);
+      return make(0) as unknown as Battle;
+    }
+    static resume(scenario: string, replay: string, tick: number): EngineBattle {
+      if (refuse) throw new Error("the state was made by another build");
+      calls.resumed.push([scenario, replay, tick]);
+      return make(tick);
+    }
+  }
+  const engine: GameEngine = { memory, Battle: Battle as unknown as GameEngine["Battle"] };
   return { engine, calls };
 }
 
@@ -87,6 +91,16 @@ describe("WasmBackend (Armata's engine in memory)", () => {
       ["{}", '{"accepted":[]}', 0],
       ["{}", '{"accepted":[]}', 0],
     ]);
+  });
+
+  it("starts an edited map afresh from its scenario and its recording's seed, rather than resuming the recording (#733)", async () => {
+    const { engine, calls } = fakeEngine();
+    const edited: WasmMapSource = { ...source, scenario: '{"edited":true}', replay: '{"seed":20260925,"accepted":[]}', fresh: true };
+    const backend = new WasmBackend(engine, () => fakeDecoder([]), async () => edited);
+    const map = await backend.prepare({ map: { seed: "7" } });
+    await backend.open(map);
+    expect(calls.resumed).toEqual([]);
+    expect(calls.fresh).toEqual([['{"edited":true}', BigInt(20260925)]]);
   });
 
   it("admits orders, runs the ticks, and answers the side's decoded view with the acks", async () => {

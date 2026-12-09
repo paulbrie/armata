@@ -32,7 +32,11 @@ export interface EngineBattle {
 }
 
 export interface GameEngine {
-  Battle: { resume(scenario: string, replay: string, tick: number): EngineBattle };
+  /**
+   * `resume`: from a map's tick-0 state (its recording says which scenario: an edited one is refused); `new`: a battle
+   * started afresh from a scenario and the map's seed (#733: one whose rules were edited)
+   */
+  Battle: { resume(scenario: string, replay: string, tick: number): EngineBattle; new (scenario: string, seed: bigint): EngineBattle };
   memory: WebAssembly.Memory;
 }
 
@@ -47,6 +51,11 @@ export interface WasmMapSource {
   briefing: unknown;
   /** a duel's map (#416: no built-in AI, both sides commanded here): the other side's player and briefing */
   rival?: WasmSeat;
+  /**
+   * #733: its scenario was edited (a rule changed): its recording no longer matches it, so the battle starts afresh
+   * from the scenario with the recording's seed (the same map) rather than resuming the recording
+   */
+  fresh?: boolean;
 }
 
 /** A side's seat in a map: its player and briefing. */
@@ -58,6 +67,13 @@ export interface WasmSeat {
 
 interface WasmMap extends MapInfo {
   source: WasmMapSource;
+}
+
+/** A recording's seed (the map's: a battle started afresh from its scenario with it plays the same map). */
+export function seedOf(replay: string): bigint {
+  const seed = (JSON.parse(replay) as { seed?: unknown }).seed;
+  if (typeof seed !== "number" && typeof seed !== "string") throw new EngineError("The map's recording has no seed");
+  return BigInt(seed);
 }
 
 export class EngineError extends Error {
@@ -189,12 +205,23 @@ export class WasmBackend implements SimBackend {
     return map;
   }
 
+  /** A battle started afresh from an edited scenario with its recording's seed (a 64-bit seed: a BigInt; a number if the engine wants one). */
+  private fresh(source: WasmMapSource): EngineBattle {
+    const seed = seedOf(source.replay);
+    try {
+      return new this.engine.Battle(source.scenario, seed);
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      return new this.engine.Battle(source.scenario, Number(seed) as unknown as bigint);
+    }
+  }
+
   async open(map: MapInfo): Promise<WasmGame> {
     const source = (map as WasmMap).source;
     if (!source) throw new Error(`the map ${map.key} was not prepared by this backend`);
     let battle: EngineBattle;
     try {
-      battle = this.engine.Battle.resume(source.scenario, source.replay, source.tick);
+      battle = source.fresh ? this.fresh(source) : this.engine.Battle.resume(source.scenario, source.replay, source.tick);
     } catch (error) {
       // most often: the site was updated and the map was made by the previous build's command line
       throw new EngineError(
