@@ -13,6 +13,8 @@ const TRACER = "stroke-[#b45309] dark:stroke-[#ffd166] drop-shadow-[0_0_2px_rgba
 const FLAME = "fill-[#ea580c] dark:fill-[#ff8a3d] drop-shadow-[0_0_3px_rgba(255,120,40,0.8)]";
 const SMOKE = "stroke-[#78716c] dark:stroke-[#d6d3d1]";
 const HEAD = "fill-[#1c1917] dark:fill-[#fafaf9]";
+/** a missile's or a rocket's body (written out: Tailwind makes only the classes it reads in the source) */
+const BODY = "stroke-[#1c1917] dark:stroke-[#fafaf9]";
 
 function ShotMark({ shot, r }: { shot: Shot; r: number }) {
   const { look, progress } = shot;
@@ -72,7 +74,7 @@ function ShotMark({ shot, r }: { shot: Shot; r: number }) {
               <g key={offset}>
                 <line x1={smokeFrom.x + nx} y1={smokeFrom.y + ny} x2={back.x + nx} y2={back.y + ny} strokeWidth={width * 1.6} strokeLinecap="round" className={SMOKE} opacity={0.35} />
                 <circle cx={back.x + nx} cy={back.y + ny} r={width * 1.4} className={FLAME} />
-                <line x1={back.x + nx} y1={back.y + ny} x2={head.x + nx} y2={head.y + ny} strokeWidth={width * 1.2} strokeLinecap="round" className={HEAD.replaceAll("fill-", "stroke-")} />
+                <line x1={back.x + nx} y1={back.y + ny} x2={head.x + nx} y2={head.y + ny} strokeWidth={width * 1.2} strokeLinecap="round" className={BODY} />
               </g>
             );
           })}
