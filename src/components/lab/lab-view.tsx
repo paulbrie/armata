@@ -129,12 +129,12 @@ export function LabView() {
           >
             Watch a game
           </Link>
-          {/* #469: the toy simulator, for quick ideas */}
+          {/* #469: West's networks trained in the browser (#733: /training) */}
           <Link
-            href="/lite"
+            href="/training"
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
           >
-            Lite
+            Training
           </Link>
         </div>
       </div>

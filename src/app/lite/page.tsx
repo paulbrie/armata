@@ -1,10 +1,6 @@
-import type { Metadata } from "next";
-import { LiteView } from "@/components/lite/lite-view";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Lite" };
-
-// Access: signed-in users (routes-control.ts). Everything runs in the browser: the simulator, the training (a Web
-// Worker) and the 3D view; the networks stay in the browser's storage or a file (#469).
+// #733: /lite is /training now (Armata Sim; Lite Sim at /training/lite). Old links and bookmarks land there.
 export default function LitePage() {
-  return <LiteView />;
+  redirect("/training");
 }

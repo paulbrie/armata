@@ -111,8 +111,13 @@ export function setLiteDeps(next: Partial<LiteDeps> | null): void {
   deps = next ? { ...browserDeps, ...next } : browserDeps;
 }
 
-/** This browser's copy of the networks. */
+/** This browser's copy of the networks (Armata Sim's; Lite Sim keeps its own). */
 export const LITE_STORAGE_KEY = "armata_lite";
+export const LITE_SIM_STORAGE_KEY = "armata_lite_sim";
+export type LiteSim = LiteConfig["sim"];
+const storageKeyOf = (sim: LiteSim) => (sim === "lite" ? LITE_SIM_STORAGE_KEY : LITE_STORAGE_KEY);
+/** A save as this tab plays it: on its own simulator, whichever the save was made on (the networks are the same). */
+const onSim = <T extends { config: LiteConfig },>(save: T): T => ({ ...save, config: { ...save.config, sim: tab.sim } });
 /** The cores this browser trains on (its own key: a choice for this computer, not part of a save). */
 export const LITE_CORES_KEY = "armata_lite_cores";
 /** How often the generations that came in reach $lite (the page redraws then: not at every one) */
@@ -169,6 +174,8 @@ interface LiteTab {
   against: SavedSlot[] | null;
   /** #733: the save blue (West) plays in the battle shown, when one is chosen (else the training's networks) */
   west: SavedSlot[] | null;
+  /** #733: the simulator this tab trains on (its own copy in this browser: two tabs can train on both) */
+  sim: LiteSim;
 }
 const tab: LiteTab = ((globalThis as typeof globalThis & { __armataLiteTab2?: LiteTab }).__armataLiteTab2 ??= {
   open: false,
@@ -186,6 +193,7 @@ const tab: LiteTab = ((globalThis as typeof globalThis & { __armataLiteTab2?: Li
   watches: 0,
   against: null,
   west: null,
+  sim: "armata",
 });
 
 /** $lite's settings are proxies: the workers (and the battles) take plain copies. */
@@ -244,7 +252,8 @@ function connectBattles(count: number) {
   for (let index = 0; index < count; index += 1) {
     const worker = deps.spawnBattle();
     const { port1, port2 } = deps.channel();
-    worker.postMessage({ type: "init" });
+    // Armata's engine loaded at once (Lite Sim needs none; a battle on Armata loads it anyway when it comes)
+    if ($lite.getValue().config.sim !== "lite") worker.postMessage({ type: "init" });
     worker.postMessage({ type: "port", port: port1 as unknown as MessagePort }, [port1 as unknown as Transferable]);
     worker.onmessage = (event) => {
       // Armata's engine couldn't load here (the site changed, or this browser refused it): say why, once
@@ -316,28 +325,49 @@ function listen(lead: LeadWorker) {
   lead.onerror = (event) => handleLiteFailed(`The training's worker failed: ${event.message || "it could not start"}`);
 }
 
-/** The page opens: picks up this browser's networks (or fresh ones) and its cores, starts the lead, a battle to watch. */
-export function openLite(): void {
-  if (tab.open) {
-    // a copy of this module reloaded in the tab (hot reload): the same workers, their news comes here now
-    if (tab.lead) listen(tab.lead);
-    return;
-  }
+const readCopy = (sim: LiteSim) => {
   const raw = (() => {
     try {
-      return deps.storage()?.getItem(LITE_STORAGE_KEY) ?? null;
+      return deps.storage()?.getItem(storageKeyOf(sim)) ?? null;
     } catch {
       return null;
     }
   })();
   const saved = raw ? safeJson(raw) : null;
-  const parsed = saved === null ? null : LiteSaveSchema.safeParse(saved);
+  return saved === null ? null : LiteSaveSchema.safeParse(saved);
+};
+
+/**
+ * The page opens on a simulator (#733: Armata Sim or Lite Sim): picks up this browser's networks for it (or fresh
+ * ones) and its cores, starts the lead, a battle to watch. Lite Sim, the first time, starts from Armata Sim's copy.
+ */
+export function openLite(sim: LiteSim = "armata"): void {
+  if (tab.open) {
+    // a copy of this module reloaded in the tab (hot reload): the same workers, their news comes here now
+    if (tab.lead) listen(tab.lead);
+    if (tab.sim !== sim) switchLiteSim(sim);
+    return;
+  }
+  tab.sim = sim;
+  let parsed = readCopy(sim);
+  let from: string | null = null;
+  if (sim === "lite" && parsed === null) {
+    // Lite Sim's first time here: Armata Sim's networks and settings, to try them on the quick simulator
+    const armata = readCopy("armata");
+    if (armata?.success) {
+      parsed = armata;
+      from = `Lite Sim starts from Armata Sim's networks and settings (generation ${armata.data.generation}); it keeps its own copy from now on.`;
+    }
+  }
   if (parsed?.success) {
-    handleLiteRestored(parsed.data, parsed.data.generation > 0 ? `Picked up at generation ${parsed.data.generation}, as this browser kept it.` : null);
-    tab.networks = fitted(parsed.data.config, parsed.data.slots);
+    const save = onSim(parsed.data);
+    handleLiteRestored(save, from ?? (save.generation > 0 ? `Picked up at generation ${save.generation}, as this browser kept it.` : null));
+    tab.networks = fitted(save.config, save.slots);
   } else {
+    handleLiteReset("");
+    handleLiteNotice(parsed ? "This browser's copy couldn't be read: fresh networks." : null);
+    handleLiteSettings({ ...$lite.getValue().config, sim }, $lite.getValue().rewards);
     tab.networks = fitted($lite.getValue().config);
-    if (parsed) handleLiteNotice("This browser's copy couldn't be read: fresh networks.");
   }
   const kept = Number(
     (() => {
@@ -376,12 +406,29 @@ export function openLite(): void {
     tab.watcher = deps.spawnBattle();
     tab.watcher.onmessage = (event) => watched(event.data);
     tab.watcher.onerror = (event) => handleLiteWatch({ problem: `The battle's worker failed: ${event.message || "no reason given"}`, loading: null });
-    tab.watcher.postMessage({ type: "init" });
+    if ($lite.getValue().config.sim !== "lite") tab.watcher.postMessage({ type: "init" });
   } catch (error) {
     handleLiteWatch({ problem: `The battle's worker couldn't start: ${problemOf(error)}`, loading: null });
   }
   newLiteWatchBattle(false);
 }
+
+/**
+ * The other simulator (#733): this one's networks kept in this browser, its training stopped; the other's copy picked
+ * up (or, Lite Sim's first time, Armata Sim's networks) with a lead and workers of its own.
+ */
+export function switchLiteSim(sim: LiteSim): void {
+  if (!tab.open) {
+    tab.sim = sim;
+    return;
+  }
+  if (tab.sim === sim) return;
+  closeLite();
+  openLite(sim);
+}
+
+/** The simulator this tab trains on. */
+export const liteSim = (): LiteSim => tab.sim;
 
 /** The page closes: keeps the networks in this browser, stops the training and its workers. */
 export function closeLite(): void {
@@ -464,7 +511,8 @@ const sameShape = (a: LiteConfig, b: LiteConfig) => a.hidden === b.hidden;
  */
 export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { blue?: Partial<LiteConfig["blue"]> }): string | null {
   const { config, rewards } = $lite.getValue();
-  const parsed = LiteConfigSchema.safeParse({ ...config, ...patch, blue: { ...config.blue, ...patch.blue } });
+  // (the simulator is the page's: Armata Sim or Lite Sim, not a setting)
+  const parsed = LiteConfigSchema.safeParse({ ...config, ...patch, blue: { ...config.blue, ...patch.blue }, sim: tab.sim });
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const problem = issue ? `${issue.path.join(".") || "settings"}: ${issue.message}` : "Not a setting the trainer takes";
@@ -516,7 +564,7 @@ export function saveLite(): void {
   const storage = deps.storage();
   if (!storage) return;
   try {
-    storage.setItem(LITE_STORAGE_KEY, JSON.stringify(snapshot()));
+    storage.setItem(storageKeyOf(tab.sim), JSON.stringify(snapshot()));
     handleLiteSaved(Date.now());
   } catch {
     handleLiteNotice("This browser wouldn't keep the networks (storage full or blocked): Export them to a file.");
@@ -559,7 +607,8 @@ export async function importLite(file: Pick<File, "text" | "name">): Promise<voi
   restoreLite(parsed.data, `Loaded ${file.name}: generation ${parsed.data.generation}.`);
 }
 
-function restoreLite(save: LiteSave, notice: string) {
+function restoreLite(loaded: LiteSave, notice: string) {
+  const save = onSim(loaded);
   handleLiteRestored(save, notice);
   tab.networks = fitted(save.config, save.slots);
   initLead(tab.networks);
@@ -738,7 +787,7 @@ export function liteBridgeState(history = 5) {
     runUntil: state.runUntil,
     cores: state.cores,
     coresMax: state.coresMax,
-    engine: "armata",
+    engine: state.config.sim,
     // West in the battle on screen (#733): null, the training's networks; else the save chosen on the battle card
     west: westOf(),
     config: plain(state.config),
@@ -765,7 +814,7 @@ export type LiteBridgeCommand =
 
 /** An agent's command for this page (the bridge's `lite`): its answer, or an error to send back. */
 export function liteCommand(command: LiteBridgeCommand): unknown {
-  if (!tab.open) throw new Error("/lite isn't open in this tab: its training runs only there");
+  if (!tab.open) throw new Error("/training isn't open in this tab: its training runs only there");
   switch (command.do) {
     case "state":
       return liteBridgeState(command.history);

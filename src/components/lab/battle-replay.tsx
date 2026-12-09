@@ -190,7 +190,15 @@ export interface BattleReplayProps {
   onEnd?: () => void;
   /** #733: what goes above the kills, for the frame shown (each side's money and fills) */
   aside?: (frameIndex: number) => ReactNode;
+  /**
+   * #733: the battle's summary, over the map for `SUMMARY_MS` once the replay of a battle that's over reaches its end
+   * (kept while the pointer is on it), before `onEnd`
+   */
+  summary?: () => ReactNode;
 }
+
+/** how long a battle's summary stays over its map */
+export const SUMMARY_MS = 3000;
 
 /** A unit's orders, as drawn: a line of text, coloured by the stance, and where it's sent. */
 export interface UnitOrderMark {
@@ -210,10 +218,29 @@ const ORDER_LINE: Record<UnitOrderMark["tone"], string> = {
   balanced: "stroke-[#57534e] dark:stroke-[#d6d3d1]",
 };
 
-export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, aside }: BattleReplayProps) {
+export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, aside, summary }: BattleReplayProps) {
   const onEndRef = useRef(onEnd);
   onEndRef.current = onEnd;
   const endedRef = useRef(false);
+  const summaryRef = useRef(summary);
+  summaryRef.current = summary;
+  // #733: the summary shown (the replay at its end), and whether the pointer keeps it there
+  const [summing, setSumming] = useState(false);
+  const hoveredRef = useRef(false);
+  const dueRef = useRef(false);
+  const finish = () => {
+    dueRef.current = false;
+    setSumming(false);
+    onEndRef.current?.();
+  };
+  useEffect(() => {
+    if (!summing) return;
+    const timer = setTimeout(() => {
+      if (hoveredRef.current) dueRef.current = true;
+      else finish();
+    }, SUMMARY_MS);
+    return () => clearTimeout(timer);
+  }, [summing]);
   // #733: each unit's orders under it (when the battle has them)
   const [showOrders, setShowOrders] = useState(true);
   const [timeS, setTimeS] = useState(0);
@@ -246,8 +273,9 @@ export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, a
           setPlaying(false);
           if (!endedRef.current) {
             endedRef.current = true;
-            // after this render: the caller may start another battle
-            setTimeout(() => onEndRef.current?.(), 0);
+            // after this render: the summary a moment, then the caller may start another battle
+            if (summaryRef.current) setTimeout(() => setSumming(true), 0);
+            else setTimeout(() => onEndRef.current?.(), 0);
           }
         }
         return next;
@@ -337,7 +365,35 @@ export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, a
       </figcaption>
 
       <div className="grid gap-3 lg:grid-cols-[16rem_minmax(0,1fr)]">
-        <div className="order-1 overflow-hidden rounded-lg border bg-[#ecebe4] lg:order-2 dark:bg-[#22221f]">
+        <div className="relative order-1 overflow-hidden rounded-lg border bg-[#ecebe4] lg:order-2 dark:bg-[#22221f]">
+          {/* the score, over the map's top */}
+          <p className="pointer-events-none absolute inset-x-2 top-2 z-10 mx-auto w-fit max-w-[calc(100%-1rem)] rounded-md bg-background/85 px-2.5 py-1 text-center text-xs text-muted-foreground shadow-sm backdrop-blur-sm tabular-nums sm:text-sm">
+            {frame ? (
+              <>
+                <span className="font-medium text-foreground">
+                  {capitalize(us)} {Math.round(frame.scores[us] ?? 0)} · {capitalize(them)} {Math.round(frame.scores[them] ?? 0)}
+                </span>{" "}
+                points · {counts(us)} vs {counts(them)} units · {frame.phase ?? "…"}
+                {frame.result && ` · ${frame.result}`}
+              </>
+            ) : (
+              "Waiting for the first frame…"
+            )}
+          </p>
+          {summing && summary && (
+            <div
+              className="absolute inset-0 z-20 flex items-center justify-center overflow-auto bg-background/40 p-3 motion-safe:animate-in motion-safe:fade-in"
+              role="dialog"
+              aria-label="The battle's summary"
+              onPointerEnter={() => (hoveredRef.current = true)}
+              onPointerLeave={() => {
+                hoveredRef.current = false;
+                if (dueRef.current) finish();
+              }}
+            >
+              {summary()}
+            </div>
+          )}
           <svg
             viewBox={`0 0 ${width} ${height}`}
             className="mx-auto block h-auto max-h-[70vh] w-full"
@@ -601,19 +657,6 @@ export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, a
           </label>
         )}
       </div>
-      <p className="text-sm text-muted-foreground">
-        {frame ? (
-          <>
-            <span className="text-foreground">
-              {capitalize(us)} {frame.scores[us] ?? 0} · {capitalize(them)} {frame.scores[them] ?? 0}
-            </span>{" "}
-            points · {counts(us)} vs {counts(them)} units · {frame.phase ?? "…"}
-            {frame.result && ` · ${frame.result}`}
-          </>
-        ) : (
-          "Waiting for the first frame…"
-        )}
-      </p>
     </figure>
   );
 }

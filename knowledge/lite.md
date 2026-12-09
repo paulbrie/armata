@@ -1,15 +1,48 @@
 # Lite: West's networks learn Armata's battles, in the browser (#469, #470, #733)
 
-`/lite` (signed-in users) trains small networks to play Armata (#733: Armata's own battles, played by its engine in
-the page's Web Workers, on maps the server makes; East is Armata's built-in AI). West's commander network buys the army
+`/training` (signed-in users; `/lite` until #733 sends there) trains small networks to play Armata: on Armata's own
+battles, played by its engine in the page's Web Workers on maps the server makes, East its built-in AI (**Armata Sim**,
+`/training`), or on **Lite Sim** (`/training/lite`, below): the same maps, catalogue, rules and networks distilled, a
+battle in a fraction of a second, to try a training before it runs on Armata. West's commander network buys the army
 and sends each kind of unit to a zone, to attack or to survive; each kind's own network gives its units their orders.
 Everything runs in the page: the battles (one per core), the training, the battle on screen. Nothing goes to the
 server but the maps it's asked for, the bridge's commands and events, and the saves a person keeps there. The
-networks stay in the browser's storage (`armata_lite`, every 30 s while training and on pause), in a file (Export /
+networks stay in the browser's storage (`armata_lite`, Lite Sim's `armata_lite_sim`: each simulator its own copy, so
+two tabs can train on both; every 30 s while training and on pause), in a file (Export /
 Import, `LiteSaveSchema`), and on the server under a name when asked (#474, "Saved on the server").
 
 Until #733, lite had a simulator of its own (a 2 km field with hills, its own sight, fire and economy, a GPU twin):
 it stays below ("Lite's own simulator") only for the home page's battle, until that plays Armata too.
+
+## Lite Sim (#733, `src/lib/lite/litesim/`, pure)
+
+Armata's battle distilled: Armata takes a core 5–15 s per battle, Lite Sim well under a second (a whole 400-generation
+training in minutes), so a training strategy (rewards, rules, settings) is tried here first. It is an `ArmataGame`
+(`engine.ts`): it reads the same map source (the server's, `/api/lab/maps/:seed`: the briefing and the scenario's houses
+and tree lines) and speaks Armata's views and orders, so `match.ts`, `seat.ts` and the networks play it unchanged. A
+network trained on one plays on the other; saves load on either (the page's simulator wins over the save's `config.sim`).
+
+- **What it keeps** (the briefing's own figures, `model.ts` from the Armory's `armoryOf`): the economy (income from the
+  fighting's start, `starting_minutes` of it, the AI's bonus unless "equal", the cap, one purchase dispatched a second,
+  ~3 s to arrive, a jet ~10 s; squads only aboard a carrier); zones (ground units alone within radius +
+  `garrison_hold_m` take one in `capture_s`; each zone held scores `victory_score / (majority_s × 2)` a second: 0.28,
+  measured on Armata; all held with no enemy in one, or `victory_score`, ends it); sight per layer, less for a smaller
+  outline, a tree line (×0.5) or a house (×0.2), none through smoke, a unit that fired seen; each weapon's range (slant,
+  with altitude: helicopters 30 m, jets 250 m), rate, ammunition, penetration against the armour it meets (front, side
+  or rear by bearing; the roof from above; an aircraft its thinnest), damage, blast on soldiers, stationary weapons;
+  suppression; carriers, houses, smoke, deploying, supply trucks' service, refunds (half), bounties (35 % of a price,
+  ×2 a supply unit's), jets (180 s of fuel, withdrawing at 6 s, gone: not a kill), the report only at a match's end.
+- **What it leaves out**: terrain and roads (open ground, a speed factor per mobility), pathfinding, projectiles,
+  formations, bail-out details. 0.5 s steps.
+- **East** (`east-ai.ts`): buys in about the shares Armata's East fielded over seven of our battles (Tigrs, squads and
+  teams aboard BTR-82As and Tigrs, ZTQ-15s, supply, Pantsirs, Grads, T-14s, MiG-31s…), saves for what it picked, and
+  sends 65 % of its army at the nearest zone not its own, the rest at the next, by attack-move; artillery sets up within
+  reach, support follows, jets and helicopters go for what it sees of West.
+- **Calibration** (2026-12-09, Armata Sim's generation 65 on one map, eight seeds): Lite won 6 of 8, 300–430 points to
+  0–136; on Armata its evaluation won 90 % at about 290 to 190. Lite's East scores too little once West holds two zones:
+  its AI doesn't fight back for them as Armata's does. Check a training's lesson on Armata before trusting it.
+- **The page**: the battle worker plays Lite Sim when `config.sim` is "lite" (no engine loaded); the lead, its maps
+  and the evaluation are the same.
 
 ## On Armata's engine (#733, `src/lib/lite/armata/`, pure)
 
@@ -300,9 +333,14 @@ engine is CPU only: it went with #733 (git history has it).
 
 ## The page
 
-- The layout (large screens): each card (`LitePanel`, `components/lite/lite-panel.tsx`) is docked in 6 columns from
-  lg, or floats: a window over the page, dragged by its title bar, resized by its corner, the one touched last on top
-  (`store/actions/lite-layout.ts`; this browser's, `armata_lite_layout`; "Dock all"). Below lg every card is docked.
+- The layout: each card is a widget on a desk (`components/desk/desk.tsx`, `lib/desk/`; after the admin's home): moved
+  by its header and resized by its corner on a grid, folded, hidden and put back from "Add widget"; this browser keeps
+  it (`armata_training_desk`; "Reset layout"). Narrow screens stack the widgets in one column.
+- Armata Sim / Lite Sim: two pages (`/training`, `/training/lite`), one `LiteView`; leaving one stops its training (its
+  networks kept). The first time on Lite Sim starts from Armata Sim's copy.
+- The battle's score is over the map's top; when a battle's replay ends, its summary shows over the map for 3 s (kept
+  while hovered): who won, destroyed and lost, refunds, the points and each side's units by type over time
+  (`components/lite/battle-summary.tsx`).
 - `src/store/actions/lite.ts` holds the workers, the latest networks (not in `$lite`: thousands of numbers) and
   the battle on screen.
 - The battle on screen (#733): a worker of its own plays it with the networks as they were when it began, as fast

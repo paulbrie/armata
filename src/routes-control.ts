@@ -98,7 +98,19 @@ export const routesTable: readonly RouteRule[] = [
   },
   { route: "/lab", methods: ["GET"], roles: SIGNED_IN, description: "Train tiny neural networks on Armata's simulation; keep them" },
   { route: "/lab/watch", methods: ["GET"], roles: SIGNED_IN, description: "Watch a kept network play a battle, drawn from above" },
-  { route: "/lite", methods: ["GET"], roles: SIGNED_IN, description: "A toy battle simulator whose units each learn their own network, all in the browser (#469)" },
+  { route: "/lite", methods: ["GET"], roles: SIGNED_IN, description: "The training's old address (#469): sends to /training (#733)" },
+  {
+    route: "/training",
+    methods: ["GET"],
+    roles: SIGNED_IN,
+    description: "West's networks trained in the browser on Armata's engine (Armata Sim; #469, #733: /lite until then)",
+  },
+  {
+    route: "/training/lite",
+    methods: ["GET"],
+    roles: SIGNED_IN,
+    description: "West's networks trained in the browser on Lite Sim: Armata's battles distilled, to try a training quickly (#733)",
+  },
   { route: "/armory", methods: ["GET"], roles: SIGNED_IN, description: "Armata's catalogue: every faction's units with their figures and weapons, to compare (#733)" },
   {
     route: "/admin/terminal",

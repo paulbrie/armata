@@ -4,7 +4,7 @@ import { LITE_HISTORY, type LiteSave } from "@/schemas/entities/lite";
 import type { LiteNetworkSummary } from "@/schemas/api/lite";
 import type { RewardWeights } from "@/lib/lite/sim";
 import type { GenerationStats, LiteConfig } from "@/lib/lite/trainer";
-import type { LiteAgainst, LiteWest, LitePanelId, LitePanelPlace, LiteState, LiteWatchState } from "@/store/types";
+import type { LiteAgainst, LiteWest, LiteState, LiteWatchState } from "@/store/types";
 
 // $lite: the /lite page (#469). No I/O here.
 
@@ -137,16 +137,3 @@ export function handleLiteCores(cores: number, coresMax: number): void {
   });
 }
 
-/** The whole layout (this browser's, read back). */
-export function handleLiteLayout(layout: LiteState["layout"]): void {
-  $lite.getValue().layout = layout;
-}
-
-/** One card's place (null: docked). */
-export function handleLitePanel(id: LitePanelId, place: LitePanelPlace | null): void {
-  const state = $lite.getValue();
-  const layout = { ...state.layout };
-  if (place) layout[id] = place;
-  else delete layout[id];
-  state.layout = layout;
-}

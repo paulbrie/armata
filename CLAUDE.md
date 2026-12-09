@@ -147,7 +147,7 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
 - The lab's bridge (#415, `knowledge/tnn.md`): a /lab tab pairs with an agent by a one-use code; the agent's token
   (`/api/lab/agent/*` only) acts as the tab's person, as a plain user, on the lab alone; its commands for the tab go
   through the in-memory `bridgeHub` (one process). On the box: `npm run bridge -- claim <code>`.
-- `/lite` (#469, `knowledge/lite.md`): West's networks learn Armata's own battles (#733): its engine in the page's Web Workers
+- `/training` (`/lite` until #733; #469, `knowledge/lite.md`): West's networks learn Armata's own battles (#733): its engine in the page's Web Workers
   (`public/lab/lite-worker.js`, built by `lab:build` from `src/lib/lite/armata/battle-worker.ts`, one battle per core), the
   server's maps (`/api/lab/maps/:seed`), its built-in AI as East. A commander's network (buys the army, a zone and a stance per
   kind) and one per kind of unit (Armata's orders, within its orders a second: `armata/seat.ts`); the evolution is lite's
@@ -155,3 +155,6 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
   (`lite` command). What West's commander and units must do, and how training applies each rule (a fixed rule, a reward
   or learnt): `knowledge/lite-doctrine.md`, changed first when the doctrine does. `src/lib/lite/*` stays pure; nothing of it reaches the server but the saves a person keeps there (#474,
   `lite_networks`). Lite's own simulator (`sim.ts`, `nav.ts`…) is left only for the home page's battle until it plays Armata.
+  **Lite Sim** (`/training/lite`, `src/lib/lite/litesim/`): Armata's battle distilled behind the same `ArmataGame` (same maps,
+  catalogue, rules, views and orders), a battle in well under a second, to try a training before Armata; what it keeps
+  and leaves out is in `knowledge/lite.md`. A rule changed on Armata's side (a mechanic measured) changes there too.

@@ -5,6 +5,7 @@ import {
   exportLite,
   importLite,
   LITE_CORES_KEY,
+  LITE_SIM_STORAGE_KEY,
   LITE_STORAGE_KEY,
   liteBridgeState,
   liteCommand,
@@ -544,8 +545,35 @@ describe("lite actions (#733: Armata's battles)", () => {
   });
 });
 
+describe("Armata Sim and Lite Sim (#733)", () => {
+  it("each keeps its own copy in this browser: Lite Sim's first from Armata Sim's, Armata's left as it was", () => {
+    openLite();
+    updateLiteConfig({ maps: 5 });
+    closeLite();
+    const armata = stored.get(LITE_STORAGE_KEY);
+    const before = battles.length;
+    openLite("lite");
+    expect($lite.getValue().config).toMatchObject({ sim: "lite", maps: 5 });
+    expect($lite.getValue().notice).toMatch(/Lite Sim starts from Armata Sim's networks/);
+    // no Armata engine loaded for Lite Sim
+    expect(battles.length).toBeGreaterThan(before);
+    expect(battles.slice(before).some((battle) => battle.started)).toBe(false);
+    // the simulator is the page's, not a setting
+    updateLiteConfig({ maps: 7, sim: "armata" });
+    expect($lite.getValue().config).toMatchObject({ sim: "lite", maps: 7 });
+    closeLite();
+    expect(LiteSaveSchema.parse(JSON.parse(stored.get(LITE_SIM_STORAGE_KEY)!)).config).toMatchObject({ sim: "lite", maps: 7 });
+    expect(stored.get(LITE_STORAGE_KEY)).toBe(armata);
+    openLite("armata");
+    expect($lite.getValue().config).toMatchObject({ sim: "armata", maps: 5 });
+    closeLite();
+    openLite("lite");
+    expect($lite.getValue().config).toMatchObject({ sim: "lite", maps: 7 });
+  });
+});
+
 describe("lite over the bridge", () => {
-  it("refuses while /lite isn't open in the tab", () => {
+  it("refuses while /training isn't open in the tab", () => {
     expect(() => liteCommand({ do: "state" })).toThrow(/isn't open/);
   });
 

@@ -45,4 +45,5 @@ export const DEFAULT_CONFIG: LiteConfig = {
   difficulty: "easy",
   maps: 8,
   funding: "armata",
+  sim: "armata",
 };

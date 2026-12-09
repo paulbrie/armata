@@ -4,7 +4,7 @@ import { useEffect, useId, useRef } from "react";
 import Link from "next/link";
 import { useDeepSubject } from "subjecto/react";
 import { formatDistanceToNowStrict } from "date-fns";
-import { Download, Pause, Play, RotateCcw, SkipForward, Upload, PanelTopClose } from "lucide-react";
+import { Activity, Cable, Download, LineChart, ListOrdered, Network, Pause, Play, RotateCcw, Save, SkipForward, SlidersHorizontal, Swords, Trophy, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,12 +17,11 @@ import { LiteChart } from "@/components/lite/lite-chart";
 import { MACHINE, NetworkCard } from "@/components/lite/network-card";
 import { AgainstSelect, againstLabel, WestSelect, westLabel } from "@/components/lite/against-select";
 import { BattleLoading } from "@/components/lite/battle-loading";
+import { BattleSummary, battleSummaryOf } from "@/components/lite/battle-summary";
 import { OrdersCard } from "@/components/lite/orders-card";
 import { SavedCard } from "@/components/lite/saved-card";
-import { LitePanel } from "@/components/lite/lite-panel";
+import { Desk, type DeskWidget } from "@/components/desk/desk";
 import { NumberField } from "@/components/lite/number-field";
-import { dockAllLitePanels, readLiteLayout } from "@/store/actions/lite-layout";
-import type { LitePanelId } from "@/store/types";
 import { BridgeCard } from "@/components/lab/bridge-card";
 import { $lite } from "@/store/subjects";
 import { loadCurrentUser } from "@/store/actions/auth";
@@ -32,6 +31,7 @@ import {
   importLite,
   newLiteWatchBattle,
   openLite,
+  type LiteSim,
   pauseLiteTraining,
   resetLiteTraining,
   liteWatchEnded,
@@ -50,9 +50,11 @@ import type { SlotKind } from "@/lib/lite/trainer";
 import { ARMATA_KINDS as KINDS, type ArmataKind as UnitKind } from "@/lib/lite/armata/kinds";
 
 /**
- * #469, /lite: West's networks learn Armata's battles in this browser (#733: Armata's engine, its maps, its built-in
- * AI as East): a commander's network, and one per kind of unit (evolution strategies, in Web Workers). One layout for
- * every screen: the battle and the training side by side from lg, one above the other on a phone.
+ * #469, /training (/lite until #733): West's networks learn Armata's battles in this browser, on Armata's engine
+ * (Armata Sim, /training) or on Lite Sim (/training/lite: the same maps, catalogue, rules and networks, distilled to
+ * play a battle in a fraction of a second, to try a training before it runs on Armata). Each simulator has its own copy
+ * of the networks in this browser. The cards are widgets on a desk (`components/desk`): moved, resized, folded, hidden
+ * and put back, as this browser remembers; a phone stacks them.
  */
 
 /** the sides' colours, as the battle's drawing has them */
@@ -89,59 +91,116 @@ const clock = (seconds: number) => {
 
 const selectClass = "h-8 w-full rounded-lg border bg-background px-2 text-sm";
 
-export function LiteView() {
+const SIMS: { sim: LiteSim; href: string; label: string; hint: string }[] = [
+  { sim: "armata", href: "/training", label: "Armata Sim", hint: "Armata's own engine: the real battles, about 10 s each per core" },
+  { sim: "lite", href: "/training/lite", label: "Lite Sim", hint: "Armata's battles distilled: the same maps, units and rules, a battle in a fraction of a second" },
+];
+
+/**
+ * A card as a widget's content: the widget's header has its title, so the card's own frame and title go (its
+ * description and content stay).
+ */
+const BARE =
+  "[&>[data-slot=card]]:gap-3 [&>[data-slot=card]]:rounded-none [&>[data-slot=card]]:border-0 [&>[data-slot=card]]:bg-transparent [&>[data-slot=card]]:py-0 [&>[data-slot=card]]:shadow-none [&>[data-slot=card]]:ring-0 [&>[data-slot=card]>[data-slot=card-header]]:px-0 [&>[data-slot=card]>[data-slot=card-content]]:px-0 [&>[data-slot=card]>[data-slot=card-header]>[data-slot=card-title]]:hidden";
+
+const bare = (card: React.ReactNode) => <div className={BARE}>{card}</div>;
+
+/** The desk's widgets, where they start (a desk ~1200 px wide has 12 columns; a row is 48 px). */
+const WIDGETS: Omit<DeskWidget, "children">[] = [
+  { id: "battle", title: "The battle", icon: <Swords aria-hidden />, defaultAt: { c: 0, r: 0, w: 8, h: 16 }, minW: 4, minH: 6 },
+  { id: "training", title: "Training", icon: <Activity aria-hidden />, defaultAt: { c: 8, r: 0, w: 4, h: 16 } },
+  { id: "progress", title: "Progress", icon: <LineChart aria-hidden />, defaultAt: { c: 0, r: 16, w: 6, h: 9 } },
+  { id: "network", title: "The network", icon: <Network aria-hidden />, defaultAt: { c: 6, r: 16, w: 6, h: 13 } },
+  { id: "orders", title: "Orders", icon: <ListOrdered aria-hidden />, defaultAt: { c: 0, r: 25, w: 6, h: 10 } },
+  { id: "rewards", title: "Rewards", icon: <Trophy aria-hidden />, defaultAt: { c: 6, r: 29, w: 3, h: 14 } },
+  { id: "settings", title: "Settings", icon: <SlidersHorizontal aria-hidden />, defaultAt: { c: 9, r: 29, w: 3, h: 14 } },
+  { id: "saved", title: "Saved on the server", icon: <Save aria-hidden />, defaultAt: { c: 0, r: 35, w: 6, h: 8 } },
+  { id: "bridge", title: "Bridge", icon: <Cable aria-hidden />, defaultAt: { c: 0, r: 43, w: 6, h: 6 } },
+];
+
+export function LiteView({ sim }: { sim: LiteSim }) {
   const [training] = useDeepSubject($lite, "training");
-  const [generation] = useDeepSubject($lite, "generation");
   const [history] = useDeepSubject($lite, "history");
   const [notice] = useDeepSubject($lite, "notice");
   const [error] = useDeepSubject($lite, "error");
-  const [savedAt] = useDeepSubject($lite, "savedAt");
-  const [against] = useDeepSubject($lite, "against");
-  const [runFor] = useDeepSubject($lite, "runFor");
-  const [runUntil] = useDeepSubject($lite, "runUntil");
-  const runForId = useId();
-  const coresId = useId();
-  const [cores] = useDeepSubject($lite, "cores");
-  const [coresMax] = useDeepSubject($lite, "coresMax");
-  const [layout] = useDeepSubject($lite, "layout");
-  const docked = (id: LitePanelId) => !layout[id];
-  const anyFloating = Object.keys(layout).length > 0;
 
   useEffect(() => {
     void loadCurrentUser();
-    readLiteLayout();
-    openLite();
+    openLite(sim);
     return () => closeLite();
-  }, []);
+  }, [sim]);
 
-  const last = history.at(-1) ?? null;
-  const file = useRef<HTMLInputElement>(null);
+  const content: Record<string, React.ReactNode> = {
+    battle: bare(<WatchCard />),
+    training: bare(<TrainingCard sim={sim} />),
+    progress: (
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-muted-foreground">
+          The evaluation is the networks as they are, on the same maps every generation, against red as chosen on the battle card
+          (&quot;East plays&quot;; a new choice moves the line); the mean is that generation&apos;s battles (each unit&apos;s weights nudged).
+        </p>
+        <LiteChart history={history} />
+      </div>
+    ),
+    network: bare(<NetworkCard />),
+    orders: bare(<OrdersCard />),
+    rewards: bare(<RewardsCard />),
+    settings: bare(<SettingsCard />),
+    saved: bare(<SavedCard />),
+    bridge: bare(
+      <BridgeCard
+        description={
+          <>
+            Let an agent (Claude, on the server) train these networks on this computer: it reads the training, changes its settings,
+            starts and pauses it. Its steps show in the floating bridge window. One pairing serves the Lab too.
+          </>
+        }
+      />,
+    ),
+  };
+  const widgets: DeskWidget[] = WIDGETS.map((widget) => ({ ...widget, children: content[widget.id] }));
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 2xl:max-w-[1600px]">
+    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-6 sm:px-6 2xl:max-w-[1600px]">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Lite</h1>
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight">Training</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
-            West against East in Armata&apos;s own battles, played by its engine in this browser, on maps the server makes: West&apos;s
-            commander network buys its army (rifle squads, M1A2s, Bradleys, Apaches, Paladins) and sends each kind to one of the
-            three objectives nearest its entry, to attack or to survive; each kind&apos;s own small network then gives its units their
-            orders, paid above all for kills. East is Armata&apos;s built-in AI. A tiny net commanding alone: the{" "}
-            <Link href="/lab" className="underline">
-              Lab
-            </Link>
-            .
-          </p>
-          <p className="hidden text-xs text-muted-foreground lg:block">
-            Each card floats with its corner button: drag it by its title bar, resize it by its bottom-right corner; this browser
-            remembers where.
+            {sim === "lite" ? (
+              <>
+                Lite Sim: Armata&apos;s battles distilled (the same maps, catalogue, rules of the match and networks, played on open ground in
+                half-second steps), a battle in a fraction of a second, to try a training before it runs on Armata&apos;s engine. A network
+                trained here plays there unchanged: save it on the server and load it on Armata Sim.
+              </>
+            ) : (
+              <>
+                West against East in Armata&apos;s own battles, played by its engine in this browser, on maps the server makes: West&apos;s
+                commander network buys its army and sends each kind to a zone, to attack or to survive; each kind&apos;s own small network
+                gives its units their orders. East is Armata&apos;s built-in AI. A tiny net commanding alone: the{" "}
+                <Link href="/lab" className="underline">
+                  Lab
+                </Link>
+                .
+              </>
+            )}
           </p>
         </div>
-        {anyFloating && (
-          <Button variant="outline" size="sm" className="hidden lg:inline-flex" onClick={dockAllLitePanels}>
-            <PanelTopClose aria-hidden /> Dock all
-          </Button>
-        )}
+        <nav aria-label="Simulator" className="inline-flex rounded-lg border p-0.5">
+          {SIMS.map((each) => (
+            <Link
+              key={each.sim}
+              href={each.href}
+              title={`${each.hint}${training === "running" && each.sim !== sim ? " (switching stops this training; its networks are kept)" : ""}`}
+              aria-current={each.sim === sim ? "page" : undefined}
+              className={cn(
+                "rounded-md px-3 py-1 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring",
+                each.sim === sim ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
+              )}
+            >
+              {each.label}
+            </Link>
+          ))}
+        </nav>
       </div>
 
       {(error || notice) && (
@@ -150,166 +209,133 @@ export function LiteView() {
         </p>
       )}
 
-      {/* docked cards in 6 columns from lg: pairs side by side, a card whose partner floats takes the whole row */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-6">
-        <LitePanel id="battle" title="The battle" className={docked("training") ? "lg:col-span-4" : "lg:col-span-6"}>
-          <WatchCard />
-        </LitePanel>
-
-        <LitePanel id="training" title="Training" className={docked("battle") ? "lg:col-span-2" : "lg:col-span-6"}>
-          <Card>
-            <CardHeader>
-              <CardTitle>Training</CardTitle>
-              <CardDescription>
-                Generation {generation}
-                {last ? ` · ${Math.round(last.ms)} ms each` : ""}
-                {savedAt ? ` · kept in this browser ${formatDistanceToNowStrict(savedAt, { addSuffix: true })}` : ""}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-4">
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <Label htmlFor={runForId} className="font-normal">
-                  {training === "running" ? "Next time, train" : "Train"} for
-                </Label>
-                <div className="w-20">
-                  <NumberField id={runForId} value={runFor} step={10} min={0} onCommit={setLiteRunFor} />
-                </div>
-                <span>generations</span>
-                <span className="text-xs text-muted-foreground">
-                  {training === "running"
-                    ? runUntil !== null
-                      ? `(this run pauses at generation ${runUntil})`
-                      : "(this run goes on until Pause)"
-                    : runFor === 0
-                      ? "(0: until Pause)"
-                      : `(to generation ${generation + runFor})`}
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <Label htmlFor={coresId} className="font-normal">
-                  on
-                </Label>
-                <div className="w-20">
-                  <NumberField id={coresId} value={cores} step={1} min={1} max={coresMax} onCommit={(value) => void setLiteCores(value)} />
-                </div>
-                <span>
-                  of this computer&apos;s {coresMax} cores
-                </span>
-                <span className="text-xs text-muted-foreground">(each plays its share of a generation&apos;s battles)</span>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {training === "running" ? (
-                  <Button onClick={pauseLiteTraining}>
-                    <Pause aria-hidden /> Pause
-                  </Button>
-                ) : (
-                  <Button onClick={startLiteTraining}>
-                    <Play aria-hidden /> {training === "paused" || generation > 0 ? "Go on" : "Train"}
-                  </Button>
-                )}
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    if (window.confirm("Start every unit's network afresh? The chart starts again too.")) resetLiteTraining();
-                  }}
-                >
-                  <RotateCcw aria-hidden /> Reset
-                </Button>
-                <Button variant="outline" onClick={() => void exportLite()}>
-                  <Download aria-hidden /> Export
-                </Button>
-                <Button variant="outline" onClick={() => file.current?.click()}>
-                  <Upload aria-hidden /> Import
-                </Button>
-                <input
-                  ref={file}
-                  type="file"
-                  accept="application/json,.json"
-                  className="hidden"
-                  aria-label="A lite save to import"
-                  onChange={(event) => {
-                    const chosen = event.target.files?.[0];
-                    event.target.value = "";
-                    if (chosen) void importLite(chosen);
-                  }}
-                />
-              </div>
-              {last ? (
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm tabular-nums">
-                  <dt className="text-muted-foreground">Evaluation</dt>
-                  <dd>
-                    {last.evalReward.toFixed(1)} per unit · red: {againstLabel(against, "scripted")}
-                  </dd>
-                  <dt className="text-muted-foreground">Commander</dt>
-                  <dd>{(last.commanderReward ?? 0).toFixed(1)}</dd>
-                  <dt className="text-muted-foreground">Won</dt>
-                  <dd>
-                    {last.wins}/{last.maps} maps
-                  </dd>
-                  <dt className="text-muted-foreground">Zones at the end</dt>
-                  <dd>
-                    {last.zonesBlue.toFixed(1)} blue · {last.zonesRed.toFixed(1)} red
-                  </dd>
-                  <dt className="text-muted-foreground">Units left</dt>
-                  <dd>
-                    {last.aliveBlue.toFixed(1)} blue · {last.aliveRed.toFixed(1)} red
-                  </dd>
-                </dl>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  Train: each generation plays its battles in Armata&apos;s engine, one per core at a time (a 5-minute battle takes a core
-                  5 to 15 s).
-                </p>
-              )}
-              {last && <UnitTable slots={last.slots} />}
-            </CardContent>
-          </Card>
-        </LitePanel>
-
-        <LitePanel id="network" title="The network" className="lg:col-span-6">
-          <NetworkCard />
-        </LitePanel>
-        <LitePanel id="orders" title="Orders" className="lg:col-span-6">
-          <OrdersCard />
-        </LitePanel>
-        <LitePanel id="saved" title="Saved on the server" className="lg:col-span-6">
-          <SavedCard />
-        </LitePanel>
-
-        <LitePanel id="progress" title="Progress" className="lg:col-span-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>Progress</CardTitle>
-              <CardDescription>
-                The evaluation is the networks as they are, on the same maps every generation, against red as chosen on the battle
-                card (&quot;East plays&quot;; a new choice moves the line); the mean is that generation&apos;s battles (each unit&apos;s weights nudged).
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <LiteChart history={history} />
-            </CardContent>
-          </Card>
-        </LitePanel>
-
-        <LitePanel id="rewards" title="Rewards" className={docked("settings") ? "lg:col-span-3" : "lg:col-span-6"}>
-          <RewardsCard />
-        </LitePanel>
-        <LitePanel id="settings" title="Settings" className={docked("rewards") ? "lg:col-span-3" : "lg:col-span-6"}>
-          <SettingsCard />
-        </LitePanel>
-
-        <LitePanel id="bridge" title="Bridge" className="lg:col-span-6">
-          <BridgeCard
-            description={
-              <>
-                Let an agent (Claude, on the server) train these networks on this computer: it reads the training, changes its
-                settings, starts and pauses it. Its steps show in the floating bridge window. One pairing serves the Lab too.
-              </>
-            }
-          />
-        </LitePanel>
-      </div>
+      <Desk storageKey="armata_training_desk" widgets={widgets} columns={12} />
     </main>
+  );
+}
+
+/** Train, pause, reset, export and import; the generation's numbers. */
+function TrainingCard({ sim }: { sim: LiteSim }) {
+  const [training] = useDeepSubject($lite, "training");
+  const [generation] = useDeepSubject($lite, "generation");
+  const [history] = useDeepSubject($lite, "history");
+  const [savedAt] = useDeepSubject($lite, "savedAt");
+  const [against] = useDeepSubject($lite, "against");
+  const [runFor] = useDeepSubject($lite, "runFor");
+  const [runUntil] = useDeepSubject($lite, "runUntil");
+  const [cores] = useDeepSubject($lite, "cores");
+  const [coresMax] = useDeepSubject($lite, "coresMax");
+  const runForId = useId();
+  const coresId = useId();
+  const file = useRef<HTMLInputElement>(null);
+  const last = history.at(-1) ?? null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Training</CardTitle>
+        <CardDescription>
+          {sim === "lite" ? "Lite Sim" : "Armata Sim"} · generation {generation}
+          {last ? ` · ${Math.round(last.ms)} ms each` : ""}
+          {savedAt ? ` · kept in this browser ${formatDistanceToNowStrict(savedAt, { addSuffix: true })}` : ""}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <Label htmlFor={runForId} className="font-normal">
+            {training === "running" ? "Next time, train" : "Train"} for
+          </Label>
+          <div className="w-20">
+            <NumberField id={runForId} value={runFor} step={10} min={0} onCommit={setLiteRunFor} />
+          </div>
+          <span>generations</span>
+          <span className="text-xs text-muted-foreground">
+            {training === "running"
+              ? runUntil !== null
+                ? `(this run pauses at generation ${runUntil})`
+                : "(this run goes on until Pause)"
+              : runFor === 0
+                ? "(0: until Pause)"
+                : `(to generation ${generation + runFor})`}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <Label htmlFor={coresId} className="font-normal">
+            on
+          </Label>
+          <div className="w-20">
+            <NumberField id={coresId} value={cores} step={1} min={1} max={coresMax} onCommit={(value) => void setLiteCores(value)} />
+          </div>
+          <span>of this computer&apos;s {coresMax} cores</span>
+          <span className="text-xs text-muted-foreground">(each plays its share of a generation&apos;s battles)</span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {training === "running" ? (
+            <Button onClick={pauseLiteTraining}>
+              <Pause aria-hidden /> Pause
+            </Button>
+          ) : (
+            <Button onClick={startLiteTraining}>
+              <Play aria-hidden /> {training === "paused" || generation > 0 ? "Go on" : "Train"}
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            onClick={() => {
+              if (window.confirm("Start every unit's network afresh? The chart starts again too.")) resetLiteTraining();
+            }}
+          >
+            <RotateCcw aria-hidden /> Reset
+          </Button>
+          <Button variant="outline" onClick={() => void exportLite()}>
+            <Download aria-hidden /> Export
+          </Button>
+          <Button variant="outline" onClick={() => file.current?.click()}>
+            <Upload aria-hidden /> Import
+          </Button>
+          <input
+            ref={file}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            aria-label="A training save to import"
+            onChange={(event) => {
+              const chosen = event.target.files?.[0];
+              event.target.value = "";
+              if (chosen) void importLite(chosen);
+            }}
+          />
+        </div>
+        {last ? (
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm tabular-nums">
+            <dt className="text-muted-foreground">Evaluation</dt>
+            <dd>
+              {last.evalReward.toFixed(1)} per unit · red: {againstLabel(against, "scripted")}
+            </dd>
+            <dt className="text-muted-foreground">Commander</dt>
+            <dd>{(last.commanderReward ?? 0).toFixed(1)}</dd>
+            <dt className="text-muted-foreground">Won</dt>
+            <dd>
+              {last.wins}/{last.maps} maps
+            </dd>
+            <dt className="text-muted-foreground">Zones at the end</dt>
+            <dd>
+              {last.zonesBlue.toFixed(1)} blue · {last.zonesRed.toFixed(1)} red
+            </dd>
+            <dt className="text-muted-foreground">Units left</dt>
+            <dd>
+              {last.aliveBlue.toFixed(1)} blue · {last.aliveRed.toFixed(1)} red
+            </dd>
+          </dl>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {sim === "lite"
+              ? "Train: each generation plays its battles on Lite Sim, one per core at a time (a 15-minute battle takes a core well under a second)."
+              : "Train: each generation plays its battles in Armata's engine, one per core at a time (a 5-minute battle takes a core 5 to 15 s)."}
+          </p>
+        )}
+        {last && <UnitTable slots={last.slots} />}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -417,8 +443,9 @@ function WatchCard() {
       <CardHeader>
         <CardTitle>The battle</CardTitle>
         <CardDescription>
-          The networks as they were when it began, in Armata&apos;s engine (a worker of its own plays it as fast as it can; the
-          replay follows). When the replay reaches its end, the next map starts with the latest networks.
+          The networks as they were when it began, on this page&apos;s simulator (a worker of its own plays it as fast as it can; the
+          replay follows). When the replay reaches its end, its summary shows for a moment (hover it to keep it), then the next map
+          starts with the latest networks.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -437,6 +464,10 @@ function WatchCard() {
             // the next battle, with the networks as they are by then, a moment after this one's end
             onEnd={() => liteWatchEnded(watch.battle)}
             aside={(index) => <LedgerTable ledgers={frames[index]?.ledgers} />}
+            summary={() => {
+              const data = battleSummaryOf(frames, scene);
+              return data ? <BattleSummary data={data} /> : null;
+            }}
           />
         ) : (
           <BattleLoading step={watch.loading} since={watch.loadingSince} mapSeed={watch.mapSeed} />

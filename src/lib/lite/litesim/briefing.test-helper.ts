@@ -1,0 +1,153 @@
+import { sampleBriefing } from "@/lib/armata/fixtures/briefing";
+
+/**
+ * A small battle's briefing for Lite Sim's tests (#733): the sample's players, map and sites, Armata's match rules,
+ * and a few units of the real catalogue with their real figures (an Abrams, a Bradley, a rifle squad, an F-16C, an
+ * M-SHORAD, a HEMTT; East's ZTQ-15, Tigr, BTR-82A and rifle squad).
+ */
+
+const weapons = {
+  rifle: { name: "Rifle", range_m: 300, penetration: 5, damage: 35, reload_s: 0, magazine: { rounds: 30 }, ammo: "unlimited", trajectory: "direct", targets: { ground: { range_m: 300 }, low_air: { range_m: 150 } } },
+  ap: { name: "AP Shell", range_m: 750, penetration: 325, damage: 50, reload_s: 3.5, aim_s: 2, ammo: 20, trajectory: "direct", targets: { ground: { range_m: 750 } } },
+  ap_light: { name: "AP Shell", range_m: 650, penetration: 170, damage: 40, reload_s: 3.5, aim_s: 2, ammo: 20, trajectory: "direct", targets: { ground: { range_m: 650 } } },
+  autocannon: { name: "Autocannon", range_m: 650, penetration: 25, damage: 40, blast_radius_m: 3, reload_s: 3.5, magazine: { rounds: 30 }, ammo: 240, trajectory: "direct", targets: { ground: { range_m: 650 }, low_air: { range_m: 300 } } },
+  hmg: { name: "HMG", range_m: 500, penetration: 20, damage: 35, reload_s: 3, magazine: { rounds: 50 }, ammo: "unlimited", trajectory: "direct", targets: { ground: { range_m: 500 }, low_air: { range_m: 300 } } },
+  aam: { name: "Short-range AAM", range_m: 900, min_range_m: 50, penetration: 25, damage: 220, reload_s: 4, ammo: 4, trajectory: "direct", guidance: "ir", targets: { low_air: { range_m: 900 }, high_air: { range_m: 900 } } },
+  agm: { name: "Air ground missile", range_m: 750, penetration: 300, damage: 100, reload_s: 4, ammo: 4, trajectory: "direct", guidance: "laser", targets: { ground: { range_m: 750 } } },
+  aa_gun: { name: "Short AA gun", range_m: 1000, penetration: 25, damage: 13, reload_s: 3.5, magazine: { rounds: 120 }, ammo: 1200, trajectory: "direct", targets: { ground: { range_m: 1000 }, low_air: { range_m: 1000 }, high_air: { range_m: 1000 } } },
+};
+
+const rifleman = { name: "Rifleman", hp: 67, mounts: [{ name: "Rifle", weapons: ["rifle"] }] };
+const squad = (factions: string[]) => ({
+  name: "Rifle Squad",
+  cost: 90,
+  roles: ["infantry"],
+  roster: { factions, category: "inf" },
+  body: { squad: { slots: new Array(8).fill("rifleman") } },
+  mobility: { foot: { road_kmh: 14 } },
+  sensors: { ground_m: 600, low_air_m: 600, high_air_m: 600 },
+  concealment: 1,
+});
+
+export const liteBriefing = {
+  ...sampleBriefing,
+  rules: {
+    ...sampleBriefing.rules,
+    tick_hz: 30,
+    weapons,
+    catalog: [
+      {
+        soldiers: { rifleman },
+        units: {
+          rifle_squad: squad(["us"]),
+          eastern_rifle_squad: squad(["eastern"]),
+          us_m1_abrams_sep_v3_trophy: {
+            name: "M1A2 SEP v3",
+            cost: 480,
+            roles: ["mbt"],
+            roster: { factions: ["us"], category: "veh" },
+            body: { hull: { hp: 200, armor: { front: 400, side: 100, rear: 60, roof: 35 } } },
+            mobility: { tracked: { road_kmh: 60 } },
+            sensors: { ground_m: 350, low_air_m: 350, high_air_m: 0 },
+            concealment: 2.8,
+            mounts: [{ name: "Gun", weapons: ["ap", "hmg"] }],
+          },
+          us_m2_bradley_ifv_m2a4: {
+            name: "M2A4 Bradley",
+            cost: 220,
+            roles: ["light_vehicle"],
+            roster: { factions: ["us"], category: "veh" },
+            body: { hull: { hp: 90, armor: { front: 75, side: 40, rear: 25, roof: 20 } } },
+            mobility: { tracked: { road_kmh: 65 } },
+            sensors: { ground_m: 500, low_air_m: 500, high_air_m: 300 },
+            capabilities: { carriage: { seats: 8 } },
+            concealment: 2.8,
+            mounts: [{ name: "Turret", weapons: ["autocannon"] }],
+          },
+          us_stryker_m_shorad_gun_and_missile_air_defense_vehicle: {
+            name: "M-SHORAD",
+            cost: 170,
+            roles: ["air_defense"],
+            roster: { factions: ["us"], category: "sup" },
+            body: { hull: { hp: 120, armor: { front: 35, side: 35, rear: 15, roof: 10 } } },
+            mobility: { wheeled: { road_kmh: 80 } },
+            sensors: { ground_m: 500, low_air_m: 700, high_air_m: 900 },
+            concealment: 2.8,
+            mounts: [{ name: "AA", weapons: ["aa_gun"] }],
+          },
+          us_m977_hemtt_general_resupply: {
+            name: "M977 HEMTT",
+            cost: 150,
+            roles: ["logistics"],
+            roster: { factions: ["us"], category: "sup" },
+            body: { hull: { hp: 70, armor: { front: 35, side: 35, rear: 15, roof: 10 } } },
+            mobility: { wheeled: { road_kmh: 80 } },
+            sensors: { ground_m: 300 },
+            capabilities: { deploy: {}, supply: {} },
+            concealment: 2.8,
+            mounts: [],
+          },
+          f_16c_block_50: {
+            name: "F-16C",
+            cost: 370,
+            roles: ["recon"],
+            roster: { factions: ["us"], category: "air" },
+            body: { hull: { hp: 120, armor: { front: 20, side: 66, rear: 50, roof: 65 } } },
+            mobility: { air: { cruise_kmh: 650, flight: "fixed_wing" } },
+            sensors: { ground_m: 1, low_air_m: 1200, high_air_m: 3000 },
+            concealment: 1,
+            mounts: [{ name: "Pylons", weapons: ["aam", "agm"] }],
+          },
+          eastern_type_15_ztq_15_light_tank: {
+            name: "ZTQ-15",
+            cost: 200,
+            roles: ["light_tank"],
+            roster: { factions: ["eastern"], category: "veh" },
+            body: { hull: { hp: 100, armor: { front: 200, side: 60, rear: 35, roof: 25 } } },
+            mobility: { tracked: { road_kmh: 70 } },
+            sensors: { ground_m: 450, low_air_m: 450, high_air_m: 0 },
+            concealment: 2.4,
+            mounts: [{ name: "Gun", weapons: ["ap_light", "hmg"] }],
+          },
+          eastern_tigr_tigr_m: {
+            name: "Tigr-M",
+            cost: 90,
+            roles: ["recon"],
+            roster: { factions: ["eastern"], category: "rec" },
+            body: { hull: { hp: 45, armor: { front: 10, side: 8, rear: 6, roof: 5 } } },
+            mobility: { wheeled: { road_kmh: 100 } },
+            sensors: { ground_m: 650, low_air_m: 650, high_air_m: 300 },
+            capabilities: { carriage: { seats: 3 } },
+            concealment: 1.8,
+            mounts: [{ name: "HMG", weapons: ["hmg"] }],
+          },
+          eastern_btr_btr_82a: {
+            name: "BTR-82A",
+            cost: 130,
+            roles: ["light_vehicle"],
+            roster: { factions: ["eastern"], category: "veh" },
+            body: { hull: { hp: 80, armor: { front: 30, side: 20, rear: 15, roof: 10 } } },
+            mobility: { wheeled: { road_kmh: 80 } },
+            sensors: { ground_m: 450 },
+            capabilities: { carriage: { seats: 8 } },
+            concealment: 2.4,
+            mounts: [{ name: "Turret", weapons: ["autocannon"] }],
+          },
+        },
+      },
+    ],
+  },
+  match_rules: {
+    credits_per_minute: 200,
+    starting_minutes: 5,
+    preparation_s: 60,
+    max_units: 30,
+    dispatch_interval_s: 1,
+    capture_s: 20,
+    garrison_hold_m: 25,
+    majority_s: 1800,
+    victory_score: 1000,
+    supply_kill_factor: 2,
+    ai_income_bonus_percent: 0,
+  },
+};

@@ -102,6 +102,15 @@ These rules decide what the rewards see. They are measurement, not behaviour.
   Until generation 313 East's departing jets were counted as our kills.
 - The outcome is Armata's: holding all three zones wins outright; otherwise, at the end, the higher score wins.
 
+## Trying a change on Lite Sim first
+
+Lite Sim (`/training/lite`, `knowledge/lite.md`) plays Armata's battles distilled, a battle in well under a second. A
+change to the doctrine (a rule, a reward, a setting) is trained there first: a few hundred generations in minutes, from
+the networks Armata Sim has (Lite Sim starts from its copy) or afresh. What it teaches shows on Armata only when it is
+about what both simulate alike (money, zones, ranges, armour, counters, cover); what Lite leaves out (terrain, paths,
+Armata's East fighting back for its zones) it can't teach. A lesson learnt there goes to Armata Sim through a save on
+the server, and is judged on Armata's evaluation.
+
 ## Training protocol
 
 The conditions the doctrine is trained and judged under. /lite's settings card holds them. Its defaults

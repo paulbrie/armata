@@ -43,6 +43,11 @@ export interface LiteConfig {
    * same as West's (the bonus taken out of the battle's rules: West learns to fight before it learns to be outspent)
    */
   funding: "armata" | "equal";
+  /**
+   * #733, where the battles are played: Armata's engine, or Lite Sim (`litesim/`: the same maps, catalogue, rules and
+   * views distilled, a battle in a fraction of a second), to try a training before it runs on Armata
+   */
+  sim: "armata" | "lite";
 }
 
 export { DEFAULT_CONFIG } from "./defaults";

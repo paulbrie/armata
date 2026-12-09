@@ -5,18 +5,22 @@ import { findEngine, loadEngine } from "@/lib/armata/lab/engine";
 import { sceneOf } from "@/lib/armata/sim/frames";
 import { WasmBackend, type GameEngine, type WasmGame, type WasmMapSource } from "@/lib/armata/sim/wasm";
 import { decoderFactory, type ViewDecoder } from "@/lib/armata/view-decoder";
+import { BriefingSchema } from "@/schemas/armata/briefing";
+import { buildBattleContext } from "@/lib/armata/situation";
+import { liteBonusOf, LiteSimGame } from "../litesim/engine";
 import type { RewardWeights } from "../sim";
 import type { BattleJob, LiteConfig } from "../trainer";
 import { coverOf, type CoverMap } from "./cover";
 import { fundedSource } from "./funding";
-import { playArmataMatch, type MatchOptions } from "./match";
+import { playArmataMatch, type ArmataGame, type MatchOptions } from "./match";
 import type { FromArmataWorker, ToArmataWorker } from "./protocol";
 import { watchFrameOf, type WatchFrame } from "./watch";
 
 /**
  * #733, one of /lite's Armata battle workers (bundled into public/lab/lite-worker.js by `npm run lab:build`, beside
  * the lab's: it shares its decoder's WebAssembly). Armata's engine is loaded from the live site. It plays the
- * training's battles the lead hands it through its port, one at a time, and the battle the page shows.
+ * training's battles the lead hands it through its port, one at a time, and the battle the page shows: on Armata's
+ * engine, or on Lite Sim (`config.sim`, `litesim/`), which needs no engine.
  */
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -56,8 +60,37 @@ function start(): void {
   );
 }
 
+type Game = ArmataGame & { free(): void };
+
+/**
+ * A battle on Lite Sim (#733): the same map, briefing and seats, played by Lite's engine (no Armata engine needed).
+ * Its dice are the map's: the same networks on the same map play the same battle, as on Armata.
+ */
+function liteBattle(config: LiteConfig, rewards: RewardWeights, job: BattleJob, source: WasmMapSource): { game: Game; options: Omit<MatchOptions, "game"> } {
+  const context = buildBattleContext(BriefingSchema.parse(source.briefing));
+  const rivals = job.rivals ?? null;
+  let red: MatchOptions["red"] = null;
+  if (rivals) {
+    if (!source.rival) throw new Error(`The map ${source.key} has no seat for ${context.enemySide}: not a duel's map`);
+    red = { context: buildBattleContext(BriefingSchema.parse(source.rival.briefing)), player: source.rival.player, brains: rivals };
+  }
+  const cover = coverFor(source);
+  const game = new LiteSimGame({
+    briefing: source.briefing,
+    cover,
+    seed: job.mapSeed,
+    aiBonusPercent: config.funding === "equal" ? 0 : liteBonusOf(source.briefing),
+    duel: !!rivals,
+  });
+  return {
+    game,
+    options: { blue: { context, player: source.player, brains: job.brains }, red, hidden: config.hidden, rewards, duration: config.duration, cover },
+  };
+}
+
 /** A battle on the map: blue's seat, and red's when red is networks (a duel's map), its game and its options. */
-async function battle(config: LiteConfig, rewards: RewardWeights, job: BattleJob, played: WasmMapSource): Promise<{ game: WasmGame; options: Omit<MatchOptions, "game"> }> {
+async function battle(config: LiteConfig, rewards: RewardWeights, job: BattleJob, played: WasmMapSource): Promise<{ game: Game; options: Omit<MatchOptions, "game"> }> {
+  if (config.sim === "lite") return liteBattle(config, rewards, job, played);
   const source = fundedSource(config, played);
   if (!ready) start();
   const { engine, decoders } = await ready!;
@@ -92,8 +125,9 @@ async function play(message: Extract<ToArmataWorker, { type: "play" }>, answer: 
       game.free();
     }
   }
-  const { engine } = await ready!;
-  answer({ type: "played", id: message.id, results, memoryMB: Math.round(engine.memory.buffer.byteLength / (1024 * 1024)) });
+  // (Lite Sim's battles have no engine of their own)
+  const engine = message.config.sim === "lite" || !ready ? null : (await ready).engine;
+  answer({ type: "played", id: message.id, results, ...(engine ? { memoryMB: Math.round(engine.memory.buffer.byteLength / (1024 * 1024)) } : {}) });
 }
 
 /** Frames go to the page in batches at most this often (wall clock). */
