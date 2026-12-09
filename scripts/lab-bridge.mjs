@@ -304,13 +304,18 @@ switch (verb) {
     else if (action === "watch") {
       // #733: the battle on screen (--map N: a new one on that map first, with the latest networks; --wait: until it's
       // played out), a line every --every seconds of it, into a file or printed
-      if (options.map !== undefined) await call("POST", "/command", { type: "lite", do: "watch", map: number(options.map) });
+      // the battle asked for (its number): the page moves on to another map once a replay ends, so the one fetched must be it
+      const started = options.map !== undefined ? (await call("POST", "/command", { type: "lite", do: "watch", map: number(options.map) })).data : null;
       const deadline = Date.now() + (number(options.timeout) ?? 900) * 1000;
       let data;
       for (;;) {
         ({ data } = await call("POST", "/command", { type: "lite", do: "watch", every: number(options.every) ?? 10 }));
+        if (started && data?.battle !== started.battle) {
+          console.error(`The page moved on to battle ${data?.battle} before battle ${started.battle} could be read: ask again`);
+          process.exit(1);
+        }
         if (!options.wait || data?.over || data?.problem || Date.now() > deadline) break;
-        await new Promise((resolve) => setTimeout(resolve, 5000));
+        await new Promise((resolve) => setTimeout(resolve, 3000));
       }
       if (value) {
         writeFileSync(value, JSON.stringify(data));
