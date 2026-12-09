@@ -716,6 +716,12 @@ export async function setLiteWest(choice: string): Promise<void> {
 
 // —— the bridge (#469): an agent drives this page ——
 
+/** West in the battle on screen, as the bridge reports it: null for the training's networks, else the save's name. */
+function westOf(): { saveId: string; name: string | null; generation: number | null } | null {
+  const { west } = $lite.getValue();
+  return west.saveId ? { saveId: west.saveId, name: west.name, generation: west.generation } : null;
+}
+
 /** What the agent reads of this page: the training, its settings, the last generations (`history` of them). */
 export function liteBridgeState(history = 5) {
   flush();
@@ -729,6 +735,8 @@ export function liteBridgeState(history = 5) {
     cores: state.cores,
     coresMax: state.coresMax,
     engine: "armata",
+    // West in the battle on screen (#733): null, the training's networks; else the save chosen on the battle card
+    west: westOf(),
     config: plain(state.config),
     rewards: plain(state.rewards),
     last: plain(state.history.slice(-Math.max(0, history))),
@@ -990,6 +998,8 @@ export function liteWatchReport(every = 10) {
     battle: state.battle,
     mapSeed: run.mapSeed,
     generation: state.generation,
+    // who played West (#733): null, the training's networks (of `generation`); else the save chosen on the battle card
+    west: westOf(),
     over: run.done,
     ready: run.scene !== null,
     problem: state.problem,

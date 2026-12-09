@@ -6,7 +6,9 @@ import {
   importLite,
   LITE_CORES_KEY,
   LITE_STORAGE_KEY,
+  liteBridgeState,
   liteCommand,
+  liteWatchReport,
   liteNetwork,
   liteWatchEnded,
   liteWatchFrames,
@@ -739,8 +741,13 @@ describe("lite networks saved on the server (#474)", () => {
     await until(() => watcher().watches.at(-1)?.job.rivals !== null && watcher().watches.length >= 3);
     expect(watcher().watches.at(-1)!.job.rivals!.map((brain) => Array.from(brain))).toEqual(training.map((brain) => Array.from(brain)));
 
+    // the bridge says who West is
+    expect(liteBridgeState(0).west).toEqual({ saveId: id, name: "Champion", generation: 0 });
+    expect(liteWatchReport().west).toEqual({ saveId: id, name: "Champion", generation: 0 });
+
     await setLiteWest("training");
     expect($lite.getValue().west).toMatchObject({ saveId: null, name: null });
+    expect(liteBridgeState(0).west).toBeNull();
     await setLiteWest("save:00000000-0000-4000-8000-000000000099");
     expect($lite.getValue().notice).toMatch(/Not loaded/);
     expect($lite.getValue().west).toMatchObject({ saveId: null, busy: false });

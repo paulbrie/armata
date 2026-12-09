@@ -319,7 +319,7 @@ switch (verb) {
       }
       if (value) {
         writeFileSync(value, JSON.stringify(data));
-        console.log(`battle ${data?.battle} on map ${data?.mapSeed} (generation ${data?.generation}'s networks): ${data?.frames} frames${data?.over ? ", over" : ", under way"} → ${value}`);
+        console.log(`battle ${data?.battle} on map ${data?.mapSeed} (${data?.west ? `West: the save “${data.west.name}”, generation ${data.west.generation}` : `generation ${data?.generation}'s networks`}): ${data?.frames} frames${data?.over ? ", over" : ", under way"} → ${value}`);
       } else print(data);
     } else {
       console.error("lite state | train [generations] [--wait] | pause | reset | set '<json>' | export <file> | import <file> | watch [file] [--map N] [--every 10] [--wait]");
