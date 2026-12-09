@@ -14,7 +14,7 @@ import type { FrameUnit } from "@/lib/armata/sim/frames";
 import type { WatchFrame } from "@/lib/lite/armata/watch";
 import { ZONE_NAMES } from "@/lib/lite/armata/commander-net";
 import { LiteChart } from "@/components/lite/lite-chart";
-import { NetworkCard } from "@/components/lite/network-card";
+import { MACHINE, NetworkCard } from "@/components/lite/network-card";
 import { AgainstSelect, againstLabel } from "@/components/lite/against-select";
 import { OrdersCard } from "@/components/lite/orders-card";
 import { SavedCard } from "@/components/lite/saved-card";
@@ -45,7 +45,7 @@ import {
 import { HIDDEN_SIZES } from "@/lib/lite/brain";
 import type { RewardWeights } from "@/lib/lite/sim";
 import type { SlotKind } from "@/lib/lite/trainer";
-import { KINDS, type UnitKind } from "@/lib/lite/units";
+import { ARMATA_KINDS as KINDS, type ArmataKind as UnitKind } from "@/lib/lite/armata/kinds";
 
 /**
  * #469, /lite: West's networks learn Armata's battles in this browser (#733: Armata's engine, its maps, its built-in
@@ -55,14 +55,6 @@ import { KINDS, type UnitKind } from "@/lib/lite/units";
 
 /** the sides' colours, as the battle's drawing has them */
 const SIDE_COLOR = { blue: "#2a78d6", red: "#e34948" } as const;
-/** West's machine of each kind, as Armata names it */
-const MACHINE: Record<(typeof KINDS)[number], string> = {
-  infantry: "Rifle squad",
-  tank: "M1A2 SEP v3",
-  helicopter: "AH-64E",
-  transport: "M2A4 Bradley",
-  artillery: "M109A7",
-};
 
 const REWARDS: { key: keyof RewardWeights; label: string; hint: string; who: "unit" | "commander" }[] = [
   { key: "damage", label: "Damage", hint: "per whole enemy unit's strength it takes off (shared by those aiming at it); ×1.5 on attack orders, ×0.5 on survival", who: "unit" },
@@ -72,6 +64,8 @@ const REWARDS: { key: keyof RewardWeights; label: string; hint: string; who: "un
   { key: "cover", label: "Cover", hint: "per second a ground unit spends in cover (a house it occupies, a tree line) with an enemy within 800 m or its weapons' reach", who: "unit" },
   { key: "support", label: "Support", hint: "per second within 300 m of a friend in contact (an enemy identified within its reach); damage to an enemy firing at one of ours counts double", who: "unit" },
   { key: "loiter", label: "Loitering", hint: "per second in a quiet zone of ours (no enemy within 600 m) beyond its garrison of two (negative: move on)", who: "unit" },
+  { key: "counter", label: "Counter", hint: "a unit bought to counter a threat (air defence against helicopters…): per whole enemy unit of that threat it damages, on top", who: "unit" },
+  { key: "resupply", label: "Resupply", hint: "a supply truck: per unit's strength or ammunition it gives back to a friend within 50 m", who: "unit" },
   { key: "steady", label: "Artillery steady", hint: "artillery: per second it stands still with an enemy its side has identified in range", who: "unit" },
   { key: "teamKill", label: "Enemy destroyed", hint: "each enemy unit lost, whoever got it", who: "commander" },
   { key: "teamLoss", label: "Unit lost", hint: "each of its own lost", who: "commander" },
@@ -80,7 +74,7 @@ const REWARDS: { key: keyof RewardWeights; label: string; hint: string; who: "un
   { key: "teamZone", label: "Zone held under threat", hint: "per second, for each zone blue holds while an enemy is within 600 m or taking it (a quiet zone pays nothing)", who: "commander" },
 ];
 
-const SHAPE: Record<UnitKind, string> = { infantry: "●", tank: "■", helicopter: "▲", transport: "▬", artillery: "⬢" };
+const SHAPE: Record<UnitKind, string> = { infantry: "●", tank: "■", helicopter: "▲", transport: "▬", artillery: "⬢", airDefense: "◆", supply: "✚" };
 
 const clock = (seconds: number) => {
   const whole = Math.max(0, Math.floor(seconds));

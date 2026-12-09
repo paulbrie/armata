@@ -6,7 +6,9 @@ import type { NetShape } from "../brain";
  * kind's network. Its commander's order is a point (its kind's zone) and a stance; the network says how to get on
  * with it: go there, engage the nearest enemy its side has identified, hold (a howitzer sets up), fall back, smoke,
  * ride (a squad boards a carrier near it; a carrier lets its squad off), take cover (a squad occupies the nearest house,
- * a vehicle drives into the nearest tree line; in cover, it stays). The orders are Armata's own (`seat.ts`).
+ * a vehicle drives into the nearest tree line; in cover, it stays), get repaired (go to the nearest supply truck). A
+ * supply truck's "engage" takes it to the nearest friend that's hurt or short of ammunition, its "hold" sets it up
+ * (it serves within 50 m). The orders are Armata's own (`seat.ts`).
  */
 
 export const UNIT_FEATURES = [
@@ -43,9 +45,18 @@ export const UNIT_FEATURES = [
   "cover across",
   "cover ahead",
   "cover distance",
+  // its ammunition left (a share of the most it carried; 1: its weapons never run out), the nearest friend that's
+  // hurt or short of ammunition (a supply truck's work), and the nearest supply truck of ours (where to be repaired)
+  "ammunition",
+  "hurt friend across",
+  "hurt friend ahead",
+  "hurt friend distance",
+  "supply across",
+  "supply ahead",
+  "supply distance",
 ] as const;
 
-export const UNIT_OUTPUTS = ["go", "engage", "hold", "back", "smoke", "ride", "cover"] as const;
+export const UNIT_OUTPUTS = ["go", "engage", "hold", "back", "smoke", "ride", "cover", "repair"] as const;
 export type UnitIntent = "go" | "engage" | "hold" | "back";
 export const INTENTS: readonly UnitIntent[] = ["go", "engage", "hold", "back"];
 
@@ -72,5 +83,11 @@ export function intentOf(out: ArrayLike<number>): UnitIntent {
 export const SMOKE_OUT = 4;
 export const RIDE_OUT = 5;
 export const COVER_OUT = 6;
+export const REPAIR_OUT = 7;
+/** a friend this hurt (strength below), or this short of ammunition (share below), needs a supply truck */
+export const HURT_BELOW = 0.7;
+export const SHORT_BELOW = 0.3;
+/** a supply truck serves within this (Armata's `service.radius_m`), metres */
+export const SERVICE_M = 50;
 /** cover this near is taken when the network asks (metres) */
 export const COVER_M = 300;

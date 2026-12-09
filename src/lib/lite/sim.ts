@@ -41,6 +41,10 @@ export interface RewardWeights {
   loiter: number;
   /** #733, on Armata: per second a unit is within reach of a friend in contact (an enemy identified within its range) */
   support: number;
+  /** #733, on Armata: a counter's damage to the threat it was bought against, on top (per whole unit's strength) */
+  counter: number;
+  /** #733, on Armata: a supply truck's work, per unit strength or ammunition it gives back to a friend */
+  resupply: number;
   /** #733, on Armata, the commander: each zone it takes */
   capture: number;
   /** #733, on Armata, the commander: each zone of its own it loses */

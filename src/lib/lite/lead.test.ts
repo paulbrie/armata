@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import type { ArmataBattleResult } from "./armata/match";
 import { mapKeyOf, type MapRef, type ToArmataWorker } from "./armata/protocol";
+import { ARMATA_KINDS } from "./armata/kinds";
 import { ARMATA_LAYOUT } from "./armata/trainer";
 import { createLead } from "./lead";
 import type { FromLead, PortLike } from "./protocol";
@@ -20,7 +21,7 @@ function fakeResult(job: BattleJob): ArmataBattleResult {
     start: { blue: 4, red: 3 },
     rewards,
     time: 10,
-    bought: { infantry: 2, tank: 1, helicopter: 0, transport: 1, artillery: 0 },
+    bought: { infantry: 2, tank: 1, helicopter: 0, transport: 1, artillery: 0, airDefense: 0, supply: 0 },
     ticks: 100,
     refused: 0,
   };
@@ -112,7 +113,7 @@ describe("lite lead (#733: Armata's battles)", () => {
   it("lays its networks out for Armata: one per kind, then the commander", () => {
     const { lead: it, of } = lead();
     it.receive({ type: "init", epoch: 1, config, rewards: DEFAULT_REWARDS, slots: null, keep: false, generation: 3, seed: 1 });
-    expect(of("networks").at(-1)!.slots.map((slot) => slot.kind)).toEqual(["reserve", "reserve", "reserve", "reserve", "reserve", "commander"]);
+    expect(of("networks").at(-1)!.slots.map((slot) => slot.kind)).toEqual([...ARMATA_KINDS.map(() => "reserve"), "commander"]);
   });
 
   it("plays self-play's battles on a duel's maps", async () => {

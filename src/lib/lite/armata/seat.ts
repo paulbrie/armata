@@ -6,20 +6,20 @@ import { addReady, startPreparation } from "@/lib/armata/sim/episode";
 import { spotOf } from "@/lib/armata/tnn/policy";
 import { forward } from "../brain";
 import type { RewardWeights } from "../sim";
-import { KINDS, type UnitKind } from "../units";
 import {
   ARMATA_COMMANDER_NET,
   COMMAND_EVERY_S,
   DEFAULT_KIND_ORDER,
   kindOrdersOf,
   purchaseOf,
+  RESELL_OUT,
   ZONE_NEAR_M,
   ZONES,
   type KindOrder,
 } from "./commander-net";
 import { inTreeLine, nearestBuilding, nearestTreeLine, NO_COVER, type CoverMap } from "./cover";
 import { backFrom, distanceM, place, sideFrame, strengthOf, turn, type SideFrame } from "./frame";
-import { kindOfKey, squadCarrierOf, variantsOf } from "./kinds";
+import { ARMATA_KINDS as KINDS, kindOfKey, squadCarrierOf, threatOf, THREATS, variantsOf, type ArmataKind as UnitKind, type Threat } from "./kinds";
 import {
   ARMATA_UNIT_NET,
   clampKm,
@@ -27,10 +27,14 @@ import {
   COVER_M,
   COVER_OUT,
   FAR_KM,
+  HURT_BELOW,
   intentOf,
   NEAR_ENEMY_M,
+  REPAIR_OUT,
   RIDE_OUT,
   SEAT_M,
+  SERVICE_M,
+  SHORT_BELOW,
   SMOKE_OUT,
   type UnitIntent,
 } from "./unit-net";
@@ -96,11 +100,20 @@ const DEFENDING = 2;
 const UNLOAD_AT_M = 150;
 /** or with an enemy its side has identified this near (metres) */
 const UNLOAD_ENEMY_M = 400;
+/** the commander resells at most one unit this often (seconds of battle) */
+const RESELL_EVERY_S = 30;
+/** a hurt unit goes to a supply truck this far at most (metres) */
+const REPAIR_M = 1500;
 /** how far "back" takes a unit (metres) */
 const BACK_M = 200;
 
 interface UnitMemory {
   kind: UnitKind;
+  /** the threat it was bought to answer (the commander's counter), or null */
+  counters: Threat | null;
+  /** its strength and ammunition at the last look (a supply truck's work shows as their rise) */
+  seenStrength: number;
+  seenAmmo: number;
   /** the last order sent it and when */
   key: string | null;
   sentS: number;
@@ -121,7 +134,10 @@ interface Wish {
   undo?: () => void;
 }
 
-const RANK = { engage: 0, back: 1, ride: 1, smoke: 2, go: 3, hold: 4, engagement: 5 } as const;
+const RANK = { engage: 0, back: 1, ride: 1, resell: 1, smoke: 2, go: 3, hold: 4, engagement: 5 } as const;
+
+/** What a unit did with its orders at its last decision. */
+export type UnitChoice = UnitIntent | "ride" | "cover" | "repair" | "serve";
 
 const pointKey = (point: readonly number[]) => `${Math.round(point[0]! / 10) * 10},${Math.round(point[1]! / 10) * 10}`;
 
@@ -133,7 +149,11 @@ export class LiteSeat {
   readonly rewards: number[] = new Array<number>(KINDS.length + 1).fill(0);
   kindOrders: KindOrder[] = KINDS.map(() => ({ ...DEFAULT_KIND_ORDER }));
   /** what the commander bought, by kind */
-  readonly bought: Record<UnitKind, number> = { infantry: 0, tank: 0, helicopter: 0, transport: 0, artillery: 0 };
+  readonly bought = Object.fromEntries(KINDS.map((kind) => [kind, 0])) as Record<UnitKind, number>;
+  /** what it resold (Armata's refund), by kind */
+  readonly resold = Object.fromEntries(KINDS.map((kind) => [kind, 0])) as Record<UnitKind, number>;
+  /** its purchases made to counter a threat, in order */
+  readonly counters: { kind: UnitKind; counters: Threat; timeS: number }[] = [];
   /** every unit of ours seen, and the other side's */
   readonly fielded = new Set<number>();
   readonly enemyFielded = new Set<number>();
@@ -149,7 +169,7 @@ export class LiteSeat {
   readonly commanderInput = new Float32Array(ARMATA_COMMANDER_NET.inputs);
   readonly commanderOutput = new Float32Array(ARMATA_COMMANDER_NET.outputs);
   /** each unit's last decision: what its network saw and said, and what it chose (the battle watched draws them) */
-  readonly decisions = new Map<number, { input: number[]; output: number[]; intent: UnitIntent | "ride" | "cover" }>();
+  readonly decisions = new Map<number, { input: number[]; output: number[]; intent: UnitChoice }>();
 
   private readonly options: SeatOptions;
   private readonly units = new Map<number, UnitMemory>();
@@ -160,6 +180,12 @@ export class LiteSeat {
   private firingBefore = new Set<number>();
   private aimedBefore = new Map<number, Set<number>>();
   private lastLookS: number | null = null;
+  /** counter purchases on their way: the next unit of the kind to take the field is the counter */
+  private readonly counterQueue: { kind: UnitKind; counters: Threat }[] = [];
+  private resoldS = Number.NEGATIVE_INFINITY;
+  /** this look's: the units loitering in a quiet zone of ours, and each unit's ammunition (a share; 1: never runs out) */
+  private loitering = new Set<number>();
+  private ammo = new Map<number, number>();
   private commandedS = Number.NEGATIVE_INFINITY;
   private readonly preparation = startPreparation();
   private readonly unitInput = new Float32Array(ARMATA_UNIT_NET.inputs);
@@ -272,6 +298,9 @@ export class LiteSeat {
       this.rewards[COMMANDER_SLOT] = this.rewards[COMMANDER_SLOT]! + value;
     };
 
+    // each unit's ammunition, as the frame has it (a share of the most it carried)
+    this.ammo = new Map(look.frame.units.filter((unit) => unit.side === this.side).map((unit) => [unit.id, unit.ammo === undefined ? 1 : unit.ammo / 100]));
+
     // who aimed at whom (this look's and the last: a round hits a while after it's fired)
     const aimed = new Map<number, Set<number>>();
     for (const unit of look.frame.units) {
@@ -303,9 +332,12 @@ export class LiteSeat {
         const shooters = new Set([...(aimed.get(enemy.id) ?? []), ...(this.aimedBefore.get(enemy.id) ?? [])]);
         const credited = [...shooters].filter((id) => this.units.has(id));
         const defending = firing.has(enemy.id) || this.firingBefore.has(enemy.id) ? DEFENDING : 1;
+        const threat = threatOf(this.context.units, enemy.kind);
         for (const id of credited) {
-          const kind = this.units.get(id)!.kind;
-          add(kind, (weights.damage * defending * (before - now) * (1 + this.stanceOf(kind) / 2)) / credited.length);
+          const memory = this.units.get(id)!;
+          add(memory.kind, (weights.damage * defending * (before - now) * (1 + this.stanceOf(memory.kind) / 2)) / credited.length);
+          // a counter hurting what it was bought against
+          if (memory.counters === threat) add(memory.kind, (weights.counter * (before - now)) / credited.length);
         }
       }
     }
@@ -345,17 +377,32 @@ export class LiteSeat {
         .sort((a, b) => distanceM(a.position, objective.at) - distanceM(b.position, objective.at) || a.id - b.id);
       for (const unit of there.slice(GARRISON)) loitering.add(unit.id);
     }
+    this.loitering = loitering;
+    // the supply trucks of ours (a unit whose strength or ammunition rises within their reach was served by them)
+    const trucks = own.filter((unit) => kindOfKey(this.context.units, unit.kind) === "supply");
 
     // following orders: metres nearer to where each unit is sent; a howitzer standing with a target in range
     for (const unit of own) {
       this.fielded.add(unit.id);
       let memory = this.units.get(unit.id);
       if (!memory) {
-        memory = { kind: kindOfKey(this.context.units, unit.kind), key: null, sentS: Number.NEGATIVE_INFINITY, smokeS: Number.NEGATIVE_INFINITY, deployed: false, strength: 1, goal: null, goalM: null };
+        const kind = kindOfKey(this.context.units, unit.kind);
+        // a counter purchase of this kind on its way: this is it
+        const queued = this.counterQueue.findIndex((each) => each.kind === kind);
+        const counters = queued >= 0 ? this.counterQueue.splice(queued, 1)[0]!.counters : null;
+        const strength = strengthOf(unit, this.context.units[unit.kind]);
+        memory = { kind, counters, seenStrength: strength, seenAmmo: this.ammo.get(unit.id) ?? 1, key: null, sentS: Number.NEGATIVE_INFINITY, smokeS: Number.NEGATIVE_INFINITY, deployed: false, strength, goal: null, goalM: null };
         this.units.set(unit.id, memory);
         // every unit of a side is one it bought: counted as it takes the field (an order the game refused isn't)
         this.bought[memory.kind] += 1;
       }
+      // served by a supply truck: what it got back (strength, ammunition) pays the trucks near it
+      const strengthNow = strengthOf(unit, this.context.units[unit.kind]);
+      const ammoNow = this.ammo.get(unit.id) ?? 1;
+      const gained = Math.max(0, strengthNow - memory.seenStrength) + Math.max(0, ammoNow - memory.seenAmmo);
+      memory.seenStrength = strengthNow;
+      memory.seenAmmo = ammoNow;
+      if (gained > 0 && memory.kind !== "supply" && trucks.some((truck) => distanceM(truck.position, unit.position) <= SERVICE_M + 10)) add("supply", weights.resupply * gained);
       if (this.startS === null) continue;
       const goal = this.goalOf(unit.id, memory.kind);
       const metres = distanceM(unit.position, goal);
@@ -438,11 +485,51 @@ export class LiteSeat {
         this.mine(look.view).filter((unit) => kindOfKey(this.context.units, unit.kind) === kind).length +
         wallet.pending.filter((purchase) => kindOfKey(this.context.units, purchase.kind) === kind).length,
     );
-    const kind = purchaseOf(this.commanderOutput, canBuy, have);
-    if (!kind) return [];
-    const buy = buys[KINDS.indexOf(kind)]!;
-    const zone = this.zonePoints[Math.min(this.kindOrders[KINDS.indexOf(kind)]!.zone, this.zonePoints.length - 1)];
-    return [{ kind: "confirm_purchase", variant: buy.variant, carrier: buy.carrier, destination: zone ? zone.center : [this.frame.home[0], this.frame.home[1]] }];
+    const orders: CommanderOrder[] = [];
+    const resell = this.resellNow(look, situation);
+    if (resell) orders.push(resell);
+    const purchase = purchaseOf(this.commanderOutput, canBuy, have, this.threatWorth(situation));
+    if (!purchase) return orders;
+    const buy = buys[KINDS.indexOf(purchase.kind)]!;
+    if (purchase.counters) {
+      this.counterQueue.push({ kind: purchase.kind, counters: purchase.counters });
+      this.counters.push({ kind: purchase.kind, counters: purchase.counters, timeS: this.fightingS(look.timeS) });
+    }
+    const zone = this.zonePoints[Math.min(this.kindOrders[KINDS.indexOf(purchase.kind)]!.zone, this.zonePoints.length - 1)];
+    orders.push({ kind: "confirm_purchase", variant: buy.variant, carrier: buy.carrier, destination: zone ? zone.center : [this.frame.home[0], this.frame.home[1]] });
+    return orders;
+  }
+
+  /** The enemy it has identified, by threat: what each is worth (credits). */
+  private threatWorth(situation: Situation): Record<Threat, number> {
+    const worth = Object.fromEntries(THREATS.map((threat) => [threat, 0])) as Record<Threat, number>;
+    for (const enemy of situation.enemies) worth[threatOf(this.context.units, enemy.kind)] += enemy.cost ?? this.context.units[enemy.kind]?.cost ?? 100;
+    return worth;
+  }
+
+  /** Air defence with nothing flying identified: it answers nothing now. */
+  private idleAirDefence(own: OwnUnit[], situation: Situation): OwnUnit[] {
+    const worth = this.threatWorth(situation);
+    if (worth.helicopter > 0 || worth.aircraft > 0) return [];
+    return own.filter((unit) => kindOfKey(this.context.units, unit.kind) === "airDefense");
+  }
+
+  /**
+   * "resell" above 0.5: Armata's refund (the unit drives home for part of its price) of its least useful unit: a
+   * loiterer in a quiet zone of ours, or air defence with nothing flying identified; the dearest of them. At most
+   * one every RESELL_EVERY_S.
+   */
+  private resellNow(look: SeatLook, situation: Situation): CommanderOrder | null {
+    if (this.commanderOutput[RESELL_OUT]! <= 0.5 || this.startS === null || look.timeS - this.resoldS < RESELL_EVERY_S) return null;
+    const own = this.mine(look.view).filter((unit) => !unit.hold);
+    const idle = new Set([...this.loitering, ...this.idleAirDefence(own, situation).map((unit) => unit.id)]);
+    const costOf = (unit: OwnUnit) => this.context.units[unit.kind]?.cost ?? 0;
+    const pick = own.filter((unit) => idle.has(unit.id)).sort((a, b) => costOf(b) - costOf(a) || a.id - b.id)[0];
+    if (!pick) return null;
+    this.resoldS = look.timeS;
+    const memory = this.units.get(pick.id);
+    if (memory) this.resold[memory.kind] += 1;
+    return { kind: "refund", units: [pick.id] };
   }
 
   /**
@@ -486,31 +573,58 @@ export class LiteSeat {
       const point = this.zonePoints[zone];
       const objective = point ? situation.objectives.find((each) => each.id === point.id) : undefined;
       if (!point || !objective) {
-        for (let i = 0; i < 7; i += 1) put(0);
+        for (let i = 0; i < 8; i += 1) put(0);
         continue;
       }
       put(1);
       put(objective.owner === "us" ? 1 : objective.owner === "them" ? -1 : 0);
       put(objective.capturing === "us" ? objective.progress : objective.capturing === "them" ? -objective.progress : 0);
-      // only ground units take a zone (helicopters apart, at the end)
+      // only ground units take a zone; helicopters apart
       put(own.filter((unit) => !this.flies(unit) && distanceM(unit.position, point.center) <= ZONE_NEAR_M).length / 5);
+      put(own.filter((unit) => this.flies(unit) && distanceM(unit.position, point.center) <= ZONE_NEAR_M).length / 5);
       put(situation.enemies.filter((enemy) => distanceM(enemy.at, point.center) <= ZONE_NEAR_M * 1.5).length / 5);
       const [across, ahead] = place(this.frame, point.center);
       put(across);
       put(ahead);
     }
-    const ours = KINDS.map((kind) => own.filter((unit) => kindOfKey(this.context.units, unit.kind) === kind).length);
-    const theirs = KINDS.map((kind) => situation.enemies.filter((enemy) => kindOfKey(this.context.units, enemy.kind) === kind).length);
-    for (const count of ours) put(count / 5);
-    for (const count of theirs) put(count / 5);
+    for (const kind of KINDS) put(own.filter((unit) => kindOfKey(this.context.units, unit.kind) === kind).length / 5);
+    for (const threat of THREATS) put(situation.enemies.filter((enemy) => threatOf(this.context.units, enemy.kind) === threat).length / 5);
+    const worth = this.threatWorth(situation);
+    for (const threat of THREATS) put(worth[threat] / 1000);
     put(situation.contacts.length / 10);
     put(this.destroyed / 10);
     put(this.lost / 10);
     put(situation.scores ? (situation.scores.us - situation.scores.them) / 500 : 0);
-    for (let zone = 0; zone < ZONES; zone += 1) {
-      const point = this.zonePoints[zone];
-      put(point ? own.filter((unit) => this.flies(unit) && distanceM(unit.position, point.center) <= ZONE_NEAR_M).length / 5 : 0);
+    const share = (count: number) => (own.length ? count / own.length : 0);
+    put(share(own.filter((unit) => (this.ammo.get(unit.id) ?? 1) < SHORT_BELOW).length));
+    put(share(own.filter((unit) => strengthOf(unit, this.context.units[unit.kind]) < HURT_BELOW).length));
+    put(this.loitering.size / 5);
+    put(this.idleAirDefence(own, situation).length / 5);
+  }
+
+  /** The nearest friend (not aboard) that's hurt or short of ammunition: a supply truck's work. */
+  private hurtFriend(unit: OwnUnit, own: OwnUnit[]): OwnUnit | null {
+    let best: OwnUnit | null = null;
+    let bestM = Infinity;
+    for (const friend of own) {
+      if (friend.id === unit.id || friend.hold || kindOfKey(this.context.units, friend.kind) === "supply") continue;
+      const needs = strengthOf(friend, this.context.units[friend.kind]) < HURT_BELOW || (this.ammo.get(friend.id) ?? 1) < SHORT_BELOW;
+      const metres = distanceM(friend.position, unit.position);
+      if (needs && metres < bestM) {
+        best = friend;
+        bestM = metres;
+      }
     }
+    return best;
+  }
+
+  /** The nearest supply truck of ours within `within` metres. */
+  private nearestTruck(unit: OwnUnit, own: OwnUnit[], within: number): OwnUnit | null {
+    return nearestOf(
+      own.filter((friend) => friend.id !== unit.id && kindOfKey(this.context.units, friend.kind) === "supply"),
+      unit.position,
+      within,
+    );
   }
 
   private flies(unit: OwnUnit): boolean {
@@ -555,7 +669,7 @@ export class LiteSeat {
       forward(params, this.options.hidden, this.unitInput, this.scratch, this.unitOutput);
       const stance = this.stanceOf(memory.kind);
       const out = this.unitOutput;
-      const decision: { input: number[]; output: number[]; intent: UnitIntent | "ride" | "cover" } = { input: Array.from(this.unitInput), output: Array.from(out), intent: intentOf(out) };
+      const decision: { input: number[]; output: number[]; intent: UnitChoice } = { input: Array.from(this.unitInput), output: Array.from(out), intent: intentOf(out) };
       this.decisions.set(unit.id, decision);
 
       // fire discipline by the stance
@@ -582,6 +696,20 @@ export class LiteSeat {
         decision.intent = "ride";
         this.send(wishes, memory, look.timeS, "unload", unit.id, { kind: "unload", units: [unit.id], goal: null }, RANK.ride);
         continue;
+      }
+
+      // repaired, when its network asks and it needs it: to the nearest supply truck (within its reach: it stays there)
+      const needsService = strengthOf(unit, info) < HURT_BELOW || (this.ammo.get(unit.id) ?? 1) < SHORT_BELOW;
+      if (out[REPAIR_OUT]! > 0.5 && needsService && memory.kind !== "supply") {
+        const truck = this.nearestTruck(unit, own, REPAIR_M);
+        if (truck) {
+          decision.intent = "repair";
+          if (distanceM(truck.position, unit.position) > SERVICE_M * 0.6) {
+            const at: Point = [Math.round(truck.position[0]), Math.round(truck.position[1])];
+            this.send(wishes, memory, look.timeS, `repair:${truck.id}:${pointKey(at)}`, unit.id, { kind: "move", units: [unit.id], goal: at }, RANK.back, unit, at);
+          }
+          continue;
+        }
       }
 
       // cover, when its network asks: in it already, it stays; else a squad occupies the nearest house, a vehicle drives
@@ -612,7 +740,13 @@ export class LiteSeat {
           this.send(wishes, memory, look.timeS, `go:${stance > ATTACK_MOVE_ABOVE ? "a" : "m"}:${pointKey(goal)}`, unit.id, { kind: stance > ATTACK_MOVE_ABOVE ? "attack_move" : "move", units: [unit.id], goal }, RANK.go, unit, goal);
           break;
         case "engage":
-          if (nearest) this.send(wishes, memory, look.timeS, `attack:${nearest.id}`, unit.id, { kind: "attack", units: [unit.id], target: { kind: "identified", id: nearest.id } }, RANK.engage);
+          // a supply truck's "engage": to the nearest friend that needs it (it serves within 50 m once set up)
+          if (memory.kind === "supply") {
+            const friend = this.hurtFriend(unit, own);
+            const at: Point = friend ? [Math.round(friend.position[0]), Math.round(friend.position[1])] : goal;
+            if (friend) decision.intent = "serve";
+            this.send(wishes, memory, look.timeS, `serve:${pointKey(at)}`, unit.id, { kind: "move", units: [unit.id], goal: at }, RANK.go, unit, at);
+          } else if (nearest) this.send(wishes, memory, look.timeS, `attack:${nearest.id}`, unit.id, { kind: "attack", units: [unit.id], target: { kind: "identified", id: nearest.id } }, RANK.engage);
           else this.send(wishes, memory, look.timeS, `go:a:${pointKey(goal)}`, unit.id, { kind: "attack_move", units: [unit.id], goal }, RANK.go, unit, goal);
           break;
         case "back": {
@@ -740,6 +874,18 @@ export class LiteSeat {
     put((unit.smoke ?? 0) > 0 ? 1 : 0);
     put(this.inCover(unit) ? 1 : 0);
     const cover = this.coverFor(unit, memory.kind, FAR_KM * 1000);
+    const towards = (point: readonly number[] | null) => {
+      if (!point) {
+        put(0);
+        put(0);
+        put(FAR_KM);
+        return;
+      }
+      const [across, ahead] = turn(this.frame, point[0]! - unit.position[0], point[1]! - unit.position[1]);
+      put(clampKm(across));
+      put(clampKm(ahead));
+      put(Math.min(FAR_KM, distanceM(point, unit.position) / 1000));
+    };
     if (cover) {
       const [across, ahead] = turn(this.frame, cover.point[0] - unit.position[0], cover.point[1] - unit.position[1]);
       put(clampKm(across));
@@ -750,6 +896,9 @@ export class LiteSeat {
       put(0);
       put(FAR_KM);
     }
+    put(this.ammo.get(unit.id) ?? 1);
+    towards(this.hurtFriend(unit, own)?.position ?? null);
+    towards(this.nearestTruck(unit, own, FAR_KM * 1000)?.position ?? null);
     return nearest ? { id: nearest.id, at: nearest.at } : null;
   }
 }

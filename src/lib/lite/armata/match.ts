@@ -5,7 +5,7 @@ import type { BattleContext } from "@/lib/armata/situation";
 import { frameOf, killKey, killsOf, type BattleFrame, type BattleKill } from "@/lib/armata/sim/frames";
 import { toWireOrders } from "@/lib/armata/orders";
 import type { RewardWeights } from "../sim";
-import { KINDS, type UnitKind } from "../units";
+import { ARMATA_KINDS as KINDS, type ArmataKind as UnitKind } from "./kinds";
 import type { CoverMap } from "./cover";
 import { LiteSeat } from "./seat";
 

@@ -1,6 +1,6 @@
 import type { Point } from "@/schemas/armata/orders";
 import type { BattleKill, FrameUnit } from "@/lib/armata/sim/frames";
-import type { UnitKind } from "../units";
+import type { ArmataKind as UnitKind } from "./kinds";
 import type { KindOrder } from "./commander-net";
 import type { MatchLook } from "./match";
 import type { LiteSeat } from "./seat";
@@ -22,6 +22,10 @@ export interface WatchSide {
   fielded: number;
   cap: number | null;
   bought: Record<UnitKind, number>;
+  /** what it resold (Armata's refund), by kind */
+  resold: Record<UnitKind, number>;
+  /** its purchases made to counter a threat (the kind, the threat, when) */
+  counters: { kind: UnitKind; counters: string; timeS: number }[];
   destroyed: number;
   lost: number;
   /** orders the game refused so far, by kind of order and reason */
@@ -63,6 +67,8 @@ function sideOf(seat: LiteSeat): WatchSide {
     fielded: situation?.wallet?.units ?? situation?.own.length ?? 0,
     cap: situation?.wallet?.cap ?? null,
     bought: { ...seat.bought },
+    resold: { ...seat.resold },
+    counters: seat.counters.map((each) => ({ ...each })),
     destroyed: seat.destroyed,
     lost: seat.lost,
     refused: seat.refused,

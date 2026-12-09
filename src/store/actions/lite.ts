@@ -33,7 +33,8 @@ import type { FromLead, PortLike, ToLead } from "@/lib/lite/protocol";
 import type { LiteOrderEntry } from "@/store/types";
 import type { RewardWeights } from "@/lib/lite/sim";
 import { createSlots, rivalsFrom, saveSlots, type GenerationStats, type LiteConfig, type SavedSlot, type SlotKind } from "@/lib/lite/trainer";
-import { KINDS, type Side, type UnitKind } from "@/lib/lite/units";
+import type { Side } from "@/lib/lite/units";
+import { ARMATA_KINDS as KINDS, type ArmataKind as UnitKind } from "@/lib/lite/armata/kinds";
 
 /**
  * #469, the /lite page: West's networks (a commander's and one per kind of unit) learn to play Armata's battles (#733:
@@ -129,6 +130,8 @@ interface WatchRun {
   done: boolean;
   /** blue's commander's orders so far (published to $lite.watch.orders) */
   orders: LiteOrderEntry[];
+  /** the frame of the Orders log's last entry (what changed since is the next entry's) */
+  entryFrame?: WatchFrame;
   /** every purchase so far, oldest first (from the frames' counts) */
   purchases: { side: Side; kind: UnitKind; time: number }[];
   publishedAt: number;
@@ -811,8 +814,20 @@ function watched(message: FromArmataWorker) {
         const blue = frame.sides.blue;
         const last = run.orders.at(-1);
         if (blue && frame.phase !== "preparation" && (!last || frame.fightingS - last.time >= COMMAND_EVERY_S - 0.01)) {
-          const bought = KINDS.find((kind) => blue.bought[kind] > (before?.sides.blue?.bought[kind] ?? 0)) ?? null;
-          run.orders.push({ time: frame.fightingS, orders: blue.orders.map((order) => ({ zone: order.zone, stance: order.stance })), bought, credits: blue.credits });
+          // since the entry before: what took the field, what it resold, the counter it ordered
+          const since = run.entryFrame?.sides.blue;
+          const bought = KINDS.find((kind) => blue.bought[kind] > (since?.bought[kind] ?? 0)) ?? null;
+          const resold = KINDS.find((kind) => (blue.resold?.[kind] ?? 0) > (since?.resold?.[kind] ?? 0)) ?? null;
+          const counter = (blue.counters ?? []).slice(since?.counters?.length ?? 0).at(-1);
+          run.orders.push({
+            time: frame.fightingS,
+            orders: blue.orders.map((order) => ({ zone: order.zone, stance: order.stance })),
+            bought,
+            credits: blue.credits,
+            counters: counter ? `${counter.counters} (${counter.kind})` : null,
+            resold,
+          });
+          run.entryFrame = frame;
         }
       }
       publishWatch();
@@ -934,11 +949,12 @@ function economyOf(run: WatchRun, frame: WatchFrame, commanderOutput: Float32Arr
     // what it would buy now: the kind furthest below its share of the army it wants, counting those on the field
     wants: commanderOutput
       ? {
-          kind: purchaseOf(
-            commanderOutput,
-            () => true,
-            KINDS.map((kind) => frame.units.filter((unit) => unit.side === "blue" && blue.units[unit.id]?.kind === kind).length),
-          ),
+          kind:
+            purchaseOf(
+              commanderOutput,
+              () => true,
+              KINDS.map((kind) => frame.units.filter((unit) => unit.side === "blue" && blue.units[unit.id]?.kind === kind).length),
+            )?.kind ?? null,
           spend: commanderOutput[commanderOutput.length - 1]!,
         }
       : null,

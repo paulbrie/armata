@@ -7,7 +7,8 @@ import { Label } from "@/components/ui/label";
 import { $lite } from "@/store/subjects";
 import { liteNetwork, selectLiteUnit, type LiteEconomyView, type LiteSideEconomy } from "@/store/actions/lite";
 import { ZONE_NAMES, type KindOrder } from "@/lib/lite/armata/commander-net";
-import { KINDS, type Side, type UnitKind } from "@/lib/lite/units";
+import type { Side } from "@/lib/lite/units";
+import { ARMATA_KINDS as KINDS, type ArmataKind as UnitKind } from "@/lib/lite/armata/kinds";
 
 /**
  * #469, one blue kind's network (#733: every unit of the kind plays it), or its commander's, as it plays the battle on screen. Links: blue for a positive weight, red for a
@@ -36,6 +37,8 @@ export const MACHINE: Record<UnitKind, string> = {
   helicopter: "AH-64E",
   transport: "M2A4 Bradley",
   artillery: "M109A7",
+  airDefense: "M-SHORAD Stryker",
+  supply: "M977 HEMTT",
 };
 
 const INTENT: Record<string, string> = {
@@ -45,6 +48,8 @@ const INTENT: Record<string, string> = {
   back: "falls back towards its entry",
   ride: "boards a carrier near it (a carrier: lets its squad off)",
   cover: "takes cover (a squad: the nearest house; a vehicle: the nearest tree line), or stays in it",
+  repair: "goes to the nearest supply truck to be repaired and resupplied",
+  serve: "drives to the nearest friend that's hurt or short of ammunition",
 };
 
 export const stanceName = (stance: number) => (stance > 0.2 ? `attack ${stance.toFixed(1)}` : stance < -0.2 ? `survival ${stance.toFixed(1)}` : `balanced ${stance.toFixed(1)}`);

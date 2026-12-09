@@ -1,20 +1,26 @@
 import type { UnitInfo } from "@/lib/armata/situation";
-import { KINDS, type UnitKind } from "../units";
+import { KINDS } from "../units";
 
 /**
- * #733, lite's five kinds as Armata's machines. The networks keep their shape (one per kind, then the commander's),
- * and every unit of a kind is the faction's machine of that kind (#668's mapping): what the commander buys, and
- * whose network plays it. Any other unit (East's built-in AI buys from its whole catalogue) counts as the kind
- * nearest to it, for what the networks see of the enemy.
+ * #733, the kinds West's networks play on Armata: lite's five, as Armata's machines (#668's mapping), air defence
+ * (the answer to helicopters and aircraft) and supply (a truck that repairs, replaces soldiers and resupplies the
+ * units within 50 m of it once it's set up). One network per kind (every unit of a kind plays it), then the
+ * commander's. Any other unit (East's built-in AI buys from its whole catalogue) counts as the kind nearest to it,
+ * and as a threat of its class (`threatOf`: aircraft apart from helicopters), for what the networks see of the enemy.
  */
 
-export const VARIANTS: Record<string, Record<UnitKind, string>> = {
+export const ARMATA_KINDS = [...KINDS, "airDefense", "supply"] as const;
+export type ArmataKind = (typeof ARMATA_KINDS)[number];
+
+export const VARIANTS: Record<string, Record<ArmataKind, string>> = {
   us: {
     infantry: "rifle_squad",
     tank: "us_m1_abrams_sep_v3_trophy",
     helicopter: "ah_64e_guardian",
     transport: "us_m2_bradley_ifv_m2a4",
     artillery: "us_m109_paladin_m109a7",
+    airDefense: "us_stryker_m_shorad_gun_and_missile_air_defense_vehicle",
+    supply: "us_m977_hemtt_general_resupply",
   },
   eastern: {
     infantry: "eastern_rifle_squad",
@@ -22,6 +28,8 @@ export const VARIANTS: Record<string, Record<UnitKind, string>> = {
     helicopter: "eastern_ka_52_alligator_ka_52m",
     transport: "eastern_bmp_ifv_family_bmp_3",
     artillery: "eastern_2s19_msta_s_2s19m2",
+    airDefense: "eastern_pantsir_pantsir_sm",
+    supply: "eastern_ural_4320_general_resupply",
   },
   europe: {
     infantry: "rifle_squad",
@@ -29,8 +37,13 @@ export const VARIANTS: Record<string, Record<UnitKind, string>> = {
     helicopter: "europe_ec665_tiger_had",
     transport: "europe_cv90_cv9040c",
     artillery: "europe_pzh_2000_tracked_155_mm_howitzer",
+    airDefense: "europe_boxer_skyranger_30_gun_and_missile_air_defense",
+    supply: "europe_man_hx_general_resupply",
   },
 };
+
+/** The faction's machine of each kind (an unknown faction: West's). */
+export const variantsOf = (faction: string | null): Record<ArmataKind, string> => VARIANTS[faction ?? "us"] ?? VARIANTS.us!;
 
 /**
  * The carrier a faction's squad is bought in: Armata's skirmish sells squads only aboard a carrier (a squad on foot is
@@ -44,13 +57,12 @@ export const SQUAD_CARRIERS: Record<string, string> = {
 
 export const squadCarrierOf = (faction: string | null): string => SQUAD_CARRIERS[faction ?? "us"] ?? SQUAD_CARRIERS.us!;
 
-/** The faction's machine of each kind (an unknown faction: West's). */
-export const variantsOf = (faction: string | null): Record<UnitKind, string> => VARIANTS[faction ?? "us"] ?? VARIANTS.us!;
-
-/** The kind a unit of Armata's counts as: its category and roles, as near as lite's five come. */
-export function kindOfInfo(info: Pick<UnitInfo, "category" | "roles" | "seats"> | undefined): UnitKind {
+/** The kind a unit of Armata's counts as: its category and roles, as near as the six come. */
+export function kindOfInfo(info: Pick<UnitInfo, "category" | "roles" | "seats"> | undefined): ArmataKind {
   if (!info) return "infantry";
   const roles = info.roles;
+  if (roles.includes("air_defense")) return "airDefense";
+  if (roles.includes("logistics")) return "supply";
   switch (info.category) {
     case "inf":
       return "infantry";
@@ -69,11 +81,36 @@ export function kindOfInfo(info: Pick<UnitInfo, "category" | "roles" | "seats"> 
 }
 
 /** The kind of a unit by its key (`rifle_squad`…), from the battle's catalogue. */
-export function kindOfKey(units: Record<string, UnitInfo>, key: string): UnitKind {
-  const variants = Object.values(VARIANTS);
-  for (const variant of variants) {
-    const kind = KINDS.find((each) => variant[each] === key);
+export function kindOfKey(units: Record<string, UnitInfo>, key: string): ArmataKind {
+  for (const variant of Object.values(VARIANTS)) {
+    const kind = ARMATA_KINDS.find((each) => variant[each] === key);
     if (kind) return kind;
   }
   return kindOfInfo(units[key]);
 }
+
+/**
+ * The enemy as the commander weighs it (#733): its units by class, aircraft apart from helicopters (only air defence
+ * answers either), and the answer to each (`COUNTERS`): what the commander buys when it counters.
+ */
+export const THREATS = ["infantry", "tank", "transport", "helicopter", "aircraft", "artillery", "airDefense"] as const;
+export type Threat = (typeof THREATS)[number];
+
+export function threatOf(units: Record<string, UnitInfo>, key: string): Threat {
+  const info = units[key];
+  if (info?.category === "air") return "aircraft";
+  const kind = kindOfKey(units, key);
+  // a supply truck: a soft vehicle, as an IFV is
+  return kind === "supply" ? "transport" : kind;
+}
+
+/** What answers each threat: air defence against anything that flies, tanks against armour, IFVs against infantry, helicopters against guns. */
+export const COUNTERS: Record<Threat, ArmataKind> = {
+  infantry: "transport",
+  tank: "tank",
+  transport: "tank",
+  helicopter: "airDefense",
+  aircraft: "airDefense",
+  artillery: "helicopter",
+  airDefense: "tank",
+};

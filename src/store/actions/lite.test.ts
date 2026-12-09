@@ -43,7 +43,7 @@ import type { WatchFrame } from "@/lib/lite/armata/watch";
 import { createLead } from "@/lib/lite/lead";
 import type { FromLead, PortLike, ToLead } from "@/lib/lite/protocol";
 import type { BattleJob } from "@/lib/lite/trainer";
-import { KINDS } from "@/lib/lite/units";
+import { ARMATA_KINDS as KINDS } from "@/lib/lite/armata/kinds";
 import { LiteSaveSchema, type LiteSave } from "@/schemas/entities/lite";
 import type { LiteNetworkSummary } from "@/schemas/api/lite";
 
@@ -81,7 +81,7 @@ function fakeResult(job: BattleJob): ArmataBattleResult {
     start: { blue: 4, red: 3 },
     rewards: job.brains.map((params) => params.reduce((sum, value) => sum + value, 0) + job.mapSeed),
     time: 10,
-    bought: { infantry: 2, tank: 1, helicopter: 0, transport: 1, artillery: 0 },
+    bought: { infantry: 2, tank: 1, helicopter: 0, transport: 1, artillery: 0, airDefense: 0, supply: 0 },
     ticks: 100,
     refused: 0,
   };
@@ -116,7 +116,9 @@ function fakeFrames(): WatchFrame[] {
           incomePerMinute: 200,
           fielded: tanks,
           cap: 30,
-          bought: { infantry: 0, tank: tanks, helicopter: 0, transport: 0, artillery: 0 },
+          bought: { infantry: 0, tank: tanks, helicopter: 0, transport: 0, artillery: 0, airDefense: 0, supply: 0 },
+          resold: { infantry: 0, tank: 0, helicopter: 0, transport: 0, artillery: 0, airDefense: 0, supply: 0 },
+          counters: [],
           destroyed: 0,
           lost: 0,
           refused: 1,
@@ -279,9 +281,9 @@ describe("lite actions (#733: Armata's battles)", () => {
     await exportLite();
     const file = LiteSaveSchema.parse(JSON.parse(downloads[0]!.text));
     // one network per kind, then the commander's
-    expect(file.slots.map((slot) => slot.kind)).toEqual(["reserve", "reserve", "reserve", "reserve", "reserve", "commander"]);
+    expect(file.slots.map((slot) => slot.kind)).toEqual([...KINDS.map(() => "reserve"), "commander"]);
     expect(file.slots[0]!.params).toHaveLength(paramCount(16, ARMATA_UNIT_NET));
-    expect(file.slots[5]!.params).toHaveLength(paramCount(16, ARMATA_COMMANDER_NET));
+    expect(file.slots[KINDS.length]!.params).toHaveLength(paramCount(16, ARMATA_COMMANDER_NET));
   });
 
   it("trains the generations asked for, sharing the battles between its cores, then pauses by itself", async () => {
@@ -471,7 +473,7 @@ describe("lite actions (#733: Armata's battles)", () => {
     expect(updateLiteConfig({ opponent: "self", selfEvery: 5 })).toBeNull();
     expect($lite.getValue().config).toMatchObject({ opponent: "self", selfEvery: 5 });
     // (the first battle's map may still be on its way: only the latest battle is played)
-    await until(() => watcher().watches.at(-1)?.job.rivals?.length === 6);
+    await until(() => watcher().watches.at(-1)?.job.rivals?.length === KINDS.length + 1);
     expect(mapsLoaded.at(-1)).toMatchObject({ duel: true });
     expect(updateLiteConfig({ selfEvery: 0 })).toMatch(/selfEvery/);
   });
@@ -657,9 +659,9 @@ describe("lite networks saved on the server (#474)", () => {
     expect($lite.getValue().against).toEqual({ choice: "save", saveId: id, name: "Rival", busy: false });
     expect($lite.getValue().notice).toMatch(/Red plays “Rival”/);
     // the save as kept: a network per kind, the commander
-    expect(against().at(-1)!.against).toHaveLength(6);
+    expect(against().at(-1)!.against).toHaveLength(KINDS.length + 1);
     // the battle shown: East by the save's networks, on a duel's map
-    await until(() => watcher().watches.at(-1)?.job.rivals?.length === 6);
+    await until(() => watcher().watches.at(-1)?.job.rivals?.length === KINDS.length + 1);
     expect(mapsLoaded.at(-1)).toMatchObject({ duel: true });
 
     await setLiteAgainst("mirror");

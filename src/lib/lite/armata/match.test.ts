@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { paramCount } from "../brain";
 import { DEFAULT_REWARDS } from "../defaults";
-import { KINDS, type UnitKind } from "../units";
-import { ARMATA_COMMANDER_NET, purchaseOf, ZONES } from "./commander-net";
+import { ARMATA_KINDS as KINDS, type ArmataKind as UnitKind } from "./kinds";
+import { ARMATA_COMMANDER_NET, COUNTER_OUT, purchaseOf, RESELL_OUT, ZONES } from "./commander-net";
 import { FakeArmata, fakeContext } from "./fake-armata.test-helper";
 import { place, sideFrame, strengthOf, turn } from "./frame";
 import { kindOfInfo, kindOfKey, variantsOf } from "./kinds";
@@ -35,7 +35,9 @@ describe("lite on Armata (#733)", () => {
     expect(kindOfInfo({ category: "veh", roles: ["mbt"], seats: null })).toBe("tank");
     expect(kindOfInfo({ category: "veh", roles: ["light_vehicle"], seats: 8 })).toBe("transport");
     expect(kindOfInfo({ category: "sup", roles: ["artillery"], seats: null })).toBe("artillery");
-    expect(kindOfInfo({ category: "sup", roles: ["air_defense"], seats: null })).toBe("transport");
+    expect(kindOfInfo({ category: "sup", roles: ["air_defense"], seats: null })).toBe("airDefense");
+    expect(kindOfInfo({ category: "inf", roles: ["air_defense"], seats: null })).toBe("airDefense");
+    expect(kindOfInfo({ category: "sup", roles: ["logistics"], seats: null })).toBe("supply");
     expect(kindOfInfo({ category: "air", roles: ["recon"], seats: null })).toBe("helicopter");
     expect(kindOfInfo({ category: "rec", roles: ["recon"], seats: null })).toBe("infantry");
     expect(kindOfKey(fakeContext().units, "us_m1_abrams_sep_v3_trophy")).toBe("tank");
@@ -65,14 +67,14 @@ describe("lite on Armata (#733)", () => {
     const buyBase = KINDS.length * (ZONES + 1);
     out[buyBase + KINDS.length] = 0.5;
     // equal scores: a fifth each; with two squads and a tank, the next is one of the kinds it has none of
-    const pick = purchaseOf(out, () => true, [2, 1, 0, 0, 0]);
-    expect(["helicopter", "transport", "artillery"]).toContain(pick);
+    const pick = purchaseOf(out, () => true, [2, 1, 0, 0, 0, 0, 0]);
+    expect(["helicopter", "transport", "artillery", "airDefense", "supply"]).toContain(pick?.kind);
     // tanks wanted most: a tank, unless none can be bought now
     out[buyBase + 1] = 1;
-    expect(purchaseOf(out, () => true, [0, 0, 0, 0, 0])).toBe("tank");
-    expect(purchaseOf(out, (kind) => kind !== "tank", [0, 0, 0, 0, 0])).not.toBe("tank");
+    expect(purchaseOf(out, () => true, [0, 0, 0, 0, 0, 0, 0])).toEqual({ kind: "tank", counters: null });
+    expect(purchaseOf(out, (kind) => kind !== "tank", [0, 0, 0, 0, 0, 0, 0])?.kind).not.toBe("tank");
     out[buyBase + KINDS.length] = -0.1;
-    expect(purchaseOf(out, () => true, [0, 0, 0, 0, 0])).toBeNull();
+    expect(purchaseOf(out, () => true, [0, 0, 0, 0, 0, 0, 0])).toBeNull();
   });
 
   it("picks the largest of go, engage, hold and back", () => {
@@ -178,6 +180,54 @@ describe("lite on Armata (#733)", () => {
     const supported = await play({ ...plain, support: 1 });
     const infantry = KINDS.indexOf("infantry");
     expect(supported.rewards[infantry]!).toBeGreaterThan(without.rewards[infantry]!);
+  });
+
+  it("counters what it has identified when its network says so (air defence against a helicopter), and pays the counter more for hurting it", async () => {
+    // an enemy helicopter at the crossroads, where West sends everything
+    const nets = brains("tank", 2);
+    nets[KINDS.length]![ARMATA_COMMANDER_NET.inputs * HIDDEN + COUNTER_OUT * (HIDDEN + 1) + HIDDEN] = 1;
+    const play = (counter: number) => {
+      // a tough one: it lasts until the air defence comes
+      const game = new FakeArmata([{ kind: "eastern_ka_52_alligator_ka_52m", at: [888, 900], hp: 20_000 }]);
+      return playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: nets }, red: null, hidden: HIDDEN, rewards: { ...DEFAULT_REWARDS, counter }, duration: 150 }).then((result) => ({ game, result }));
+    };
+    const { game, result } = await play(10);
+    const purchases = game.sent.flatMap((step) => step.orders.map((each) => each.order)).filter((order) => order.kind === "confirm_purchase");
+    // first the mix it wants (tanks: nothing identified yet), then the answer to the helicopter once it's seen
+    expect(purchases[0]!.variant).toBe("us_m1_abrams_sep_v3_trophy");
+    expect(purchases.some((order) => order.variant === "us_stryker_m_shorad_gun_and_missile_air_defense_vehicle")).toBe(true);
+    expect(result.bought.airDefense).toBeGreaterThan(0);
+    const air = KINDS.indexOf("airDefense");
+    const { result: plain } = await play(0);
+    expect(result.rewards[air]!).toBeGreaterThan(plain.rewards[air]!);
+  });
+
+  it("resells its least useful unit when its network says so: one standing beyond a quiet zone's garrison", async () => {
+    const nets = brains("infantry", 2);
+    nets[KINDS.length]![ARMATA_COMMANDER_NET.inputs * HIDDEN + RESELL_OUT * (HIDDEN + 1) + HIDDEN] = 1;
+    const game = new FakeArmata([]);
+    const result = await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: nets }, red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 150 });
+    const refunds = game.sent.flatMap((step) => step.orders.map((each) => each.order)).filter((order) => order.kind === "refund");
+    expect(refunds.length).toBeGreaterThan(0);
+    // at most one every 30 s
+    expect(refunds.length).toBeLessThanOrEqual(Math.ceil(150 / 30));
+    expect(game.refunded.length).toBe(refunds.length);
+    expect(result.refused).toBe(0);
+  });
+
+  it("pays a supply truck for what it gives back to the friends it reaches, and sends it to them", async () => {
+    // tanks that take the field hurt, and a supply truck whose network drives it to them ("engage") and sets it up
+    const nets = brains("tank", 2);
+    const commander = nets[KINDS.length]!;
+    const buy = (kind: (typeof KINDS)[number], value: number) => (commander[ARMATA_COMMANDER_NET.inputs * HIDDEN + (KINDS.length * (ZONES + 1) + KINDS.indexOf(kind)) * (HIDDEN + 1) + HIDDEN] = value);
+    buy("tank", 1);
+    buy("supply", 1);
+    nets[KINDS.indexOf("supply")] = biased(ARMATA_UNIT_NET, { 1: 1 });
+    const game = new FakeArmata([]);
+    game.spawnStrength = 0.5;
+    const result = await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: nets }, red: null, hidden: HIDDEN, rewards: { ...DEFAULT_REWARDS, loiter: 0 }, duration: 150 });
+    expect(result.bought.supply).toBeGreaterThan(0);
+    expect(result.rewards[KINDS.indexOf("supply")]!).toBeGreaterThan(0);
   });
 
   it("plays both sides of a duel with networks, each from its own entry", async () => {

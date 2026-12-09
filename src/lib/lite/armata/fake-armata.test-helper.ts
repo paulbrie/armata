@@ -27,6 +27,22 @@ export function fakeBriefing(you = 0) {
             ...catalog,
             us_m1_abrams_sep_v3_trophy: { name: "M1A2 SEP v3", roles: ["mbt"], cost: 480, roster: { factions: ["us"], category: "veh" }, body: { hull: { hp: 200 } } },
             ah_64e_guardian: { name: "AH-64E", roles: ["helicopter"], cost: 410, roster: { factions: ["us", "europe"], category: "hel" }, body: { hull: { hp: 150 } } },
+            us_stryker_m_shorad_gun_and_missile_air_defense_vehicle: {
+              name: "M-SHORAD",
+              roles: ["air_defense"],
+              cost: 170,
+              roster: { factions: ["us"], category: "sup" },
+              body: { hull: { hp: 90 } },
+            },
+            us_m977_hemtt_general_resupply: {
+              name: "M977 HEMTT",
+              roles: ["logistics"],
+              cost: 150,
+              roster: { factions: ["us"], category: "sup" },
+              body: { hull: { hp: 60 } },
+              capabilities: { deploy: {}, supply: {} },
+            },
+            eastern_ka_52_alligator_ka_52m: { name: "Ka-52M", roles: ["helicopter"], cost: 410, roster: { factions: ["eastern"], category: "hel" }, body: { hull: { hp: 150 } } },
             eastern_bmp_ifv_family_bmp_3: { name: "BMP-3", roles: ["light_vehicle"], cost: 200, roster: { factions: ["eastern"], category: "veh" }, body: { hull: { hp: 90 } }, capabilities: { carriage: { seats: 8 } } },
             us_m109_paladin_m109a7: {
               name: "M109A7",
@@ -82,11 +98,18 @@ export class FakeArmata implements ArmataGame {
   private nextId = 1;
   private readonly context = fakeContext();
 
+  /** what West's purchases take the field with: this share of their strength (a supply truck has work then) */
+  spawnStrength = 1;
+  /** units refunded (sent home: gone) */
+  readonly refunded: number[] = [];
   /** the match's narrowed shop (a squad with its carrier), as a view's `offered`; null: the whole shop */
   offered: { kind: string; carrier: string | null }[] | null = null;
 
-  constructor(red: { kind: string; at: [number, number] }[] = [{ kind: "eastern_rifle_squad", at: [888, 900] }]) {
-    for (const each of red) this.spawn("red", 1, each.kind, each.at);
+  constructor(red: { kind: string; at: [number, number]; hp?: number }[] = [{ kind: "eastern_rifle_squad", at: [888, 900] }]) {
+    for (const each of red) {
+      const unit = this.spawn("red", 1, each.kind, each.at);
+      if (each.hp !== undefined) unit.hp = each.hp;
+    }
   }
 
   spawn(side: "blue" | "red", owner: number, kind: string, [x, y]: [number, number]): FakeUnit {
@@ -144,6 +167,13 @@ export class FakeArmata implements ArmataGame {
         }
         if (d <= move) unit.goal = null;
       }
+      // a supply truck mends its side's vehicles within 50 m (5 hp a second here)
+      for (const truck of this.units.filter((each) => each.kind.includes("hemtt"))) {
+        for (const unit of this.units) {
+          if (unit === truck || unit.side !== truck.side || unit.memberHp.length || Math.hypot(unit.x - truck.x, unit.y - truck.y) > 50) continue;
+          unit.hp = Math.min(this.context.units[unit.kind]?.maxHp ?? unit.hp, unit.hp + 5 * dt);
+        }
+      }
       for (const unit of this.units.filter((each) => each.side === "blue" && !each.hold)) {
         const enemies = this.units.filter((each) => each.side === "red").map((each) => ({ each, d: Math.hypot(each.x - unit.x, each.y - unit.y) }));
         enemies.sort((a, b) => a.d - b.d);
@@ -186,6 +216,8 @@ export class FakeArmata implements ArmataGame {
         if (cost > this.credits) return false;
         this.credits -= cost;
         const squad = this.spawn("blue", 0, order.variant as string, [1000, 1490]);
+        if (squad.memberHp.length) squad.memberHp = squad.memberHp.map((hp) => hp * this.spawnStrength);
+        else if (!(order.variant as string).includes("hemtt")) squad.hp *= this.spawnStrength;
         if (carrier) {
           const ride = this.spawn("blue", 0, carrier, [1000, 1490]);
           squad.hold = { host: { id: ride.id, kind: carrier }, phase: "inside" };
@@ -198,6 +230,12 @@ export class FakeArmata implements ArmataGame {
         break;
       case "stop":
         for (const unit of units) unit.goal = null;
+        break;
+      case "refund":
+        for (const unit of units) {
+          this.refunded.push(unit.id);
+          this.units.splice(this.units.indexOf(unit), 1);
+        }
         break;
       case "occupy_building":
         // a squad walks in at once (the test's)

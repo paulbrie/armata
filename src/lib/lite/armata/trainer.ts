@@ -1,6 +1,6 @@
 import { initParams } from "../brain";
 import type { LiteConfig, SlotKind, SlotLayout } from "../trainer";
-import { KINDS } from "../units";
+import { ARMATA_KINDS as KINDS } from "./kinds";
 import { ARMATA_COMMANDER_NET } from "./commander-net";
 import { ARMATA_UNIT_NET } from "./unit-net";
 

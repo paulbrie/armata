@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { MACHINE, stanceName } from "@/components/lite/network-card";
 import { ZONE_NAMES } from "@/lib/lite/armata/commander-net";
-import { KINDS } from "@/lib/lite/units";
+import { ARMATA_KINDS as KINDS } from "@/lib/lite/armata/kinds";
 import { $lite } from "@/store/subjects";
 import type { LiteOrderEntry } from "@/store/types";
 
@@ -73,7 +73,9 @@ function OrderRow({ entry, before, fielded }: { entry: LiteOrderEntry; before: L
             </span>
           );
         })}
+        {entry.counters && <span className="whitespace-nowrap rounded bg-sky-500/15 px-1 text-sky-700 dark:text-sky-300">counters {entry.counters}</span>}
         {entry.bought && <span className="whitespace-nowrap rounded bg-emerald-500/15 px-1 text-emerald-700 dark:text-emerald-300">bought {MACHINE[entry.bought]}</span>}
+        {entry.resold && <span className="whitespace-nowrap rounded bg-amber-500/15 px-1 text-amber-700 dark:text-amber-300">resold {MACHINE[entry.resold]}</span>}
         {entry.credits !== undefined && <span className="whitespace-nowrap text-muted-foreground tabular-nums">{entry.credits} credits</span>}
       </span>
     </li>

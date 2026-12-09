@@ -22,8 +22,19 @@ it stays below ("Lite's own simulator") only for the home page's battle, until t
   training (`init`, then a port to the lead) and one for the battle on screen (`watch` / `unwatch`). The lead
   (`lead.ts`) loads each map once (`lead.worker.ts` fetches it with the person's session) and sends it to a worker
   with the first battle it plays there; a worker keeps 12 (`MAPS_PER_WORKER`, `drop` past that).
-- **The units**: lite's five kinds stay, as Armata's machines (`kinds.ts`: #668's, by faction): rifle_squad,
-  M1A2 SEP v3 Trophy, M2A4 Bradley, AH-64E, M109A7 for West; East's when a network plays East (self-play). In
+- **The units**: seven kinds (`kinds.ts`, `ARMATA_KINDS`): lite's five as Armata's machines (#668's, by faction),
+  rifle_squad (bought aboard an M2A4 Bradley: Armata sells no squad on foot), M1A2 SEP v3 Trophy, M2A4 Bradley,
+  AH-64E, M109A7, and air defence (M-SHORAD Stryker) and supply (M977 HEMTT: set up, it repairs vehicles, replaces
+  soldiers and gives first aid within 50 m) for West; East's when a network plays East (self-play).
+- **Counters, resupply, resale** (#733): the commander sees the enemy by threat (aircraft apart from helicopters)
+  and its worth; its "counter" output buys the answer to the most valuable threat identified (`COUNTERS`: air
+  defence against anything that flies, tanks against armour and air defence, Bradleys against infantry, helicopters
+  against artillery), and a counter is paid more for hurting what it was bought against ("Counter"). A supply truck's
+  "engage" drives it to the nearest friend that's hurt or short of ammunition, its "hold" sets it up, and it's paid for
+  the strength and ammunition given back within its reach ("Resupply"); a hurt unit's "repair" output sends it to the
+  nearest truck. The commander's "resell" output refunds (Armata's `refund`: it drives home for part of its price)
+  its least useful unit, a loiterer in a quiet zone or air defence with nothing flying identified, at most one every
+  30 s. The Orders card logs counters, purchases and resales. In
   Armata a side buys its whole army (1,000 credits, 200 a minute, 30 units at most, a minute of preparation), so
   every unit is a purchase and plays its kind's network. Any other unit of Armata's (East's AI buys from its whole
   catalogue) counts as the nearest kind (`kindOfInfo`: category and roles) for what the networks see.
