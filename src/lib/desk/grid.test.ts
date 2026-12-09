@@ -167,3 +167,15 @@ describe("deskMetrics with a number of columns", () => {
   });
 });
 
+describe("deskMetrics with columns laid within a width (#733: a page at full width)", () => {
+  it("keeps the columns' width past it, and adds columns of that width", () => {
+    const centred = deskMetrics(1104, 12, 1104);
+    expect(centred.cols).toBe(12);
+    const wide = deskMetrics(2352, 12, 1104);
+    expect(wide.colPitch).toBeCloseTo(centred.colPitch);
+    expect(wide.cols).toBe(Math.floor((2352 + GRID.gap) / centred.colPitch));
+    // narrower than it: as before
+    expect(deskMetrics(900, 12, 1104)).toEqual(deskMetrics(900, 12));
+  });
+});
+

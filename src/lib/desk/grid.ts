@@ -34,8 +34,14 @@ export const MIN_COL = 64;
  * `columns`: that many whatever the width, as long as each is at least `MIN_COL` wide (a page's own grid: its defaults
  * then fit any wide screen); narrower, as many as fit.
  */
-export function deskMetrics(width: number, columns?: number): DeskMetrics {
+export function deskMetrics(width: number, columns?: number, within?: number): DeskMetrics {
   const w = Number.isFinite(width) ? Math.max(0, width) : 0;
+  // `within` (#733, a page's full width): the columns are as wide as `columns` of them over `within` px, and a wider desk
+  // gets more of them (its cards keep their size, the room beyond is for more)
+  if (columns !== undefined && within !== undefined && w > within && (within + GRID.gap) / columns >= MIN_COL) {
+    const pitch = (within + GRID.gap) / Math.floor(columns);
+    return { cols: Math.max(1, Math.floor((w + GRID.gap) / pitch)), colPitch: pitch, rowPitch: GRID.row, gap: GRID.gap };
+  }
   const fixed = columns !== undefined && columns >= 1 && (w + GRID.gap) / columns >= MIN_COL ? Math.floor(columns) : null;
   const cols = fixed ?? Math.max(1, Math.floor((w + GRID.gap) / (columns !== undefined ? MIN_COL : GRID.col)));
   return { cols, colPitch: (w + GRID.gap) / cols, rowPitch: GRID.row, gap: GRID.gap };

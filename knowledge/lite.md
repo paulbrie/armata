@@ -336,7 +336,9 @@ engine is CPU only: it went with #733 (git history has it).
 - The layout: each card is a widget on a desk (`components/desk/desk.tsx`, `lib/desk/`; after the admin's home): moved
   by its header and resized by its corner on a grid, folded, hidden and put back from "Add widget"; this browser keeps
   it (`armata_training_desk`; "Reset layout"). Narrow screens stack the widgets in one column.
-- The page centred or the whole screen ("Centred" / "Full width", from xl; this browser's, `armata_training_width`).
+- The page centred or the whole screen ("Centred" / "Full width", from xl; this browser's, `armata_training_width`). At
+  full width the cards keep the centred page's size (`Desk`'s `columnsWithin`: 12 columns over the centred width, more
+  columns of that width beyond): the room is for more cards side by side, not bigger ones.
 - Rewards and Settings are knobs (`components/controls/knob.tsx`, its maths `lib/knob.ts`): dragged up or right
   (Shift: finely), arrows / Page Up/Down / Home/End, the wheel while focused, double-click for the default, the value
   clicked to type one (beyond the arc too: the schema checks it). A reward's knob spans ±4× its default around zero (a

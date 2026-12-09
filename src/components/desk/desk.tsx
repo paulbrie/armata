@@ -53,6 +53,11 @@ export type DeskProps = {
   widgets: readonly DeskWidget[];
   /** the grid's columns whatever the width (each at least `MIN_COL` px; narrower, as many as fit): default, ~96 px each */
   columns?: number;
+  /**
+   * #733: `columns` are laid over at most this many px; a wider desk gets more columns of the same size (its cards keep
+   * their size: a page at full width has room beyond them, not bigger cards)
+   */
+  columnsWithin?: number;
   className?: string;
 };
 
@@ -131,7 +136,7 @@ type Drag = { id: string; rect: PxRect; to: CellRect };
 /** A press there isn't a drag: the header's controls. */
 const NOT_A_GRIP = "button, a, input, select, textarea, label, [role=button], [role=menuitem], [data-desk-actions]";
 
-export function Desk({ storageKey, widgets, columns, className }: DeskProps) {
+export function Desk({ storageKey, widgets, columns, columnsWithin, className }: DeskProps) {
   const baseId = useId();
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number | null>(null);
@@ -162,7 +167,7 @@ export function Desk({ storageKey, widgets, columns, className }: DeskProps) {
   }, []);
   useEffect(() => () => window.clearTimeout(settleTimer.current), []);
 
-  const metrics = width === null ? null : deskMetrics(width, columns);
+  const metrics = width === null ? null : deskMetrics(width, columns, columnsWithin);
   const grid = metrics !== null && wide && fitsGrid(specs, layout, metrics.cols) ? metrics : null;
   const cols = grid?.cols ?? null;
 

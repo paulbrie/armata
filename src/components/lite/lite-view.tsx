@@ -166,6 +166,16 @@ const subscribeWidth = (listener: () => void) => {
   };
 };
 
+/** the centred page's room for the desk (max-w-6xl, or 1600 px from 2xl, less its padding): its 12 columns' span */
+const CENTRED_DESK_PX = { base: 1152 - 48, wide: 1600 - 48 };
+const WIDE_SCREEN = "(min-width: 1536px)";
+const readWideScreen = () => window.matchMedia(WIDE_SCREEN).matches;
+const subscribeWideScreen = (listener: () => void) => {
+  const query = window.matchMedia(WIDE_SCREEN);
+  query.addEventListener("change", listener);
+  return () => query.removeEventListener("change", listener);
+};
+
 /** Centred or the whole screen, as this browser chose (the server's render and the first one: centred). */
 function usePageWidth(): [boolean, (wide: boolean) => void] {
   const wide = useSyncExternalStore(subscribeWidth, readWidth, () => false);
@@ -182,6 +192,8 @@ function usePageWidth(): [boolean, (wide: boolean) => void] {
 
 export function LiteView({ sim }: { sim: LiteSim }) {
   const [wide, setWide] = usePageWidth();
+  // at full width the cards keep the centred page's size: the room beyond is for more of them
+  const wideScreen = useSyncExternalStore(subscribeWideScreen, readWideScreen, () => false);
   const [training] = useDeepSubject($lite, "training");
   const [history] = useDeepSubject($lite, "history");
   const [notice] = useDeepSubject($lite, "notice");
@@ -297,7 +309,7 @@ export function LiteView({ sim }: { sim: LiteSim }) {
         </p>
       )}
 
-      <Desk storageKey="armata_training_desk" widgets={widgets} columns={12} />
+      <Desk storageKey="armata_training_desk" widgets={widgets} columns={12} columnsWithin={wideScreen ? CENTRED_DESK_PX.wide : CENTRED_DESK_PX.base} />
     </main>
   );
 }
