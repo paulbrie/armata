@@ -80,6 +80,8 @@ export function handleAgentsLoaded(agents: PublicAgent[]): string | null {
   batch(() => {
     const state = $commander.getValue();
     state.agents = agents;
+    // #768: the list came: a failure to read it before is over (the feed's own reads say theirs)
+    state.feedError = null;
     const keep = agents.find((agent) => agent.id === state.agentId) ?? preferredAgent(agents);
     if (keep?.id !== state.agentId) resetFeed(keep?.id ?? null);
     state.agent = keep;

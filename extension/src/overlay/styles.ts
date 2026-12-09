@@ -160,16 +160,31 @@ a:hover { border-bottom-color: rgb(var(--hud-accent)); }
 .orders .summary { margin: 0; }
 .orders .group { border-left: 1px solid rgb(var(--hud-accent) / 0.3); padding-left: 8px; }
 
-/* #463: whose AIs are listed, and each decision with its why */
+/* #463: whose AIs are listed */
 .scope { margin: 6px 12px 0; color: rgb(var(--hud-dim)); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
 .form .hint { color: rgb(var(--hud-dim)); font-size: 11px; }
-.thread.decisions { list-style: none; gap: 10px; }
-.decisions .group { border-left: 1px solid rgb(var(--hud-accent) / 0.3); padding-left: 8px; }
-.decisions .meta { color: rgb(var(--hud-dim)); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
-.decisions .rationale { margin: 3px 0 0; }
-.decisions details { margin-top: 4px; }
-.decisions summary { cursor: pointer; color: rgb(var(--hud-dim)); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; }
-.decisions .prose { margin: 3px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
+/* #768: the Command tab, as /lite's Commander card: a time, then tagged lines and their reasons */
+.thread.command { list-style: none; gap: 0; padding-top: 4px; }
+.command .entry { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px solid rgb(var(--hud-accent) / 0.14); }
+.command .entry:first-child { background: rgb(var(--hud-accent) / 0.05); }
+.command .entry:last-child { border-bottom: 0; }
+.command .time { width: 36px; flex: none; padding-top: 1px; color: rgb(var(--hud-dim)); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.command .body { min-width: 0; flex: 1; }
+.command ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.command .note { display: flex; flex-direction: column; gap: 1px; overflow-wrap: anywhere; }
+.command .because { color: rgb(var(--hud-dim)); font-size: 10.5px; }
+.command details { margin-top: 4px; }
+.command summary { cursor: pointer; color: rgb(var(--hud-dim)); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; }
+.command .prose { margin: 3px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
+.chip-tag {
+  display: inline-block; margin-right: 6px; padding: 0 4px; font-size: 10px; letter-spacing: 0.06em; line-height: 1.5;
+  --tag: var(--hud-accent); color: rgb(var(--tag)); background: rgb(var(--tag) / 0.14); border: 1px solid rgb(var(--tag) / 0.35);
+}
+.chip-tag.zone, .chip-tag.unsent { --tag: var(--hud-warn); }
+.chip-tag.stance { --tag: 190 165 255; }
+.chip-tag.buy, .chip-tag.admitted { --tag: var(--hud-good); }
+.chip-tag.resell, .chip-tag.refused, .chip-tag.error { --tag: var(--hud-bad); }
+.chip-tag.says { --tag: var(--hud-dim); }
 .order { display: flex; gap: 6px; align-items: flex-start; overflow-wrap: anywhere; }
 .order .mark { width: 12px; flex: none; text-align: center; font-weight: 700; }
 .order.admitted .mark { color: rgb(var(--hud-good)); }

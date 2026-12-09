@@ -118,8 +118,14 @@ browser extension: a panel over the game on armata.game.
   `GET /api/ext/agents?room=…|battle=…` (`listAgentsInGame`: seated in that room, or playing a running battle in it
   or with that id; case-insensitive), again every third poll (an AI is seated a while after the room opens). On
   the game's other pages: all of them. It picks a Claude AI that plays first; only a Claude AI gets the chat box
-  (a tiny net or the scripted AI says it doesn't read instructions). Its Decisions tab shows each decision as
-  /play does (rationale, "Why these choices", plan).
+  (a tiny net or the scripted AI says it doesn't read instructions). Its Command tab (#768, the stored tab
+  `decisions`; `extension/src/store/command.ts`) shows the battle's decisions newest first in /lite's Commander
+  card format: a time, then tagged lines and their reasons. A lite network's notes (#767: `rationale`/`explanation`
+  hold `<m:ss> <tag>: <text>` plus ` because <r1>; <r2>`, one per line; tags zone→"move", stance, buy, counter,
+  resell) each show once, its records that changed nothing not at all; any other commander's words ("says"), then
+  each order it sent with the game's answer ("order ✓", "refused", "unsent"); its plan and "why" folded under.
+- The AI list failing (a server error) says so in the panel and is asked again at every poll, never "No AI
+  connected"; with none listed on the game's other pages it's asked at every poll too (#768).
 
 - **Lines** (`agent_messages`): a user line sent while the agent plays belongs to that battle; one sent between
   battles is claimed by the next battle when it starts (`startBattle`). The runner fetches the battle's lines at

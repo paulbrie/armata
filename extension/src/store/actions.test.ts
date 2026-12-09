@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiRequestMessage, ApiResponseMessage } from "../messages";
 import { isApiRequest, isGameUrl, TOKEN_KEY } from "../messages";
 import { ExtApi, ExtApiError } from "../api";
@@ -16,6 +16,7 @@ import {
   showPanel,
   showTab,
   signOut,
+  POLL_MS,
   PREFS_KEY,
   type Storage,
 } from "./actions";
@@ -110,6 +111,28 @@ describe("Commander panel actions", () => {
       latest: { id: 6 },
       messages: [{ id: 3, body: "Focus red-2" }],
     });
+  });
+
+  it("says when the AIs can't be read, and asks again at every poll until they are (#768)", async () => {
+    vi.useFakeTimers();
+    try {
+      let failing = true;
+      const server = fakeServer({
+        "GET /api/ext/me": () => ok({ user: { email: "ana@example.com", role: "user" } }),
+        "GET /api/ext/agents": () =>
+          failing ? { ok: false, status: 500, data: { error: { code: "internal_error", message: "Something went wrong" } } } : ok({ agents: [agent()] }),
+        [`GET ${feedPath}`]: () => ok({ agent: agent(), battle: null, decisions: [], messages: [] }),
+      });
+      configureCommander({ api: server.api, storage: memoryStorage() });
+      await expect(saveToken(TOKEN)).resolves.toBe(true);
+      expect($commander.getValue()).toMatchObject({ auth: "signedIn", agents: [], feedError: "Something went wrong" });
+      failing = false;
+      await vi.advanceTimersByTimeAsync(POLL_MS);
+      expect($commander.getValue()).toMatchObject({ agentId: agent().id, feedError: null });
+    } finally {
+      resetCommanderActions();
+      vi.useRealTimers();
+    }
   });
 
   it("forgets a revoked token", async () => {

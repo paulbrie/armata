@@ -197,10 +197,12 @@ export function startPolling(): void {
   stopPolling();
   let polls = 0;
   const tick = async () => {
-    const { visible, place } = $commander.getValue();
+    const { visible, place, agents, feedError } = $commander.getValue();
     if (visible && (typeof document === "undefined" || document.visibilityState === "visible")) {
-      // in a game, its agents again now and then (loadAgents refreshes the feed too)
-      if (place && ++polls % AGENTS_EVERY_POLLS === 0) await loadAgents();
+      // in a game, its agents again now and then (loadAgents refreshes the feed too); #768: the list failed, or none
+      // on the game's other pages: at every poll, so the server back (or an AI connected) shows within seconds
+      const again = place ? ++polls % AGENTS_EVERY_POLLS === 0 || (agents.length === 0 && feedError !== null) : agents.length === 0;
+      if (again) await loadAgents();
       else await refreshFeed();
     }
     pollTimer = setTimeout(() => void tick(), POLL_MS);

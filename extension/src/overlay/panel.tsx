@@ -17,6 +17,7 @@ import {
   toggleVisible,
 } from "../store/actions";
 import { PANEL_TABS } from "../store/handlers";
+import { commandEntries, type CommandTag } from "../store/command";
 import { placeLabel } from "../store/place";
 import type { PanelTab } from "../store/types";
 import { onPanelKey } from "./keyboard";
@@ -72,6 +73,7 @@ function Panel({ root }: { root: ShadowRoot }) {
   const [agents] = useDeepSubject($commander, "agents");
   const [side] = useDeepSubject($commander, "side");
   const [place] = useDeepSubject($commander, "place");
+  const [feedError] = useDeepSubject($commander, "feedError");
 
   return (
     <section className="panel" aria-label="Armata Commander" data-testid="commander-panel">
@@ -91,6 +93,13 @@ function Panel({ root }: { root: ShadowRoot }) {
       {auth === "signedIn" && <Scope />}
       {auth !== "signedIn" ? (
         <TokenForm />
+      ) : agents.length === 0 && feedError ? (
+        <div className="form" data-testid="commander-agents-failed">
+          <p className="error" role="alert">
+            Your AIs couldn&apos;t be read: {feedError}
+          </p>
+          <p className="hint">Trying again every few seconds.</p>
+        </div>
       ) : agents.length === 0 && place ? (
         <div className="form" data-testid="commander-none-here">
           <p>None of your AIs is in {placeLabel(place)} yet.</p>
@@ -304,7 +313,11 @@ function Composer() {
   );
 }
 
-const TAB_LABEL: Record<PanelTab, string> = { chat: "Chat", decisions: "Decisions", orders: "Orders", general: "General" };
+// #768: "decisions" (the stored tab's name) is the Command tab
+const TAB_LABEL: Record<PanelTab, string> = { chat: "Chat", decisions: "Command", orders: "Orders", general: "General" };
+
+/** What a commander that isn't Claude is, in words ("lite": a network saved from Training, #767). */
+const playsWhat = (agent: PublicAgent) => (agent.commander === "tnn" ? "a tiny net" : agent.commander === "lite" ? "a training network" : "the scripted AI");
 
 /** #463: the composer for a Claude AI; the others don't read instructions, and the panel says so. */
 function ChatBox() {
@@ -312,7 +325,7 @@ function ChatBox() {
   if (agent && agent.commander !== "claude") {
     return (
       <p className="notice" data-testid="commander-no-chat">
-        {agent.name} is {agent.commander === "tnn" ? "a tiny net" : "the scripted AI"}: it doesn&apos;t read instructions. Pick a Claude AI
+        {agent.name} is {playsWhat(agent)}: it doesn&apos;t read instructions. Pick a Claude AI
         above to talk to it.
       </p>
     );
@@ -320,46 +333,74 @@ function ChatBox() {
   return <Composer />;
 }
 
-/** #463: each decision of the battle, newest first, as /play shows it: what it saw and why, its plan, its orders' fate. */
-function Decisions() {
+const TAG_LABEL: Record<CommandTag, string> = {
+  zone: "move",
+  stance: "stance",
+  buy: "buy",
+  counter: "counter",
+  resell: "resell",
+  says: "says",
+  error: "error",
+  admitted: "order ✓",
+  refused: "refused",
+  unsent: "unsent",
+};
+
+/**
+ * #768, the commander's chain of command in words, newest first, as /lite's Commander card writes it: each decision's
+ * time, then what it changed (a lite network's notes: a kind moved, a stance, a purchase, a resale, and because of
+ * what), or what it said and the orders it sent with the game's answer; its plan and its "why" folded underneath.
+ */
+function Command() {
   const [decisions] = useDeepSubject($commander, "decisions");
   const [battle] = useDeepSubject($commander, "battle");
-  if (decisions.length === 0) {
+  const entries = commandEntries(decisions);
+  if (entries.length === 0) {
     return (
       <div className="thread">
-        <div className="empty">{battle ? "No decision yet in this battle." : "No battle yet. When the AI plays, each decision shows here: what it saw, why, and its orders."}</div>
+        <div className="empty">
+          {battle ? "No decision yet in this battle." : "No battle yet. When the AI plays, each decision shows here: what it changed, why, and its orders."}
+        </div>
       </div>
     );
   }
   return (
-    <ol className="thread decisions" aria-label="Decisions this battle, newest first" data-testid="commander-decisions">
-      {[...decisions].reverse().map((decision) => {
-        const admitted = decision.outcomes.filter((outcome) => outcome.status === "admitted").length;
-        return (
-          <li key={decision.id} className="group">
-            <div className="meta">
-              {decision.snapshot ? clock(decision.snapshot.timeS) : `tick ${decision.tick}`}
-              {decision.snapshot && ` · ${decision.snapshot.phase}`}
-              {decision.model && ` · ${decision.model}`}
-              {decision.outcomes.length > 0 && ` · ${admitted}/${decision.outcomes.length} orders admitted`}
-              {` · ${(decision.durationMs / 1000).toFixed(1)}s`}
-            </div>
-            {decision.error ? <div className="order refused">{decision.error}</div> : decision.rationale && <p className="rationale">{decision.rationale}</p>}
-            {decision.explanation && (
+    <ol className="thread command" aria-label="The commander's decisions this battle, newest first" data-testid="commander-decisions">
+      {entries.map((entry) => (
+        <li key={entry.key} className="entry">
+          <span className="time">{entry.time}</span>
+          <div className="body">
+            <ul>
+              {entry.lines.map((line, index) => (
+                <li key={index} className="note">
+                  <span>
+                    <span className={`chip-tag ${line.tag}`}>{TAG_LABEL[line.tag]}</span>
+                    {line.text}
+                  </span>
+                  {line.reasons.length > 0 && (
+                    <span className="because">
+                      {line.tag === "zone" || line.tag === "stance" || line.tag === "buy" || line.tag === "counter" || line.tag === "resell" ? "because " : ""}
+                      {line.reasons.join("; ")}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {entry.why && (
               <details>
                 <summary>Why these choices</summary>
-                <p className="prose">{decision.explanation}</p>
+                <p className="prose">{entry.why}</p>
               </details>
             )}
-            {decision.plan && (
+            {entry.plan && (
               <details>
                 <summary>Plan</summary>
-                <p className="prose">{decision.plan}</p>
+                <p className="prose">{entry.plan}</p>
               </details>
             )}
-          </li>
-        );
-      })}
+          </div>
+        </li>
+      ))}
     </ol>
   );
 }
@@ -428,7 +469,7 @@ function Tabs({ root }: { root: ShadowRoot }) {
             <ChatBox />
           </>
         ) : tab === "decisions" ? (
-          <Decisions />
+          <Command />
         ) : tab === "orders" ? (
           <Orders />
         ) : (
@@ -527,7 +568,7 @@ function GeneralForm({ agent }: { agent: PublicAgent }) {
       <p>
         {agent.commander === "claude"
           ? `${agent.name} reads them with each decision. An instruction in the chat overrides them for the moment.`
-          : `Only a Claude commander reads them: ${agent.name} plays ${agent.commander === "tnn" ? "a tiny net" : "the scripted baseline"} (change it on the Agents page).`}
+          : `Only a Claude commander reads them: ${agent.name} plays ${playsWhat(agent)} (change it on the Agents page).`}
       </p>
       <textarea
         id={id}
