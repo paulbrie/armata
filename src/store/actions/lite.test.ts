@@ -93,6 +93,7 @@ function fakeResult(job: BattleJob): ArmataBattleResult {
     ticks: 100,
     refused: 0,
     outcome: "won",
+    decided: true,
   };
 }
 
@@ -163,7 +164,7 @@ class FakeBattle implements BattleWorker {
       const answer = (data: unknown) => setTimeout(() => !this.terminated && this.onmessage?.({ data } as MessageEvent<FromArmataWorker>), 0);
       answer({ type: "scene", id: message.id, scene: { size: [2000, 1500], roads: [], forests: [], buildings: [], objectives: [], entries: [], sides: ["blue", "red"], kinds: {} } });
       answer({ type: "frames", id: message.id, frames: fakeFrames() });
-      answer({ type: "watched", id: message.id, result: fakeResult(message.job) });
+      answer({ type: "watched", id: message.id, result: { ...fakeResult(message.job), decided: !watchCut } });
     }
     if (message.type !== "port") return;
     const port = message.port as unknown as FakePort;
@@ -218,6 +219,8 @@ class FakeLead implements LeadWorker {
   }
 }
 
+/** #770: the battle shown is cut at the battle's length (not ended by Armata) */
+let watchCut = false;
 let battles: FakeBattle[];
 let leads: FakeLead[];
 let stored: Map<string, string>;
@@ -262,6 +265,7 @@ function fakes(seedFrom = 1, extra: Partial<LiteDeps> = {}) {
 }
 
 beforeEach(() => {
+  watchCut = false;
   $lite.next(initialLiteState());
   battles = [];
   leads = [];
@@ -457,6 +461,21 @@ describe("lite actions (#733: Armata's battles)", () => {
     await importLite({ name: "other.json", text: async () => '{"hello":1}' });
     expect($lite.getValue().notice).toMatch(/other\.json isn't a lite save/);
     expect($lite.getValue().generation).toBe(1);
+  });
+
+  it("says when the battle shown was cut at the battle's length, which goes up to Armata's own 1800 s (#770)", async () => {
+    expect(updateLiteConfig({ duration: 1800 })).toBeNull();
+    expect(updateLiteConfig({ duration: 1830 })).toMatch(/duration/);
+    watchCut = true;
+    openLite();
+    await until(() => $lite.getValue().watch.over);
+    expect($lite.getValue().watch.cut).toBe(10);
+    // the next battle isn't cut until it ends
+    watchCut = false;
+    newLiteWatchBattle(true);
+    expect($lite.getValue().watch.cut).toBeNull();
+    await until(() => $lite.getValue().watch.over);
+    expect($lite.getValue().watch.cut).toBeNull();
   });
 
   it("shows the battle as its frames come: its map, the score, the commander's orders and purchases, its end", async () => {

@@ -219,6 +219,7 @@ export const initialLiteState = (): LiteState => ({
     zones: [null, null, null],
     alive: { blue: 0, red: 0 },
     over: false,
+    cut: null,
     orders: [],
     notes: [],
     shown: 0,

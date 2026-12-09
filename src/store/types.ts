@@ -420,6 +420,8 @@ export interface LiteWatchState {
   zones: ("blue" | "red" | null)[];
   alive: { blue: number; red: number };
   over: boolean;
+  /** #770: the battle was cut at the battle's length (its seconds of fighting), not ended by Armata (null: not cut, or not over) */
+  cut: number | null;
   /** every order blue's commander gave in this battle so far, oldest first (the Orders card) */
   orders: LiteOrderEntry[];
   /** #733: West's commander's decisions in words so far (`explain.ts`), oldest first */

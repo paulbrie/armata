@@ -25,6 +25,7 @@ function fakeResult(job: BattleJob): ArmataBattleResult {
     ticks: 100,
     refused: 0,
     outcome: "won",
+    decided: true,
   };
 }
 

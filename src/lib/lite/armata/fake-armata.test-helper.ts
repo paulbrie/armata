@@ -106,6 +106,8 @@ export class FakeArmata implements ArmataGame {
   spawnStrength = 1;
   /** a point a second for each objective a side holds (Armata's score), when set */
   scoring = false;
+  /** #770: Armata ends the match at this tick, blue winning (null: it never ends by itself; the match is cut) */
+  endsAtTick: number | null = null;
   readonly score = { blue: 0, red: 0 };
   /** whether the views carry the match report (Armata's comes only when a match ends by itself) */
   report = true;
@@ -222,7 +224,11 @@ export class FakeArmata implements ArmataGame {
         }
       }
     }
-    return { tick: this.tick, digest: "fake", finished: false, acks, observation: this.view("blue") };
+    return { tick: this.tick, digest: "fake", finished: this.ended(), acks, observation: this.view("blue") };
+  }
+
+  private ended(): boolean {
+    return this.endsAtTick !== null && this.tick >= this.endsAtTick;
   }
 
   /** false: refused */
@@ -312,7 +318,7 @@ export class FakeArmata implements ArmataGame {
         phase: this.phase,
         players: [{ index: side === "blue" ? 0 : 1, id: side === "blue" ? "blue-1" : "red-1", credits: this.credits, cap: 30, unitCount: own.length, pending: [], offered: this.offered }],
         scores: [Math.round(this.score.blue), Math.round(this.score.red)],
-        result: null,
+        result: this.ended() ? "blue" : null,
         objectives,
         report: this.report ? { events: this.events } : null,
       },

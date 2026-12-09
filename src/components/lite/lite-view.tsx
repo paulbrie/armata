@@ -587,7 +587,7 @@ function WatchCard() {
           <AgainstSelect />
           <span className="ml-auto text-sm text-muted-foreground tabular-nums">
             Map {watch.mapSeed} · {west.saveId ? `West: “${west.name ?? "a save"}”` : `generation ${watch.generation}'s networks`} · {clock(watch.time)} / {clock(watch.duration)}
-            {watch.over ? " · over" : ""}
+            {watch.over ? (watch.cut !== null ? ` · cut at ${clock(watch.cut)} (the Battle length in Training)` : " · over") : ""}
           </span>
         </div>
         <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm tabular-nums">
@@ -760,9 +760,9 @@ function SettingsCard() {
           <Knob
             label="Battle"
             unit="s"
-            hint="Seconds of fighting, after Armata's minute of preparation"
+            hint="Seconds of fighting, after Armata's minute of preparation; a battle still going then is cut (Armata's own ends by 1800 s). The networks read the time as a share of it: a new length rescales that"
             value={config.duration}
-            scale={{ min: 60, max: 1200, step: 30 }}
+            scale={{ min: 60, max: 1800, step: 30 }}
             defaultValue={DEFAULT_CONFIG.duration}
             onCommit={(value) => updateLiteConfig({ duration: value })}
           />

@@ -137,6 +137,8 @@ interface WatchRun {
   kills: BattleKill[];
   /** played to its end */
   done: boolean;
+  /** #770: cut at the battle's length (its seconds of fighting) rather than ended by Armata; null: not (yet) */
+  cut?: number | null;
   /** blue's commander's orders so far (published to $lite.watch.orders) */
   orders: LiteOrderEntry[];
   /** #733: blue's commander's decisions in words so far (published to $lite.watch.notes) */
@@ -939,6 +941,7 @@ function publishWatch(force = false) {
     zones: (blue?.zones ?? []).map((zone) => zoneOwner(zone.id)),
     alive: { blue: alive("blue"), red: alive("red") },
     over: run.done,
+    cut: run.cut ?? null,
     credits: blue ? { blue: blue.credits, red: red?.credits ?? 0 } : null,
     bought: { blue: run.purchases.filter((each) => each.side === "blue").length, red: run.purchases.filter((each) => each.side === "red").length },
     frames: run.frames.length,
@@ -1005,6 +1008,7 @@ function watched(message: FromArmataWorker) {
       break;
     case "watched":
       run.done = true;
+      run.cut = message.result.decided ? null : message.result.time;
       publishWatch(true);
       break;
     case "error":
@@ -1055,7 +1059,7 @@ export function newLiteWatchBattle(nextMap = true, seed?: number): void {
   tab.watches += 1;
   const id = tab.watches;
   tab.watch = { id, mapSeed, scene: null, frames: [], kills: [], done: false, orders: [], notes: [], purchases: [], publishedAt: 0, brains, hidden: plainConfig.hidden };
-  handleLiteWatch({ mapSeed, orders: [], notes: [], shown: 0, problem: null, frames: 0, ready: false, over: false, generation: $lite.getValue().generation, battle: id, loading: "map", loadingSince: Date.now() });
+  handleLiteWatch({ mapSeed, orders: [], notes: [], shown: 0, problem: null, frames: 0, ready: false, over: false, cut: null, generation: $lite.getValue().generation, battle: id, loading: "map", loadingSince: Date.now() });
   publishWatch(true);
   const watcher = tab.watcher;
   if (!watcher) return;

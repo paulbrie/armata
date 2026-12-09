@@ -119,8 +119,12 @@ West's doctrine, the master list of what its commander and units must do and how
 - **Winning**: a map is won as Armata judges it, its result when the match ended, else the higher score at the cut
   (`outcome`; lite's own simulator kept its rule).
 - **The match** (`match.ts`): blue's seat against Armata's AI, or against red's seat (a duel's map: self-play, or
-  networks chosen for East). Cut after the preparation and `duration` seconds of fighting. Its result is lite's
-  (`ArmataBattleResult`: score, zones held, units on the field and fielded, each slot's reward, what it bought).
+  networks chosen for East). Cut after the preparation and `duration` seconds of fighting (60–1800: #770, Armata's
+  own battle ends by its `majority_s`, 1800 s, so a length under it can cut a battle still going; the networks read
+  the time as `fightingS / duration`, so a new length rescales that input). Its result is lite's
+  (`ArmataBattleResult`: score, zones held, units on the field and fielded, each slot's reward, what it bought,
+  `decided`: Armata ended it, or false: cut). The battle on screen says when it was cut (`watch.cut`: the battle and
+  Orders cards), so its orders stopping there doesn't read as a fault.
 - **The networks** (`trainer.ts`' `ARMATA_LAYOUT`): one per kind, then the commander's. Fresh, a unit's "go" leans on
   (0.55) and the commander's "spend" a little (0.3). The evolution is lite's as it was: antithetic pairs, each
   network along its own noise by the ranks of its own rewards (Adam), a slot whose kind wasn't bought isn't moved.
