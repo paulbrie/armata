@@ -481,7 +481,8 @@ worker (`public/lab/lite-worker.js`, public; Lite Sim loads no Armata engine), o
 (`HOME_MAP_SEEDS`, `lib/lite/home-battle.ts`; `GET /api/public/maps/:seed?duel=1&size=`, public, only those seeds,
 each made once by the server's command line), 10 minutes of fighting, the map's size as the visitor picks. The battle
 card is the training's (`BattleReplay`: its map, its shots, the score over it, the summary at the end), its stats as it
-plays (the summary's charts), and each side's commander in words (`CommanderNotes`: in a duel both seats explain).
+plays (the summary's charts), each side's commander in words (`CommanderNotes`: in a duel both seats explain) and its
+chain of command (`ChainOfCommandView`, either side whose networks play).
 
 Who plays (#667, #669): the saves admins show there ("Show on home" on a save of theirs in "Saved on the server":
 `lite_networks.home_at`, several at once): since #733, saves of Armata's battles (version after 3; lite's own

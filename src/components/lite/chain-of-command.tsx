@@ -8,6 +8,7 @@ import { liteWatchFrames } from "@/store/actions/lite";
 import { ZONE_NAMES } from "@/lib/lite/armata/commander-net";
 import { ARMATA_KINDS as KINDS, type ArmataKind } from "@/lib/lite/armata/kinds";
 import type { WatchFrame } from "@/lib/lite/armata/watch";
+import type { CommanderNote } from "@/lib/lite/armata/explain";
 
 /**
  * #733, the chain of command in the battle on screen, at the replay's frame: West's commander, its order to each kind
@@ -109,6 +110,7 @@ const curve = (x1: number, y1: number, x2: number, y2: number) => {
 
 /** The frame at the replay's position (the last at or before it). */
 function frameAt(frames: readonly WatchFrame[], shown: number): WatchFrame | null {
+  // (the latest at or before it: frames come in time order)
   let found: WatchFrame | null = null;
   for (const frame of frames) {
     if (frame.fightingS > shown + 0.01) break;
@@ -117,21 +119,32 @@ function frameAt(frames: readonly WatchFrame[], shown: number): WatchFrame | nul
   return found;
 }
 
+/** The training's battle on screen: West's chain of command. */
 export function ChainOfCommand() {
   // the frames' count and the replay's position: it redraws as either moves
   useDeepSubject($lite, "watch/frames");
   const [shown] = useDeepSubject($lite, "watch/shown");
   const [notes] = useDeepSubject($lite, "watch/notes");
-  const frame = frameAt(liteWatchFrames(), shown);
-  const west = frame?.sides.blue;
+  return <ChainOfCommandView frames={liteWatchFrames()} shown={shown} notes={notes} />;
+}
+
+/**
+ * A side's chain of command at the replay's frame (`shown`, seconds of fighting): its commander's orders (`notes`: its
+ * words, which send the orders down the links) to each kind and each unit's choice (#733: the home page's too, either
+ * side whose networks play).
+ */
+export function ChainOfCommandView({ frames, shown, notes, side = "blue" }: { frames: readonly WatchFrame[]; shown: number; notes: readonly CommanderNote[]; side?: "blue" | "red" }) {
+  const frame = frameAt(frames, shown);
+  const west = frame?.sides[side];
   if (!frame || !west) return <p className="text-sm text-muted-foreground">The chain of command shows once the battle on screen has begun.</p>;
+  const enemySide = side === "blue" ? "red" : "blue";
 
   // each kind's units on the field, and what each chose
   const units = KINDS.map((kind) => Object.values(west.units).filter((unit) => unit.kind === kind));
   const zones = west.zones.slice(0, 3);
   const zoneY = (zone: number) => TOP + ((zone + 0.5) * (H - TOP * 2)) / Math.max(1, zones.length);
-  const ours = frame.units.filter((unit) => unit.side === "blue");
-  const theirs = frame.units.filter((unit) => unit.side === "red");
+  const ours = frame.units.filter((unit) => unit.side === side);
+  const theirs = frame.units.filter((unit) => unit.side === enemySide);
   const near = (list: typeof ours, center: readonly number[]) => list.filter((unit) => Math.hypot(unit.x - center[0]!, unit.y - center[1]!) <= NEAR_M).length;
   // the commander's latest word, if recent: the kinds it changed get their order sent down again
   const latest = notes.filter((note) => note.timeS <= shown + 0.01).at(-1) ?? null;
@@ -259,10 +272,10 @@ export function ChainOfCommand() {
                 {`${ZONE_NAMES[z]!.charAt(0).toUpperCase()}${ZONE_NAMES[z]!.slice(1)} zone`}
               </text>
               <text x={ZONE_X + 12} y={y + 5} className="fill-muted-foreground text-[11px]">
-                {holder === "blue" ? "held by West" : holder === "red" ? "held by East" : "nobody's"}
+                {holder === side ? "held by us" : holder === enemySide ? "held by the enemy" : "nobody's"}
               </text>
               <text x={ZONE_X + 12} y={y + 21} className="fill-muted-foreground text-[11px] tabular-nums">
-                near: {near(ours, zone.center)} West · {near(theirs, zone.center)} East
+                near: {near(ours, zone.center)} ours · {near(theirs, zone.center)} theirs
               </text>
             </g>
           );

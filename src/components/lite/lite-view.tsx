@@ -535,6 +535,8 @@ function WatchCard() {
   const [west] = useDeepSubject($lite, "west");
   const [opponent] = useDeepSubject($lite, "config/opponent");
   const [difficulty] = useDeepSubject($lite, "config/difficulty");
+  // (the whole config: a nested path goes stale when the config is replaced)
+  const [{ sim }] = useDeepSubject($lite, "config");
   // the frames so far, a new array as more come ($lite.watch.frames counts them: this card redraws then)
   const frames = liteWatchFrames().slice();
   const kills = liteWatchKills().slice();
@@ -572,7 +574,7 @@ function WatchCard() {
             }}
           />
         ) : (
-          <BattleLoading step={watch.loading} since={watch.loadingSince} mapSeed={watch.mapSeed} />
+          <BattleLoading step={watch.loading} since={watch.loadingSince} mapSeed={watch.mapSeed} sim={sim} />
         )}
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => newLiteWatchBattle(false)}>

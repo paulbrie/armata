@@ -7,6 +7,7 @@ import { BattleReplay } from "@/components/lab/battle-replay";
 import { BattleLoading } from "@/components/lite/battle-loading";
 import { BattleSummary, battleSummaryOf } from "@/components/lite/battle-summary";
 import { CommanderNotes } from "@/components/lite/commander-card";
+import { ChainOfCommandView } from "@/components/lite/chain-of-command";
 import { Segmented } from "@/components/controls/knob";
 import { $home } from "@/store/subjects";
 import {
@@ -163,7 +164,7 @@ export function HomeBattle() {
           }}
         />
       ) : (
-        <BattleLoading step={battle.loading === "saves" ? "map" : battle.loading} since={null} mapSeed={battle.mapSeed ?? 0} />
+        <BattleLoading step={battle.loading === "saves" ? "map" : battle.loading} since={null} mapSeed={battle.mapSeed ?? 0} sim="lite" />
       )}
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -182,6 +183,20 @@ export function HomeBattle() {
             )}
           </section>
         ))}
+      </div>
+
+      {/* each side's chain of command: its commander's orders to each kind, each unit's own choice, the zones */}
+      <div className={`grid gap-4 ${battle.east ? "lg:grid-cols-2" : ""}`}>
+        {(["blue", "red"] as const)
+          .filter((side) => side === "blue" || battle.east)
+          .map((side) => (
+            <section key={side} aria-label={`${side === "blue" ? "West" : "East"}'s chain of command`} className="flex flex-col gap-2 rounded-lg border border-[#73dbff]/20 bg-[#07141d]/80 p-3">
+              <h3 className={`text-xs tracking-[0.12em] uppercase ${side === "blue" ? "text-[#73a9ff]" : "text-[#ff7a72]"}`}>
+                {side === "blue" ? "West" : "East"}&apos;s chain of command
+              </h3>
+              <ChainOfCommandView frames={frames} shown={battle.shown} notes={battle.notes[side]} side={side} />
+            </section>
+          ))}
       </div>
     </div>
   );
