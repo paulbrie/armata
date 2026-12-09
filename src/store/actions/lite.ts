@@ -85,7 +85,7 @@ export interface LiteDeps {
 const browserDeps: LiteDeps = {
   spawnLead: () => new Worker(new URL("../../lib/lite/lead.worker.ts", import.meta.url), { type: "module", name: "armata-lite-lead" }) as unknown as LeadWorker,
   spawnBattle: () => new Worker(withBasePath("/lab/lite-worker.js"), { type: "module", name: "armata-lite-battles" }) as unknown as BattleWorker,
-  loadMap: async (map) => (await labMapsApiClient.map(String(map.seed), map.duel ? undefined : map.difficulty, map.duel)).map,
+  loadMap: async (map) => (await labMapsApiClient.map(String(map.seed), map.duel ? undefined : map.difficulty, map.duel, map.size)).map,
   channel: () => new MessageChannel() as unknown as { port1: PortLike; port2: PortLike },
   storage: () => {
     try {
@@ -1059,7 +1059,7 @@ export function newLiteWatchBattle(nextMap = true, seed?: number): void {
   publishWatch(true);
   const watcher = tab.watcher;
   if (!watcher) return;
-  const ref: MapRef = { seed: mapSeed, difficulty: plainConfig.difficulty, duel: rivals !== null };
+  const ref: MapRef = { seed: mapSeed, difficulty: plainConfig.difficulty, duel: rivals !== null, size: plainConfig.mapSize };
   deps.loadMap(ref).then(
     (map) => {
       if (tab.watch?.id !== id) return;

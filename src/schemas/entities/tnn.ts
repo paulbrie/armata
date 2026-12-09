@@ -19,6 +19,10 @@ export type TrainingRunner = z.output<typeof TrainingRunnerSchema>;
 
 /** The built-in AI's level, red's in a training's games (#413). */
 export const AiDifficultySchema = z.enum(AI_DIFFICULTIES, { error: "Pick easy, medium or hard" });
+/** #733, Armata's map sizes: small (1.8 km, 3 zones), medium (2.4 km, 5), large (3 km, 7) */
+export const MAP_SIZES = ["small", "medium", "large"] as const;
+export const MapSizeSchema = z.enum(MAP_SIZES, { error: "Pick small, medium or large" });
+export type MapSize = z.output<typeof MapSizeSchema>;
 export type AiDifficulty = z.output<typeof AiDifficultySchema>;
 /** What the Lab's form offers: the game's own default (the trainings before #413 played easy, as they still do). */
 export const NEW_TRAINING_DIFFICULTY: AiDifficulty = "medium";

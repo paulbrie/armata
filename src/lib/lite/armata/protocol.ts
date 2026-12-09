@@ -16,15 +16,18 @@ export interface MapRef {
   seed: number;
   difficulty: LiteConfig["difficulty"];
   duel: boolean;
+  /** #733: absent, small */
+  size?: LiteConfig["mapSize"];
 }
 
-export const mapKeyOf = (map: MapRef) => (map.duel ? `${map.seed}:duel` : `${map.seed}:${map.difficulty}`);
+export const mapKeyOf = (map: MapRef) => `${map.duel ? `${map.seed}:duel` : `${map.seed}:${map.difficulty}`}${map.size && map.size !== "small" ? `:${map.size}` : ""}`;
 
-/** The map a battle job plays: a duel's when red is networks. */
-export const mapOfJob = (config: Pick<LiteConfig, "difficulty">, job: Pick<BattleJob, "mapSeed" | "rivals">): MapRef => ({
+/** The map a battle job plays: a duel's when red is networks, of the settings' size. */
+export const mapOfJob = (config: Pick<LiteConfig, "difficulty" | "mapSize">, job: Pick<BattleJob, "mapSeed" | "rivals">): MapRef => ({
   seed: job.mapSeed,
   difficulty: config.difficulty,
   duel: !!job.rivals,
+  size: config.mapSize,
 });
 
 /** The maps a worker keeps at most (a few MB each, parsed again for every battle). */

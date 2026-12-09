@@ -354,6 +354,9 @@ engine is CPU only: it went with #733 (git history has it).
   done, and each core's battle (its map, how far into the fighting, battles played): the battle workers report to the
   lead (`progress`: every 0.5 s, or each minute of battle, at most every 50 ms), the lead to the page (`progress`,
   `GenerationProgress`, at most every 0.4 s), `$lite.progress` (null once paused).
+- **Map size** (Settings, `config.mapSize`): Armata's small (1.8 km, 3 zones, its default and every map before), medium
+  (2.4 km, 5) or large (3 km, 7), made by the server's command line (`?size=` on `/api/lab/maps/:seed`, its own cache
+  key); the commander plays the three zones nearest its entry, and holding every zone still ends a match.
 - **Unit rewards** and **Commander rewards** are two widgets (the rewards' two sides). Unit rewards are every kind's
   alike, or a kind's own (`rewards.byKind`, `lib/lite/armata/kind-rewards.ts`: its overrides over the shared weights; the
   shared weight itself, or "the shared weights", removes them). The seat resolves each kind's weights once a battle.

@@ -48,6 +48,8 @@ export interface LiteConfig {
    * views distilled, a battle in a fraction of a second), to try a training before it runs on Armata
    */
   sim: "armata" | "lite";
+  /** #733: Armata's map size the battles play on (small: 1.8 km, 3 zones; medium: 2.4 km, 5; large: 3 km, 7) */
+  mapSize: "small" | "medium" | "large";
 }
 
 export { DEFAULT_CONFIG } from "./defaults";

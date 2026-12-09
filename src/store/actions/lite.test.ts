@@ -287,7 +287,7 @@ describe("lite actions (#733: Armata's battles)", () => {
     // the battle shown: its worker started, its map asked for (map 1, against Armata's AI as trained)
     expect(watcher().started).toBe(true);
     await until(() => watcher().watches.length === 1);
-    expect(mapsLoaded[0]).toEqual({ seed: 1, difficulty: "easy", duel: false });
+    expect(mapsLoaded[0]).toEqual({ seed: 1, difficulty: "easy", duel: false, size: "small" });
     expect(watcher().watches[0]!.job.rivals).toBeNull();
     await exportLite();
     const file = LiteSaveSchema.parse(JSON.parse(downloads[0]!.text));

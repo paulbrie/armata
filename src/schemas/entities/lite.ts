@@ -82,6 +82,8 @@ export const LiteConfigSchema = z.object({
   funding: z.enum(["armata", "equal"]).default(DEFAULT_CONFIG.funding),
   // #733: Armata's engine or Lite Sim (saves from before: Armata's)
   sim: z.enum(["armata", "lite"]).default(DEFAULT_CONFIG.sim),
+  // #733: Armata's map size (saves from before: small, the only one then)
+  mapSize: z.enum(["small", "medium", "large"]).default(DEFAULT_CONFIG.mapSize),
 }) satisfies z.ZodType<LiteConfig>;
 
 const weight = z.number().min(-1000).max(1000);

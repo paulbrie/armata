@@ -46,4 +46,5 @@ export const DEFAULT_CONFIG: LiteConfig = {
   maps: 8,
   funding: "armata",
   sim: "armata",
+  mapSize: "small",
 };

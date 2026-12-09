@@ -802,6 +802,17 @@ function SettingsCard() {
             onChange={(difficulty) => updateLiteConfig({ difficulty })}
           />
           <Segmented
+            label="Map size"
+            hint="Armata's map: small (1.8 km, 3 zones), medium (2.4 km, 5), large (3 km, 7); the commander plays the three zones nearest its entry"
+            value={config.mapSize}
+            options={[
+              { value: "small", label: "Small" },
+              { value: "medium", label: "Medium" },
+              { value: "large", label: "Large" },
+            ]}
+            onChange={(mapSize) => updateLiteConfig({ mapSize })}
+          />
+          <Segmented
             label="East's income"
             hint="Armata gives its built-in AI more income: +30 % on medium, +60 % on hard. Equal: the same as West's"
             value={config.funding}

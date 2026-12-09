@@ -206,3 +206,18 @@ describe("lite lead's progress (#733: each core on the Training card)", () => {
   });
 });
 
+describe("lite lead's map size (#733)", () => {
+  it("asks for the maps of the settings' size, each its own (small: the keys as before)", async () => {
+    const { lead: it, loads, until, of } = lead();
+    it.receive({ type: "init", epoch: 1, config: { ...config, mapSize: "medium" }, rewards: DEFAULT_REWARDS, slots: null, keep: false, generation: 0, seed: 4 });
+    it.receive({ type: "helpers", ports: [helperPort(), helperPort()] });
+    it.receive({ type: "run", generations: 1 });
+    await until(() => of("paused").length === 1);
+    expect(loads.length).toBeGreaterThan(0);
+    expect(loads.every((key) => key.endsWith(":easy:medium"))).toBe(true);
+    expect(mapKeyOf({ seed: 7, difficulty: "easy", duel: false })).toBe("7:easy");
+    expect(mapKeyOf({ seed: 7, difficulty: "easy", duel: false, size: "small" })).toBe("7:easy");
+    expect(mapKeyOf({ seed: 7, difficulty: "easy", duel: true, size: "large" })).toBe("7:duel:large");
+  });
+});
+

@@ -86,10 +86,11 @@ export async function catalogueBriefing(): Promise<unknown> {
  */
 export async function getLabMap(
   seed: string,
-  { side = "blue", difficulty, duel = false }: { side?: string; difficulty?: string; duel?: boolean } = {},
+  { side = "blue", difficulty, duel = false, size }: { side?: string; difficulty?: string; duel?: boolean; size?: string } = {},
 ): Promise<WasmMapSource> {
   try {
-    const map = await cliBackend().prepare({ map: { seed }, difficulty }, { side, duel });
+    // #733: a size (small: Armata's default, the caches' maps until then: left out)
+    const map = await cliBackend().prepare({ map: { seed, ...(size && size !== "small" ? { size } : {}) }, difficulty }, { side, duel });
     const state = StateFileSchema.parse(JSON.parse(await readFile(map.state, "utf8")));
     return {
       key: map.key,
