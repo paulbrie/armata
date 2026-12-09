@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { BattleFrame, BattleKill, BattleScene, FrameTarget, FrameUnit } from "@/lib/armata/sim/frames";
+import { ShotsLayer } from "@/components/lab/shots-layer";
 
 /**
  * A simulated battle from above (#411): the map (ground, forests, roads, buildings), the objectives tinted by
@@ -254,6 +255,8 @@ export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, a
   const [rings, setRings] = useState(true);
   // a line from each unit to what its weapons aim at (#425)
   const [aims, setAims] = useState(true);
+  // #733: the shots in the air (rifles' bursts, guns' tracers, shells' arcs, missiles, rockets) at the replay's clock
+  const [shots, setShots] = useState(true);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(10);
   const lastS = frames.at(-1)?.timeS ?? 0;
@@ -506,6 +509,7 @@ export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, a
                 )}
               </g>
             )}
+            {shots && frame && <ShotsLayer frame={frame} timeS={timeS} speed={speed} scene={scene} r={r} />}
             {orders && showOrders && (
               <g aria-hidden>
                 {frame?.units.map((unit) => {
@@ -663,6 +667,10 @@ export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, a
         <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
           <input type="checkbox" checked={aims} onChange={(event) => setAims(event.target.checked)} className="accent-[#2a78d6]" />
           Targets
+        </label>
+        <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <input type="checkbox" checked={shots} onChange={(event) => setShots(event.target.checked)} className="accent-[#2a78d6]" />
+          Shots
         </label>
         {orders && (
           <label className="flex items-center gap-1.5 text-sm text-muted-foreground">

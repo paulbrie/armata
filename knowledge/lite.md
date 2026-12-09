@@ -365,6 +365,12 @@ engine is CPU only: it went with #733 (git history has it).
   engaging, falling back; colour and shape) → the zones (who holds each, who's near). A link to a zone is as thick as the
   kind's units, coloured by its stance. When the commander speaks (a note within 4 s), its new orders travel down the
   links to the kinds they change, then on to their zones (a dot on the frame clock along each link's path, mounted with the word; not under reduced motion), a purchase shows "+1 ordered".
+- **Shots** on the battle map (the replay's "Shots", on by default; `lib/armata/sim/projectiles.ts`, tested;
+  `components/lab/shots-layer.tsx`): Armata's frames say who aims at whom each second, not each round, so the shots
+  are drawn: each shooter–target pair fires on a rhythm of its own (offset by a hash of the pair), its look by the
+  shooter's category and the target (a rifle's burst, a gun's tracer, artillery's arcing shell past 700 m, a missile at
+  anything flying or from a jet, a helicopter's rockets), a flash where it lands. A pure function of the frame and the
+  replay's clock: paused, the shots hang in the air; at a fast replay, a flight lasts 0.22 s of the wall clock at least.
 - **Battle charts** widget: the end summary's charts as the replay plays (the frames up to the one shown).
 - The battle's score is over the map's top; when a battle's replay ends, its summary shows over the map for 3 s (kept
   while hovered): who won, destroyed and lost, refunds, the points and each side's units by type over time
