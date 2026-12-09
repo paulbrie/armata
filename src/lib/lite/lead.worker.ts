@@ -1,6 +1,6 @@
 import { withBasePath } from "@/lib/base-path";
 import { LabMapResponseSchema } from "@/schemas/api/tnn";
-import type { MapRef } from "./armata/protocol";
+import { mapQueryOf, type MapRef } from "./armata/protocol";
 import { createLead } from "./lead";
 import type { FromLead, ToLead } from "./protocol";
 
@@ -10,8 +10,7 @@ const scope = self as unknown as { onmessage: ((event: MessageEvent<ToLead>) => 
 
 /** A map as the lab's page gets it (the person's session: the worker's requests carry its cookie). */
 async function loadMap(map: MapRef) {
-  const query = map.duel ? "?duel=1" : `?difficulty=${map.difficulty}`;
-  const response = await fetch(withBasePath(`/api/lab/maps/${map.seed}${query}`), { credentials: "same-origin" });
+  const response = await fetch(withBasePath(`/api/lab/maps/${map.seed}${mapQueryOf(map)}`), { credentials: "same-origin" });
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
     throw new Error(body?.error?.message ?? `HTTP ${response.status}`);

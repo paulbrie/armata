@@ -22,6 +22,16 @@ export interface MapRef {
 
 export const mapKeyOf = (map: MapRef) => `${map.duel ? `${map.seed}:duel` : `${map.seed}:${map.difficulty}`}${map.size && map.size !== "small" ? `:${map.size}` : ""}`;
 
+/** A map's query on `/api/lab/maps/:seed` (a duel's, or the AI's level unless easy; its size unless small). */
+export function mapQueryOf(map: MapRef): string {
+  const params = new URLSearchParams();
+  if (map.duel) params.set("duel", "1");
+  else if (map.difficulty !== "easy") params.set("difficulty", map.difficulty);
+  if (map.size && map.size !== "small") params.set("size", map.size);
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
 /** The map a battle job plays: a duel's when red is networks, of the settings' size. */
 export const mapOfJob = (config: Pick<LiteConfig, "difficulty" | "mapSize">, job: Pick<BattleJob, "mapSeed" | "rivals">): MapRef => ({
   seed: job.mapSeed,

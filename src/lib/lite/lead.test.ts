@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import type { ArmataBattleResult } from "./armata/match";
-import { mapKeyOf, type MapRef, type ToArmataWorker } from "./armata/protocol";
+import { mapKeyOf, mapQueryOf, type MapRef, type ToArmataWorker } from "./armata/protocol";
 import { ARMATA_KINDS } from "./armata/kinds";
 import { ARMATA_LAYOUT } from "./armata/trainer";
 import { createLead } from "./lead";
@@ -218,6 +218,10 @@ describe("lite lead's map size (#733)", () => {
     expect(mapKeyOf({ seed: 7, difficulty: "easy", duel: false })).toBe("7:easy");
     expect(mapKeyOf({ seed: 7, difficulty: "easy", duel: false, size: "small" })).toBe("7:easy");
     expect(mapKeyOf({ seed: 7, difficulty: "easy", duel: true, size: "large" })).toBe("7:duel:large");
+    // the lead worker's request asks for that size (the page's client does the same)
+    expect(mapQueryOf({ seed: 7, difficulty: "easy", duel: false })).toBe("");
+    expect(mapQueryOf({ seed: 7, difficulty: "medium", duel: false, size: "large" })).toBe("?difficulty=medium&size=large");
+    expect(mapQueryOf({ seed: 7, difficulty: "hard", duel: true, size: "medium" })).toBe("?duel=1&size=medium");
   });
 });
 
