@@ -7,6 +7,7 @@ import {
   handleLiteGenerations,
   handleLiteNotice,
   handleLiteServerSaves,
+  handleLiteProgress,
   handleLiteReset,
   handleLiteRestored,
   handleLiteRunFor,
@@ -284,6 +285,10 @@ function flush() {
 function heard(message: FromLead) {
   if (message.epoch !== tab.epoch) return; // about networks the page has replaced since
   switch (message.type) {
+    case "progress":
+      // (a pause asked for: the generation under way still plays out, and says so)
+      if ($lite.getValue().training !== "idle") handleLiteProgress(message.progress);
+      break;
     case "generation":
       tab.heard.push(message.stats);
       tab.flushTimer ??= setTimeout(flush, LITE_FLUSH_MS);
@@ -301,6 +306,7 @@ function heard(message: FromLead) {
       tab.networks = message.slots;
       flush();
       connectBattles(0); // the cores are free again
+      handleLiteProgress(null);
       if (message.finished) {
         handleLiteTraining("paused");
         handleLiteNotice(`Paused at generation ${message.generation}, as asked.`);
@@ -317,6 +323,7 @@ function heard(message: FromLead) {
     case "error":
       flush();
       connectBattles(0);
+      handleLiteProgress(null);
       handleLiteFailed(`Training stopped: ${message.message}`);
       void tellAgent({ kind: "lite", text: `Lite: training stopped (${message.message})`, data: { finished: false, error: message.message } });
       break;
@@ -939,7 +946,7 @@ function watched(message: FromArmataWorker) {
     handleLiteWatch({ problem: `Armata's engine couldn't start: ${message.message}`, loading: null });
     return;
   }
-  if (message.type === "ready" || message.type === "played" || !run || message.id !== run.id) return;
+  if (message.type === "ready" || message.type === "played" || message.type === "progress" || !run || message.id !== run.id) return;
   switch (message.type) {
     case "scene":
       run.scene = message.scene;

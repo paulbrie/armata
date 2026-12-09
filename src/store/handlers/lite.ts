@@ -33,8 +33,14 @@ export function handleLiteTraining(training: LiteState["training"], runUntil: nu
     const state = $lite.getValue();
     state.training = training;
     state.runUntil = training === "running" ? runUntil : null;
+    if (training !== "running") state.progress = null;
     if (training === "running") state.error = null;
   });
+}
+
+/** #733: where the generation under way is (null: none). */
+export function handleLiteProgress(progress: LiteState["progress"]): void {
+  $lite.getValue().progress = progress;
 }
 
 export function handleLiteRunFor(generations: number): void {

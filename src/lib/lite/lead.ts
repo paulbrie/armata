@@ -1,7 +1,7 @@
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import { ARMATA_LAYOUT } from "./armata/trainer";
 import { mapKeyOf, mapOfJob, MAPS_PER_WORKER, type FromArmataWorker, type MapRef } from "./armata/protocol";
-import type { FromLead, PortLike, ToLead } from "./protocol";
+import type { FromLead, GenerationProgress, PortLike, ToLead } from "./protocol";
 import type { BattleResult, RewardWeights } from "./sim";
 import {
   applyGeneration,
@@ -31,6 +31,8 @@ import {
 
 /** How often a running training sends the networks (the page keeps them for the view and the browser's copy). */
 export const NETWORKS_EVERY_MS = 2000;
+/** #733: how often, at most, it says where the generation under way is (each core's battle) */
+export const PROGRESS_EVERY_MS = 400;
 
 interface Helper {
   port: PortLike;
@@ -38,9 +40,14 @@ interface Helper {
   pending: { id: number; index: number } | null;
   /** the maps it has, the latest used last */
   maps: string[];
+  /** #733: the battle it plays (its map, seconds of fighting so far), and the battles it played this generation */
+  playing: { mapSeed: number; fightingS: number } | null;
+  played: number;
 }
 
 interface Batch {
+  /** #733: the generation's training battles, or its evaluation */
+  phase: "training" | "evaluation";
   config: LiteConfig;
   rewards: RewardWeights;
   jobs: BattleJob[];
@@ -67,6 +74,37 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
   let remaining: number | null = null;
   let looping = false;
   let networksAt = 0;
+  /** #733: the generation under way's progress, told at most every PROGRESS_EVERY_MS (a timer set while one waits) */
+  let progressAt = 0;
+  let progressTimer: ReturnType<typeof setTimeout> | null = null;
+  let generationNow = 0;
+  const progressOf = (): GenerationProgress | null =>
+    batch
+      ? {
+          generation: generationNow,
+          phase: batch.phase,
+          done: batch.done,
+          total: batch.jobs.length,
+          cores: helpers.map((helper) => ({
+            mapSeed: helper.playing?.mapSeed ?? null,
+            fightingS: helper.playing?.fightingS ?? 0,
+            duration: batch!.config.duration,
+            played: helper.played,
+          })),
+        }
+      : null;
+  function tellProgress() {
+    if (progressTimer) return;
+    const wait = Math.max(0, PROGRESS_EVERY_MS - (now() - progressAt));
+    const send = () => {
+      progressTimer = null;
+      progressAt = now();
+      const progress = progressOf();
+      if (progress) post({ type: "progress", progress });
+    };
+    if (wait === 0) send();
+    else progressTimer = setTimeout(send, wait);
+  }
   /** the maps loaded (or loading), by key: each loaded once for every worker */
   const maps = new Map<string, Promise<WasmMapSource>>();
   /** who red is in the evaluation (the page's choice), and kept networks fitted to the settings they were fitted for */
@@ -103,6 +141,8 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
     const id = messages;
     helper.pending = { id, index };
     const job = current.jobs[index]!;
+    helper.playing = { mapSeed: job.mapSeed, fightingS: 0 };
+    tellProgress();
     const key = mapKeyOf(mapOfJob(current.config, job));
     const message = { type: "play" as const, id, config: current.config, rewards: current.rewards, jobs: [job], mapKey: key };
     if (helper.maps.includes(key)) {
@@ -129,10 +169,20 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
   function listen(helper: Helper) {
     helper.port.onmessage = (event: MessageEvent) => {
       const answer = event.data as FromArmataWorker;
+      if (answer.type === "progress") {
+        if (helper.pending?.id === answer.id && helper.playing) {
+          helper.playing.fightingS = answer.fightingS;
+          tellProgress();
+        }
+        return;
+      }
       if (answer.type !== "played" && answer.type !== "error") return;
       const pending = helper.pending;
       if (!pending || answer.id !== pending.id || !batch) return;
       helper.pending = null;
+      helper.playing = null;
+      helper.played += 1;
+      tellProgress();
       if (answer.type === "error") {
         const failed = batch;
         batch = null;
@@ -156,17 +206,17 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
       helper.port.onmessage = null;
       helper.port.close();
     }
-    helpers = ports.map((port) => ({ port, pending: null, maps: [] }));
+    helpers = ports.map((port) => ({ port, pending: null, maps: [], playing: null, played: 0 }));
     for (const helper of helpers) listen(helper);
     for (const helper of helpers) feed(helper);
   }
 
   /** The battles played on the battle workers; their results in the jobs' order. */
-  function playAll(config: LiteConfig, rewards: RewardWeights, jobs: BattleJob[]): Promise<BattleResult[]> {
+  function playAll(phase: Batch["phase"], config: LiteConfig, rewards: RewardWeights, jobs: BattleJob[]): Promise<BattleResult[]> {
     if (jobs.length === 0) return Promise.resolve([]);
     if (helpers.length === 0) return Promise.reject(new Error("No battle worker to play on"));
     return new Promise((resolve, reject) => {
-      batch = { config, rewards, jobs, results: new Array<BattleResult>(jobs.length), queue: jobs.map((_, index) => index), done: 0, resolve, reject };
+      batch = { phase, config, rewards, jobs, results: new Array<BattleResult>(jobs.length), queue: jobs.map((_, index) => index), done: 0, resolve, reject };
       for (const helper of helpers) feed(helper);
     });
   }
@@ -183,10 +233,12 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
         const current = population;
         const started = now();
         const plan = planGeneration(current);
-        const results = await playAll(plan.config, plan.rewards, plan.jobs);
+        generationNow = current.generation + 1;
+        for (const helper of helpers) helper.played = 0;
+        const results = await playAll("training", plan.config, plan.rewards, plan.jobs);
         if (population !== current) continue; // new networks meanwhile: start over with them
         const meanReward = applyGeneration(current, plan, results);
-        const evaluation = await playAll(plan.config, plan.rewards, evaluationJobs(current, undefined, evaluationRivals(current.config)));
+        const evaluation = await playAll("evaluation", plan.config, plan.rewards, evaluationJobs(current, undefined, evaluationRivals(current.config)));
         if (population !== current) continue;
         post({
           type: "generation",

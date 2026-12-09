@@ -177,3 +177,32 @@ describe("lite lead (#733: Armata's battles)", () => {
     expect(noMaps.of("error")[0]!.message).toMatch(/couldn't be had: The server has no Armata simulation/);
   });
 });
+
+describe("lite lead's progress (#733: each core on the Training card)", () => {
+  it("tells the generation's phase, the battles done and each core's battle as its workers report it", async () => {
+    const posted: FromLead[] = [];
+    const it = createLead((message) => posted.push(structuredClone(message)), () => Date.now(), async (map) => fakeMap(map));
+    // two workers that report 120 s of fighting into their first battle, and never finish it
+    const reporting = () => {
+      const port: PortLike = {
+        onmessage: null,
+        postMessage(message) {
+          const play = structuredClone(message) as ToArmataWorker;
+          if (play.type === "play") setTimeout(() => port.onmessage?.({ data: { type: "progress", id: play.id, fightingS: 120 } } as MessageEvent), 0);
+        },
+        close() {},
+      };
+      return port;
+    };
+    it.receive({ type: "init", epoch: 1, config, rewards: DEFAULT_REWARDS, slots: null, keep: false, generation: 0, seed: 4 });
+    it.receive({ type: "helpers", ports: [reporting(), reporting()] });
+    it.receive({ type: "run", generations: 1 });
+    const latest = () => posted.filter((message): message is Extract<FromLead, { type: "progress" }> => message.type === "progress").at(-1)?.progress;
+    for (let tries = 0; tries < 200 && !latest()?.cores.every((core) => core.fightingS === 120); tries += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(latest()).toMatchObject({ generation: 1, phase: "training", done: 0, total: config.population });
+    expect(latest()!.cores).toHaveLength(2);
+    for (const core of latest()!.cores) expect(core).toMatchObject({ fightingS: 120, duration: config.duration, played: 0, mapSeed: expect.any(Number) });
+    it.receive({ type: "pause" });
+  });
+});
+

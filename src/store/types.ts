@@ -7,6 +7,7 @@ import type { LaneStatus } from "@/lib/armata/lab/pool";
 import type { PublicUser } from "@/schemas/entities/user";
 import type { ArmataKind as UnitKind } from "@/lib/lite/armata/kinds";
 import type { CommanderNote } from "@/lib/lite/armata/explain";
+import type { GenerationProgress } from "@/lib/lite/protocol";
 import type { Impersonator } from "@/schemas/api/auth";
 import type { NetworksImportResponse } from "@/schemas/api/admin-networks";
 import type { BattleSummary } from "@/schemas/api/battles";
@@ -349,6 +350,8 @@ export interface LiteState {
   selected: number;
   /** when the networks were last kept in this browser (ms since the epoch) */
   savedAt: number | null;
+  /** #733: the generation under way (its phase, battles done, each core's battle); null: not training */
+  progress: GenerationProgress | null;
   /** the networks this person saved on the server (null: not read yet), and what's under way with them */
   serverSaves: LiteNetworkSummary[] | null;
   serverBusy: "list" | "save" | "load" | "delete" | "home" | null;

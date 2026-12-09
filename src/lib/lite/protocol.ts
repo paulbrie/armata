@@ -34,8 +34,31 @@ export type ToLead =
   /** who red is in the evaluation: its rules (null), blue's networks as they are ("mirror"), or kept ones (a save's) */
   | { type: "against"; against: SavedSlot[] | "mirror" | null };
 
+/** #733, a battle worker (a core) as the lead sees it: the battle it plays now, and how far it's got. */
+export interface CoreStatus {
+  /** the map it plays (null: waiting for a battle) */
+  mapSeed: number | null;
+  /** seconds of fighting so far, of `duration` */
+  fightingS: number;
+  duration: number;
+  /** battles it has played of this generation's (training and evaluation) */
+  played: number;
+}
+
+/** #733, where the generation under way is: its training battles, then its evaluation; each core's battle. */
+export interface GenerationProgress {
+  generation: number;
+  phase: "training" | "evaluation";
+  /** battles of this phase played, of `total` */
+  done: number;
+  total: number;
+  cores: CoreStatus[];
+}
+
 export type FromLead = { epoch: number } & (
   | { type: "generation"; stats: GenerationStats }
+  /** #733, while a generation is played: where it is (at most every `PROGRESS_EVERY_MS`) */
+  | { type: "progress"; progress: GenerationProgress }
   /** now and then while running, after each start, and when asked (`request`) */
   | { type: "networks"; slots: SavedSlot[]; generation: number; request?: number }
   /** it stopped (`finished`: it played the generations it was asked for), with the networks as they are */

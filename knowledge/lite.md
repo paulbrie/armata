@@ -350,6 +350,11 @@ engine is CPU only: it went with #733 (git history has it).
   whose absence weakens the decision's margin most, at least a fifth of it, two at most), how sure (a zone's lead over
   the next: narrowly below 0.15, clearly above 0.6). Only the battle shown writes them (`explain` on its seat; the
   frames carry `notes`); training doesn't.
+- **The Training card's cores**: while a generation plays, its phase (training battles, then the evaluation) and battles
+  done, and each core's battle (its map, how far into the fighting, battles played): the battle workers report to the
+  lead (`progress`: every 0.5 s, or each minute of battle, at most every 50 ms), the lead to the page (`progress`,
+  `GenerationProgress`, at most every 0.4 s), `$lite.progress` (null once paused).
+- **Unit rewards** and **Commander rewards** are two widgets (the rewards' two sides).
 - **Battle charts** widget: the end summary's charts as the replay plays (the frames up to the one shown).
 - The battle's score is over the map's top; when a battle's replay ends, its summary shows over the map for 3 s (kept
   while hovered): who won, destroyed and lost, refunds, the points and each side's units by type over time

@@ -132,8 +132,25 @@ async function play(message: Extract<ToArmataWorker, { type: "play" }>, answer: 
   const results = [];
   for (const job of message.jobs) {
     const { game, options } = await battle(message.config, message.rewards, job, source);
+    // how far it's got (the Training card shows each core's battle): twice a second, or each minute of battle if
+    // that comes sooner (Lite Sim plays one in a blink), never more often than PROGRESS_MIN_MS
+    let toldAt = 0;
+    let toldS = 0;
     try {
-      results.push(await playArmataMatch({ ...options, game }));
+      results.push(
+        await playArmataMatch({
+          ...options,
+          game,
+          onLook: (look) => {
+            const now = performance.now();
+            const due = now - toldAt >= PROGRESS_EVERY_MS || (look.fightingS - toldS >= PROGRESS_BATTLE_S && now - toldAt >= PROGRESS_MIN_MS);
+            if (!due) return;
+            toldAt = now;
+            toldS = look.fightingS;
+            answer({ type: "progress", id: message.id, fightingS: Math.round(look.fightingS) });
+          },
+        }),
+      );
     } finally {
       game.free();
     }
@@ -142,6 +159,11 @@ async function play(message: Extract<ToArmataWorker, { type: "play" }>, answer: 
   const engine = message.config.sim === "lite" || !ready ? null : (await ready).engine;
   answer({ type: "played", id: message.id, results, ...(engine ? { memoryMB: Math.round(engine.memory.buffer.byteLength / (1024 * 1024)) } : {}) });
 }
+
+/** A training battle's progress goes to the lead this often (wall clock), or each `PROGRESS_BATTLE_S` of battle, but never more often than `PROGRESS_MIN_MS`. */
+const PROGRESS_EVERY_MS = 500;
+const PROGRESS_BATTLE_S = 60;
+const PROGRESS_MIN_MS = 50;
 
 /** Frames go to the page in batches at most this often (wall clock). */
 const FRAMES_EVERY_MS = 250;

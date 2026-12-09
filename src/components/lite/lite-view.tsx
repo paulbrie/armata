@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import Link from "next/link";
 import { useDeepSubject } from "subjecto/react";
 import { formatDistanceToNowStrict } from "date-fns";
-import { Activity, AreaChart, Cable, Expand, MessageSquareText, Shrink, Download, LineChart, ListOrdered, Network, Pause, Play, RotateCcw, Save, SkipForward, SlidersHorizontal, Swords, Trophy, Upload } from "lucide-react";
+import { Activity, AreaChart, Cable, Crown, Expand, MessageSquareText, Shrink, Download, LineChart, ListOrdered, Network, Pause, Play, RotateCcw, Save, SkipForward, SlidersHorizontal, Swords, Trophy, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,6 +19,7 @@ import { AgainstSelect, againstLabel, WestSelect, westLabel } from "@/components
 import { BattleLoading } from "@/components/lite/battle-loading";
 import { BattleSummary, battleSummaryOf } from "@/components/lite/battle-summary";
 import { BattleChartsCard, CommanderCard } from "@/components/lite/commander-card";
+import { CoresProgress } from "@/components/lite/cores-progress";
 import { OrdersCard } from "@/components/lite/orders-card";
 import { SavedCard } from "@/components/lite/saved-card";
 import { Desk, type DeskWidget } from "@/components/desk/desk";
@@ -118,10 +119,11 @@ const WIDGETS: Omit<DeskWidget, "children">[] = [
   { id: "progress", title: "Progress", icon: <LineChart aria-hidden />, defaultAt: { c: 0, r: 26, w: 6, h: 9 } },
   { id: "network", title: "The network", icon: <Network aria-hidden />, defaultAt: { c: 6, r: 26, w: 6, h: 13 } },
   { id: "orders", title: "Orders", icon: <ListOrdered aria-hidden />, defaultAt: { c: 0, r: 35, w: 6, h: 10 } },
-  { id: "rewards", title: "Rewards", icon: <Trophy aria-hidden />, defaultAt: { c: 6, r: 39, w: 3, h: 14 } },
-  { id: "settings", title: "Settings", icon: <SlidersHorizontal aria-hidden />, defaultAt: { c: 9, r: 39, w: 3, h: 14 } },
+  { id: "rewards", title: "Unit rewards", icon: <Trophy aria-hidden />, defaultAt: { c: 6, r: 39, w: 6, h: 9 } },
+  { id: "commander-rewards", title: "Commander rewards", icon: <Crown aria-hidden />, defaultAt: { c: 6, r: 48, w: 6, h: 7 } },
+  { id: "settings", title: "Settings", icon: <SlidersHorizontal aria-hidden />, defaultAt: { c: 0, r: 53, w: 6, h: 9 } },
   { id: "saved", title: "Saved on the server", icon: <Save aria-hidden />, defaultAt: { c: 0, r: 45, w: 6, h: 8 } },
-  { id: "bridge", title: "Bridge", icon: <Cable aria-hidden />, defaultAt: { c: 0, r: 53, w: 6, h: 6 } },
+  { id: "bridge", title: "Bridge", icon: <Cable aria-hidden />, defaultAt: { c: 6, r: 55, w: 6, h: 6 } },
 ];
 
 /** this browser's choice of the page's width (a large screen: centred, or all of it) */
@@ -187,7 +189,8 @@ export function LiteView({ sim }: { sim: LiteSim }) {
     ),
     network: bare(<NetworkCard />),
     orders: bare(<OrdersCard />),
-    rewards: bare(<RewardsCard />),
+    rewards: bare(<RewardsCard who="unit" />),
+    "commander-rewards": bare(<RewardsCard who="commander" />),
     settings: bare(<SettingsCard />),
     saved: bare(<SavedCard />),
     bridge: bare(
@@ -369,6 +372,7 @@ function TrainingCard({ sim }: { sim: LiteSim }) {
             }}
           />
         </div>
+        <CoresProgress />
         {last ? (
           <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm tabular-nums">
             <dt className="text-muted-foreground">Evaluation</dt>
@@ -595,24 +599,26 @@ function WatchCard() {
   );
 }
 
-function RewardsCard() {
+/** #733: one side of the rewards (each unit's, or the commander's): its own widget. */
+function RewardsCard({ who }: { who: "unit" | "commander" }) {
   const [rewards] = useDeepSubject($lite, "rewards");
   // what the knob pointed at or focused pays for (its hint, read out below the knobs)
   const [about, setAbout] = useState<(typeof REWARDS)[number] | null>(null);
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Rewards</CardTitle>
+        <CardTitle>{who === "unit" ? "Unit rewards" : "Commander rewards"}</CardTitle>
         <CardDescription>
-          What each unit and the commander are paid for, from the next generation on. Turn a knob (drag, arrows, or click its value to
-          type one; double-click: its default); below zero, a reward becomes a penalty.
+          {who === "unit"
+            ? "What each unit's network is paid for (every kind alike), from the next generation on."
+            : "What the commander's network is paid for, from the next generation on: it gives every kind a zone and a stance, and buys the army."}{" "}
+          Turn a knob (drag, arrows, or click its value to type one; double-click: its default); below zero, a reward becomes a penalty.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {(["unit", "commander"] as const).map((who) => (
-          <fieldset key={who} className="flex flex-col gap-2">
-            <legend className="mb-2 text-sm font-medium">{who === "unit" ? "Each unit" : "The commander"}</legend>
-            <div className="flex flex-wrap gap-x-1 gap-y-3">
+        <fieldset className="flex flex-col gap-2">
+          <legend className="sr-only">{who === "unit" ? "Each unit's rewards" : "The commander's rewards"}</legend>
+          <div className="flex flex-wrap gap-x-1 gap-y-3">
               {REWARDS.filter((reward) => reward.who === who).map((reward) => (
                 <div key={reward.key} onPointerEnter={() => setAbout(reward)} onFocus={() => setAbout(reward)}>
                   <Knob
@@ -626,13 +632,12 @@ function RewardsCard() {
                   />
                 </div>
               ))}
-            </div>
-          </fieldset>
-        ))}
+          </div>
+        </fieldset>
         <p className="min-h-10 text-xs text-muted-foreground" aria-live="polite">
           {about ? (
             <>
-              <span className="font-medium text-foreground">{about.label}</span> ({about.who === "unit" ? "each unit" : "the commander"}, now{" "}
+              <span className="font-medium text-foreground">{about.label}</span> (now{" "}
               {knobLabel(rewards[about.key])}, default {knobLabel(DEFAULT_REWARDS[about.key])}): {about.hint}
             </>
           ) : (

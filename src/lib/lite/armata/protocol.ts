@@ -47,6 +47,8 @@ export type ToArmataWorker =
 export type FromArmataWorker =
   | { type: "ready"; ms: number }
   | { type: "played"; id: number; results: ArmataBattleResult[]; memoryMB?: number }
+  /** a training battle under way (#733: each core's progress on the Training card): seconds of fighting so far */
+  | { type: "progress"; id: number; fightingS: number }
   /** the battle shown: its map once, then its frames as they're played */
   | { type: "scene"; id: number; scene: BattleScene }
   | { type: "frames"; id: number; frames: WatchFrame[] }
