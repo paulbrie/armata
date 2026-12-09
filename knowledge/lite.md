@@ -33,9 +33,14 @@ it stays below ("Lite's own simulator") only for the home page's battle, until t
 - **The seat** (`seat.ts`, `LiteSeat`): one side played by its networks. Every second of battle (`match.ts`) it
   looks at the battle (both sides' views: the other side's for what its fire did) and:
   - adds up each kind's rewards since the last look: damage (each enemy's loss of strength, shared by the units
-    whose weapons aimed at it then or a second before), kills and deaths (the match report, which names the
-    killer), metres nearer to its spot in its zone, a howitzer standing idle with an enemy identified in range; the
-    commander's: enemies destroyed, own lost, seconds × zones held. The stance weighs them as before (×(1 ± s/2)).
+    whose weapons aimed at it then or a second before; ×2 when that enemy's weapons aimed at one of ours), kills and
+    deaths (the match report, which names the killer), metres nearer to its spot in its zone, a howitzer standing
+    idle with an enemy identified in range; per second: cover (a house it occupies or a tree line, `cover.ts`, only
+    with an enemy within 800 m or its reach), support (within 300 m of a friend in contact: an enemy identified within
+    its reach), loitering (negative: a ground unit in a quiet zone of ours, no enemy or contact within 600 m, beyond
+    its garrison of the two nearest its centre). The commander's: enemies destroyed, own lost, each zone taken and
+    each lost, and seconds × zones held only while threatened (an enemy within 600 m, or being taken: a quiet zone is
+    no merit). The stance weighs the units' as before (×(1 ± s/2)).
   - the commander decides every 5 s (`commander-net.ts`): it sees the time, credits, income, its army of the cap,
     the three zones (Armata's objectives nearest its entry, left to right: held, being taken, ours and enemies near,
     where), its units and the enemy's identified by kind, contacts, destroyed and lost, the score. It says each

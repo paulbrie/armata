@@ -134,23 +134,50 @@ describe("lite on Armata (#733)", () => {
     expect(result.bought.transport).toBeGreaterThanOrEqual(result.bought.infantry);
   });
 
-  it("takes cover when its network asks: a squad the nearest house, and is paid for every second in it", async () => {
-    const game = new FakeArmata([]);
+  it("takes cover when its network asks: a squad the nearest house, and is paid for every second in it with an enemy near", async () => {
+    // an enemy squad 550 m beyond the crossroads: seen, out of reach (400 m here), a threat (within 800 m)
+    const game = new FakeArmata([{ kind: "eastern_rifle_squad", at: [888, 350] }]);
     // units that ask for cover (and would otherwise go to their zone)
     const nets = brains("infantry", 2);
     const coverSeeking = biased(ARMATA_UNIT_NET, { 0: 1, [COVER_OUT]: 1 });
     nets[0] = coverSeeking;
     // a house by the crossroads, where the Bradleys let their squads off
     const cover = { buildings: [[880, 960]] as [number, number][], forests: [] };
-    const result = await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: nets }, red: null, hidden: HIDDEN, rewards: { ...DEFAULT_REWARDS, follow: 0 }, duration: 120, cover });
+    const result = await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: nets }, red: null, hidden: HIDDEN, rewards: { ...DEFAULT_REWARDS, follow: 0, loiter: 0, support: 0 }, duration: 120, cover });
     const orders = game.sent.flatMap((step) => step.orders.map((each) => each.order));
     expect(orders.find((order) => order.kind === "occupy_building")).toMatchObject({ building: 0 });
-    // the squads' pay: only the seconds in the house here (nothing to fight, following not paid)
+    // the squads' pay: only the seconds in the house here (nothing in reach to fight, following not paid)
     expect(result.rewards[KINDS.indexOf("infantry")]).toBeGreaterThan(DEFAULT_REWARDS.cover * 5);
     // no cover on the map: nothing asked of it
     const bare = new FakeArmata([]);
     await playArmataMatch({ game: bare, blue: { context: fakeContext(), player: "blue-1", brains: nets }, red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 20 });
     expect(bare.sent.flatMap((step) => step.orders).some((each) => each.order.kind === "occupy_building")).toBe(false);
+  });
+
+  it("pays the commander for zones taken, not for quiet ones held, and units beyond a quiet zone's garrison loiter", async () => {
+    // nobody to fight: West walks into the crossroads and takes it
+    const play = (rewards: typeof DEFAULT_REWARDS) =>
+      playArmataMatch({ game: new FakeArmata([]), blue: { context: fakeContext(), player: "blue-1", brains: brains("infantry", 2) }, red: null, hidden: HIDDEN, rewards, duration: 150 });
+    const quiet = { ...DEFAULT_REWARDS, follow: 0, cover: 0, support: 0, teamKill: 0, teamLoss: 0 };
+    const taken = await play({ ...quiet, loiter: 0, teamZone: 100 });
+    // the zone taken, once (holding a quiet zone pays nothing, however high its weight)
+    expect(taken.zones.blue).toBe(1);
+    expect(taken.rewards[KINDS.length]).toBe(DEFAULT_REWARDS.capture);
+    // the squads and Bradleys standing there beyond the first two pay for it
+    const loitering = await play({ ...quiet, loiter: -1 });
+    const units = (result: typeof taken) => result.rewards.slice(0, KINDS.length).reduce((sum, value) => sum + value, 0);
+    expect(units(taken)).toBe(0);
+    expect(units(loitering)).toBeLessThan(0);
+  });
+
+  it("pays units for supporting a friend in contact, and double for hurting an enemy that fires at ours", async () => {
+    const play = (rewards: typeof DEFAULT_REWARDS) =>
+      playArmataMatch({ game: new FakeArmata(), blue: { context: fakeContext(), player: "blue-1", brains: brains("infantry", 2) }, red: null, hidden: HIDDEN, rewards, duration: 120 });
+    const plain = { ...DEFAULT_REWARDS, follow: 0, loiter: 0, cover: 0 };
+    const without = await play({ ...plain, support: 0 });
+    const supported = await play({ ...plain, support: 1 });
+    const infantry = KINDS.indexOf("infantry");
+    expect(supported.rewards[infantry]!).toBeGreaterThan(without.rewards[infantry]!);
   });
 
   it("plays both sides of a duel with networks, each from its own entry", async () => {

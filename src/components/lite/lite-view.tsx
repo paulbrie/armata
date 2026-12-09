@@ -69,11 +69,15 @@ const REWARDS: { key: keyof RewardWeights; label: string; hint: string; who: "un
   { key: "kill", label: "Kill", hint: "each enemy Armata credits it with; weighted by the stance as damage", who: "unit" },
   { key: "death", label: "Death", hint: "once, when it's destroyed; ×0.5 on attack orders, ×1.5 on survival", who: "unit" },
   { key: "follow", label: "Following orders", hint: "per metre closer to its spot in the zone its commander sends it to", who: "unit" },
-  { key: "cover", label: "Cover", hint: "per second a ground unit spends in cover: a house it occupies (a squad), a tree line", who: "unit" },
+  { key: "cover", label: "Cover", hint: "per second a ground unit spends in cover (a house it occupies, a tree line) with an enemy within 800 m or its weapons' reach", who: "unit" },
+  { key: "support", label: "Support", hint: "per second within 300 m of a friend in contact (an enemy identified within its reach); damage to an enemy firing at one of ours counts double", who: "unit" },
+  { key: "loiter", label: "Loitering", hint: "per second in a quiet zone of ours (no enemy within 600 m) beyond its garrison of two (negative: move on)", who: "unit" },
   { key: "steady", label: "Artillery steady", hint: "artillery: per second it stands still with an enemy its side has identified in range", who: "unit" },
   { key: "teamKill", label: "Enemy destroyed", hint: "each enemy unit lost, whoever got it", who: "commander" },
   { key: "teamLoss", label: "Unit lost", hint: "each of its own lost", who: "commander" },
-  { key: "teamZone", label: "Zone held", hint: "per second, for each zone blue holds", who: "commander" },
+  { key: "capture", label: "Zone taken", hint: "each zone it takes", who: "commander" },
+  { key: "zoneLost", label: "Zone lost", hint: "each zone of its own it loses", who: "commander" },
+  { key: "teamZone", label: "Zone held under threat", hint: "per second, for each zone blue holds while an enemy is within 600 m or taking it (a quiet zone pays nothing)", who: "commander" },
 ];
 
 const SHAPE: Record<UnitKind, string> = { infantry: "●", tank: "■", helicopter: "▲", transport: "▬", artillery: "⬢" };

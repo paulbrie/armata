@@ -80,6 +80,18 @@ const SMOKE_EVERY_S = 15;
 const HOLD_FIRE_BELOW = -0.3;
 /** stance above this: the units go by attack-move */
 const ATTACK_MOVE_ABOVE = 0.3;
+/** an enemy this near a unit (or within its weapons' reach, if farther) is a threat to it: cover pays then (metres) */
+const THREAT_M = 800;
+/** a zone of ours with no enemy or contact this near its centre (and nobody taking it) is quiet (metres) */
+const QUIET_M = 600;
+/** a quiet zone's garrison: the ground units nearest its centre, these many; the others there loiter */
+const GARRISON = 2;
+/** a unit this near a friend in contact supports it (metres) */
+const SUPPORT_M = 300;
+/** a friend's reach when its weapons' isn't known (metres) */
+const DEFAULT_REACH_M = 600;
+/** damage to an enemy that's firing at one of ours counts this many times */
+const DEFENDING = 2;
 /** a carrier lets its squad off this near its spot in its zone (metres) */
 const UNLOAD_AT_M = 150;
 /** or with an enemy its side has identified this near (metres) */
@@ -142,6 +154,10 @@ export class LiteSeat {
   private readonly options: SeatOptions;
   private readonly units = new Map<number, UnitMemory>();
   private readonly enemyStrength = new Map<number, number>();
+  /** each objective's holder at the last look (a capture or a loss is a change of it) */
+  private holders = new Map<string, Situation["objectives"][number]["owner"]>();
+  /** the enemies whose weapons aimed at one of ours, this look and the last */
+  private firingBefore = new Set<number>();
   private aimedBefore = new Map<number, Set<number>>();
   private lastLookS: number | null = null;
   private commandedS = Number.NEGATIVE_INFINITY;
@@ -268,6 +284,13 @@ export class LiteSeat {
       }
     }
 
+    // the enemies firing at one of ours (their weapons aimed at it): stopping them counts double
+    const firing = new Set<number>();
+    for (const unit of look.frame.units) {
+      if (unit.side === this.side) continue;
+      if ((unit.targets ?? []).some((target) => target.kind === "unit" && target.side === this.side)) firing.add(unit.id);
+    }
+
     // damage done: each enemy's loss of strength, shared by those who aimed at it
     if (look.enemy) {
       const enemies = look.enemy.own;
@@ -279,13 +302,15 @@ export class LiteSeat {
         if (before === undefined || now >= before) continue;
         const shooters = new Set([...(aimed.get(enemy.id) ?? []), ...(this.aimedBefore.get(enemy.id) ?? [])]);
         const credited = [...shooters].filter((id) => this.units.has(id));
+        const defending = firing.has(enemy.id) || this.firingBefore.has(enemy.id) ? DEFENDING : 1;
         for (const id of credited) {
           const kind = this.units.get(id)!.kind;
-          add(kind, (weights.damage * (before - now) * (1 + this.stanceOf(kind) / 2)) / credited.length);
+          add(kind, (weights.damage * defending * (before - now) * (1 + this.stanceOf(kind) / 2)) / credited.length);
         }
       }
     }
     this.aimedBefore = aimed;
+    this.firingBefore = firing;
 
     // kills and losses, as the match report has them
     for (const kill of look.kills) {
@@ -305,6 +330,22 @@ export class LiteSeat {
       }
     }
 
+    // threats: who has an enemy near (cover pays then), who is in contact (an enemy within its reach: others support it)
+    const reachOf = (unit: OwnUnit) => this.context.units[unit.kind]?.rangeM ?? DEFAULT_REACH_M;
+    const enemyWithin = (at: readonly number[], metres: number) => situation.enemies.some((enemy) => distanceM(enemy.at, at) <= metres);
+    const inContact = own.filter((unit) => !unit.hold && enemyWithin(unit.position, reachOf(unit)));
+    // quiet zones of ours (held, nobody taking it, no enemy or contact near): the units beyond their garrison loiter
+    const loitering = new Set<number>();
+    for (const objective of situation.objectives) {
+      if (objective.owner !== "us" || objective.capturing === "them" || objective.contested) continue;
+      const threatened = enemyWithin(objective.at, QUIET_M) || situation.contacts.some((contact) => distanceM(contact.at, objective.at) <= QUIET_M);
+      if (threatened) continue;
+      const there = own
+        .filter((unit) => !this.flies(unit) && distanceM(unit.position, objective.at) <= ZONE_NEAR_M)
+        .sort((a, b) => distanceM(a.position, objective.at) - distanceM(b.position, objective.at) || a.id - b.id);
+      for (const unit of there.slice(GARRISON)) loitering.add(unit.id);
+    }
+
     // following orders: metres nearer to where each unit is sent; a howitzer standing with a target in range
     for (const unit of own) {
       this.fielded.add(unit.id);
@@ -321,8 +362,14 @@ export class LiteSeat {
       if (memory.goal && memory.goalM !== null && pointKey(memory.goal) === pointKey(goal)) add(memory.kind, weights.follow * (memory.goalM - metres));
       memory.goal = goal;
       memory.goalM = metres;
-      // cover: a house it occupies, or a tree line (a ground unit's: helicopters fly)
-      if (dt > 0 && memory.kind !== "helicopter" && this.inCover(unit)) add(memory.kind, weights.cover * dt);
+      if (dt > 0) {
+        // cover: a house it occupies, or a tree line (a ground unit's: helicopters fly), with an enemy in reach
+        if (memory.kind !== "helicopter" && this.inCover(unit) && enemyWithin(unit.position, Math.max(THREAT_M, reachOf(unit)))) add(memory.kind, weights.cover * dt);
+        // standing in a quiet zone of ours beyond its garrison
+        if (loitering.has(unit.id)) add(memory.kind, weights.loiter * dt);
+        // near a friend in contact: supporting it
+        if (!unit.hold && inContact.some((friend) => friend.id !== unit.id && distanceM(friend.position, unit.position) <= SUPPORT_M)) add(memory.kind, weights.support * dt);
+      }
       if (memory.kind === "artillery" && unit.state === "idle" && dt > 0) {
         const reach = this.context.units[unit.kind]?.rangeM ?? 0;
         if (situation.enemies.some((enemy) => distanceM(enemy.at, unit.position) <= reach)) add("artillery", weights.steady * dt);
@@ -333,7 +380,25 @@ export class LiteSeat {
     for (const id of [...this.units.keys()]) if (!alive.has(id)) this.units.delete(id);
     for (const id of [...this.decisions.keys()]) if (!alive.has(id)) this.decisions.delete(id);
 
-    if (dt > 0 && this.startS !== null) commander(weights.teamZone * dt * situation.objectives.filter((objective) => objective.owner === "us").length);
+    // the commander: each zone taken and lost; holding pays only while a zone is threatened (a quiet one is no merit)
+    for (const objective of situation.objectives) {
+      const before = this.holders.get(objective.id);
+      this.holders.set(objective.id, objective.owner);
+      if (this.startS === null || before === undefined || before === objective.owner) continue;
+      if (objective.owner === "us") commander(weights.capture);
+      else if (before === "us") commander(weights.zoneLost);
+    }
+    if (dt > 0 && this.startS !== null) {
+      const threatenedHeld = situation.objectives.filter(
+        (objective) =>
+          objective.owner === "us" &&
+          (objective.capturing === "them" ||
+            objective.contested ||
+            enemyWithin(objective.at, QUIET_M) ||
+            situation.contacts.some((contact) => distanceM(contact.at, objective.at) <= QUIET_M)),
+      ).length;
+      commander(weights.teamZone * dt * threatenedHeld);
+    }
   }
 
   /** The orders for now (after `observe` of the same look): the commander's every `COMMAND_EVERY_S`, the units' every look. */
