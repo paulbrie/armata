@@ -79,7 +79,8 @@ export function setHomePick(side: Side, pick: HomePick): void {
 export function setHomeMapSize(size: HomeMapSize): void {
   if (size === $home.getValue().mapSize) return;
   handleHomeMapSize(size);
-  void startHomeBattle();
+  // a battle on screen: the next now (none: the size waits for it)
+  if (run) void startHomeBattle();
 }
 
 /**

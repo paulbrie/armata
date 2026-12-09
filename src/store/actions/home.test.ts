@@ -214,5 +214,18 @@ describe("the home page's battle on screen (#733: Lite Sim in the visitor's brow
     await vi.waitFor(() => expect(maps.at(-1)!.size).toBe("large"));
     await vi.waitFor(() => expect(watchOf(worker).config.mapSize).toBe("large"));
   });
+
+  it("starts nothing when a size or a side is picked with no battle on screen (the section off screen)", async () => {
+    const spawned: FakeWorker[] = [];
+    const loads: number[] = [];
+    setHomeDeps({ api: () => fakeApi(), random: () => 0, spawnWorker: () => (spawned.push(new FakeWorker()), spawned.at(-1)!), loadMap: async (seed) => (loads.push(seed), fakeMapSource(seed)) });
+    setHomeMapSize("medium");
+    setHomePick("blue", ids[1]!);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(spawned).toHaveLength(0);
+    expect(loads).toHaveLength(0);
+    // the size waits for the next battle
+    expect($home.getValue().mapSize).toBe("medium");
+  });
 });
 

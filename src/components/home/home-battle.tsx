@@ -83,6 +83,8 @@ export function HomeBattle() {
     void startHomeBattle();
     return () => stopHomeBattle();
   }, [active]);
+  // leaving the page: whatever plays stops (a battle started by a control while inactive too)
+  useEffect(() => () => stopHomeBattle(), []);
 
   const scene = battle.ready ? homeBattleScene() : null;
   // the frames so far, a new array as more come (battle.frames counts them: this redraws then)
@@ -111,7 +113,8 @@ export function HomeBattle() {
         </div>
         <button
           type="button"
-          onClick={() => void startHomeBattle()}
+          // (not playing: on screen, it's what "Play a battle" does; off screen, nothing starts)
+          onClick={() => (active ? void startHomeBattle() : setAsked(true))}
           className="inline-flex items-center gap-1.5 border border-[#73dbff]/40 px-3 py-1.5 text-xs tracking-[0.12em] text-[#e6f5ff] uppercase hover:border-[#73dbff] hover:bg-[#73dbff]/10 focus-visible:outline-2 focus-visible:outline-[#73dbff]"
         >
           <SkipForward aria-hidden className="size-3.5" /> Next battle
