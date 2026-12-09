@@ -45,8 +45,19 @@ describe("lite settings", () => {
     }
   });
 
-  it("keeps all of a save from before aircraft (5): its networks are fitted to the eight kinds where they're used (#733)", () => {
-    const old = { version: 5, config: { ...DEFAULT_CONFIG, population: 36 }, rewards: DEFAULT_REWARDS, generation: 313, slots: [{ kind: "reserve", params: [1, 2, 3] }], history: [] };
+  it("keeps a save from before aircraft (5) but its commander, whose inputs and outputs grew by a kind (#733)", () => {
+    const old = {
+      version: 5,
+      config: { ...DEFAULT_CONFIG, population: 36 },
+      rewards: DEFAULT_REWARDS,
+      generation: 313,
+      slots: [
+        { kind: "reserve", params: [1, 2, 3] },
+        { kind: "commander", params: [4, 5, 6] },
+      ],
+      history: [],
+    };
     expect(LiteSaveSchema.parse(old)).toMatchObject({ version: LITE_SAVE_VERSION, generation: 313, slots: [{ kind: "reserve", params: [1, 2, 3] }] });
+    expect(LiteSaveSchema.parse(old).slots).toHaveLength(1);
   });
 });

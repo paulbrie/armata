@@ -167,11 +167,13 @@ const FiveKindsSchema = saveOf(4).transform(
 );
 
 /**
- * #733: a save from before aircraft (5): all of it kept. Its seven units' networks still fit (aircraft is the eighth
- * kind, its network fresh); its commander's doesn't (its inputs and outputs grew by a kind), and starts fresh where
- * the networks are fitted to the settings.
+ * #733: a save from before aircraft (5): its settings, rewards, chart and seven units' networks kept (aircraft is the
+ * eighth kind, its network fresh). Not its commander's: its inputs and outputs grew by a kind in mid-layout, and a
+ * network fitted by size would read every weight after them against another feature; it starts fresh.
  */
-const SevenKindsSchema = saveOf(5).transform((save) => ({ ...save, version: LITE_SAVE_VERSION }) as z.output<typeof CurrentLiteSaveSchema>);
+const SevenKindsSchema = saveOf(5).transform(
+  (save) => ({ ...save, version: LITE_SAVE_VERSION, slots: save.slots.filter((slot) => slot.kind !== "commander") }) as z.output<typeof CurrentLiteSaveSchema>,
+);
 
 export const LiteSaveSchema = z.union([CurrentLiteSaveSchema, SevenKindsSchema, FiveKindsSchema, TinyToArmataSchema, EarlierSaveSchema]);
 export type LiteSave = z.output<typeof LiteSaveSchema>;
