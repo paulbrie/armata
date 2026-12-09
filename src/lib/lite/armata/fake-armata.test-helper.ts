@@ -27,6 +27,7 @@ export function fakeBriefing(you = 0) {
             ...catalog,
             us_m1_abrams_sep_v3_trophy: { name: "M1A2 SEP v3", roles: ["mbt"], cost: 480, roster: { factions: ["us"], category: "veh" }, body: { hull: { hp: 200 } } },
             ah_64e_guardian: { name: "AH-64E", roles: ["helicopter"], cost: 410, roster: { factions: ["us", "europe"], category: "hel" }, body: { hull: { hp: 150 } } },
+            eastern_bmp_ifv_family_bmp_3: { name: "BMP-3", roles: ["light_vehicle"], cost: 200, roster: { factions: ["eastern"], category: "veh" }, body: { hull: { hp: 90 } }, capabilities: { carriage: { seats: 8 } } },
             us_m109_paladin_m109a7: {
               name: "M109A7",
               roles: ["artillery"],
@@ -123,7 +124,16 @@ export class FakeArmata implements ArmataGame {
       if (this.phase === "preparation" && this.tick / this.tickHz >= 60) this.phase = "battle";
       if (this.phase !== "battle") continue;
       for (const unit of this.units) {
-        if (!unit.goal || unit.hold) continue;
+        // a squad aboard rides where its carrier goes
+        if (unit.hold) {
+          const host = this.units.find((each) => each.id === unit.hold!.host.id);
+          if (host) {
+            unit.x = host.x;
+            unit.y = host.y;
+          }
+          continue;
+        }
+        if (!unit.goal) continue;
         const dx = unit.goal[0] - unit.x;
         const dy = unit.goal[1] - unit.y;
         const d = Math.hypot(dx, dy);
@@ -170,6 +180,8 @@ export class FakeArmata implements ArmataGame {
       case "confirm_purchase": {
         const carrier = (order.carrier as string | null | undefined) ?? null;
         if (this.offered && !this.offered.some((offer) => offer.kind === order.variant && offer.carrier === carrier)) return false;
+        // as Armata: no squad on foot
+        if (!carrier && this.context.units[order.variant as string]?.squadSize) return false;
         const cost = (this.context.units[order.variant as string]?.cost ?? Infinity) + (carrier ? (this.context.units[carrier]?.cost ?? Infinity) : 0);
         if (cost > this.credits) return false;
         this.credits -= cost;
@@ -186,6 +198,9 @@ export class FakeArmata implements ArmataGame {
         break;
       case "stop":
         for (const unit of units) unit.goal = null;
+        break;
+      case "unload":
+        for (const carrier of units) for (const unit of this.units) if (unit.hold?.host.id === carrier.id) unit.hold = null;
         break;
       case "set_engagement":
         for (const unit of units) unit.engagement = order.policy as string;

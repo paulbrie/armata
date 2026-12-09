@@ -97,9 +97,15 @@ describe("lite on Armata (#733)", () => {
     for (const each of moves) expect(Math.hypot((each.order.goal as number[])[0]! - 888, (each.order.goal as number[])[1]! - 900)).toBeLessThanOrEqual(50);
 
     expect(result.bought.infantry).toBeGreaterThan(0);
-    // what it bought is what it fielded (mostly squads, the kind it wants most)
+    // squads come aboard a Bradley (Armata sells none on foot), and get off at the zone: nothing refused
+    const squads = game.sent.flatMap((step) => step.orders.map((each) => each.order)).filter((order) => order.kind === "confirm_purchase" && order.variant === "rifle_squad");
+    expect(squads.length).toBeGreaterThan(0);
+    for (const order of squads) expect(order.carrier).toBe("us_m2_bradley_ifv_m2a4");
+    expect(game.sent.flatMap((step) => step.orders).some((each) => each.order.kind === "unload")).toBe(true);
+    expect(result.refused).toBe(0);
+    // what it bought is what it fielded (each squad with its Bradley)
     expect(result.start).toEqual({ blue: Object.values(result.bought).reduce((sum, count) => sum + count, 0), red: 1 });
-    expect(result.bought.infantry).toBeGreaterThanOrEqual(Math.max(...Object.values(result.bought)));
+    expect(result.bought.transport).toBeGreaterThanOrEqual(result.bought.infantry);
     expect(result.alive.red).toBe(0);
     expect(result.time).toBeGreaterThanOrEqual(119);
     const infantry = result.rewards[KINDS.indexOf("infantry")]!;

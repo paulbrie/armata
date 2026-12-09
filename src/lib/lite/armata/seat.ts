@@ -18,7 +18,7 @@ import {
   type KindOrder,
 } from "./commander-net";
 import { backFrom, distanceM, place, sideFrame, strengthOf, turn, type SideFrame } from "./frame";
-import { kindOfKey, variantsOf } from "./kinds";
+import { kindOfKey, squadCarrierOf, variantsOf } from "./kinds";
 import {
   ARMATA_UNIT_NET,
   clampKm,
@@ -75,6 +75,10 @@ const SMOKE_EVERY_S = 15;
 const HOLD_FIRE_BELOW = -0.3;
 /** stance above this: the units go by attack-move */
 const ATTACK_MOVE_ABOVE = 0.3;
+/** a carrier lets its squad off this near its spot in its zone (metres) */
+const UNLOAD_AT_M = 150;
+/** or with an enemy its side has identified this near (metres) */
+const UNLOAD_ENEMY_M = 400;
 /** how far "back" takes a unit (metres) */
 const BACK_M = 200;
 
@@ -352,15 +356,18 @@ export class LiteSeat {
 
   /**
    * What buying a kind means in this match: the faction's machine of that kind when the match offers it, else the
-   * cheapest it offers of that kind. A match may narrow the shop (`offered`: what may be bought, a squad with the
-   * carrier it rides in): then only that (#733: Armata refused the rest as "not_offered"). Null: none of the kind.
+   * cheapest it offers of that kind; a squad aboard its carrier (Armata sells no squad on foot: "not_offered"). A match
+   * may narrow the shop (`offered`: what may be bought, a squad with the carrier it rides in): then only that. Null:
+   * none of the kind.
    */
   private buyOf(kind: UnitKind, situation: Situation): { variant: string; carrier: string | null; cost: number } | null {
     const units = this.context.units;
     const costOf = (key: string | null) => (key ? (units[key]?.cost ?? Infinity) : 0);
+    // a squad only aboard a carrier (Armata sells none on foot): the faction's IFV
+    const carrier = squadCarrierOf(this.context.me.faction);
     const items = situation.offered
       ? situation.offered.map((offer) => ({ variant: offer.kind, carrier: offer.carrier, cost: costOf(offer.kind) + costOf(offer.carrier) }))
-      : this.context.shop.map((item) => ({ variant: item.key, carrier: null, cost: item.cost }));
+      : this.context.shop.map((item) => (units[item.key]?.squadSize ? { variant: item.key, carrier, cost: item.cost + costOf(carrier) } : { variant: item.key, carrier: null, cost: item.cost }));
     const ofKind = items.filter((item) => Number.isFinite(item.cost) && kindOfKey(units, item.variant) === kind);
     if (!ofKind.length) return null;
     const own = variantsOf(this.context.me.faction)[kind];
@@ -468,7 +475,9 @@ export class LiteSeat {
         this.send(wishes, memory, look.timeS, `board:${seat.id}`, unit.id, { kind: "board", units: [unit.id], carrier: seat.id }, RANK.ride);
         continue;
       }
-      if (passengers.has(unit.id) && out[RIDE_OUT]! < -0.5) {
+      // a carrier lets its squad off when its network says so, at its zone, or with an enemy near (as lite's own carriers did)
+      const dropHere = nearest !== null && distanceM(nearest.at, unit.position) <= UNLOAD_ENEMY_M;
+      if (passengers.has(unit.id) && (out[RIDE_OUT]! < -0.5 || distanceM(unit.position, goal) <= UNLOAD_AT_M || dropHere)) {
         decision.intent = "ride";
         this.send(wishes, memory, look.timeS, "unload", unit.id, { kind: "unload", units: [unit.id], goal: null }, RANK.ride);
         continue;

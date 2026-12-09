@@ -32,6 +32,18 @@ export const VARIANTS: Record<string, Record<UnitKind, string>> = {
   },
 };
 
+/**
+ * The carrier a faction's squad is bought in: Armata's skirmish sells squads only aboard a carrier (a squad on foot is
+ * refused as "not_offered", #733), so "infantry" is a squad in the faction's IFV, lite's pairing.
+ */
+export const SQUAD_CARRIERS: Record<string, string> = {
+  us: "us_m2_bradley_ifv_m2a4",
+  eastern: "eastern_bmp_ifv_family_bmp_3",
+  europe: "europe_cv90_cv9040c",
+};
+
+export const squadCarrierOf = (faction: string | null): string => SQUAD_CARRIERS[faction ?? "us"] ?? SQUAD_CARRIERS.us!;
+
 /** The faction's machine of each kind (an unknown faction: West's). */
 export const variantsOf = (faction: string | null): Record<UnitKind, string> => VARIANTS[faction ?? "us"] ?? VARIANTS.us!;
 
