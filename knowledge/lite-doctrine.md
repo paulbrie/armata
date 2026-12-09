@@ -58,6 +58,7 @@ The commander is one network per side, deciding every 5 s (`COMMAND_EVERY_S`).
 | Keep what we hold when attacking elsewhere | **Rule**: at a zone of ours under threat (an enemy or contact within 600 m, or being taken), the two ground units nearest its centre stay, whatever their kind's order | `GARRISON` 2, `QUIET_M` 600 | in place | Map 109, generation 231: a whole kind sent off emptied the last zone held |
 | Don't sit on a quiet zone of ours | **Reward**: "Loitering" charges each unit beyond the garrison of two, per second, in a quiet zone. "Zone held under threat" pays only while it's threatened | `loiter` −0.1, `teamZone` 0.1 | in place | Units sat on owned zones without supporting others |
 | Pick the zone where the fight can be won | Learnt: it sees our and their units near each zone | `ZONE_NEAR_M` 200 | in place | — |
+| Split a kind across zones (hold one, take another with the same kind) | Learnt, with "Zones per kind: split": its zone scores per kind read as shares, the kind's units split by them (each keeps its zone while it can) | `ZONE_SHARPNESS` 3 | trying on Lite Sim (#733) | 4 infantry could only all go to one zone |
 | Concentrate, then attack | — | — | open | — |
 
 ## The units

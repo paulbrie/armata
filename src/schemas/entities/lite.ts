@@ -84,6 +84,8 @@ export const LiteConfigSchema = z.object({
   sim: z.enum(["armata", "lite"]).default(DEFAULT_CONFIG.sim),
   // #733: Armata's map size (saves from before: small, the only one then)
   mapSize: z.enum(["small", "medium", "large"]).default(DEFAULT_CONFIG.mapSize),
+  // #733: a kind's units to one zone, or split across them (saves from before: one)
+  zones: z.enum(["one", "split"]).default(DEFAULT_CONFIG.zones),
 }) satisfies z.ZodType<LiteConfig>;
 
 const weight = z.number().min(-1000).max(1000);

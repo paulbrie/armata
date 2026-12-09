@@ -165,6 +165,8 @@ export interface DecisionInput {
   resold: ArmataKind | null;
   /** a zone's name (default: left, middle, right as the side faces the enemy) */
   zoneName?: (zone: number) => string;
+  /** #733: each kind's units split across the zones by its shares (told as the split) */
+  split?: boolean;
 }
 
 /** The margins below which a choice is "narrow" and above which it is "clear". */
@@ -211,17 +213,24 @@ export function explainDecision(decision: DecisionInput): CommanderNote {
     if ((have[k] ?? 0) <= 0) return;
     const now = after[k]!;
     const was = before?.[k] ?? undefined;
-    const moved = !was || was.zone !== now.zone;
+    // split: a move is its main zone changing, or its shares moving by a quarter or more
+    const shifted = !!decision.split && !!was?.shares && !!now.shares && now.shares.some((share, z) => Math.abs(share - (was.shares![z] ?? 0)) >= 0.25);
+    const moved = !was || was.zone !== now.zone || shifted;
     const turned = !was || band(was.stance) !== band(now.stance);
     if (!moved && !turned) return;
     if (moved) {
       const margin = zoneMargin(k, now.zone)(output);
       const sure = margin < NARROW ? ", narrowly" : margin > CLEAR ? ", clearly" : "";
       const from = was ? ` (from the ${zoneName(was.zone)})` : "";
+      const parts = decision.split && now.shares ? now.shares.map((share, z) => ({ z, share })).filter((each) => each.share >= 0.15).sort((a, b) => b.share - a.share) : [];
+      const where =
+        parts.length > 1
+          ? `${capital(KIND_WORDS[kind])} split: ${parts.map((each) => `${zoneName(each.z)} ${Math.round(each.share * 100)} %`).join(", ")}`
+          : `${capital(KIND_WORDS[kind])} to the ${zoneName(now.zone)} zone${from}`;
       lines.push({
         tag: "zone",
         kind,
-        text: `${capital(KIND_WORDS[kind])} to the ${zoneName(now.zone)} zone${from}, ${stanceWord(now.stance)}${sure}`,
+        text: `${where}, ${stanceWord(now.stance)}${parts.length > 1 ? "" : sure}`,
         reasons: reasonsFor(zoneMargin(k, now.zone)),
       });
     } else {

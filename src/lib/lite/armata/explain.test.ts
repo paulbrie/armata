@@ -81,4 +81,20 @@ describe("the commander's decisions in words", () => {
     expect(counter.lines[0]).toMatchObject({ tag: "counter", text: "Orders an air-defence vehicle to answer East's jets" });
     expect(explainDecision(decision)).toEqual(note);
   });
+
+  it("tells a kind split across the zones as its split (#733)", () => {
+    const params = network();
+    const { input, output, orders } = decide(params, { "zone 2 enemies near": 0.8 });
+    const after = orders.map((order, k) => (k === TANK ? { ...order, shares: [0.05, 0.6, 0.35] } : order));
+    const note = explainDecision({ params, hidden: HIDDEN, input, output, timeS: 30, before: null, after, zones: 3, have, purchase: null, forced: false, resold: null, split: true });
+    expect(note.lines[0]!.text).toBe("Tanks split: middle 60 %, right 35 %, attacking");
+    // the same split a word later: nothing to tell; a quarter moved: told again
+    const before = after.map((order) => ({ ...order }));
+    expect(explainDecision({ params, hidden: HIDDEN, input, output, timeS: 35, before, after, zones: 3, have, purchase: null, forced: false, resold: null, split: true }).lines).toEqual([]);
+    const moved = after.map((order, k) => (k === TANK ? { ...order, shares: [0.05, 0.3, 0.65] } : order));
+    expect(explainDecision({ params, hidden: HIDDEN, input, output, timeS: 40, before, after: moved, zones: 3, have, purchase: null, forced: false, resold: null, split: true }).lines[0]!.text).toBe(
+      "Tanks split: right 65 %, middle 30 %, attacking",
+    );
+  });
 });
+

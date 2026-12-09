@@ -97,7 +97,7 @@ function liteBattle(config: LiteConfig, rewards: RewardWeights, job: BattleJob, 
   });
   return {
     game,
-    options: { blue: { context, player: source.player, brains: job.brains }, red, hidden: config.hidden, rewards, duration: config.duration, cover },
+    options: { blue: { context, player: source.player, brains: job.brains }, red, hidden: config.hidden, rewards, duration: config.duration, cover, splitZones: config.zones === "split" },
   };
 }
 
@@ -120,7 +120,15 @@ async function battle(config: LiteConfig, rewards: RewardWeights, job: BattleJob
   const game = (await backend.open(blue)) as WasmGame;
   return {
     game,
-    options: { blue: { context: blue.context, player: blue.player, brains: job.brains }, red, hidden: config.hidden, rewards, duration: config.duration, cover: coverFor(source) },
+    options: {
+      blue: { context: blue.context, player: blue.player, brains: job.brains },
+      red,
+      hidden: config.hidden,
+      rewards,
+      duration: config.duration,
+      cover: coverFor(source),
+      splitZones: config.zones === "split",
+    },
   };
 }
 

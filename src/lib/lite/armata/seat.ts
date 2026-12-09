@@ -11,6 +11,7 @@ import {
   COMMAND_EVERY_S,
   DEFAULT_KIND_ORDER,
   kindOrdersOf,
+  splitZones,
   purchaseOf,
   RESELL_OUT,
   SPEND_ANYWAY,
@@ -78,6 +79,11 @@ export interface SeatOptions {
   cover?: CoverMap;
   /** #733: the commander's decisions told in words (`explain.ts`), for the battle shown (training doesn't need them) */
   explain?: boolean;
+  /**
+   * #733: a kind's units split across the zones by the commander's zone scores (`splitZones`), not all to its
+   * highest-scored zone
+   */
+  splitZones?: boolean;
 }
 
 /** slot of a kind's network; the commander's is the last */
@@ -177,6 +183,8 @@ export class LiteSeat {
   /** rewards by slot so far */
   readonly rewards: number[] = new Array<number>(KINDS.length + 1).fill(0);
   kindOrders: KindOrder[] = KINDS.map(() => ({ ...DEFAULT_KIND_ORDER }));
+  /** #733, with `splitZones`: each unit's zone (an index among the zones), kept from one word to the next */
+  private readonly unitZones = new Map<number, number>();
   /** what the commander bought, by kind */
   readonly bought = Object.fromEntries(KINDS.map((kind) => [kind, 0])) as Record<UnitKind, number>;
   /** what it resold (Armata's refund), by kind */
@@ -396,12 +404,32 @@ export class LiteSeat {
     // left the last zone held empty, East took all three, which ends a match)
     const kept = this.garrison.get(unitId);
     if (kept) return this.inside(spotOf(unitId, kept.center, kept.radius));
-    const order = this.kindOrders[KINDS.indexOf(kind)]!;
-    const zone = this.zonePoints[Math.min(order.zone, this.zonePoints.length - 1)];
+    const zone = this.zonePoints[Math.min(this.zoneIndexOf(unitId, kind), this.zonePoints.length - 1)];
     if (!zone) return [this.frame.home[0], this.frame.home[1]];
     // a helicopter takes no zone: it watches over its zone from OVERWATCH_M back, towards its side's entry
     if (kind === "helicopter") return this.inside(spotOf(unitId, backFrom(this.frame, zone.center, OVERWATCH_M), OVERWATCH_SPREAD_M));
     return this.inside(spotOf(unitId, zone.center, zone.radius));
+  }
+
+  /**
+   * A unit's zone (an index among the zones): its kind's, or (`splitZones`) its own share of its kind's split; a unit
+   * new since the commander's last word gets its place now.
+   */
+  zoneIndexOf(unitId: number, kind: UnitKind): number {
+    const order = this.kindOrders[KINDS.indexOf(kind)]!;
+    if (!this.options.splitZones || !order.shares) return order.zone;
+    const zone = this.unitZones.get(unitId);
+    if (zone !== undefined) return zone;
+    this.splitKind(kind);
+    return this.unitZones.get(unitId) ?? order.zone;
+  }
+
+  /** A kind's units split across the zones by its shares (those that had a zone keep it while it has room). */
+  private splitKind(kind: UnitKind): void {
+    const order = this.kindOrders[KINDS.indexOf(kind)]!;
+    if (!order.shares) return;
+    const members = [...this.units].filter(([, memory]) => memory.kind === kind).map(([id]) => id);
+    for (const [id, zone] of splitZones(members, order.shares, this.unitZones)) this.unitZones.set(id, zone);
   }
 
   /** The rewards since the last look: what the units did, and the commander's. */
@@ -690,6 +718,11 @@ export class LiteSeat {
     this.commanderFeatures(look, situation, this.commanderInput);
     forward(params, this.options.hidden, this.commanderInput, this.scratch, this.commanderOutput);
     this.kindOrders = kindOrdersOf(this.commanderOutput, Math.max(1, this.zonePoints.length));
+    // #733: each kind split across the zones anew (by its new shares; units keep their zone where they can)
+    if (this.options.splitZones) {
+      for (const id of [...this.unitZones.keys()]) if (!this.units.has(id)) this.unitZones.delete(id);
+      for (const kind of KINDS) this.splitKind(kind);
+    }
     const wallet = situation.wallet;
     if (!wallet) return [];
     const fielded = (wallet.units ?? situation.own.length) + wallet.pending.length;
@@ -725,6 +758,7 @@ export class LiteSeat {
         purchase,
         forced: forced && this.commanderOutput[SPEND_OUT]! <= 0,
         resold: resoldId === undefined ? null : (this.units.get(resoldId)?.kind ?? null),
+        split: this.options.splitZones,
       });
       // a kind not fielded isn't told: it is, whole, once it's fielded
       this.toldOrders = this.kindOrders.map((order, k) => ((have[k] ?? 0) > 0 ? { ...order } : null));

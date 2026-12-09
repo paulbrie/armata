@@ -39,7 +39,7 @@ export interface WatchSide {
   /** #733: the commander's decisions in words since the frame before (the battle shown's) */
   notes?: CommanderNote[];
   /** by unit id: its kind (lite's), its goal, and its network's last inputs, outputs and choice */
-  units: Record<number, { kind: UnitKind; goal: Point | null; input: number[]; output: number[]; intent: string }>;
+  units: Record<number, { kind: UnitKind; goal: Point | null; input: number[]; output: number[]; intent: string; zone?: number }>;
 }
 
 export interface WatchFrame {
@@ -65,7 +65,7 @@ function sideOf(seat: LiteSeat): WatchSide {
   for (const [id, decision] of seat.decisions) {
     const kind = seat.kindOf(id);
     if (!kind) continue;
-    units[id] = { kind, goal: seat.goalFor(id), input: decision.input, output: decision.output, intent: decision.intent };
+    units[id] = { kind, goal: seat.goalFor(id), input: decision.input, output: decision.output, intent: decision.intent, zone: seat.zoneIndexOf(id, kind) };
   }
   return {
     orders: seat.kindOrders.map((order) => ({ ...order })),

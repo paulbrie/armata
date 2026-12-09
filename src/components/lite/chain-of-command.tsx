@@ -166,20 +166,28 @@ export function ChainOfCommand() {
           );
         })}
 
-        {/* each kind → the zone it's sent to: as thick as its units, in its stance's colour */}
+        {/* each kind → the zones its units are sent to (#733: split across them, or all to one): as thick as the units
+            there, in its stance's colour */}
         {KINDS.map((kind, k) => {
-          const count = units[k]!.length;
           const order = west.orders[k];
-          if (!count || !order || !zones[order.zone]) return null;
+          if (!units[k]!.length || !order) return null;
           const tone = toneOf(order.stance);
-          const path = curve(KIND_X + KIND_W, kindY(k), ZONE_X, zoneY(order.zone));
+          const byZone = zones.map((_, z) => units[k]!.filter((unit) => (unit.zone ?? order.zone) === z).length);
           return (
             <g key={kind}>
-              <path d={path} fill="none" strokeWidth={Math.min(14, 1.5 + count * 2)} strokeLinecap="round" className={cn(STANCE[tone].stroke, "opacity-55")} />
-              {sent.has(kind) && (
-                // then on from the kind to its zone
-                <Packet key={`${fresh!.timeS}-${kind}-zone`} path={path} delayMs={1000} className={STANCE[tone].fill} />
-              )}
+              {byZone.map((count, z) => {
+                if (!count) return null;
+                const path = curve(KIND_X + KIND_W, kindY(k), ZONE_X, zoneY(z));
+                return (
+                  <g key={z}>
+                    <path d={path} fill="none" strokeWidth={Math.min(14, 1.5 + count * 2)} strokeLinecap="round" className={cn(STANCE[tone].stroke, "opacity-55")} />
+                    {sent.has(kind) && (
+                      // then on from the kind to its zones
+                      <Packet key={`${fresh!.timeS}-${kind}-zone-${z}`} path={path} delayMs={1000} className={STANCE[tone].fill} />
+                    )}
+                  </g>
+                );
+              })}
             </g>
           );
         })}
@@ -217,7 +225,7 @@ export function ChainOfCommand() {
               </text>
               {list.length > 0 && order && (
                 <text x={KIND_X + KIND_W - 10} y={y - 3} textAnchor="end" className={cn("text-[11px]", STANCE[tone].fill)}>
-                  {ZONE_NAMES[order.zone]} · {tone}
+                  {new Set(list.map((unit) => unit.zone ?? order.zone)).size > 1 ? "split" : ZONE_NAMES[list[0]?.zone ?? order.zone]} · {tone}
                 </text>
               )}
               {list.slice(0, 22).map((unit, index) => (

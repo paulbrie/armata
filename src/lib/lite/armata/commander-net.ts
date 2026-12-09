@@ -65,11 +65,16 @@ export const COMMAND_EVERY_S = 5;
 /** a zone's "near": units this close to its centre */
 export const ZONE_NEAR_M = 200;
 
-/** A kind's order: the zone (an index among `ZONES`) and the stance. */
+/** A kind's order: the zone (an index among `ZONES`: its highest-scored) and the stance; #733: each zone's share of its units. */
 export interface KindOrder {
   zone: number;
   stance: number;
+  /** each zone's share of the kind's units (the map's zones; summing to 1), when the kind is split across zones */
+  shares?: number[];
 }
+
+/** how sharp a kind's zone shares are on its zone scores (tanh'd, −1…1): e^(2·3) = 400 between the most and least wanted */
+export const ZONE_SHARPNESS = 3;
 
 /** Before its first word: the middle zone, balanced. */
 export const DEFAULT_KIND_ORDER: KindOrder = { zone: 1, stance: 0 };
@@ -78,10 +83,51 @@ export const DEFAULT_KIND_ORDER: KindOrder = { zone: 1, stance: 0 };
 export function kindOrdersOf(out: ArrayLike<number>, zones: number): KindOrder[] {
   return ARMATA_KINDS.map((_, k) => {
     const base = k * (ZONES + 1);
+    const count = Math.max(1, Math.min(zones, ZONES));
     let zone = 0;
-    for (let z = 1; z < Math.min(zones, ZONES); z += 1) if (out[base + z]! > out[base + zone]!) zone = z;
-    return { zone, stance: Math.max(-1, Math.min(1, out[base + ZONES]!)) };
+    for (let z = 1; z < count; z += 1) if (out[base + z]! > out[base + zone]!) zone = z;
+    // the shares: the softmax of its zone scores (#733: a kind split across zones by them, when the settings say so)
+    const scores = Array.from({ length: count }, (_, z) => ZONE_SHARPNESS * out[base + z]!);
+    const top = Math.max(...scores);
+    const exps = scores.map((score) => Math.exp(score - top));
+    const sum = exps.reduce((total, value) => total + value, 0);
+    return { zone, stance: Math.max(-1, Math.min(1, out[base + ZONES]!)), shares: exps.map((value) => value / sum) };
   });
+}
+
+/**
+ * #733, a kind's units split across the zones by its shares: how many to each (largest remainder: at least one to its
+ * highest-scored zone), each unit keeping the zone it had while that zone still wants units, the others (new, or moved
+ * off a zone that wants fewer) filling the zones short of their count, lowest id first. Units by id; deterministic.
+ */
+export function splitZones(units: readonly number[], shares: readonly number[], had: ReadonlyMap<number, number>): Map<number, number> {
+  const n = units.length;
+  const out = new Map<number, number>();
+  if (!n || !shares.length) return out;
+  const raw = shares.map((share) => share * n);
+  const counts = raw.map(Math.floor);
+  let left = n - counts.reduce((sum, count) => sum + count, 0);
+  const order = raw.map((value, z) => ({ z, rest: value - Math.floor(value) })).sort((a, b) => b.rest - a.rest || a.z - b.z);
+  for (let i = 0; left > 0; i += 1, left -= 1) counts[order[i % order.length]!.z]! += 1;
+  const room = counts.slice();
+  const sorted = [...units].sort((a, b) => a - b);
+  // first those who stay where they were (while their zone has room)
+  for (const id of sorted) {
+    const zone = had.get(id);
+    if (zone !== undefined && zone < room.length && room[zone]! > 0) {
+      out.set(id, zone);
+      room[zone]! -= 1;
+    }
+  }
+  // then the others, to the zones still short (the most short first)
+  for (const id of sorted) {
+    if (out.has(id)) continue;
+    let best = 0;
+    for (let z = 1; z < room.length; z += 1) if (room[z]! > room[best]!) best = z;
+    out.set(id, best);
+    room[best]! -= 1;
+  }
+  return out;
 }
 
 export const BUY_BASE = ARMATA_KINDS.length * (ZONES + 1);

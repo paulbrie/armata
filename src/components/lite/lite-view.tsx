@@ -813,6 +813,16 @@ function SettingsCard() {
             onChange={(mapSize) => updateLiteConfig({ mapSize })}
           />
           <Segmented
+            label="Zones per kind"
+            hint="One: each kind's units all go to its highest-scored zone. Split: they're shared across the zones by the commander's zone scores (each unit keeps its zone while it has room)"
+            value={config.zones}
+            options={[
+              { value: "one", label: "One" },
+              { value: "split", label: "Split" },
+            ]}
+            onChange={(zones) => updateLiteConfig({ zones })}
+          />
+          <Segmented
             label="East's income"
             hint="Armata gives its built-in AI more income: +30 % on medium, +60 % on hard. Equal: the same as West's"
             value={config.funding}

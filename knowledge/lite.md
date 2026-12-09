@@ -357,6 +357,12 @@ engine is CPU only: it went with #733 (git history has it).
 - **Map size** (Settings, `config.mapSize`): Armata's small (1.8 km, 3 zones, its default and every map before), medium
   (2.4 km, 5) or large (3 km, 7), made by the server's command line (`?size=` on `/api/lab/maps/:seed`, its own cache
   key); the commander plays the three zones nearest its entry, and holding every zone still ends a match.
+- **Zones per kind** (Settings, `config.zones`): "one" (each kind's units all to its highest-scored zone, as before) or
+  "split": the commander's three zone scores per kind read as shares (a softmax, `ZONE_SHARPNESS` 3) and the kind's
+  units split across the zones by them (`splitZones`: largest remainder; each unit keeps its zone while that zone still
+  wants units; a unit new since the last word goes where its kind is short). The network's shape doesn't change: saves
+  load either way. The Chain of command draws one link per zone a kind is split to; the commander's words tell the
+  split ("Tanks split: middle 60 %, right 35 %").
 - **Unit rewards** and **Commander rewards** are two widgets (the rewards' two sides). Unit rewards are every kind's
   alike, or a kind's own (`rewards.byKind`, `lib/lite/armata/kind-rewards.ts`: its overrides over the shared weights; the
   shared weight itself, or "the shared weights", removes them). The seat resolves each kind's weights once a battle.

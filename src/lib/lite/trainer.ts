@@ -50,6 +50,8 @@ export interface LiteConfig {
   sim: "armata" | "lite";
   /** #733: Armata's map size the battles play on (small: 1.8 km, 3 zones; medium: 2.4 km, 5; large: 3 km, 7) */
   mapSize: "small" | "medium" | "large";
+  /** #733: each kind's units all to its highest-scored zone ("one"), or split across the zones by its zone scores */
+  zones: "one" | "split";
 }
 
 export { DEFAULT_CONFIG } from "./defaults";
