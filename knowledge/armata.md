@@ -35,7 +35,10 @@ npm run agent (worker) ───────────────────
   `add_seat` (built-in AI), `ready`, `start`, then the host's battle `ready` order.
 - **Streams.** Records: 12-byte LE header (u32 length, u32 id, u8 kind, u8 flags, 2 zero bytes) + payload padded
   to 4 (`src/lib/armata/stream.ts`). Kinds: 0 open, 1 publication, 2 status, 3 state, 4 end, 5 chat. A
-  publication is u32 tick, 16-byte digest, f32 stepMs, then u32 words for the decoder. Decode **every**
+  publication is u32 tick, f32 stepMs, then u32 words for the decoder (#771: until 2026-12-09 a 16-byte hex digest
+  sat between tick and stepMs; `publicationHeadBytes` tells the two heads apart by it, so a reader follows either.
+  Read at the wrong offset every record fails: "… publication does not follow its side/epoch/revision baseline",
+  "publication epoch must be positive", and the runner restarts from a keyframe forever). Decode **every**
   publication in order; on a decode error reopen without `after` (keyframe); after a drop reopen with
   `?after=<last id>`.
 - **Decoder.** Armata ships it (`frame_reader.js` + `frame_reader_bg.wasm` + `observation.ts`), built with the

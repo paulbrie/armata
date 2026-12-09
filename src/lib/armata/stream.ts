@@ -17,8 +17,26 @@ export interface StreamRecord {
 }
 
 const HEADER_BYTES = 12;
-/** A publication's payload opens with u32 tick, 16 ASCII bytes of digest and f32 stepMs. */
-export const PUBLICATION_HEAD_BYTES = 24;
+/**
+ * A publication's payload opens with u32 tick and f32 stepMs (#771: since Armata's protocol of 2026-12-09); before,
+ * 16 ASCII hex bytes of digest sat between them. The decoder's words follow the head: read at the wrong offset, every
+ * record fails ("… publication does not follow its side/epoch/revision baseline", "publication epoch must be positive").
+ */
+export const PUBLICATION_HEAD_BYTES = 8;
+/** the head before #771: tick, digest, stepMs */
+export const LEGACY_PUBLICATION_HEAD_BYTES = 24;
+
+const isHexDigit = (byte: number) => (byte >= 0x30 && byte <= 0x39) || (byte >= 0x61 && byte <= 0x66) || (byte >= 0x41 && byte <= 0x46);
+
+/**
+ * A publication's head, in bytes: the older one when bytes 4–20 are a hex digest (a new head has the f32 step time
+ * there, then the decoder's binary words: never 16 hex characters in a row), so a reader follows either.
+ */
+export function publicationHeadBytes(payload: Uint8Array): number {
+  if (payload.length < LEGACY_PUBLICATION_HEAD_BYTES) return PUBLICATION_HEAD_BYTES;
+  for (let index = 4; index < 20; index += 1) if (!isHexDigit(payload[index]!)) return PUBLICATION_HEAD_BYTES;
+  return LEGACY_PUBLICATION_HEAD_BYTES;
+}
 
 /** Splits a byte stream into records, however the chunks happen to be cut. */
 export class RecordParser {
@@ -74,9 +92,9 @@ export function publicationTick(record: StreamRecord): number {
   return new DataView(record.payload.buffer, record.payload.byteOffset, 4).getUint32(0, true);
 }
 
-/** The decoder's input: the publication's words after its head, as little-endian u32s. */
+/** The decoder's input: the publication's words after its head (either head: `publicationHeadBytes`), as little-endian u32s. */
 export function publicationWords(record: StreamRecord): Uint32Array {
-  return new Uint32Array(record.payload.slice(PUBLICATION_HEAD_BYTES).buffer);
+  return new Uint32Array(record.payload.slice(publicationHeadBytes(record.payload)).buffer);
 }
 
 export type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;

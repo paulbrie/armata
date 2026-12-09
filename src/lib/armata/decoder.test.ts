@@ -110,6 +110,8 @@ describe("loadDecoderFactory", () => {
     });
     expect(decisions).toHaveLength(1);
     expect(decisions[0]).toMatchObject({ tick: 95, phase: "preparation", snapshot: { ownUnits: 9, enemies: expect.any(Number) } });
-    expect(decisions[0]!.orders.at(-1)).toEqual({ kind: "ready" });
+    // ready after its first purchases (the docs' sample since #771 opens with 70 credits: nothing bought, not ready yet)
+    const orders = decisions[0]!.orders;
+    expect(orders.some((order) => order.kind === "ready")).toBe(orders.some((order) => order.kind === "confirm_purchase"));
   });
 });

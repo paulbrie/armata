@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { encodeRecord, publicationTick, publicationWords, RecordParser, recordJson } from "@/lib/armata/stream";
+import { encodeRecord, publicationHeadBytes, publicationTick, publicationWords, RecordParser, recordJson } from "@/lib/armata/stream";
 import { StreamOpenSchema } from "@/schemas/armata/lobby";
 
 const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 
-function publication(tick: number, words: number[]): Uint8Array {
-  const payload = new Uint8Array(24 + 4 * words.length);
+/** A publication's payload: u32 tick, f32 step time, the words; `digest`: the head before #771 (a hex digest between). */
+function publication(tick: number, words: number[], digest?: string): Uint8Array {
+  const head = digest === undefined ? 8 : 24;
+  const payload = new Uint8Array(head + 4 * words.length);
   const view = new DataView(payload.buffer);
   view.setUint32(0, tick, true);
-  words.forEach((word, index) => view.setUint32(24 + 4 * index, word, true));
+  if (digest !== undefined) payload.set(new TextEncoder().encode(digest), 4);
+  view.setFloat32(head - 4, 33.3, true);
+  words.forEach((word, index) => view.setUint32(head + 4 * index, word, true));
   return payload;
 }
 
@@ -34,6 +38,22 @@ describe("RecordParser", () => {
       expect(publicationTick(records[1]!)).toBe(42);
       expect([...publicationWords(records[1]!)]).toEqual([7, 8]);
     }
+  });
+
+  it("reads a publication's words after either head: tick and step time (#771), or with the digest between them", () => {
+    const [current, legacy] = new RecordParser().push(
+      new Uint8Array([...encodeRecord("publication", 1, publication(95, [0x41100000, 9])), ...encodeRecord("publication", 2, publication(96, [7, 8], "fcc8b7a871b115bb"))]),
+    );
+    expect(publicationHeadBytes(current!.payload)).toBe(8);
+    expect([...publicationWords(current!)]).toEqual([0x41100000, 9]);
+    expect(publicationTick(current!)).toBe(95);
+    expect(publicationHeadBytes(legacy!.payload)).toBe(24);
+    expect([...publicationWords(legacy!)]).toEqual([7, 8]);
+    expect(publicationTick(legacy!)).toBe(96);
+    // words that happen to start with a few hex-like bytes are still words
+    expect([...publicationWords(new RecordParser().push(encodeRecord("publication", 3, publication(1, [0x61616161, 0x30303030, 5, 6, 7])))[0]!)]).toEqual([
+      0x61616161, 0x30303030, 5, 6, 7,
+    ]);
   });
 
   it("names a kind it doesn't know `unknown` (newer servers may add kinds)", () => {
