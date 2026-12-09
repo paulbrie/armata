@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { BattleFrame, BattleKill, BattleScene, FrameTarget, FrameUnit } from "@/lib/armata/sim/frames";
@@ -188,6 +188,8 @@ export interface BattleReplayProps {
   orders?: (unit: FrameUnit, frameIndex: number) => UnitOrderMark | null;
   /** #733: the replay played to the end of a battle that's over (once) */
   onEnd?: () => void;
+  /** #733: what goes above the kills, for the frame shown (each side's money and fills) */
+  aside?: (frameIndex: number) => ReactNode;
 }
 
 /** A unit's orders, as drawn: a line of text, coloured by the stance, and where it's sent. */
@@ -208,7 +210,7 @@ const ORDER_LINE: Record<UnitOrderMark["tone"], string> = {
   balanced: "stroke-[#57534e] dark:stroke-[#d6d3d1]",
 };
 
-export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd }: BattleReplayProps) {
+export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, aside }: BattleReplayProps) {
   const onEndRef = useRef(onEnd);
   onEndRef.current = onEnd;
   const endedRef = useRef(false);
@@ -515,6 +517,7 @@ export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd }:
           </svg>
         </div>
         <div className="order-2 flex min-w-0 flex-col gap-4 lg:order-1">
+          {aside?.(index)}
           <KillList kills={kills} upTo={atEnd && !live ? Infinity : (frame?.timeS ?? 0)} name={nameOf} />
           <TargetList frame={frame} name={nameOf} />
         </div>

@@ -359,6 +359,45 @@ function orderMarkOf(frames: WatchFrame[], unit: FrameUnit, index: number): Unit
   return { label: `→ ${zoneName} · ${tone} · ${DOING[own.intent] ?? own.intent}`, tone, goal: own.goal };
 }
 
+/** #733: each side's money and fills in the battle shown, at the frame shown. */
+function LedgerTable({ ledgers }: { ledgers: WatchFrame["ledgers"] | undefined }) {
+  if (!ledgers) return null;
+  const sides = (["blue", "red"] as const).filter((side) => ledgers[side]);
+  const rows: { label: string; value: (side: "blue" | "red") => number; hint: string }[] = [
+    { label: "Received", value: (side) => ledgers[side]!.received, hint: "credits that came in: income, bounties, refunds" },
+    { label: "Reimbursed", value: (side) => ledgers[side]!.reimbursed, hint: "of those, from units resold (Armata's refund)" },
+    { label: "Spent", value: (side) => ledgers[side]!.spent, hint: "credits that went on purchases" },
+    { label: "Credits now", value: (side) => ledgers[side]!.credits, hint: "what it has left" },
+    { label: "Fills", value: (side) => ledgers[side]!.fills, hint: "units repaired or rearmed (each time one's health or ammunition starts to rise)" },
+  ];
+  return (
+    <table className="w-full text-left text-sm tabular-nums" aria-label="Each side's money and fills">
+      <thead className="text-muted-foreground">
+        <tr>
+          <th className="pr-3 font-normal" />
+          {sides.map((side) => (
+            <th key={side} className="pr-3 font-medium" style={{ color: SIDE_COLOR[side] }}>
+              {side === "blue" ? "West" : "East"}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.label} title={row.hint}>
+            <td className="pr-3 text-muted-foreground">{row.label}</td>
+            {sides.map((side) => (
+              <td key={side} className="pr-3">
+                {row.value(side).toLocaleString("en")}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 function WatchCard() {
   const [watch] = useDeepSubject($lite, "watch");
   const [against] = useDeepSubject($lite, "against");
@@ -392,6 +431,7 @@ function WatchCard() {
             orders={(unit, index) => orderMarkOf(frames, unit, index)}
             // the next battle, with the networks as they are by then, a moment after this one's end
             onEnd={() => liteWatchEnded(watch.battle)}
+            aside={(index) => <LedgerTable ledgers={frames[index]?.ledgers} />}
           />
         ) : (
           <p className="text-sm text-muted-foreground" aria-live="polite">

@@ -2,6 +2,7 @@ import type { Point } from "@/schemas/armata/orders";
 import type { BattleKill, FrameUnit } from "@/lib/armata/sim/frames";
 import type { ArmataKind as UnitKind } from "./kinds";
 import type { KindOrder } from "./commander-net";
+import type { SideLedger } from "./ledger";
 import type { MatchLook } from "./match";
 import type { LiteSeat } from "./seat";
 
@@ -51,6 +52,8 @@ export interface WatchFrame {
   kills: BattleKill[];
   /** by side ("blue", "red"): the sides its networks play */
   sides: Record<string, WatchSide>;
+  /** by side: credits received, reimbursed and spent, and fills, so far (both sides, whoever plays them) */
+  ledgers: Record<string, SideLedger>;
 }
 
 function sideOf(seat: LiteSeat): WatchSide {
@@ -95,5 +98,6 @@ export function watchFrameOf(look: MatchLook): WatchFrame {
     result: look.frame.result,
     kills: look.kills,
     sides,
+    ledgers: look.ledgers,
   };
 }

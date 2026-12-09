@@ -7,6 +7,7 @@ import { toWireOrders } from "@/lib/armata/orders";
 import type { RewardWeights } from "../sim";
 import { ARMATA_KINDS as KINDS, type ArmataKind as UnitKind } from "./kinds";
 import type { CoverMap } from "./cover";
+import { Ledgers, type SideLedger } from "./ledger";
 import { LiteSeat } from "./seat";
 
 /**
@@ -60,6 +61,8 @@ export interface MatchLook {
   kills: BattleKill[];
   views: Record<string, PlainView>;
   seats: { blue: LiteSeat; red: LiteSeat | null };
+  /** each side's credits received, reimbursed and spent, and its fills, so far */
+  ledgers: Record<string, SideLedger>;
 }
 
 /** A battle's outcome, as lite's trainer reads it (blue: the side its networks play). */
@@ -102,6 +105,9 @@ export async function playArmataMatch(options: MatchOptions): Promise<ArmataBatt
   let tick = 0;
   let finished = false;
   let views: Record<string, PlainView> = {};
+  // each side's player (its wallet): ours, and the other side's (a seat of ours, or the built-in AI's)
+  const redPlayer = red?.player ?? context.players.find((player) => player.side === redSide)?.id ?? "";
+  const ledgers = new Ledgers({ [blueSide]: blue.player, [redSide]: redPlayer });
 
   for (;;) {
     options.signal?.throwIfAborted();
@@ -142,7 +148,8 @@ export async function playArmataMatch(options: MatchOptions): Promise<ArmataBatt
     blueSeat.observe(blueLook);
     const redLook = redSeat ? lookOf(redSide) : null;
     if (redSeat && redLook) redSeat.observe(redLook);
-    options.onLook?.({ tick, timeS, fightingS: blueSeat.fightingS(timeS), frame, kills, views, seats: { blue: blueSeat, red: redSeat } });
+    ledgers.look(tick, { [blueSide]: rawBlue, [redSide]: rawRed }, frame.units);
+    options.onLook?.({ tick, timeS, fightingS: blueSeat.fightingS(timeS), frame, kills, views, seats: { blue: blueSeat, red: redSeat }, ledgers: ledgers.now() });
 
     const over =
       finished ||

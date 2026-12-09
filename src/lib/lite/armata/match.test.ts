@@ -273,6 +273,20 @@ describe("lite on Armata (#733)", () => {
     expect(result.rewards[KINDS.length]).toBeCloseTo(result.score.blue - result.score.red, 0);
   });
 
+  it("sends helicopters to watch over their zone from behind it, not onto it (they can't take it)", async () => {
+    const game = new FakeArmata([]);
+    await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: brains("helicopter", 2) }, red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 60 });
+    const helicopters = new Set(game.units.filter((unit) => unit.kind === "ah_64e_guardian").map((unit) => unit.id));
+    const moves = game.sent.flatMap((step) => step.orders.map((each) => each.order)).filter((order) => order.kind === "move" && (order.units as number[]).some((id) => helicopters.has(id)));
+    expect(moves.length).toBeGreaterThan(0);
+    // the crossroads (888, 900); West's entry is south of it (y 1490): about 400 m south
+    for (const order of moves) {
+      const [x, y] = order.goal as [number, number];
+      expect(Math.hypot(x - 888, y - 900)).toBeGreaterThan(300);
+      expect(y).toBeGreaterThan(900);
+    }
+  });
+
   it("plays both sides of a duel with networks, each from its own entry", async () => {
     const game = new FakeArmata([]);
     const red = fakeContext(1);

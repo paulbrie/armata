@@ -101,6 +101,9 @@ const DEFENDING = 2;
 const UNLOAD_AT_M = 150;
 /** or with an enemy its side has identified this near (metres) */
 const UNLOAD_ENEMY_M = 400;
+/** a helicopter's spot: this far back from its zone, towards its side's entry (metres), spread within this */
+const OVERWATCH_M = 400;
+const OVERWATCH_SPREAD_M = 80;
 /** the commander resells at most one unit this often (seconds of battle) */
 const RESELL_EVERY_S = 30;
 /** a counter purchase not on the field this long after it was ordered is forgotten (refused, or lost on the way) */
@@ -307,7 +310,10 @@ export class LiteSeat {
   private goalOf(unitId: number, kind: UnitKind): Point {
     const order = this.kindOrders[KINDS.indexOf(kind)]!;
     const zone = this.zonePoints[Math.min(order.zone, this.zonePoints.length - 1)];
-    return zone ? spotOf(unitId, zone.center, zone.radius) : [this.frame.home[0], this.frame.home[1]];
+    if (!zone) return [this.frame.home[0], this.frame.home[1]];
+    // a helicopter takes no zone: it watches over its zone from OVERWATCH_M back, towards its side's entry
+    if (kind === "helicopter") return spotOf(unitId, backFrom(this.frame, zone.center, OVERWATCH_M), OVERWATCH_SPREAD_M);
+    return spotOf(unitId, zone.center, zone.radius);
   }
 
   /** The rewards since the last look: what the units did, and the commander's. */

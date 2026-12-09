@@ -71,6 +71,11 @@ it stays below ("Lite's own simulator") only for the home page's battle, until t
 - **Collapse guard** (#733): a fresh run against medium East learned to buy nothing (no units, no losses: a reward
   of 0 beat a lost battle; every battle then scored the same and training stopped moving). So credits of 600 or more
   are spent whatever "spend" says (`SPEND_ANYWAY`), and the commander is paid on Armata's score margin.
+- **Helicopters** take no zone (Armata counts only ground units): a helicopter's spot is an overwatch point 400 m
+  back from its kind's zone towards its side's entry; its "engage" takes it to the enemy.
+- **Ledgers** (`ledger.ts`): each side's credits received (income, bounties, refunds), reimbursed (a look with a refund
+  of its own), spent, and fills (a unit's health or ammunition starting to rise), from both sides' views; the battle
+  shown lists them above its kills, at the frame shown.
 - **Winning**: a map is won as Armata judges it, its result when the match ended, else the higher score at the cut
   (`outcome`; lite's own simulator kept its rule).
 - **The match** (`match.ts`): blue's seat against Armata's AI, or against red's seat (a duel's map: self-play, or

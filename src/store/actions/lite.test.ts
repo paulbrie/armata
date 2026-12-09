@@ -106,6 +106,7 @@ function fakeFrames(): WatchFrame[] {
       scores: { blue: second, red: 0 },
       result: null,
       kills: [],
+      ledgers: { blue: { credits: 1000 - 480 * tanks, received: 0, reimbursed: 0, spent: 480 * tanks, fills: 0 } },
       sides: {
         blue: {
           orders: KINDS.map(() => ({ zone: second >= 6 ? 2 : 1, stance: 0.5 })),
