@@ -105,6 +105,8 @@ const DEFENDING = 2;
 const UNLOAD_AT_M = 150;
 /** or with an enemy its side has identified this near (metres) */
 const UNLOAD_ENEMY_M = 400;
+/** a unit missing from its side's view this many looks in a row is gone (destroyed, unless resold) */
+const GONE_LOOKS = 2;
 /** the commander's pay for a unit destroyed or lost is per this many credits of its price */
 const PRICE_UNIT = 200;
 /** moves are kept this far inside the map's edge (metres) */
@@ -200,6 +202,11 @@ export class LiteSeat {
   /** the units counted destroyed or lost already (by the views; the match report, which comes only when a match ends
    * by itself, then adds only the others) */
   private readonly countedKills = new Set<string>();
+  /** looks each unit has been missing from its side's view (one gone `GONE_LOOKS` looks in a row is gone for good) */
+  private readonly enemyMissing = new Map<number, number>();
+  private readonly ownMissing = new Map<number, number>();
+  /** who last aimed at each enemy unit (its kill goes to them) */
+  private readonly lastShooters = new Map<number, Set<number>>();
   private lastLookS: number | null = null;
   /** counter purchases on their way: the next unit of the kind to take the field is the counter */
   private readonly counterQueue: { kind: UnitKind; counters: Threat; timeS: number }[] = [];
@@ -412,20 +419,27 @@ export class LiteSeat {
     }
 
     // kills and losses, as the views show them (#733: Armata's match report comes only when a match ends by itself, and
-    // a training's battles are cut before: a unit gone from its side's view is destroyed, unless we resold it)
-    // (a view that comes back empty while there were several units in it is a hiccup, not a massacre: skipped)
-    const glitch = (now: number, before: number) => now === 0 && before >= 3;
-    if (look.enemy && !glitch(look.enemy.own.length, this.enemyUnits.size)) {
+    // a training's battles are cut before): a unit missing from its side's view `GONE_LOOKS` looks in a row is
+    // destroyed, unless it was resold (a view that comes back empty for a look is a hiccup, not a massacre)
+    for (const [id, shooters] of aimed) this.lastShooters.set(id, shooters);
+    if (look.enemy) {
       const present = new Set(look.enemy.own.map((enemy) => enemy.id));
       for (const [id, key] of [...this.enemyUnits]) {
-        if (present.has(id)) continue;
+        if (present.has(id)) {
+          this.enemyMissing.delete(id);
+          continue;
+        }
+        const missing = (this.enemyMissing.get(id) ?? 0) + 1;
+        this.enemyMissing.set(id, missing);
+        if (missing < GONE_LOOKS) continue;
         this.enemyUnits.delete(id);
+        this.enemyMissing.delete(id);
         if (this.countedKills.has(`enemy:${id}`) || look.enemyResold?.has(id)) continue;
         this.countedKills.add(`enemy:${id}`);
         this.destroyed += 1;
         commander(weights.teamKill * this.priceOf(key));
-        // the kill goes to those who aimed at it at the end
-        const shooters = [...new Set([...(aimed.get(id) ?? []), ...(this.aimedBefore.get(id) ?? [])])].filter((shooter) => this.units.has(shooter));
+        // the kill goes to those who last aimed at it
+        const shooters = [...(this.lastShooters.get(id) ?? [])].filter((shooter) => this.units.has(shooter));
         for (const shooter of shooters) {
           const kind = this.units.get(shooter)!.kind;
           add(kind, (weights.kill * (1 + this.stanceOf(kind) / 2)) / shooters.length);
@@ -433,10 +447,21 @@ export class LiteSeat {
       }
       for (const enemy of look.enemy.own) this.enemyUnits.set(enemy.id, enemy.kind);
     }
-    if (!glitch(own.length, this.units.size)) {
+    {
       const present = new Set(own.map((unit) => unit.id));
-      for (const [id, memory] of this.units) {
-        if (present.has(id) || this.refunded.has(id) || this.countedKills.has(`own:${id}`)) continue;
+      for (const [id, memory] of [...this.units]) {
+        if (present.has(id)) {
+          this.ownMissing.delete(id);
+          continue;
+        }
+        const missing = (this.ownMissing.get(id) ?? 0) + 1;
+        this.ownMissing.set(id, missing);
+        if (missing < GONE_LOOKS) continue;
+        // gone for good: forgotten, and a loss unless resold (or the match report had it already)
+        this.units.delete(id);
+        this.decisions.delete(id);
+        this.ownMissing.delete(id);
+        if (this.refunded.has(id) || this.countedKills.has(`own:${id}`)) continue;
         this.countedKills.add(`own:${id}`);
         this.lost += 1;
         commander(weights.teamLoss * this.priceOf(this.ownKeys.get(id) ?? ""));
@@ -538,10 +563,7 @@ export class LiteSeat {
         if (situation.enemies.some((enemy) => distanceM(enemy.at, unit.position) <= reach)) add("artillery", weights.steady * dt);
       }
     }
-    // the units gone (destroyed or refunded): forgotten
-    const alive = new Set(own.map((unit) => unit.id));
-    for (const id of [...this.units.keys()]) if (!alive.has(id)) this.units.delete(id);
-    for (const id of [...this.decisions.keys()]) if (!alive.has(id)) this.decisions.delete(id);
+    // (the units gone are forgotten above, once they've been missing GONE_LOOKS looks)
 
     // the commander: the match's score margin as it moves (Armata's points for zones held: sitting it out costs what the
     // enemy scores)
