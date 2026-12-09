@@ -14,10 +14,10 @@ Status: **in place** (the networks have it, training decides how well) · **open
 |---|---|---|
 | Spend its credits: in Armata credits kept do nothing | its "spend" output decides when; 600 credits or more are spent anyway (`SPEND_ANYWAY`: a run learnt to buy nothing, no units, no losses, a reward of 0, and training stood still) | in place |
 | Buy a mixed army, not one kind | a buying score per kind, read as the army's shares; each purchase goes to the kind furthest below its share | in place |
-| Buy the answer to what the enemy fields (air defence against helicopters and aircraft, tanks against armour, Bradleys against infantry, helicopters against artillery) | it sees the enemy identified by threat (aircraft apart) and its worth; its "counter" output buys the answer to the most valuable threat (`COUNTERS` in `kinds.ts`); a counter is paid more for hurting what it answers ("Counter") | in place |
+| Buy the answer to what the enemy fields (air defence against helicopters and aircraft, tanks against armour, Bradleys against infantry, helicopters against artillery) | it sees the enemy identified by threat (aircraft apart) and its worth; its "counter" output buys the answer to the most valuable threat (`COUNTERS` in `kinds.ts`), unless its network learns not to (it counters above −0.5: left to find it alone, it never did, and its Apaches flew into East's air defence); a counter is paid more for hurting what it answers ("Counter") | in place |
 | Resell what's useless: a unit idle in a quiet zone, air defence with nothing flying | it sees how many loiter and how much air defence is idle; its "resell" output refunds the dearest of them, one every 30 s at most | in place |
 | Keep the army supplied: a supply truck when units are hurt or short of ammunition | it sees the share of its army hurt and short of ammunition; supply is a kind it buys | in place |
-| Know the price of what it loses, not only the count | — | open |
+| Know the price of what it loses, not only the count | its pay for a unit destroyed or lost is per 200 credits of its price (an Apache lost: about four squads) | in place |
 | Save for a dear unit when it's the right answer (a tank costs 480 against a squad's 90) | it can only save below 600 credits | open |
 
 ## Zones
@@ -27,6 +27,7 @@ Status: **in place** (the networks have it, training decides how well) · **open
 | Take zones: they're Armata's score | paid per point of the score margin ("Score margin"), per zone taken (+30) and lost (−30) | in place |
 | Send ground units to take a zone: helicopters can't | it counts only ground units at a zone, helicopters apart; helicopters are sent to watch over a zone from 400 m behind it, not onto it | in place |
 | Not sit on what's already ours: a garrison of two in a quiet zone, the rest moves on | units beyond a quiet zone's garrison of two cost "Loitering"; holding a zone pays only while it's threatened | in place |
+| Go onto the zones not ours, not hang back | a ground unit is paid per second it stands in a zone not ours ("Taking"; in a battle of generation 55 its units fell back while East took all three) | in place |
 | Defend a zone under attack | holding pays while an enemy is within 600 m or taking it; damage to an enemy that fires at one of ours counts double | in place |
 | Pick the zone where the fight can be won (where the enemy is weak) | it sees our and their units near each zone | in place (learnt) |
 | Concentrate, then attack: wait for a group before going into a defended zone | — (the Lab's tiny nets had "group") | open |
