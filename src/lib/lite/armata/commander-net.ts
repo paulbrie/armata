@@ -90,6 +90,12 @@ export const COUNTER_OUT = SPEND_OUT + 1;
 /** above 0.5: it resells (Armata's `refund`: the unit drives home for part of its price) its least useful unit */
 export const RESELL_OUT = COUNTER_OUT + 1;
 
+/**
+ * Credits this many or more are spent whatever "spend" says (#733): in Armata credits kept do nothing, and a commander
+ * that learned to buy nothing (no units, no losses: a reward of 0 beats a battle lost) stopped training altogether.
+ */
+export const SPEND_ANYWAY = 600;
+
 /** how sharp the army's shares are on the buying scores (tanh'd, −1…1): e^(2·3) = 400 between the most and least wanted */
 const MIX_SHARPNESS = 3;
 
@@ -116,8 +122,15 @@ export interface Purchase {
  * the Lab's tiny nets buy (#416: a single most-wanted kind made an army of one kind). "spend" at 0 or below: nothing
  * (it saves).
  */
-export function purchaseOf(out: ArrayLike<number>, canBuy: (kind: ArmataKind) => boolean, have?: readonly number[], threats?: Partial<Record<Threat, number>>): Purchase | null {
-  if (out[SPEND_OUT]! <= 0) return null;
+export function purchaseOf(
+  out: ArrayLike<number>,
+  canBuy: (kind: ArmataKind) => boolean,
+  have?: readonly number[],
+  threats?: Partial<Record<Threat, number>>,
+  /** buy whatever "spend" says (#733: credits past `SPEND_ANYWAY` do nothing kept) */
+  force = false,
+): Purchase | null {
+  if (out[SPEND_OUT]! <= 0 && !force) return null;
   if (out[COUNTER_OUT]! > 0 && threats) {
     const worst = THREATS.filter((threat) => (threats[threat] ?? 0) > 0 && canBuy(COUNTERS[threat])).sort((a, b) => threats[b]! - threats[a]! || THREATS.indexOf(a) - THREATS.indexOf(b))[0];
     if (worst) return { kind: COUNTERS[worst], counters: worst };

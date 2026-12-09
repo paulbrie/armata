@@ -94,6 +94,7 @@ export const RewardWeightsSchema = z.object({
   support: weight.default(DEFAULT_REWARDS.support),
   counter: weight.default(DEFAULT_REWARDS.counter),
   resupply: weight.default(DEFAULT_REWARDS.resupply),
+  score: weight.default(DEFAULT_REWARDS.score),
   capture: weight.default(DEFAULT_REWARDS.capture),
   zoneLost: weight.default(DEFAULT_REWARDS.zoneLost),
   teamKill: weight.default(DEFAULT_REWARDS.teamKill),

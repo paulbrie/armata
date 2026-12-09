@@ -13,6 +13,7 @@ import {
   kindOrdersOf,
   purchaseOf,
   RESELL_OUT,
+  SPEND_ANYWAY,
   ZONE_NEAR_M,
   ZONES,
   type KindOrder,
@@ -189,6 +190,8 @@ export class LiteSeat {
   /** the units it resold: going home, no more orders for them */
   private readonly refunded = new Set<number>();
   private resoldS = Number.NEGATIVE_INFINITY;
+  /** the match's score margin (ours − theirs) at the last look: the commander is paid for its change */
+  private margin: number | null = null;
   /** this look's: the units loitering in a quiet zone of ours, and each unit's ammunition (a share; 1: never runs out) */
   private loitering = new Set<number>();
   private ammo = new Map<number, number>();
@@ -457,6 +460,13 @@ export class LiteSeat {
     for (const id of [...this.units.keys()]) if (!alive.has(id)) this.units.delete(id);
     for (const id of [...this.decisions.keys()]) if (!alive.has(id)) this.decisions.delete(id);
 
+    // the commander: the match's score margin as it moves (Armata's points for zones held: sitting it out costs what the
+    // enemy scores)
+    if (situation.scores) {
+      const margin = situation.scores.us - situation.scores.them;
+      if (this.margin !== null) commander(weights.score * (margin - this.margin));
+      this.margin = margin;
+    }
     // the commander: each zone taken and lost; holding pays only while a zone is threatened (a quiet one is no merit)
     for (const objective of situation.objectives) {
       const before = this.holders.get(objective.id);
@@ -518,7 +528,7 @@ export class LiteSeat {
     const orders: CommanderOrder[] = [];
     const resell = this.resellNow(look, situation);
     if (resell) orders.push(resell);
-    const purchase = purchaseOf(this.commanderOutput, canBuy, have, this.threatWorth(situation));
+    const purchase = purchaseOf(this.commanderOutput, canBuy, have, this.threatWorth(situation), wallet.credits >= SPEND_ANYWAY);
     if (!purchase) return orders;
     const buy = buys[KINDS.indexOf(purchase.kind)]!;
     this.counterOrdered = purchase.counters !== null;

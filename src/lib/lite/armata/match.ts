@@ -78,6 +78,8 @@ export interface ArmataBattleResult {
   ticks: number;
   /** blue's orders the game refused */
   refused: number;
+  /** as Armata judges it: its own result when the match ended, else the score when it was cut (even: a draw) */
+  outcome: "won" | "lost" | "draw";
 }
 
 const DEFAULT_EVERY_S = 1;
@@ -168,7 +170,22 @@ export async function playArmataMatch(options: MatchOptions): Promise<ArmataBatt
   const finalTime = tick / context.tickHz;
   // blue and red as Armata names them ([blue, red] scores): our side may be either
   const usBlue = blueSide === "blue";
+  const result = views[blueSide]?.skirmish?.result ?? null;
+  const ours = usBlue ? scoreBlue : scoreRed;
+  const theirs = usBlue ? scoreRed : scoreBlue;
+  const outcome: ArmataBattleResult["outcome"] = result
+    ? result === "draw"
+      ? "draw"
+      : result === blueSide
+        ? "won"
+        : "lost"
+    : ours > theirs
+      ? "won"
+      : ours < theirs
+        ? "lost"
+        : "draw";
   return {
+    outcome,
     score: { blue: Math.round(usBlue ? scoreBlue : scoreRed), red: Math.round(usBlue ? scoreRed : scoreBlue) },
     zones: { blue: held(blueSide), red: held(redSide) },
     alive: { blue: mine(blueSide, context.me.index), red: redIndex >= 0 ? mine(redSide, redIndex) : (views[redSide]?.own.length ?? 0) },

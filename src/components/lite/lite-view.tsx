@@ -69,6 +69,7 @@ const REWARDS: { key: keyof RewardWeights; label: string; hint: string; who: "un
   { key: "steady", label: "Artillery steady", hint: "artillery: per second it stands still with an enemy its side has identified in range", who: "unit" },
   { key: "teamKill", label: "Enemy destroyed", hint: "each enemy unit lost, whoever got it", who: "commander" },
   { key: "teamLoss", label: "Unit lost", hint: "each of its own lost", who: "commander" },
+  { key: "score", label: "Score margin", hint: "per point of Armata's score (zones held over time) it gains on the enemy, or loses", who: "commander" },
   { key: "capture", label: "Zone taken", hint: "each zone it takes", who: "commander" },
   { key: "zoneLost", label: "Zone lost", hint: "each zone of its own it loses", who: "commander" },
   { key: "teamZone", label: "Zone held under threat", hint: "per second, for each zone blue holds while an enemy is within 600 m or taking it (a quiet zone pays nothing)", who: "commander" },

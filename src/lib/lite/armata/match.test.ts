@@ -87,6 +87,13 @@ describe("lite on Armata (#733)", () => {
     expect(unit[ARMATA_UNIT_NET.inputs * HIDDEN + HIDDEN]).toBeCloseTo(0.55);
   });
 
+  it("spends credits past SPEND_ANYWAY whatever its spend output says, and saves below them as it says", () => {
+    const out = new Array<number>(ARMATA_COMMANDER_NET.outputs).fill(0);
+    out[SPEND_OUT] = -0.8;
+    expect(purchaseOf(out, () => true, [0, 0, 0, 0, 0, 0, 0])).toBeNull();
+    expect(purchaseOf(out, () => true, [0, 0, 0, 0, 0, 0, 0], {}, true)).not.toBeNull();
+  });
+
   it("picks the largest of go, engage, hold and back", () => {
     expect(intentOf([0.1, 0.5, -1, 0.2, 1, 1])).toBe("engage");
     expect(intentOf([0, 0, 0, 0.01, 0, 0])).toBe("back");
@@ -249,6 +256,21 @@ describe("lite on Armata (#733)", () => {
     const result = await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: nets }, red: null, hidden: HIDDEN, rewards: { ...DEFAULT_REWARDS, loiter: 0 }, duration: 150 });
     expect(result.bought.supply).toBeGreaterThan(0);
     expect(result.rewards[KINDS.indexOf("supply")]!).toBeGreaterThan(0);
+  });
+
+  it("buys even when its network won't spend, and pays the commander for the score margin it gains or loses", async () => {
+    // a commander whose spend says save: its 1,000 credits are spent anyway; its units take the crossroads
+    const nets = brains("infantry", 2);
+    nets[KINDS.length]![ARMATA_COMMANDER_NET.inputs * HIDDEN + SPEND_OUT * (HIDDEN + 1) + HIDDEN] = -1;
+    const game = new FakeArmata([]);
+    game.scoring = true;
+    const result = await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: nets }, red: null, hidden: HIDDEN, rewards: { ...DEFAULT_REWARDS, capture: 0, teamZone: 0, score: 1 }, duration: 150 });
+    expect(Object.values(result.bought).reduce((sum, count) => sum + count, 0)).toBeGreaterThan(0);
+    expect(result.score.blue).toBeGreaterThan(0);
+    // judged as Armata judges it: the score when it was cut
+    expect(result.outcome).toBe("won");
+    // the commander's pay: the margin it gained (no kills, no losses, no captures paid here)
+    expect(result.rewards[KINDS.length]).toBeCloseTo(result.score.blue - result.score.red, 0);
   });
 
   it("plays both sides of a duel with networks, each from its own entry", async () => {

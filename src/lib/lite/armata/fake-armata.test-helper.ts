@@ -100,6 +100,9 @@ export class FakeArmata implements ArmataGame {
 
   /** what West's purchases take the field with: this share of their strength (a supply truck has work then) */
   spawnStrength = 1;
+  /** a point a second for each objective a side holds (Armata's score), when set */
+  scoring = false;
+  readonly score = { blue: 0, red: 0 };
   /** units refunded (sent home: gone) */
   readonly refunded: number[] = [];
   /** the match's narrowed shop (a squad with its carrier), as a view's `offered`; null: the whole shop */
@@ -146,6 +149,13 @@ export class FakeArmata implements ArmataGame {
       this.tick += 1;
       if (this.phase === "preparation" && this.tick / this.tickHz >= 60) this.phase = "battle";
       if (this.phase !== "battle") continue;
+      if (this.scoring) {
+        for (const objective of this.context.objectives) {
+          const near = (side: string) => this.units.some((unit) => unit.side === side && Math.hypot(unit.x - objective.center[0], unit.y - objective.center[1]) <= objective.radius);
+          if (near("blue") && !near("red")) this.score.blue += dt;
+          if (near("red") && !near("blue")) this.score.red += dt;
+        }
+      }
       for (const unit of this.units) {
         // a squad aboard rides where its carrier goes
         if (unit.hold) {
@@ -286,7 +296,7 @@ export class FakeArmata implements ArmataGame {
       skirmish: {
         phase: this.phase,
         players: [{ index: side === "blue" ? 0 : 1, id: side === "blue" ? "blue-1" : "red-1", credits: this.credits, cap: 30, unitCount: own.length, pending: [], offered: this.offered }],
-        scores: [0, 0],
+        scores: [Math.round(this.score.blue), Math.round(this.score.red)],
         result: null,
         objectives,
         report: { events: this.events },

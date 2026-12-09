@@ -429,7 +429,9 @@ export function summarizeEvaluation(population: Population, results: BattleResul
 }
 
 /** Blue won a battle: it destroyed more than it lost; even, it held zones longer. */
-export function won(r: BattleResult): boolean {
+export function won(r: BattleResult & { outcome?: "won" | "lost" | "draw" }): boolean {
+  // #733: a battle of Armata's is judged as Armata judges it (its result, or the score at the cut-off)
+  if (r.outcome) return r.outcome === "won";
   const destroyed = r.start.red - r.alive.red;
   const lost = r.start.blue - r.alive.blue;
   return destroyed !== lost ? destroyed > lost : r.score.blue > r.score.red;

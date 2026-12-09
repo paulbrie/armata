@@ -68,6 +68,11 @@ it stays below ("Lite's own simulator") only for the home page's battle, until t
     lets its squad off. Its kind's stance below −0.3 holds its fire until fired on (`set_engagement`).
   - Only what changes is sent (the same order isn't sent again, unless the unit stands idle short of where it was
     sent, every 10 s), the most urgent first, within Armata's orders a second (`ordersPerS`); the rest waits.
+- **Collapse guard** (#733): a fresh run against medium East learned to buy nothing (no units, no losses: a reward
+  of 0 beat a lost battle; every battle then scored the same and training stopped moving). So credits of 600 or more
+  are spent whatever "spend" says (`SPEND_ANYWAY`), and the commander is paid on Armata's score margin.
+- **Winning**: a map is won as Armata judges it, its result when the match ended, else the higher score at the cut
+  (`outcome`; lite's own simulator kept its rule).
 - **The match** (`match.ts`): blue's seat against Armata's AI, or against red's seat (a duel's map: self-play, or
   networks chosen for East). Cut after the preparation and `duration` seconds of fighting. Its result is lite's
   (`ArmataBattleResult`: score, zones held, units on the field and fielded, each slot's reward, what it bought).

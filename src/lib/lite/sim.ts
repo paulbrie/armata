@@ -45,6 +45,8 @@ export interface RewardWeights {
   counter: number;
   /** #733, on Armata: a supply truck's work, per unit strength or ammunition it gives back to a friend */
   resupply: number;
+  /** #733, on Armata, the commander: per point of the match's score margin (ours − theirs) won or lost */
+  score: number;
   /** #733, on Armata, the commander: each zone it takes */
   capture: number;
   /** #733, on Armata, the commander: each zone of its own it loses */
