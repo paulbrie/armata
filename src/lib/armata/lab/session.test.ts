@@ -57,6 +57,21 @@ describe("armata.game's engine behind a session (2026-12-10)", () => {
     expect(readRequest(encodeRequest(9, "tick", [1, false, "", false]))).toEqual({ handle: 9, method: "tick", args: [1, false, "", false] });
   });
 
+  it("carries values far past its first buffer (a scenario is megabytes): each write lands after the buffer grows", () => {
+    const scenario = `{"map":"${"x".repeat(3_000_000)}é"}`;
+    const words = new Float32Array(100_000).map((_, k) => k);
+    const request = readRequest(encodeRequest(0, "Battle.resume", [scenario, 1.25, BigInt(7), words, "after"]));
+    expect(request.args[0]).toBe(scenario);
+    expect(request.args.slice(1, 3)).toEqual([1.25, BigInt(7)]);
+    expect((request.args[3] as Float32Array)[99_999]).toBe(99_999);
+    expect(request.args[4]).toBe("after");
+    // every kind of value written just as the buffer had to grow
+    const many = Array.from({ length: 40 }, (_, k) => "y".repeat(200 + k * 97));
+    expect(readRequest(encodeRequest(3, "m", many)).args).toEqual(many);
+    for (const value of [2.5, BigInt(9), true, new Handle(5)]) expect(readRequest(encodeRequest(1, "z".repeat(244), [value])).args).toEqual([value]);
+    expect(readRequest(encodeRequest(1 << 30, "z".repeat(244), [])).handle).toBe(1 << 30);
+  });
+
   it("plays a battle as the rest reads one: resumed, stepped a tick at a time, its words handed over, orders acked", () => {
     const log: { handle: number; method: string; args: WireValue[] }[] = [];
     const engine = sessionEngine(sessionCaller(fakeModule(log)), memory);

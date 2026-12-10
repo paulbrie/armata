@@ -46,19 +46,25 @@ class Writer {
     return at;
   }
 
+  // (each write reserves first, then writes through `bytes` and `view` as they are after it: `reserve` may replace
+  // them, and `this.view.setUint32(this.reserve(4), …)` reads `this.view` before `reserve` runs: the write would land
+  // in the buffer it replaced)
   u8(value: number) {
-    this.view.setUint8(this.reserve(1), value);
+    const at = this.reserve(1);
+    this.view.setUint8(at, value);
   }
 
   u32(value: number) {
-    this.view.setUint32(this.reserve(4), value, true);
+    const at = this.reserve(4);
+    this.view.setUint32(at, value, true);
   }
 
   text(value: string) {
     this.u8(4);
     const lengthAt = this.reserve(4);
     const encoded = encoder.encode(value);
-    this.bytes.set(encoded, this.reserve(encoded.length));
+    const at = this.reserve(encoded.length);
+    this.bytes.set(encoded, at);
     this.view.setUint32(lengthAt, encoded.length, true);
   }
 
@@ -69,11 +75,13 @@ class Writer {
       this.u8(value ? 1 : 0);
     } else if (typeof value === "number") {
       this.u8(2);
-      this.view.setFloat64(this.reserve(8), value, true);
+      const at = this.reserve(8);
+      this.view.setFloat64(at, value, true);
     } else if (typeof value === "bigint") {
       if (value < BigInt(0) || value >= U64) throw new RangeError(`${value} is not a u64`);
       this.u8(3);
-      this.view.setBigUint64(this.reserve(8), value, true);
+      const at = this.reserve(8);
+      this.view.setBigUint64(at, value, true);
     } else if (typeof value === "string") this.text(value);
     else if (value instanceof Handle) {
       this.u8(6);
@@ -81,7 +89,8 @@ class Writer {
     } else {
       this.u8(5);
       this.u32(value.length);
-      this.bytes.set(new Uint8Array(value.buffer, value.byteOffset, value.byteLength), this.reserve(value.byteLength));
+      const at = this.reserve(value.byteLength);
+      this.bytes.set(new Uint8Array(value.buffer, value.byteOffset, value.byteLength), at);
     }
   }
 
