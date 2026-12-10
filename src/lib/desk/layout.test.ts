@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_LAYOUT, overlaps, type DeskLayout } from "./grid";
-import { arrange, fitsGrid, fullAt, modeOf, placeLead, shownAt, showWidget, stackOrder, unfoldWidget, withMode, type DeskSpec } from "./layout";
+import { arrange, fitsGrid, foldWidget, fullAt, modeOf, placeLead, shownAt, showWidget, stackOrder, unfoldWidget, withMode, type DeskSpec } from "./layout";
 
 const specs: DeskSpec[] = [
   { id: "battle", defaultAt: { c: 0, r: 0, w: 6, h: 8 } },
@@ -103,6 +103,56 @@ describe("unfoldWidget", () => {
     const placed = arrange(specs, next, 12);
     expect(placed.training).toEqual({ c: 6, r: 0, w: 6, h: 4 });
     noOverlap(placed);
+  });
+});
+
+describe("folding and unfolding (#773)", () => {
+  // the training page's first rows: a wide card over another, a column beside them, and one under both
+  const desk: DeskSpec[] = [
+    { id: "battle", defaultAt: { c: 0, r: 0, w: 8, h: 16 } },
+    { id: "training", defaultAt: { c: 8, r: 0, w: 4, h: 16 } },
+    { id: "chain", defaultAt: { c: 0, r: 16, w: 8, h: 12 } },
+    { id: "commander", defaultAt: { c: 8, r: 16, w: 4, h: 12 } },
+    { id: "charts", defaultAt: { c: 6, r: 28, w: 6, h: 10 } },
+    { id: "progress", defaultAt: { c: 0, r: 28, w: 6, h: 9 } },
+  ];
+
+  it("moves the cards under a folded one up into its rows, those beside it stay", () => {
+    const next = foldWidget(desk, EMPTY_LAYOUT, "battle", 12);
+    expect(modeOf(next, desk[0])).toBe("collapsed");
+    const placed = arrange(desk, next, 12);
+    expect(placed.battle).toEqual({ c: 0, r: 0, w: 8, h: 1 });
+    expect(placed.chain).toEqual({ c: 0, r: 1, w: 8, h: 12 });
+    // under the chain in turn, as far as the commander beside lets it
+    expect(placed.progress).toEqual({ c: 0, r: 13, w: 6, h: 9 });
+    expect(placed.training).toEqual({ c: 8, r: 0, w: 4, h: 16 });
+    expect(placed.commander).toEqual({ c: 8, r: 16, w: 4, h: 12 });
+    // (it would cover the commander higher up)
+    expect(placed.charts).toEqual({ c: 6, r: 28, w: 6, h: 10 });
+    noOverlap(placed);
+    // it unfolds to its full height
+    expect(fullAt(next, desk[0]).h).toBe(16);
+  });
+
+  it("moves them back down when it unfolds", () => {
+    const folded = foldWidget(desk, EMPTY_LAYOUT, "battle", 12);
+    const next = unfoldWidget(desk, folded, "battle", 12);
+    expect(modeOf(next, desk[0])).toBe("open");
+    expect(arrange(desk, next, 12)).toEqual(arrange(desk, EMPTY_LAYOUT, 12));
+  });
+
+  it("folds a card in a column: the column closes up, then opens again", () => {
+    const folded = foldWidget(desk, EMPTY_LAYOUT, "training", 12);
+    const placed = arrange(desk, folded, 12);
+    expect(placed.commander).toEqual({ c: 8, r: 1, w: 4, h: 12 });
+    // the charts reach under the chain too: no higher than its bottom
+    expect(placed.charts).toEqual({ c: 6, r: 28, w: 6, h: 10 });
+    noOverlap(placed);
+    expect(arrange(desk, unfoldWidget(desk, folded, "training", 12), 12)).toEqual(arrange(desk, EMPTY_LAYOUT, 12));
+  });
+
+  it("stacked, only changes its mode", () => {
+    expect(foldWidget(desk, EMPTY_LAYOUT, "battle", null)).toEqual(withMode(EMPTY_LAYOUT, "battle", "collapsed"));
   });
 });
 

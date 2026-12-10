@@ -17,12 +17,13 @@ import {
   type DeskLayout,
   type PxRect,
 } from "@/lib/desk/grid";
-import { arrange, fitsGrid, minOf, modeOf, placeLead, showWidget, stackOrder, unfoldWidget, withMode, type DeskSpec } from "@/lib/desk/layout";
+import { arrange, fitsGrid, foldWidget, minOf, modeOf, placeLead, showWidget, stackOrder, unfoldWidget, withMode, type DeskSpec } from "@/lib/desk/layout";
 
 /**
  * An organisable desk of widgets (the admin home's, without its windows): each widget on a grid of cells, dragged by
  * its header and resized from its bottom-right corner (both snap to the cells on release, a ghost showing where it
- * lands; the others get out of its way), folded to its header, hidden and put back from the toolbar's menu. This
+ * lands; the others get out of its way), folded to its header (the widgets under it move up, and back down when it
+ * unfolds), hidden and put back from the toolbar's menu. This
  * browser remembers the layout (localStorage, under `storageKey`). Below the md breakpoint, or when a widget is wider
  * than the grid, the widgets stack in one column in reading order of their default spots, still foldable and hideable.
  * The maths: lib/desk/grid.ts and layout.ts.
@@ -181,7 +182,11 @@ export function Desk({ storageKey, widgets, columns, columnsWithin, className }:
     settleTimer.current = window.setTimeout(() => setSettling(false), 260);
   };
 
-  const fold = (id: string) => save(withMode(layout, id, "collapsed"));
+  // (folded, the widgets under it move up into its rows; unfolded, they move back down: #773)
+  const fold = (id: string) => {
+    if (cols !== null) settle();
+    save(foldWidget(specs, layout, id, cols));
+  };
   const unfold = (id: string) => {
     if (cols !== null) settle();
     save(unfoldWidget(specs, layout, id, cols));

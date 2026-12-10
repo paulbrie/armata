@@ -3,7 +3,7 @@
  * that show go, and the layout to remember after a move, a resize, a widget put back or unfolded. Pure, on grid.ts.
  */
 
-import { DESK_MIN, type CellRect, type DeskLayout, type WidgetMode, placeWidgets } from "./grid";
+import { DESK_MIN, overlaps, type CellRect, type DeskLayout, type WidgetMode, placeWidgets } from "./grid";
 
 /** What the desk knows of a widget, beside its content. */
 export type DeskSpec = {
@@ -107,18 +107,65 @@ export function showWidget(specs: readonly DeskSpec[], layout: DeskLayout, id: s
   return withArrangement(specs, opened, placeWidgets(wants, cols));
 }
 
+/** Whether two spans share a column. */
+const sideBySide = (a: CellRect, b: CellRect) => a.c < b.c + b.w && b.c < a.c + a.w;
+
 /**
- * The layout after `id` unfolds: on a grid (`cols`), at its full height where it is, the others out of its way;
- * stacked (`cols` null), only its mode changes.
+ * The layout after `id` folds (#773): on a grid (`cols`), the widgets under it move up into the rows it no longer
+ * takes, and so do those under them in turn, each as far as it can without covering another, never more than the
+ * rows freed; the rest stay where they are. Stacked (`cols` null), only its mode changes (the page closes up by itself).
+ */
+export function foldWidget(specs: readonly DeskSpec[], layout: DeskLayout, id: string, cols: number | null): DeskLayout {
+  const spec = specs.find((s) => s.id === id);
+  if (!spec) return layout;
+  const folded = withMode(layout, id, "collapsed");
+  if (cols === null || modeOf(layout, spec) !== "open") return folded;
+  const placed = arrange(specs, layout, cols);
+  const at = placed[id];
+  if (!at) return folded;
+  const freed = at.h - 1;
+  const spans: Record<string, CellRect> = { ...placed, [id]: { ...at, h: 1 } };
+  // (the spans the rows came free under: the folded one's, then each widget's that moved, as it was)
+  const above: CellRect[] = [at];
+  const others = Object.keys(placed)
+    .filter((other) => other !== id)
+    .sort((a, b) => placed[a]!.r - placed[b]!.r || placed[a]!.c - placed[b]!.c);
+  for (const other of others) {
+    const was = placed[other]!;
+    if (freed <= 0 || !above.some((span) => sideBySide(span, was) && was.r >= span.r + span.h)) continue;
+    const free = (r: number) => Object.entries(spans).every(([key, span]) => key === other || !overlaps(span, { ...was, r }));
+    let r = Math.max(0, was.r - freed);
+    while (r < was.r && !free(r)) r += 1;
+    spans[other] = { ...was, r };
+    above.push(was);
+  }
+  return withArrangement(specs, folded, spans);
+}
+
+/**
+ * The layout after `id` unfolds: on a grid (`cols`), at its full height where it is, and the widgets it would now
+ * cover pushed down just enough (those under them in turn), the others where they are, so folding and unfolding again
+ * puts them back (#773); stacked (`cols` null), only its mode changes.
  */
 export function unfoldWidget(specs: readonly DeskSpec[], layout: DeskLayout, id: string, cols: number | null): DeskLayout {
   const spec = specs.find((s) => s.id === id);
   if (!spec) return layout;
   const opened = withMode(layout, id, "open");
   if (cols === null) return opened;
-  const placed = arrange(specs, layout, cols)[id];
-  const at = placed ? { ...placed, h: fullAt(layout, spec).h } : fullAt(layout, spec);
-  return placeLead(specs, opened, cols, id, at);
+  const placed = arrange(specs, layout, cols);
+  const here = placed[id];
+  const at = here ? { ...here, h: fullAt(layout, spec).h } : fullAt(layout, spec);
+  const spans: Record<string, CellRect> = { [id]: at };
+  const others = Object.keys(placed)
+    .filter((other) => other !== id)
+    .sort((a, b) => placed[a]!.r - placed[b]!.r || placed[a]!.c - placed[b]!.c);
+  for (const other of others) {
+    const was = placed[other]!;
+    let r = was.r;
+    while (Object.values(spans).some((span) => overlaps(span, { ...was, r }))) r += 1;
+    spans[other] = { ...was, r };
+  }
+  return withArrangement(specs, opened, spans);
 }
 
 /** Whether the widgets that show fit a grid `cols` wide: none wider than it (else the desk stacks them). */

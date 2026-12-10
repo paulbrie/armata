@@ -370,7 +370,8 @@ engine is CPU only: it went with #733 (git history has it).
 ## The page
 
 - The layout: each card is a widget on a desk (`components/desk/desk.tsx`, `lib/desk/`; after the admin's home): moved
-  by its header and resized by its corner on a grid, folded, hidden and put back from "Add widget"; this browser keeps
+  by its header and resized by its corner on a grid, folded (the cards under it move up into its rows, and back down
+  when it unfolds, #773: `foldWidget` / `unfoldWidget`), hidden and put back from "Add widget"; this browser keeps
   it (`armata_training_desk`; "Reset layout"). Narrow screens stack the widgets in one column.
 - The page centred or the whole screen ("Centred" / "Full width", from xl; this browser's, `armata_training_width`). At
   full width the cards keep the centred page's size (`Desk`'s `columnsWithin`: 12 columns over the centred width, more
