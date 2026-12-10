@@ -13,6 +13,7 @@ import type { BattleJob, LiteConfig } from "../trainer";
 import { coverOf, type CoverMap } from "./cover";
 import { fundedSource } from "./funding";
 import { playArmataMatch, type ArmataGame, type MatchOptions } from "./match";
+import { scriptOf } from "./script";
 import type { FromArmataWorker, ToArmataWorker } from "./protocol";
 import { watchFrameOf, type WatchFrame } from "./watch";
 
@@ -83,9 +84,12 @@ function liteBattle(config: LiteConfig, rewards: RewardWeights, job: BattleJob, 
   const context = buildBattleContext(BriefingSchema.parse(source.briefing));
   const rivals = job.rivals ?? null;
   let red: MatchOptions["red"] = null;
-  if (rivals) {
+  if (rivals || job.rivalScript) {
     if (!source.rival) throw new Error(`The map ${source.key} has no seat for ${context.enemySide}: not a duel's map`);
-    red = { context: buildBattleContext(BriefingSchema.parse(source.rival.briefing)), player: source.rival.player, brains: rivals, splitZones: job.rivalSplit };
+    const redContext = buildBattleContext(BriefingSchema.parse(source.rival.briefing));
+    red = job.rivalScript
+      ? { context: redContext, player: source.rival.player, brains: [], splitZones: false, script: scriptOf(job.rivalScript, redContext) }
+      : { context: redContext, player: source.rival.player, brains: rivals!, splitZones: job.rivalSplit };
   }
   const { briefing, cover } = liteMapOf(source);
   const game = new LiteSimGame({
@@ -93,7 +97,7 @@ function liteBattle(config: LiteConfig, rewards: RewardWeights, job: BattleJob, 
     cover,
     seed: job.mapSeed,
     aiBonusPercent: config.funding === "equal" ? 0 : liteBonusOf(briefing),
-    duel: !!rivals,
+    duel: red !== null,
   });
   return {
     game,
@@ -112,10 +116,13 @@ async function battle(config: LiteConfig, rewards: RewardWeights, job: BattleJob
   const blue = await backend.prepare(settings, { side: "blue" });
   const rivals = job.rivals ?? null;
   let red: MatchOptions["red"] = null;
-  if (rivals) {
+  if (rivals || job.rivalScript) {
     const seat = await backend.prepare(settings, { side: blue.context.enemySide });
     if (seat.side === blue.side) throw new Error(`The map ${source.key} has no seat for ${blue.context.enemySide}: not a duel's map`);
-    red = { context: seat.context, player: seat.player, brains: rivals, splitZones: job.rivalSplit };
+    // #772: the Sentinel's rules, or networks
+    red = job.rivalScript
+      ? { context: seat.context, player: seat.player, brains: [], splitZones: false, script: scriptOf(job.rivalScript, seat.context) }
+      : { context: seat.context, player: seat.player, brains: rivals!, splitZones: job.rivalSplit };
   }
   const game = (await backend.open(blue)) as WasmGame;
   return {

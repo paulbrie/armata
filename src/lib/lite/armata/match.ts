@@ -8,7 +8,7 @@ import type { RewardWeights } from "../sim";
 import { ARMATA_KINDS as KINDS, type ArmataKind as UnitKind } from "./kinds";
 import type { CoverMap } from "./cover";
 import { Ledgers, type SideLedger } from "./ledger";
-import { LiteSeat } from "./seat";
+import { LiteSeat, type SeatScript } from "./seat";
 
 /**
  * #733, one battle on Armata's engine played by lite's networks: blue's seat (its networks), and red's when red is
@@ -32,6 +32,8 @@ export interface MatchSeat {
   brains: Float32Array[];
   /** #733: this seat's kinds split across the zones (absent: the match's `splitZones`) */
   splitZones?: boolean;
+  /** #772: rules play this seat in place of its networks (`brains` unused) */
+  script?: SeatScript;
 }
 
 export interface MatchOptions {
@@ -103,7 +105,7 @@ export async function playArmataMatch(options: MatchOptions): Promise<ArmataBatt
   const blueSide = context.me.side;
   const redSide = context.enemySide;
   const seat = (each: MatchSeat) =>
-    new LiteSeat({ context: each.context, hidden: options.hidden, brains: each.brains, rewards: options.rewards, duration: options.duration, cover: options.cover, explain: options.explain, splitZones: each.splitZones ?? options.splitZones });
+    new LiteSeat({ context: each.context, hidden: options.hidden, brains: each.brains, rewards: options.rewards, duration: options.duration, cover: options.cover, explain: options.explain, splitZones: each.splitZones ?? options.splitZones, script: each.script });
   const blueSeat = seat(blue);
   const redSeat = red ? seat(red) : null;
   const ticks = Math.max(1, Math.round(context.tickHz * everyS));

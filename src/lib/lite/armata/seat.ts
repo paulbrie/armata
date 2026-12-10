@@ -84,6 +84,20 @@ export interface SeatOptions {
    * highest-scored zone
    */
   splitZones?: boolean;
+  /**
+   * #772: a policy written by hand plays this side in place of the networks (`brains` unused): the commander's and
+   * each kind's outputs from the same inputs, so everything else (orders, purchases, notes) is the seat's as ever
+   */
+  script?: SeatScript;
+}
+
+/** #772, a side played by rules: what a network would say, from what it would see. Deterministic. */
+export interface SeatScript {
+  readonly name: string;
+  /** the commander's outputs (`COMMANDER_OUTPUT_NAMES`) from its inputs (`COMMANDER_FEATURES`) */
+  commander(input: Float32Array, out: Float32Array): void;
+  /** a unit's outputs (`UNIT_OUTPUTS`) from its inputs (`UNIT_FEATURES`), by its kind */
+  unit(kind: UnitKind, input: Float32Array, out: Float32Array): void;
 }
 
 /** slot of a kind's network; the commander's is the last */
@@ -714,9 +728,11 @@ export class LiteSeat {
   /** The commander's word: each kind's zone and stance, and maybe a purchase. */
   private command(look: SeatLook, situation: Situation): CommanderOrder[] {
     const params = this.options.brains[COMMANDER_SLOT];
-    if (!params) return [];
+    const script = this.options.script;
+    if (!params && !script) return [];
+    const run = script ? (input: Float32Array, out: Float32Array) => script.commander(input, out) : (input: Float32Array, out: Float32Array) => forward(params!, this.options.hidden, input, this.scratch, out);
     this.commanderFeatures(look, situation, this.commanderInput);
-    forward(params, this.options.hidden, this.commanderInput, this.scratch, this.commanderOutput);
+    run(this.commanderInput, this.commanderOutput);
     this.kindOrders = kindOrdersOf(this.commanderOutput, Math.max(1, this.zonePoints.length));
     // #733: each kind split across the zones anew (by its new shares; units keep their zone where they can)
     if (this.options.splitZones) {
@@ -746,8 +762,7 @@ export class LiteSeat {
     if (this.options.explain && this.startS !== null) {
       const resoldId = resell?.kind === "refund" ? resell.units[0] : undefined;
       const note = explainDecision({
-        params,
-        hidden: this.options.hidden,
+        run,
         input: this.commanderInput,
         output: this.commanderOutput,
         timeS: this.fightingS(look.timeS),
@@ -954,14 +969,16 @@ export class LiteSeat {
       // a unit resold drives home: no more orders for it
       if (!memory || this.refunded.has(unit.id)) continue;
       const params = this.options.brains[KINDS.indexOf(memory.kind)];
-      if (!params) continue;
+      const script = this.options.script;
+      if (!params && !script) continue;
       const aboard = !!unit.hold;
       // a squad aboard goes where its carrier goes
       if (aboard && memory.kind === "infantry") continue;
       const info = this.context.units[unit.kind];
       const goal = this.goalOf(unit.id, memory.kind);
       const nearest = this.unitFeatures(look, situation, unit, memory, goal, own, carriers, this.unitInput);
-      forward(params, this.options.hidden, this.unitInput, this.scratch, this.unitOutput);
+      if (script) script.unit(memory.kind, this.unitInput, this.unitOutput);
+      else forward(params!, this.options.hidden, this.unitInput, this.scratch, this.unitOutput);
       const stance = this.stanceOf(memory.kind);
       const out = this.unitOutput;
       const decision: { input: number[]; output: number[]; intent: UnitChoice } = { input: Array.from(this.unitInput), output: Array.from(out), intent: intentOf(out) };

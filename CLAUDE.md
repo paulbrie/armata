@@ -18,6 +18,7 @@ version: `node_modules/next/dist/docs/` (see AGENTS.md; APIs differ from older N
 | `npm run user:create -- --email a@b.c [--role admin]` · `npm run session:create -- --email a@b.c` | authorise an account (it signs in with Google) · open a session for one, print its cookie value (the e2e setup) |
 | `npm run armata:fetch [-- --sample] [-- --sim]` | download Armata's stream decoder into `vendor/armata-client/` (and its simulation into `vendor/armata-sim/`; gitignored) |
 | `npm run trainer` | the tiny nets' trainer: plays queued trainings (the Lab) on Armata's simulation |
+| `npm run lite:duel -- --west save:<name> --east script` | #772: Training's networks against the Sentinel (our scripted East) or Armata's AI, on this machine's engine (Node threads, `--workers 3`: run it memory-capped; `knowledge/lite.md`) |
 | `npm run agent [-- --agent <id>]` | the agent worker: plays enabled Armata AIs with their commander, records decisions |
 | `npm run agent:host -- --agent <id>` · `npm run agent:try` | host a room vs the built-in AI · one decision on a fixture (`-- --say "…"`: with an instruction) |
 | `npm run agent:doctor [-- --no-claude]` | where agents don't play (production: the web terminal): worker running, decoder, Claude CLI + one decision (its login), lobby, each agent's latest battle and errors (#449) |

@@ -28,6 +28,7 @@
     "agent:host": "tsx --conditions=react-server --env-file-if-exists=.env scripts/armata-host.ts",
     "trainer": "tsx --conditions=react-server --env-file-if-exists=.env scripts/tnn-trainer.ts",
     "tnn:sim": "tsx --conditions=react-server --env-file-if-exists=.env scripts/tnn-node-sim.ts",
+    "lite:duel": "tsx --conditions=react-server --env-file-if-exists=.env scripts/lite-duel.ts",
     "bridge": "node scripts/lab-bridge.mjs",
     "armata:fetch": "node --env-file-if-exists=.env scripts/armata-fetch.mjs",
     "extension:build": "node --env-file-if-exists=.env scripts/build-extension.mjs",

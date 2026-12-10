@@ -89,7 +89,7 @@ export function mapSource(seed: string, difficulty: string): Promise<MapSource> 
 }
 
 /** The live site's engine, downloaded once into a fresh folder of its own (its glue imports nothing else). */
-async function engineFiles(): Promise<{ glue: string; wasm: string }> {
+export async function engineFiles(): Promise<{ glue: string; wasm: string }> {
   const { findEngine } = await import("@/lib/armata/lab/engine");
   const files = await findEngine();
   const dir = await mkdtemp(join(tmpdir(), "armata-engine-"));

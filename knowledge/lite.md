@@ -133,6 +133,21 @@ West's doctrine, the master list of what its commander and units must do and how
   network along its own noise by the ranks of its own rewards (Adam), a slot whose kind wasn't bought isn't moved.
   A pair plays one of maps 1 to `config.maps` (or the one map); the evaluation is maps 101–103 against Armata's AI
   at `config.difficulty`, or East as chosen on the battle card.
+- **The Sentinel** (#772, `script.ts`): East (or West) played by fixed rules of ours, no networks, no dice: the same
+  battle every time. It is a `SeatScript` (`SeatOptions.script`): from the inputs a network would see, the outputs it
+  would say, so the seat turns them into orders, purchases and Commander notes (explained by occlusion as a
+  network's: `DecisionInput.run`) as for any network. Its doctrine: armour first (tanks, then squads in their IFVs,
+  IFVs; air defence or tanks to counter what flies or armour once identified), saving for what it wants next and
+  never reselling; one spearhead (tanks, air defence, supply, artillery, helicopters) on the zone that needs it most
+  (one of its own being taken, else the nearest not its own, kept until taken), the infantry and IFVs on the next;
+  units engage what's in reach, else fight their way to their zone; hurt vehicles go to a supply truck, artillery
+  sets up within 900 m of its zone, squads ride. It plays a duel's map (`BattleJob.rivalScript`): "East plays" →
+  "The Sentinel" (the evaluation and the battle shown), or Opponent → "Sentinel" (training, evaluated against it
+  "as in training").
+  - On this machine: `npm run lite:duel -- --west save:<name|id> --east script [--maps 101,102,103] [--workers 3]`
+    plays a save kept on the server (or `file:<export.json>`) against it, or either against Armata's AI (`--east ai
+    --difficulty hard`), in Node worker threads on Armata's engine (as `tnn-node-sim.ts`; ~300–700 MB a thread: run it
+    in a memory-capped scope, a few threads).
 - **Speed**: Armata's engine is CPU only. A 5-minute battle takes a core about 5–15 s, so a generation of 24 battles
   and 3 evaluation ones is ~15–20 s on 15 cores of an M5.
 - **Saves**: version 4. A save of lite's own simulator (3) loads with its settings and rewards, its networks fresh.

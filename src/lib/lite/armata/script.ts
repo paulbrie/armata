@@ -1,0 +1,204 @@
+import type { BattleContext } from "@/lib/armata/situation";
+import { ARMATA_KINDS as KINDS, squadCarrierOf, variantsOf, type ArmataKind } from "./kinds";
+import { BUY_BASE, COMMANDER_FEATURES, COUNTER_OUT, purchaseOf, RESELL_OUT, SPEND_OUT, ZONES } from "./commander-net";
+import { FAR_KM, UNIT_FEATURES, UNIT_OUTPUTS } from "./unit-net";
+import type { SeatScript } from "./seat";
+
+/**
+ * #772, a side of an Armata battle played by fixed rules (no networks, no dice): the "Sentinel". It speaks the
+ * networks' language: from the inputs a network would see, the outputs it would say (`seat.ts` turns them into
+ * Armata's orders as for any network), so it plays either side, in training, the battle shown or a duel by script.
+ *
+ * Its doctrine:
+ * - The army: armour first (tanks), squads in their IFVs to take and hold, IFVs, and air defence against what flies
+ *   once it's identified (about one per aircraft, at most four). It saves for what it wants next; nothing is resold.
+ * - The zones: one spearhead (tanks, air defence, supply, helicopters) on the zone that needs it most (ours being
+ *   taken, else the nearest not ours with the fewest enemies near), the infantry and IFVs on the next; a zone taken
+ *   and quiet is left to whoever stands there. Its choice holds until that zone is ours or lost cause.
+ * - The units: engage what's in reach, fight their way to their zone otherwise; hurt vehicles go to a supply truck;
+ *   artillery sets up once within reach of its zone; squads ride to their zone and get off there.
+ *
+ * State: only the spearhead's zone, kept from one word to the next (deterministic: the same battle, the same words).
+ */
+
+const at = (name: (typeof COMMANDER_FEATURES)[number]) => COMMANDER_FEATURES.indexOf(name);
+const unitAt = (name: (typeof UNIT_FEATURES)[number]) => UNIT_FEATURES.indexOf(name);
+const outAt = (name: (typeof UNIT_OUTPUTS)[number]) => UNIT_OUTPUTS.indexOf(name);
+const k = (kind: ArmataKind) => KINDS.indexOf(kind);
+
+/** a zone's inputs (`commander-net.ts`' zone features: 8 per zone after the 7 first) */
+const zoneIn = (input: ArrayLike<number>, zone: number) => {
+  const base = at("zone 1") + zone * 8;
+  return {
+    exists: input[base]! > 0,
+    owner: input[base + 1]!,
+    taking: input[base + 2]!,
+    oursNear: input[base + 3]! * 5,
+    enemiesNear: input[base + 5]! * 5,
+    ahead: input[base + 7]!,
+  };
+};
+
+type ZoneInput = ReturnType<typeof zoneIn> & { zone: number };
+
+/** The army it buys towards (a buying score per kind, −1…1: `armyShares` makes them shares). */
+export const SENTINEL_MIX: Record<ArmataKind, number> = {
+  tank: 1,
+  infantry: 0.55,
+  transport: 0.35,
+  airDefense: -0.2,
+  supply: -0.3,
+  artillery: -1,
+  helicopter: -1,
+  aircraft: -1,
+};
+
+/** each kind's stance (−1 survival … +1 attack) */
+const STANCE: Record<ArmataKind, number> = {
+  tank: 1,
+  infantry: 0.5,
+  transport: 0.5,
+  airDefense: 0,
+  supply: -1,
+  artillery: 0,
+  helicopter: 0.5,
+  aircraft: 1,
+};
+
+/** air defence it buys to counter what flies, at most */
+export const AIR_DEFENCE_MAX = 4;
+
+/** the kinds that go with the spearhead (the others: with the infantry) */
+const SPEARHEAD: ReadonlySet<ArmataKind> = new Set(["tank", "airDefense", "supply", "helicopter", "artillery", "aircraft"]);
+
+/** What each kind costs this side (its faction's machine, a squad with its carrier; Infinity: not sold). */
+export function pricesOf(context: Pick<BattleContext, "units" | "me">): Record<ArmataKind, number> {
+  const variants = variantsOf(context.me.faction);
+  const cost = (key: string) => context.units[key]?.cost ?? Infinity;
+  return Object.fromEntries(KINDS.map((kind) => [kind, cost(variants[kind]) + (kind === "infantry" ? cost(squadCarrierOf(context.me.faction)) : 0)])) as Record<ArmataKind, number>;
+}
+
+export class SentinelScript implements SeatScript {
+  readonly name = "Sentinel";
+  /** the spearhead's zone (null: not chosen yet) */
+  private spearhead: number | null = null;
+
+  constructor(private readonly prices: Record<ArmataKind, number>) {}
+
+  commander(input: Float32Array, out: Float32Array): void {
+    out.fill(0);
+    const zones = Array.from({ length: ZONES }, (_, zone) => ({ zone, ...zoneIn(input, zone) })).filter((each) => each.exists);
+    const spear = this.chooseSpearhead(zones);
+    // the infantry's zone: the next most wanted, not the spearhead's (one zone only: the same)
+    const second = rank(zones.filter((each) => each.zone !== spear))[0]?.zone ?? spear;
+    KINDS.forEach((kind) => {
+      const zone = SPEARHEAD.has(kind) ? spear : second;
+      const base = k(kind) * (ZONES + 1);
+      for (let z = 0; z < ZONES; z += 1) out[base + z] = z === zone ? 1 : -1;
+      out[base + ZONES] = STANCE[kind];
+      // a kind it can't buy isn't in its mix
+      out[BUY_BASE + k(kind)] = Number.isFinite(this.prices[kind]) ? SENTINEL_MIX[kind] : -1;
+    });
+    out[COUNTER_OUT] = -1;
+    out[RESELL_OUT] = -1;
+    // what it buys next: air defence against what flies (about one per aircraft or helicopter identified, at most
+    // AIR_DEFENCE_MAX: jets keep coming, and air defence takes no zone), else the kind its mix is shortest of
+    const air = input[at("theirs: helicopter worth")]! + input[at("theirs: aircraft worth")]!;
+    const airDefence = input[at("ours: airDefense")]! * 5;
+    const wantAir = air > 0 && Number.isFinite(this.prices.airDefense) && airDefence < Math.min(AIR_DEFENCE_MAX, Math.ceil(air / 0.35));
+    out[SPEND_OUT] = 1;
+    const have = KINDS.map((kind) => Math.round(input[at(`ours: ${kind}`)]! * 5));
+    const wanted = wantAir ? "airDefense" : purchaseOf(out, (kind) => Number.isFinite(this.prices[kind]), have)?.kind;
+    // said as the buying scores (the seat buys the kind furthest below its share: this one), saved for until it can
+    // afford it (`SPEND_ANYWAY` aside: every kind it buys costs less)
+    for (const kind of KINDS) out[BUY_BASE + k(kind)] = kind === wanted ? 1 : -1;
+    const credits = input[at("credits")]! * 1000;
+    out[SPEND_OUT] = wanted && credits >= this.prices[wanted] ? 1 : -1;
+  }
+
+  private chooseSpearhead(zones: ZoneInput[]): number {
+    if (!zones.length) return 1;
+    const kept = this.spearhead === null ? undefined : zones.find((each) => each.zone === this.spearhead);
+    // ours being taken: there at once
+    const threatened = zones.filter((each) => each.owner > 0 && (each.taking < 0 || each.enemiesNear > 0)).sort((a, b) => b.enemiesNear - a.enemiesNear || a.ahead - b.ahead)[0];
+    if (threatened) return (this.spearhead = threatened.zone);
+    // the zone it's on, until it's ours
+    if (kept && kept.owner <= 0) return kept.zone;
+    return (this.spearhead = rank(zones)[0]!.zone);
+  }
+
+  unit(kind: ArmataKind, input: Float32Array, out: Float32Array): void {
+    out.fill(0);
+    const get = (name: (typeof UNIT_FEATURES)[number]) => input[unitAt(name)]!;
+    const set = (name: (typeof UNIT_OUTPUTS)[number], value: number) => (out[outAt(name)] = value);
+    const strength = get("strength");
+    const goalKm = get("goal distance");
+    const enemyKm = get("enemy distance");
+    const seen = enemyKm < FAR_KM;
+    const flies = get("enemy flies") > 0;
+    const inRange = get("target in range") > 0;
+    const hit = get("hit lately") > 0;
+    const go = () => set("go", 1);
+    const engage = () => set("engage", 1);
+    const hold = () => set("hold", 1);
+    // smoke when hit and hurt; a hurt vehicle to a supply truck near it
+    if (hit && strength < 0.6 && get("smoke ready") > 0) set("smoke", 1);
+    if (strength < 0.45 && get("supply distance") < 1.2 && kind !== "supply" && kind !== "aircraft") set("repair", 1);
+    switch (kind) {
+      case "tank":
+      case "transport":
+        // a carrier with its squad aboard drives on (the seat lets it off at its zone, or with an enemy near)
+        if (get("carrying") > 0) go();
+        else if (seen && !flies && (inRange || enemyKm < 0.75)) engage();
+        else if (goalKm < 0.06) hold();
+        else go();
+        return;
+      case "infantry":
+        if (get("aboard") > 0) {
+          go();
+          return;
+        }
+        // a squad far from its zone rides a carrier near it
+        if (goalKm > 0.5 && get("seat distance") < 0.25) set("ride", 1);
+        if (inRange && !flies) engage();
+        else if (goalKm < 0.05) hold();
+        else go();
+        return;
+      case "airDefense":
+        if (seen && flies && inRange) engage();
+        else if (goalKm < 0.25) hold();
+        else go();
+        return;
+      case "artillery":
+        // sets up within reach of its zone, or once a target is in reach
+        if (inRange || goalKm < 0.9) hold();
+        else go();
+        return;
+      case "supply": {
+        const hurtKm = get("hurt friend distance");
+        if (hurtKm < 0.04) hold();
+        else if (hurtKm < 1) engage();
+        else if (goalKm < 0.35) hold();
+        else go();
+        return;
+      }
+      case "helicopter":
+      case "aircraft":
+        if (seen && !flies) engage();
+        else go();
+        return;
+    }
+  }
+}
+
+/** The zones by how much they want the spearhead: not ours first, the fewest enemies near, the nearest. */
+function rank(zones: ZoneInput[]): ZoneInput[] {
+  const want = (each: ZoneInput) => (each.owner > 0 ? 10 : 0) + each.enemiesNear * 0.5 + each.ahead;
+  return [...zones].sort((a, b) => want(a) - want(b) || a.zone - b.zone);
+}
+
+/** The scripts by name (a fresh one per seat: each keeps its own state). */
+export const SCRIPTS = { sentinel: (context: Pick<BattleContext, "units" | "me">) => new SentinelScript(pricesOf(context)) } as const;
+export type ScriptName = keyof typeof SCRIPTS;
+
+export const scriptOf = (name: ScriptName, context: Pick<BattleContext, "units" | "me">): SeatScript => SCRIPTS[name](context);

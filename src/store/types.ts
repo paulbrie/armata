@@ -367,11 +367,11 @@ export interface LiteState {
 
 /**
  * Red in the evaluation and the battle shown: as in training (the evaluation against East's rules, the battle shown
- * against the training's opponent), East's rules, blue's networks as they are now (mirror), or a save kept on the
- * server (`saveId`, its `name`).
+ * against the training's opponent), East's rules, blue's networks as they are now (mirror), a save kept on the
+ * server (`saveId`, its `name`), or #772 the Sentinel (our fixed rules, `armata/script.ts`).
  */
 export interface LiteAgainst {
-  choice: "training" | "rules" | "mirror" | "save";
+  choice: "training" | "rules" | "mirror" | "save" | "script";
   saveId: string | null;
   name: string | null;
   /** a save being read */

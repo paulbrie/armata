@@ -627,7 +627,7 @@ function WatchCard() {
           Under each unit the networks play: its commander&apos;s order for its kind (the zone, left to right as its side faces
           the enemy, and the stance: attack orange, survival green, balanced grey), what it&apos;s doing about it, and a dotted line to
           its spot in the zone. Blue: West, {westLabel(west, watch.generation)}. Red: East, {againstLabel(against, opponent)}
-          {against.choice === "training" && opponent !== "self" ? ` (${difficulty})` : ""}.
+          {against.choice === "training" && opponent === "scripted" ? ` (${difficulty})` : ""}.
         </p>
       </CardContent>
     </Card>
@@ -798,10 +798,12 @@ function SettingsCard() {
           />
           <Segmented
             label="Opponent"
-            value={config.opponent === "self" ? "self" : "scripted"}
+            hint="East in training: Armata's built-in AI, a frozen copy of West's networks, or the Sentinel (#772: fixed rules of ours, the same battle every time)"
+            value={config.opponent === "self" || config.opponent === "sentinel" ? config.opponent : "scripted"}
             options={[
               { value: "scripted", label: "Armata's AI" },
               { value: "self", label: "Self-play" },
+              { value: "sentinel", label: "Sentinel" },
             ]}
             onChange={(opponent) => updateLiteConfig({ opponent })}
           />

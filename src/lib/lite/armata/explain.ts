@@ -145,8 +145,11 @@ const band = (stance: number) => (stance > 0.3 ? 1 : stance < -0.3 ? -1 : 0);
 
 /** What the decision was, and what it saw: the commander's network, its inputs and its outputs at one word. */
 export interface DecisionInput {
-  params: Float32Array;
-  hidden: number;
+  /** the commander's network (absent with `run`) */
+  params?: Float32Array;
+  hidden?: number;
+  /** #772: the commander's outputs from inputs when it isn't a network (a script's rules) */
+  run?: (input: Float32Array, out: Float32Array) => void;
   input: Float32Array;
   output: Float32Array;
   /** seconds of fighting */
@@ -178,16 +181,17 @@ const REASONS = 2;
 
 /** The commander's word in lines: what changed and why (empty: nothing worth saying). */
 export function explainDecision(decision: DecisionInput): CommanderNote {
-  const { params, hidden, input, output, before, after, zones, have, purchase, forced, resold } = decision;
+  const { input, output, before, after, zones, have, purchase, forced, resold } = decision;
   const zoneName = decision.zoneName ?? ((zone: number) => ZONE_NAMES[zone] ?? `${zone + 1}`);
-  const scratch = new Float32Array(hidden);
+  const scratch = new Float32Array(decision.hidden ?? 0);
+  const run = decision.run ?? ((changed: Float32Array, out: Float32Array) => forward(decision.params!, decision.hidden!, changed, scratch, out));
   // the network run again with each group taken out (only groups with something in them)
   const live = GROUPS.filter((group) => group.indices.some((index) => input[index] !== 0));
   const ablated = live.map((group) => {
     const changed = Float32Array.from(input);
     for (const index of group.indices) changed[index] = 0;
     const out = new Float32Array(output.length);
-    forward(params, hidden, changed, scratch, out);
+    run(changed, out);
     return out;
   });
   /** the groups that `margin` (of an output) leans on most, in words */

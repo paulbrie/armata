@@ -68,7 +68,7 @@ export const LiteConfigSchema = z.object({
   /** seconds of fighting; #770: up to Armata's own length (its `majority_s`, 30 min) */
   duration: z.number().int().min(10).max(1800),
   blue: RosterSchema,
-  opponent: z.enum(["scripted", "none", "self"]),
+  opponent: z.enum(["scripted", "none", "self", "sentinel"]),
   // self-play (#474): generations between red's copies of the networks
   selfEvery: z.number().int().min(1).max(1000).default(20),
   sameMap: z.boolean(),

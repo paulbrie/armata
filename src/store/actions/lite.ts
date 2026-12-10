@@ -246,7 +246,9 @@ function initLead(slots: SavedSlot[] | null, keep = false) {
 /** Tells the lead who red is in the evaluation (the lead fits a save's networks to the settings itself). */
 function sendAgainst() {
   const { choice } = $lite.getValue().against;
-  toLead({ type: "against", against: choice === "mirror" ? "mirror" : choice === "save" && tab.against ? tab.against : null });
+  // #772: under the Sentinel's training, "as in training" is evaluated against it too
+  const sentinel = choice === "script" || (choice === "training" && $lite.getValue().config.opponent === "sentinel");
+  toLead({ type: "against", against: sentinel ? "sentinel" : choice === "mirror" ? "mirror" : choice === "save" && tab.against ? tab.against : null });
 }
 
 // —— the workers ——
@@ -537,6 +539,8 @@ export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { bl
   handleLiteNotice(null);
   if (sameShape(config, next)) {
     toLead({ type: "tune", config: plain(next), rewards: plain(rewards) });
+    // #772: the evaluation "as in training" follows the opponent (the Sentinel's training is evaluated against it)
+    if (next.opponent !== config.opponent) sendAgainst();
     const battleChanged = (["duration", "opponent", "difficulty", "maps", "sameMap", "mapSeed", "funding", "mapSize", "zones"] as const).some((key) => next[key] !== config[key]);
     if (battleChanged) newLiteWatchBattle(false);
     return null;
@@ -734,7 +738,7 @@ export async function setLiteServerSaveHome(id: string, home: boolean): Promise<
  * (networks saved on the server, fitted to these settings: the n-th of each kind, a fresh one where none fits).
  */
 export async function setLiteAgainst(choice: string): Promise<void> {
-  if (choice === "training" || choice === "rules" || choice === "mirror") {
+  if (choice === "training" || choice === "rules" || choice === "mirror" || choice === "script") {
     tab.against = null;
     handleLiteAgainst({ choice, saveId: null, name: null, busy: false });
     handleLiteNotice(null);
@@ -1045,8 +1049,10 @@ export function newLiteWatchBattle(nextMap = true, seed?: number): void {
   const brains = tab.west ? rivalsFrom(plainConfig, tab.west, ARMATA_LAYOUT).rivals : training;
   // red as chosen (as in training: the built-in AI, or blue's own networks under self-play)
   const { choice } = $lite.getValue().against;
+  // #772: the Sentinel's rules (chosen, or the training's opponent)
+  const rivalScript = choice === "script" || (choice === "training" && plainConfig.opponent === "sentinel") ? ("sentinel" as const) : undefined;
   const rivals =
-    choice === "rules"
+    choice === "rules" || rivalScript
       ? null
       : choice === "mirror"
         ? training
@@ -1063,12 +1069,12 @@ export function newLiteWatchBattle(nextMap = true, seed?: number): void {
   publishWatch(true);
   const watcher = tab.watcher;
   if (!watcher) return;
-  const ref: MapRef = { seed: mapSeed, difficulty: plainConfig.difficulty, duel: rivals !== null, size: plainConfig.mapSize };
+  const ref: MapRef = { seed: mapSeed, difficulty: plainConfig.difficulty, duel: rivals !== null || !!rivalScript, size: plainConfig.mapSize };
   deps.loadMap(ref).then(
     (map) => {
       if (tab.watch?.id !== id) return;
       handleLiteWatch({ loading: "engine", loadingSince: Date.now() });
-      watcher.postMessage({ type: "watch", id, config: plainConfig, rewards: plain(rewards), job: { brains, mapSeed, seed: mapSeed, rivals }, map, mapKey: mapKeyOf(ref) });
+      watcher.postMessage({ type: "watch", id, config: plainConfig, rewards: plain(rewards), job: { brains, mapSeed, seed: mapSeed, rivals, ...(rivalScript ? { rivalScript } : {}) }, map, mapKey: mapKeyOf(ref) });
     },
     (error: unknown) => {
       if (tab.watch?.id === id) handleLiteWatch({ problem: `The map ${mapSeed} couldn't be had: ${problemOf(error)}`, loading: null });

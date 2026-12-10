@@ -31,8 +31,8 @@ export type ToLead =
   | { type: "tune"; config: LiteConfig; rewards: RewardWeights }
   /** send the networks as they are now (the answer carries `request`) */
   | { type: "networks"; request: number }
-  /** who red is in the evaluation: its rules (null), blue's networks as they are ("mirror"), or kept ones (a save's) */
-  | { type: "against"; against: SavedSlot[] | "mirror" | null };
+  /** who red is in the evaluation: its rules (null), blue's networks as they are ("mirror"), kept ones (a save's), or #772 the Sentinel script */
+  | { type: "against"; against: SavedSlot[] | "mirror" | "sentinel" | null };
 
 /** #733, a battle worker (a core) as the lead sees it: the battle it plays now, and how far it's got. */
 export interface CoreStatus {

@@ -22,8 +22,11 @@ export interface LiteConfig {
   /** seconds per battle */
   duration: number;
   blue: Roster;
-  /** red: plain rules, nobody, or a copy of blue's own networks (#474, self-play: refreshed every `selfEvery` generations) */
-  opponent: "scripted" | "none" | "self";
+  /**
+   * red: plain rules (on Armata: its built-in AI), nobody, a copy of blue's own networks (#474, self-play: refreshed
+   * every `selfEvery` generations), or #772 the Sentinel (`armata/script.ts`: fixed rules of ours, a duel's map)
+   */
+  opponent: "scripted" | "none" | "self" | "sentinel";
   selfEvery: number;
   /** train on one map (`mapSeed`) instead of a new one per pair */
   sameMap: boolean;
@@ -269,6 +272,8 @@ export interface BattleJob {
   rivals?: Float32Array[] | null;
   /** #733: red's kinds split across the zones (a save of its own setting: the home page's East); absent: the settings' */
   rivalSplit?: boolean;
+  /** #772: red played by a script of ours (`armata/script.ts`, a duel's map) rather than networks or Armata's AI */
+  rivalScript?: "sentinel";
 }
 
 export const playJob = (config: LiteConfig, rewards: RewardWeights, job: BattleJob): BattleResult =>
@@ -328,7 +333,7 @@ export function planGeneration(population: Population): GenerationPlan {
         for (let i = 0; i < params.length; i += 1) params[i] = slot.params[i]! + sign * config.sigma * e[i]!;
         return params;
       });
-      jobs.push({ brains, mapSeed, seed, ...(rivals ? { rivals } : {}) });
+      jobs.push({ brains, mapSeed, seed, ...(rivals ? { rivals } : {}), ...(config.opponent === "sentinel" ? { rivalScript: "sentinel" as const } : {}) });
     }
   }
   return { config, rewards, pairs, noise, jobs };
@@ -386,7 +391,7 @@ export function applyGeneration(population: Population, plan: GenerationPlan, re
  * Who red is in the evaluation: its rules (null), blue's networks as they are now ("mirror"), or networks kept
  * before (a save's, fitted to these settings by `rivalsFrom`).
  */
-export type EvaluationRivals = Float32Array[] | "mirror" | null;
+export type EvaluationRivals = Float32Array[] | "mirror" | "sentinel" | null;
 
 /**
  * The evaluation's battles: the networks as they are now, on the evaluation maps (or the one training map), against
@@ -399,6 +404,7 @@ export function evaluationJobs(
   against: EvaluationRivals = null,
 ): BattleJob[] {
   const brains = population.slots.map((slot) => Float32Array.from(slot.params));
+  if (against === "sentinel") return maps.map((mapSeed) => ({ brains, mapSeed, seed: mapSeed, rivals: null, rivalScript: "sentinel" }));
   const rivals = against === "mirror" ? population.slots.map((slot) => Float32Array.from(slot.params)) : against;
   return maps.map((mapSeed) => ({ brains, mapSeed, seed: mapSeed, rivals }));
 }

@@ -108,10 +108,10 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
   /** the maps loaded (or loading), by key: each loaded once for every worker */
   const maps = new Map<string, Promise<WasmMapSource>>();
   /** who red is in the evaluation (the page's choice), and kept networks fitted to the settings they were fitted for */
-  let against: SavedSlot[] | "mirror" | null = null;
+  let against: SavedSlot[] | "mirror" | "sentinel" | null = null;
   let fitted: { shape: string; rivals: Float32Array[] } | null = null;
   const evaluationRivals = (config: LiteConfig): EvaluationRivals => {
-    if (against === null || against === "mirror") return against;
+    if (against === null || against === "mirror" || against === "sentinel") return against;
     const shape = JSON.stringify([config.hidden]);
     if (fitted?.shape !== shape) fitted = { shape, rivals: rivalsFrom(config, against, ARMATA_LAYOUT).rivals };
     return fitted.rivals;

@@ -32,11 +32,11 @@ export function mapQueryOf(map: MapRef): string {
   return query ? `?${query}` : "";
 }
 
-/** The map a battle job plays: a duel's when red is networks, of the settings' size. */
-export const mapOfJob = (config: Pick<LiteConfig, "difficulty" | "mapSize">, job: Pick<BattleJob, "mapSeed" | "rivals">): MapRef => ({
+/** The map a battle job plays: a duel's when red is networks or a script of ours (#772), of the settings' size. */
+export const mapOfJob = (config: Pick<LiteConfig, "difficulty" | "mapSize">, job: Pick<BattleJob, "mapSeed" | "rivals" | "rivalScript">): MapRef => ({
   seed: job.mapSeed,
   difficulty: config.difficulty,
-  duel: !!job.rivals,
+  duel: !!job.rivals || !!job.rivalScript,
   size: config.mapSize,
 });
 

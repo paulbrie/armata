@@ -8,7 +8,7 @@ import { $lite } from "@/store/subjects";
 import { refreshLiteServerSaves, setLiteAgainst, setLiteWest } from "@/store/actions/lite";
 import type { LiteAgainst, LiteWest } from "@/store/types";
 
-/** The choice as the select's value: "training", "rules", "mirror", or `save:<id>`. */
+/** The choice as the select's value: "training", "rules", "mirror", "script", or `save:<id>`. */
 const valueOf = (against: LiteAgainst) => (against.choice === "save" ? `save:${against.saveId}` : against.choice);
 
 /** Who red is in the evaluation and the battle on screen: East's rules, these networks, or networks kept on the server. */
@@ -18,10 +18,12 @@ export function againstLabel(against: LiteAgainst, opponent: string): string {
       return "Armata's AI";
     case "mirror":
       return "these networks (mirror)";
+    case "script":
+      return "the Sentinel (our rules)";
     case "save":
       return `“${against.name ?? "a save"}”`;
     default:
-      return opponent === "self" ? "these networks (self-play)" : "Armata's AI";
+      return opponent === "self" ? "these networks (self-play)" : opponent === "sentinel" ? "the Sentinel (our rules)" : "Armata's AI";
   }
 }
 
@@ -50,8 +52,11 @@ export function AgainstSelect() {
         }}
         onChange={(event) => void setLiteAgainst(event.target.value)}
       >
-        <option value="training">As in training{opponent === "self" ? " (self-play; evaluation: Armata's AI)" : " (Armata's AI)"}</option>
+        <option value="training">
+          As in training{opponent === "self" ? " (self-play; evaluation: Armata's AI)" : opponent === "sentinel" ? " (the Sentinel)" : " (Armata's AI)"}
+        </option>
         <option value="rules">Armata&apos;s AI</option>
+        <option value="script">The Sentinel (our rules)</option>
         <option value="mirror">These networks (mirror)</option>
         {(listed.length > 0 || missing) && (
           <optgroup label="Saved on the server">
