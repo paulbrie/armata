@@ -322,9 +322,13 @@ describe("lite on Armata (#733)", () => {
     expect(result.rewards[KINDS.length]).toBeGreaterThanOrEqual(DEFAULT_REWARDS.teamKill * (90 / 200));
   });
 
-  it("counts a jet that leaves out of fuel (withdrawing) as neither a kill nor a loss, one gone without it as a kill", async () => {
+  it.each([
+    { what: "a jet that leaves out of fuel", key: "eastern_mig_29_fulcrum_mig_29smt", price: 300 },
+    // #769: Armata's AI sends ground units home for a refund (withdrawing, then gone): not ours to count either
+    { what: "an IFV sent home for a refund", key: "eastern_bmp_ifv_family_bmp_3", price: 200 },
+  ])("counts $what (withdrawing) as neither a kill nor a loss, one gone without it as a kill", async ({ key, price }) => {
     const commanderReward = async (withdraw: boolean) => {
-      const game = new FakeArmata([{ kind: "eastern_mig_29_fulcrum_mig_29smt", at: [100, 100] }]);
+      const game = new FakeArmata([{ kind: key, at: [100, 100] }]);
       game.report = false;
       game.departures.push({ id: game.units[0]!.id, withdrawS: 70, goneS: 75, withdraw });
       const result = await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: brains("infantry", 2) }, red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 120 });
@@ -332,8 +336,8 @@ describe("lite on Armata (#733)", () => {
     };
     const left = await commanderReward(true);
     const shotDown = await commanderReward(false);
-    // the jet's price is 300: a kill pays the commander 300 / 200 of "Enemy destroyed"
-    expect(shotDown - left).toBeCloseTo(DEFAULT_REWARDS.teamKill * (300 / 200), 5);
+    // a kill pays the commander its price / 200 of "Enemy destroyed"
+    expect(shotDown - left).toBeCloseTo(DEFAULT_REWARDS.teamKill * (price / 200), 5);
   });
 
   it("counts any of Armata's jets as the aircraft kind, and West buys the F-16C for it", () => {

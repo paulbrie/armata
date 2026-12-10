@@ -99,7 +99,7 @@ These rules decide what the rewards see. They are measurement, not behaviour.
 - A unit missing from its side's view two looks (seconds) in a row is gone: destroyed, unless its side resold it. Its
   kill goes to whoever last aimed at it (`GONE_LOOKS` 2). Armata's own report lists kills only when a match ends by
   itself, so battles cut at their duration would otherwise pay almost no kills.
-- A jet last seen withdrawing (out of fuel, leaving by its side's edge) is neither a kill nor a loss when it's gone.
+- A unit last seen withdrawing (a jet out of fuel, leaving by its side's edge; any unit its side sent home for a refund, as Armata's AI does with ground units) is neither a kill nor a loss when it's gone (one shot down on its way out counts when the match report names it).
   Until generation 313 East's departing jets were counted as our kills.
 - The outcome is Armata's: holding all three zones wins outright; otherwise, at the end, the higher score wins.
 

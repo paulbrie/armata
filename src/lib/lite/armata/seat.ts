@@ -247,8 +247,9 @@ export class LiteSeat {
   /** looks each unit has been missing from its side's view (one gone `GONE_LOOKS` looks in a row is gone for good) */
   private readonly enemyMissing = new Map<number, number>();
   private readonly ownMissing = new Map<number, number>();
-  /** units last seen withdrawing ("own:id", "enemy:id"): a jet out of fuel leaving by its side's edge; gone, it's
-   * neither a kill nor a loss (#733: East's jets leaving were counted as our kills) */
+  /** units last seen withdrawing ("own:id", "enemy:id"): a jet out of fuel leaving by its side's edge, or any unit its
+   * side sent home for a refund (Armata's AI does with ground units); gone, it's neither a kill nor a loss (#733:
+   * East's jets leaving were counted as our kills; #769: so were its refunded tanks and squads) */
   private readonly departing = new Set<string>();
   /** who last aimed at each enemy unit (its kill goes to them) */
   private readonly lastShooters = new Map<number, Set<number>>();
@@ -512,9 +513,10 @@ export class LiteSeat {
     // a training's battles are cut before): a unit missing from its side's view `GONE_LOOKS` looks in a row is
     // destroyed, unless it was resold (a view that comes back empty for a look is a hiccup, not a massacre)
     for (const [id, shooters] of aimed) this.lastShooters.set(id, shooters);
-    // a jet withdrawing (out of fuel, to its side's edge) leaves: when it's gone, nobody destroyed it
-    for (const unit of own) if (unit.withdrawing && this.context.units[unit.kind]?.category === "air") this.departing.add(`own:${unit.id}`);
-    for (const enemy of look.enemy?.own ?? []) if (enemy.withdrawing && this.context.units[enemy.kind]?.category === "air") this.departing.add(`enemy:${enemy.id}`);
+    // a unit withdrawing leaves (a jet out of fuel, to its side's edge; any unit refunded, home): when it's gone, nobody
+    // destroyed it (one shot down on its way out counts when the match report names it)
+    for (const unit of own) if (unit.withdrawing) this.departing.add(`own:${unit.id}`);
+    for (const enemy of look.enemy?.own ?? []) if (enemy.withdrawing) this.departing.add(`enemy:${enemy.id}`);
     if (look.enemy) {
       const present = new Set(look.enemy.own.map((enemy) => enemy.id));
       for (const [id, key] of [...this.enemyUnits]) {
