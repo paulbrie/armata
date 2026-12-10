@@ -39,6 +39,18 @@ const nextConfig: NextConfig = {
   // the public hosts the dev server is reached through (behind nginx), so HMR and /_next/* work
   allowedDevOrigins: devOrigins(process.env.PUBLIC_HOST, process.env.APP_URL),
   poweredByHeader: false,
+  // Armata's unit icons (the site's artwork, fetched): drawings only, never a document that runs anything here
+  async headers() {
+    return [
+      {
+        source: "/armata-icons/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "default-src 'none'; style-src 'unsafe-inline'; sandbox" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+        ],
+      },
+    ];
+  },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

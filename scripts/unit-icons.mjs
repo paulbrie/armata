@@ -26,8 +26,27 @@ export function mainScriptOf(page) {
 /** A unit key as the battle names its kinds (`us_m1e3_abrams`): letters, digits and underscores. */
 const KEY = /^[a-z0-9_]+$/;
 
-/** An SVG that is only a drawing: no script, no event handler, no link out. */
-const plainSvg = (/** @type {string} */ svg) => svg.startsWith("<svg") && !/<script|<foreignObject|\son\w+\s*=|href\s*=\s*["']?(?!#)/i.test(svg);
+/** the elements and attributes a plain drawing is made of (anything else, an icon is refused: an allowlist) */
+const ELEMENTS = new Set(["svg", "g", "path", "circle", "ellipse", "rect", "line", "polyline", "polygon", "title", "desc"]);
+const ATTRIBUTES = new Set([
+  "xmlns", "viewBox", "width", "height", "fill", "fill-rule", "fill-opacity", "clip-rule", "stroke", "stroke-width", "stroke-linecap",
+  "stroke-linejoin", "stroke-opacity", "opacity", "transform", "d", "cx", "cy", "r", "rx", "ry", "x", "y", "x1", "y1", "x2", "y2", "points",
+]);
+
+/**
+ * An SVG that is only a drawing: its elements and attributes all from the allowlists (no script, handler, link,
+ * animation or foreign content, whatever its namespace prefix), no comment, CDATA or processing instruction.
+ */
+const plainSvg = (/** @type {string} */ svg) => {
+  if (!svg.startsWith("<svg") || /<[!?]/.test(svg)) return false;
+  for (const [, name] of svg.matchAll(/<\/?([^\s>/]+)/g)) if (!ELEMENTS.has(name)) return false;
+  // each attribute's name: what precedes an "=" inside a tag (values are quoted: an "=" inside one is skipped)
+  for (const [, tag] of svg.matchAll(/<[^\s>/]+([^>]*)>/g)) {
+    const names = tag.replace(/"[^"]*"|'[^']*'/g, "").match(/[^\s=/]+(?=\s*=)/g) ?? [];
+    if (names.some((name) => !ATTRIBUTES.has(name))) return false;
+  }
+  return true;
+};
 
 /**
  * The unit icons in the icons script: `{ "<unit key>": "<svg …>" }`. Each icon is a template string bound to a short

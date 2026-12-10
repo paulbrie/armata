@@ -29,7 +29,9 @@ function onRailway() {
 if (!force && !onRailway()) process.exit(0);
 
 const steps = [
-  { name: "armata:fetch", args: ["run", "armata:fetch", "--", "--sim"], have: ["vendor/armata-client/frame_reader_bg.wasm", "vendor/armata-sim/armata", "public/armata-icons/units"] },
+  { name: "armata:fetch", args: ["run", "armata:fetch", "--", "--sim"], have: ["vendor/armata-client/frame_reader_bg.wasm", "vendor/armata-sim/armata"] },
+  // the units' icons on their own: a site whose icons can't be read (they're optional) doesn't fetch the simulation again
+  { name: "armata:icons", args: ["run", "armata:fetch", "--", "--icons"], have: ["public/armata-icons/units"] },
   { name: "claude:fetch", args: ["run", "claude:fetch"], have: ["vendor/claude-code/bin/claude"] },
 ];
 for (const step of steps) {

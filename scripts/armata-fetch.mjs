@@ -4,6 +4,7 @@
  *   npm run armata:fetch              the decoder and the views the agent worker reads the battle through
  *                                     (vendor/armata-client/), and the units' icons from the site's own script
  *                                     (public/armata-icons/units/<unit key>.svg: the battle replay's units overlay)
+ *   npm run armata:fetch -- --icons   only the units' icons
  *   npm run armata:fetch -- --sample  also the docs' recorded sample stream (1.7 MB)
  *   npm run armata:fetch -- --sim     also `armata`, the battle simulation as a command line (~100 MB), what the
  *                                     tiny nets train against (vendor/armata-sim/armata, this machine's platform)
@@ -32,14 +33,17 @@ async function download(name) {
   return Buffer.from(await response.arrayBuffer());
 }
 
+const iconsOnly = process.argv.includes("--icons");
 const client = join(root, "armata-client");
-await mkdir(client, { recursive: true });
-for (const name of files) {
-  const bytes = await download(name);
-  await writeFile(join(client, name), bytes);
-  console.log(`${name.padEnd(24)} ${String(bytes.length).padStart(9)} bytes`);
+if (!iconsOnly) {
+  await mkdir(client, { recursive: true });
+  for (const name of files) {
+    const bytes = await download(name);
+    await writeFile(join(client, name), bytes);
+    console.log(`${name.padEnd(24)} ${String(bytes.length).padStart(9)} bytes`);
+  }
+  console.log(`saved in ${client}`);
 }
-console.log(`saved in ${client}`);
 
 // the units' icons (the site's artwork: a nice-to-have, so a site that changed is said, not fatal)
 try {
@@ -64,7 +68,7 @@ try {
   console.warn(`unit icons not fetched (the replay draws shapes instead): ${error instanceof Error ? error.message : error}`);
 }
 
-if (process.argv.includes("--sim")) {
+if (!iconsOnly && process.argv.includes("--sim")) {
   // the docs' download table: armata-{macos,linux}-{arm64,x64}, armata-windows-x64.exe
   const os = { darwin: "macos", linux: "linux", win32: "windows" }[process.platform];
   const arch = { arm64: "arm64", x64: "x64" }[process.arch];

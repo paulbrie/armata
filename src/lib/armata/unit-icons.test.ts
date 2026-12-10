@@ -7,8 +7,13 @@ const SCRIPT = [
   'n=`<svg viewBox="0 0 162 50" fill="currentColor"><path d="M24.5 48.7L107.5 48.8z"/></svg>\n`,',
   'r=`<svg viewBox="0 0 10 10"><script>alert(1)</script></svg>`,',
   'o=`<svg viewBox="0 0 10 10" onload="x()"><path d="M0 0z"/></svg>`,',
+  // past a denylist: a prefixed script, an animated link, a comment
+  'p=`<svg viewBox="0 0 10 10"><x:script xmlns:x="http://www.w3.org/2000/svg">alert(1)</x:script></svg>`,',
+  'q=`<svg viewBox="0 0 10 10"><a><set attributeName="href" to="javascript:alert(1)"/><path d="M0 0z"/></a></svg>`,',
+  's=`<svg viewBox="0 0 10 10"><!-- --><path d="M0 0z"/></svg>`,',
   'ci=Object.assign({"../../../../assets/icons/hud/eye.svg":t,"../../../../assets/icons/units/us_m1e3_abrams.svg":n,',
-  '"../../../../assets/icons/units/bad.svg":r,"../../../../assets/icons/units/worse.svg":o,"../../../../assets/icons/units/../x.svg":n});',
+  '"../../../../assets/icons/units/bad.svg":r,"../../../../assets/icons/units/worse.svg":o,"../../../../assets/icons/units/../x.svg":n,',
+  '"../../../../assets/icons/units/prefixed.svg":p,"../../../../assets/icons/units/animated.svg":q,"../../../../assets/icons/units/commented.svg":s});',
 ].join("");
 
 describe("Armata's unit icons, read from its site's script", () => {
@@ -19,7 +24,7 @@ describe("Armata's unit icons, read from its site's script", () => {
     expect(iconsScriptOf("nothing here")).toBeNull();
   });
 
-  it("keeps each unit's icon by its key, and only plain drawings (no script, no handler, no odd key)", () => {
+  it("keeps each unit's icon by its key, and only plain drawings (allowlisted elements and attributes, no odd key)", () => {
     const icons = unitIconsOf(SCRIPT);
     expect(Object.keys(icons)).toEqual(["us_m1e3_abrams"]);
     expect(icons.us_m1e3_abrams).toMatch(/^<svg viewBox="0 0 162 50" fill="currentColor">.*<\/svg>$/);
