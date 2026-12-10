@@ -123,6 +123,21 @@ describe("lite lead (#733: Armata's battles)", () => {
     expect(of("generation").map((message) => message.stats.judged)).toEqual([undefined, 1, undefined, 3, undefined]);
   });
 
+  it("judges the next generation afresh when the evaluation changes", async () => {
+    const { lead: it, until, of } = lead();
+    const every = { ...config, evalEvery: 10 };
+    it.receive({ type: "init", epoch: 1, config: every, rewards: DEFAULT_REWARDS, slots: null, keep: false, generation: 0, seed: 4 });
+    it.receive({ type: "helpers", ports: [helperPort(), helperPort()] });
+    it.receive({ type: "run", generations: 1 });
+    await until(() => of("paused").length === 1);
+    it.receive({ type: "tune", config: { ...every, evalMaps: 2 }, rewards: DEFAULT_REWARDS });
+    it.receive({ type: "run", generations: 2 });
+    await until(() => of("paused").length === 2);
+    const stats = of("generation").map((message) => message.stats);
+    expect(stats.map((each) => each.judged)).toEqual([undefined, undefined, undefined]);
+    expect(stats.map((each) => each.maps)).toEqual([3, 2, 2]);
+  });
+
   it("lays its networks out for Armata: one per kind, then the commander", () => {
     const { lead: it, of } = lead();
     it.receive({ type: "init", epoch: 1, config, rewards: DEFAULT_REWARDS, slots: null, keep: false, generation: 3, seed: 1 });

@@ -138,6 +138,11 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
   /** the last evaluation (`evalEvery`: the generations between show it), and the best one so far, with its networks */
   let lastEvaluation: { generation: number; stats: EvaluationStats } | null = null;
   let elite: Elite | null = null;
+  /** the best evaluation's numbers: after going back to its networks, the generations between show them */
+  let eliteStats: { generation: number; stats: EvaluationStats } | null = null;
+  /** what of the settings an evaluation is played with: a change judges the next generation afresh */
+  const judgedWith = (config: LiteConfig) =>
+    JSON.stringify([config.evalMaps, config.sameMap, config.mapSeed, config.opponent, config.pool, config.difficulty, config.duration, config.funding, config.mapSize, config.zones]);
   /** what an evaluation was: a different one (maps, opponents, East's settings) starts the best over */
   const evaluationKey = (config: LiteConfig, jobs: readonly BattleJob[]) =>
     JSON.stringify([
@@ -280,7 +285,12 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
           evaluated = summarizeEvaluation(current, evaluation, judged);
           lastEvaluation = { generation: current.generation, stats: evaluated };
           const verdict = judgeElite(current, elite, evaluationKey(plan.config, judged), evaluated.wins, evaluated.maps);
-          if (verdict.reverted) evaluated = { ...evaluated, reverted: verdict.elite.generation };
+          if (verdict.elite !== elite) eliteStats = lastEvaluation;
+          if (verdict.reverted) {
+            evaluated = { ...evaluated, reverted: verdict.elite.generation };
+            // the networks now are the best's: so are the numbers the generations between show
+            if (eliteStats) lastEvaluation = eliteStats;
+          }
           elite = verdict.elite;
         } else evaluated = { ...lastEvaluation!.stats, judged: lastEvaluation!.generation };
         const best = elite ? { best: { generation: elite.generation, wins: elite.wins, maps: elite.maps } } : {};
@@ -329,6 +339,7 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
           // new networks: judged afresh, the best so far theirs to set
           lastEvaluation = null;
           elite = null;
+          eliteStats = null;
           // a generation under way for the networks before is dropped: its batch with them
           if (batch) {
             const dropped = batch;
@@ -356,6 +367,8 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
           break;
         case "tune":
           if (population) {
+            // another evaluation: the next generation is judged afresh
+            if (judgedWith(message.config) !== judgedWith(population.config)) lastEvaluation = null;
             population.config = message.config;
             population.rewards = message.rewards;
           }
@@ -370,6 +383,8 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
           against = message.against;
           fitted = null;
           elite = null;
+          eliteStats = null;
+          lastEvaluation = null;
           break;
       }
     },
