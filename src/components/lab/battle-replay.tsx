@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { BattleFrame, BattleKill, BattleScene, FrameTarget, FrameUnit } from "@/lib/armata/sim/frames";
 import { ShotsLayer } from "@/components/lab/shots-layer";
+import { UnitsOverlay } from "@/components/lab/units-overlay";
 
 /**
  * A simulated battle from above (#411): the map (ground, forests, roads, buildings), the objectives tinted by
@@ -257,6 +258,8 @@ export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, a
   const [aims, setAims] = useState(true);
   // #733: the shots in the air (rifles' bursts, guns' tracers, shells' arcs, missiles, rockets) at the replay's clock
   const [shots, setShots] = useState(true);
+  // each side's units on the field, by kind with Armata's icons, over the map
+  const [units, setUnits] = useState(true);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(10);
   const lastS = frames.at(-1)?.timeS ?? 0;
@@ -589,6 +592,7 @@ export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, a
               </g>
             ))}
           </svg>
+          {units && frame && <UnitsOverlay units={frame.units} scene={scene} labels={{ [us]: capitalize(us), [them]: capitalize(them) }} textClass={sideText} />}
         </div>
         <div className="order-2 flex min-w-0 flex-col gap-4 lg:order-1">
           {aside?.(index)}
@@ -671,6 +675,10 @@ export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, a
         <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
           <input type="checkbox" checked={shots} onChange={(event) => setShots(event.target.checked)} className="accent-[#2a78d6]" />
           Shots
+        </label>
+        <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <input type="checkbox" checked={units} onChange={(event) => setUnits(event.target.checked)} className="accent-[#2a78d6]" />
+          Units
         </label>
         {orders && (
           <label className="flex items-center gap-1.5 text-sm text-muted-foreground">

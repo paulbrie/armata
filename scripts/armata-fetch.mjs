@@ -2,7 +2,8 @@
  * Downloads Armata's reference files from the game's developer docs (all gitignored):
  *
  *   npm run armata:fetch              the decoder and the views the agent worker reads the battle through
- *                                     (vendor/armata-client/)
+ *                                     (vendor/armata-client/), and the units' icons from the site's own script
+ *                                     (public/armata-icons/units/<unit key>.svg: the battle replay's units overlay)
  *   npm run armata:fetch -- --sample  also the docs' recorded sample stream (1.7 MB)
  *   npm run armata:fetch -- --sim     also `armata`, the battle simulation as a command line (~100 MB), what the
  *                                     tiny nets train against (vendor/armata-sim/armata, this machine's platform)
@@ -12,8 +13,9 @@
  * when it refuses a state another build made.
  * ARMATA_SITE_URL overrides the site (default https://www.armata.game).
  */
-import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
+import { chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { iconsScriptOf, mainScriptOf, unitIconsOf } from "./unit-icons.mjs";
 
 const site = (process.env.ARMATA_SITE_URL || "https://www.armata.game").replace(/\/+$/, "");
 const root = join(import.meta.dirname, "..", "vendor");
@@ -38,6 +40,29 @@ for (const name of files) {
   console.log(`${name.padEnd(24)} ${String(bytes.length).padStart(9)} bytes`);
 }
 console.log(`saved in ${client}`);
+
+// the units' icons (the site's artwork: a nice-to-have, so a site that changed is said, not fatal)
+try {
+  const text = async (path) => {
+    const response = await fetch(`${site}${path}`);
+    if (!response.ok) throw new Error(`${site}${path}: HTTP ${response.status}`);
+    return response.text();
+  };
+  const main = mainScriptOf(await text("/"));
+  if (!main) throw new Error("the site's page names no main script");
+  const script = iconsScriptOf(await text(main));
+  if (!script) throw new Error(`${main} names no icons script`);
+  const icons = unitIconsOf(await text(`/${script}`));
+  const count = Object.keys(icons).length;
+  if (!count) throw new Error(`${script} holds no unit icon`);
+  const dir = join(import.meta.dirname, "..", "public", "armata-icons", "units");
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  for (const [key, svg] of Object.entries(icons)) await writeFile(join(dir, `${key}.svg`), svg);
+  console.log(`${count} unit icons saved in ${dir}`);
+} catch (error) {
+  console.warn(`unit icons not fetched (the replay draws shapes instead): ${error instanceof Error ? error.message : error}`);
+}
 
 if (process.argv.includes("--sim")) {
   // the docs' download table: armata-{macos,linux}-{arm64,x64}, armata-windows-x64.exe

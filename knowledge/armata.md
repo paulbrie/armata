@@ -45,6 +45,12 @@ npm run agent (worker) ───────────────────
   site so it matches the live protocol. `npm run armata:fetch` downloads it into `vendor/armata-client/`
   (gitignored); `src/lib/armata/decoder.ts` loads it by path at run time (worker only, never in Next).
   `toPlain` gives the whole view as plain objects; we read it only when deciding (~once a second at most).
+- **Unit icons.** The site draws each unit kind as a one-colour silhouette (`fill="currentColor"`), all in one script
+  of its own (`assets/icons-<hash>.js`, named by its main script): `npm run armata:fetch` reads them out of it
+  without running it (`scripts/unit-icons.mjs`: only plain drawings kept) into `public/armata-icons/units/<unit
+  key>.svg` (gitignored: the site's artwork, never committed; served by a public row in routes-control). The battle
+  replay's Units overlay shows them tinted by side (a CSS mask), each side's units by kind with their life. A site
+  that changed only loses the icons (the fetch says so, the overlay keeps the names).
 - **Orders.** `POST /battles/:id/up` `{ seq, items: [{ id, order, queued }] }` → one ack per order
   (`error` null = admitted, `refused` = units that couldn't) or the whole batch refused (`rate`, `invalid`,
   `sequence`, …). One batch in flight, `seq` from the clock and counting up, at most

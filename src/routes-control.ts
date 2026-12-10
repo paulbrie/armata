@@ -128,6 +128,12 @@ export const routesTable: readonly RouteRule[] = [
     description: "The module that plays an exposed network on Armata's own data (public/, built by npm run lab:build)",
   },
   {
+    route: "/armata-icons/units/:file",
+    methods: ["GET"],
+    public: true,
+    description: "Armata's unit icons, the battle replay's units overlay (public/, fetched from the site by npm run armata:fetch)",
+  },
+  {
     route: "/extension/armata-commander.zip",
     methods: ["GET"],
     public: true,

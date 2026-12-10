@@ -59,6 +59,8 @@ next-env.d.ts
 /extension/dist/
 /extension/dist-test/
 /public/extension/
+# Armata's unit icons, the site's artwork (npm run armata:fetch)
+/public/armata-icons/
 # the lab's game worker (npm run lab:build)
 /public/lab/
 /public/tnn/
