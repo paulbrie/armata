@@ -4,15 +4,19 @@ import { mapKeyOf, mapOfJob, MAPS_PER_WORKER, type FromArmataWorker, type MapRef
 import type { FromLead, GenerationProgress, PortLike, ToLead } from "./protocol";
 import type { BattleResult, RewardWeights } from "./sim";
 import {
+  againstOf,
   applyGeneration,
   createPopulation,
   evaluationJobs,
+  judgeElite,
   planGeneration,
   rivalsFrom,
   saveSlots,
   summarizeEvaluation,
   type BattleJob,
+  type Elite,
   type EvaluationRivals,
+  type EvaluationStats,
   type LiteConfig,
   type Population,
   type PoolRivals,
@@ -130,6 +134,20 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
   };
 
   const networks = () => (population ? saveSlots(population.slots) : []);
+
+  /** the last evaluation (`evalEvery`: the generations between show it), and the best one so far, with its networks */
+  let lastEvaluation: { generation: number; stats: EvaluationStats } | null = null;
+  let elite: Elite | null = null;
+  /** what an evaluation was: a different one (maps, opponents, East's settings) starts the best over */
+  const evaluationKey = (config: LiteConfig, jobs: readonly BattleJob[]) =>
+    JSON.stringify([
+      jobs.map((job) => [job.mapSeed, job.opponent ?? "", job.rivalScript ?? "", job.difficulty ?? "", job.rivals ? "networks" : ""]),
+      config.duration,
+      config.difficulty,
+      config.funding,
+      config.mapSize,
+      config.zones,
+    ]);
 
   function mapFor(ref: MapRef): Promise<WasmMapSource> {
     const key = mapKeyOf(ref);
@@ -251,13 +269,30 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
         const results = await playAll("training", plan.config, plan.rewards, plan.jobs);
         if (population !== current) continue; // new networks meanwhile: start over with them
         const meanReward = applyGeneration(current, plan, results);
-        const judged = evaluationJobs(current, undefined, evaluationRivals(current.config), pool);
-        const evaluation = await playAll("evaluation", plan.config, plan.rewards, judged);
-        if (population !== current) continue;
+        const trained = plan.jobs.some((job) => job.opponent) ? { trained: againstOf(results, plan.jobs) } : {};
+        // judged every `evalEvery` generations, and a run's last (and the first, with nothing to show yet)
+        const due = !lastEvaluation || current.generation % Math.max(1, plan.config.evalEvery) === 0 || remaining === 1;
+        let evaluated: EvaluationStats & { judged?: number; reverted?: number };
+        if (due) {
+          const judged = evaluationJobs(current, undefined, evaluationRivals(plan.config), pool);
+          const evaluation = await playAll("evaluation", plan.config, plan.rewards, judged);
+          if (population !== current) continue;
+          evaluated = summarizeEvaluation(current, evaluation, judged);
+          lastEvaluation = { generation: current.generation, stats: evaluated };
+          const verdict = judgeElite(current, elite, evaluationKey(plan.config, judged), evaluated.wins, evaluated.maps);
+          if (verdict.reverted) evaluated = { ...evaluated, reverted: verdict.elite.generation };
+          elite = verdict.elite;
+        } else evaluated = { ...lastEvaluation!.stats, judged: lastEvaluation!.generation };
+        const best = elite ? { best: { generation: elite.generation, wins: elite.wins, maps: elite.maps } } : {};
         post({
           type: "generation",
-          stats: { generation: current.generation, meanReward, ...summarizeEvaluation(current, evaluation, judged), ms: Math.round(now() - started) },
+          stats: { generation: current.generation, meanReward, ...evaluated, ...trained, ...best, ms: Math.round(now() - started) },
         });
+        // back to the best networks: the page has them at once
+        if (evaluated.reverted !== undefined) {
+          networksAt = now();
+          post({ type: "networks", slots: networks(), generation: current.generation });
+        }
         if (remaining !== null) {
           remaining -= 1;
           if (remaining <= 0) {
@@ -291,6 +326,9 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
           epoch = message.epoch;
           const kept = message.keep ? networks() : (message.slots ?? undefined);
           population = createPopulation(message.config, message.rewards, { seed: message.seed, saved: kept, generation: message.generation, layout: ARMATA_LAYOUT });
+          // new networks: judged afresh, the best so far theirs to set
+          lastEvaluation = null;
+          elite = null;
           // a generation under way for the networks before is dropped: its batch with them
           if (batch) {
             const dropped = batch;
@@ -331,6 +369,7 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
         case "against":
           against = message.against;
           fitted = null;
+          elite = null;
           break;
       }
     },

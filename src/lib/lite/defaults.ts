@@ -28,6 +28,9 @@ export const DEFAULT_REWARDS: RewardWeights = {
   teamZone: 0.1,
 };
 
+/** The maps a generation can be judged on, in order: 101 on, without 104 (Armata makes it the same map as 103). */
+export const EVAL_SEEDS = [101, 102, 103, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121] as const;
+
 export const DEFAULT_CONFIG: LiteConfig = {
   population: 24,
   sigma: 0.1,
@@ -37,6 +40,10 @@ export const DEFAULT_CONFIG: LiteConfig = {
   blue: { infantry: 4, tank: 2, helicopter: 1, transport: 2, artillery: 1 },
   opponent: "scripted",
   pool: [],
+  poolFocus: false,
+  evalEvery: 1,
+  evalMaps: 3,
+  keepBest: false,
   selfEvery: 20,
   sameMap: false,
   mapSeed: 1,

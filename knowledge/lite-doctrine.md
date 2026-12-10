@@ -126,7 +126,8 @@ The conditions the doctrine is trained and judged under. /lite's settings card h
 | Battles per generation | 36 | Fewer gave noisy steps |
 | Learning rate | 0.02, then 0.01 once the evaluation passes 90 % | Larger rates drifted |
 | Training maps | 24 (seeds 1–24) | 8 maps were learnt too well: 100 % on the evaluation, 4 of 6 on unseen maps |
-| Evaluation | maps 101–103 every generation. As a check: 105–115 (map 104 is the same map as 103) | — |
+| Evaluation | maps 101–103 every generation. As a check: 105–115 (map 104 is the same map as 103). Against a pool: 10 maps (`evalMaps`) every 5 generations (`evalEvery`), against its Armata's AI and Sentinel only, going back to the best networks on a drop (`keepBest`) | 30 maps were ±2.4 of noise, and 18 of them against saves already beaten every time (Fable's review, 2026-12-10) |
+| Pool | "More battles against the opponents it loses to" (`poolFocus`) | Even turns gave the Sentinel ~10 % of the battles and saves already beaten ~60 % |
 | Kept networks | only when better; named `<version>.<generation>` (`equal-gen260`) | The win rate slid twice after a peak |
 
 Next, raise East's income step by step: +10 %, +20 %, then Armata's +30 %, moving up once the evaluation holds 100 %.

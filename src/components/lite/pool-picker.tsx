@@ -53,6 +53,13 @@ export function PoolPicker() {
         ))}
         {saves === null && <span className="text-xs text-muted-foreground">Reading your saves…</span>}
       </div>
+      <label
+        className="flex items-center gap-1.5 text-sm"
+        title="Each opponent gets pairs by the share of its training battles lost lately (the last ~20 generations): those that still win get most, those always beaten a pair now and then. Off: each in turn"
+      >
+        <input type="checkbox" checked={config.poolFocus} onChange={(event) => updateLiteConfig({ poolFocus: event.target.checked })} />
+        More battles against the opponents it loses to
+      </label>
     </fieldset>
   );
 }
@@ -65,11 +72,11 @@ export function poolLabel(entry: string, saves: readonly { id: string; name: str
   return saves?.find((save) => save.id === id)?.name ?? `${id.slice(0, 8)}…`;
 }
 
-/** A pool's evaluation: the maps won against each of its opponents. */
-export function PoolWins({ against }: { against: Record<string, { wins: number; maps: number }> }) {
+/** A pool's battles: those won against each of its opponents (the evaluation's maps, or training's). */
+export function PoolWins({ against, label = "Maps won against each opponent of the pool" }: { against: Record<string, { wins: number; maps: number }>; label?: string }) {
   const [saves] = useDeepSubject($lite, "serverSaves");
   return (
-    <ul className="flex flex-wrap gap-x-3 text-xs text-muted-foreground" aria-label="Maps won against each opponent of the pool">
+    <ul className="flex flex-wrap gap-x-3 text-xs text-muted-foreground" aria-label={label}>
       {Object.entries(against).map(([entry, { wins, maps }]) => (
         <li key={entry}>
           {poolLabel(entry, saves)} <span className={wins === maps ? "text-foreground" : undefined}>{wins}/{maps}</span>

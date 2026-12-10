@@ -8,12 +8,17 @@ import {
   createMatch,
   createPopulation,
   createSlots,
+  applyGeneration,
   DEFAULT_CONFIG,
+  evalMapsOf,
   evaluate,
   evaluationJobs,
+  judgeElite,
   opponentRanks,
   planGeneration,
   poolOf,
+  poolWeight,
+  REVERT_DROP,
   rivalsFrom,
   runGeneration,
   saveSlots,
@@ -289,16 +294,107 @@ describe("lite self-play (#474)", () => {
       centredRanks([3, 0, 0, 3]).forEach((rank, index) => expect(rank).toBeCloseTo([1 / 3, -1 / 3, -1 / 3, 1 / 3][index]!, 10));
     });
 
-    it("is evaluated against each opponent on the maps, and tells the wins against each", () => {
+    const result = (outcome: "won" | "lost") =>
+      ({ rewards: [], score: { blue: 0, red: 0 }, zones: { blue: 0, red: 0 }, alive: { blue: 0, red: 0 }, start: { blue: 0, red: 0 }, outcome }) as unknown as BattleResult;
+
+    it("is evaluated against each of its fixed opponents on the maps (its saves only when it holds nothing else), and tells the wins against each", () => {
       const population = createPopulation(pooled, DEFAULT_REWARDS, { seed: 4 });
       const jobs = evaluationJobs(population, [101, 102], "pool", kept());
-      expect(jobs.map((job) => `${job.opponent}@${job.mapSeed}`)).toEqual(["ai:hard@101", "ai:hard@102", "sentinel@101", "sentinel@102", `${SAVE}@101`, `${SAVE}@102`]);
-      const result = (outcome: "won" | "lost") =>
-        ({ rewards: [], score: { blue: 0, red: 0 }, zones: { blue: 0, red: 0 }, alive: { blue: 0, red: 0 }, start: { blue: 0, red: 0 }, outcome }) as unknown as BattleResult;
-      const stats = summarizeEvaluation(population, [result("won"), result("won"), result("lost"), result("won"), result("lost"), result("lost")], jobs);
-      expect(stats).toMatchObject({ wins: 3, maps: 6, against: { "ai:hard": { wins: 2, maps: 2 }, sentinel: { wins: 1, maps: 2 }, [SAVE]: { wins: 0, maps: 2 } } });
+      expect(jobs.map((job) => `${job.opponent}@${job.mapSeed}`)).toEqual(["ai:hard@101", "ai:hard@102", "sentinel@101", "sentinel@102"]);
+      const onlySaves = createPopulation({ ...pooled, pool: [SAVE] }, DEFAULT_REWARDS, { seed: 4 });
+      expect(evaluationJobs(onlySaves, [101], "pool", kept()).map((job) => job.opponent)).toEqual([SAVE]);
+      const stats = summarizeEvaluation(population, [result("won"), result("won"), result("lost"), result("won")], jobs);
+      expect(stats).toMatchObject({ wins: 3, maps: 4, against: { "ai:hard": { wins: 2, maps: 2 }, sentinel: { wins: 1, maps: 2 } } });
       // no pool: no breakdown
       expect(summarizeEvaluation(population, [result("won")], evaluationJobs(population, [101])).against).toBeUndefined();
+    });
+  });
+
+  describe("a pool's focus", () => {
+    const SAVE = "save:0343cda3-330f-4a4e-8c47-8bab2ace4884";
+    const kept = () => new Map([[SAVE, createSlots(small, seededRandom(8)).map((slot) => slot.params)]]);
+    const focused: LiteConfig = { ...small, opponent: "pool", population: 40, pool: ["ai:hard", "sentinel", SAVE], poolFocus: true };
+    const result = (outcome: "won" | "lost") =>
+      ({ rewards: [1, 2], score: { blue: 0, red: 0 }, zones: { blue: 0, red: 0 }, alive: { blue: 0, red: 0 }, start: { blue: 0, red: 0 }, outcome }) as unknown as BattleResult;
+
+    it("weighs an opponent by the share of its battles lost lately: never beaten ~1, always beaten a little, unknown half", () => {
+      expect(poolWeight()).toBeCloseTo(0.55, 10);
+      expect(poolWeight({ wins: 0, maps: 20 })).toBeGreaterThan(0.95);
+      expect(poolWeight({ wins: 20, maps: 20 })).toBeLessThan(0.1);
+      expect(poolWeight({ wins: 20, maps: 20 })).toBeGreaterThan(0);
+    });
+
+    it("gives the pairs to the opponents by their weights, each one's side by side; off, each in turn", () => {
+      const population = createPopulation(focused, DEFAULT_REWARDS, { seed: 4 });
+      population.poolRecord.set("sentinel", { wins: 0, maps: 10 });
+      population.poolRecord.set(SAVE, { wins: 10, maps: 10 });
+      const pairs = planGeneration(population, kept()).jobs.filter((_, index) => index % 2 === 0).map((job) => job.opponent);
+      const count = (entry: string) => pairs.filter((each) => each === entry).length;
+      // weights ~1.0 (Sentinel), 0.55 (hard, unknown), 0.1 (the save): of 20 pairs ~12, ~7, ~1
+      expect(count("sentinel")).toBeGreaterThanOrEqual(11);
+      expect(count("ai:hard")).toBeGreaterThanOrEqual(6);
+      expect(count(SAVE)).toBeLessThanOrEqual(2);
+      expect(pairs.length).toBe(20);
+      // side by side: an opponent's pairs in one run
+      expect(pairs.filter((each, index) => index === 0 || pairs[index - 1] !== each).length).toBeLessThanOrEqual(3);
+      const even = planGeneration(createPopulation({ ...focused, poolFocus: false }, DEFAULT_REWARDS, { seed: 4 }), kept()).jobs.filter((_, index) => index % 2 === 0).map((job) => job.opponent);
+      expect(even.slice(0, 3)).toEqual(["ai:hard", "sentinel", SAVE]);
+    });
+
+    it("keeps each opponent's training battles won, the earlier ones fading", () => {
+      const population = createPopulation({ ...focused, population: 4 }, DEFAULT_REWARDS, { seed: 4 });
+      population.poolRecord.set(SAVE, { wins: 10, maps: 10 });
+      const plan = planGeneration(population, kept());
+      applyGeneration(population, plan, plan.jobs.map((job) => result(job.opponent === "sentinel" ? "lost" : "won")));
+      const played = new Set(plan.jobs.map((job) => job.opponent!));
+      for (const entry of played) {
+        const games = plan.jobs.filter((job) => job.opponent === entry).length;
+        const before = entry === SAVE ? 10 * 0.95 : 0;
+        expect(population.poolRecord.get(entry)).toEqual({ maps: before + games, wins: entry === "sentinel" ? 0 : before + games });
+      }
+      if (!played.has(SAVE)) expect(population.poolRecord.get(SAVE)!.maps).toBeCloseTo(9.5, 10);
+    });
+  });
+
+  describe("the evaluation's maps and the best networks so far", () => {
+    it("is judged on the settings' number of maps, from 101 on without 104", () => {
+      expect(evalMapsOf(5)).toEqual([101, 102, 103, 105, 106]);
+      expect(evalMapsOf(99)).toHaveLength(20);
+      const population = createPopulation({ ...small, sameMap: false, evalMaps: 4 }, DEFAULT_REWARDS, { seed: 1 });
+      expect(evaluationJobs(population).map((job) => job.mapSeed)).toEqual([101, 102, 103, 105]);
+    });
+
+    it("keeps the best evaluation's networks and, asked to, goes back to them on a drop of REVERT_DROP or more", () => {
+      const population = createPopulation({ ...small, keepBest: true }, DEFAULT_REWARDS, { seed: 1 });
+      population.generation = 10;
+      let { elite } = judgeElite(population, null, "k", 30, 40);
+      expect(elite).toMatchObject({ generation: 10, wins: 30, maps: 40 });
+      const best = Float32Array.from(population.slots[0]!.params);
+      const bestM = Float32Array.from(population.slots[0]!.m);
+      // the networks move on
+      population.generation = 15;
+      population.slots[0]!.params[0]! += 1;
+      population.slots[0]!.m[0] = 0.5;
+      // a small drop: kept as they are
+      let verdict = judgeElite(population, elite, "k", 30 - Math.ceil(REVERT_DROP * 40) + 1, 40);
+      expect(verdict).toMatchObject({ reverted: false, elite: { generation: 10 } });
+      expect(population.slots[0]!.params[0]).not.toBe(best[0]);
+      // a large one: back to the best, its moments too
+      verdict = judgeElite(population, elite, "k", 22, 40);
+      expect(verdict.reverted).toBe(true);
+      expect([...population.slots[0]!.params]).toEqual([...best]);
+      expect([...population.slots[0]!.m]).toEqual([...bestM]);
+      // not asked to: kept
+      population.config = { ...population.config, keepBest: false };
+      population.slots[0]!.params[0]! += 1;
+      expect(judgeElite(population, elite, "k", 0, 40).reverted).toBe(false);
+      // as good or better: the best now
+      population.generation = 20;
+      ({ elite } = judgeElite(population, elite, "k", 30, 40));
+      expect(elite.generation).toBe(20);
+      // another evaluation: the best starts over
+      population.generation = 21;
+      expect(judgeElite(population, elite, "other", 1, 40)).toMatchObject({ reverted: false, elite: { generation: 21, wins: 1 } });
     });
   });
 

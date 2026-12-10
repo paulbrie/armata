@@ -1,5 +1,6 @@
 import { createBrainRunner, initParams, paramCount, upgradeParams, UNIT_NET, type NetShape } from "./brain";
 import { commandsNow, COMMANDER_NET, createCommanderRunner, scriptedPurchase } from "./commander";
+import { EVAL_SEEDS } from "./defaults";
 import { gaussian, seededRandom } from "./map";
 import { scriptedAction } from "./scripted";
 import { buy, createWorld, result, step, type Action, type BattleResult, type RewardWeights } from "./sim";
@@ -34,6 +35,17 @@ export interface LiteConfig {
    * `save:<id>` (networks kept on the server, frozen, a duel's map)
    */
   pool: string[];
+  /**
+   * A pool's battles go more to the opponents it still loses to (each one's training battles won lately, `poolWeight`),
+   * the ones it always beats now and then; off: each opponent in turn
+   */
+  poolFocus: boolean;
+  /** generations between evaluations (a run's last is judged too); in between, a generation shows the last one's */
+  evalEvery: number;
+  /** the evaluation's maps: the first of `EVAL_SEEDS` */
+  evalMaps: number;
+  /** an evaluation `REVERT_DROP` of its maps below the best one so far goes back to the best networks */
+  keepBest: boolean;
   selfEvery: number;
   /** train on one map (`mapSeed`) instead of a new one per pair */
   sameMap: boolean;
@@ -64,10 +76,12 @@ export interface LiteConfig {
   zones: "one" | "split";
 }
 
-export { DEFAULT_CONFIG } from "./defaults";
+export { DEFAULT_CONFIG, EVAL_SEEDS } from "./defaults";
 
-/** The maps a generation is judged on when training goes over many. */
-export const EVAL_MAPS = [101, 102, 103] as const;
+/** The maps a generation is judged on when training goes over many: the settings' first `count` of `EVAL_SEEDS`. */
+export const evalMapsOf = (count: number): number[] => EVAL_SEEDS.slice(0, Math.max(1, Math.min(EVAL_SEEDS.length, Math.round(count))));
+
+export const EVAL_MAPS = evalMapsOf(3);
 
 /** What a network plays: a unit of a kind, the reinforcements of a kind (#470, `reserve`: one per kind, `KINDS`' order), or the side's commander. */
 export type SlotKind = UnitKind | "reserve" | "commander";
@@ -120,6 +134,8 @@ export interface Population {
   /** Adam's step count */
   steps: number;
   random: () => number;
+  /** a pool's opponents: the training battles won against each lately (decayed by `POOL_MEMORY` a generation) */
+  poolRecord: Map<string, OpponentWins>;
 }
 
 export interface SlotStats {
@@ -152,6 +168,14 @@ export interface GenerationStats {
   maps: number;
   /** a pool's training: the evaluation's wins against each of its opponents (`wins`/`maps` count them all) */
   against?: Record<string, OpponentWins>;
+  /** a pool's training: this generation's training battles against each opponent, and those won */
+  trained?: Record<string, OpponentWins>;
+  /** the evaluation shown is this earlier generation's (`evalEvery`: none this generation) */
+  judged?: number;
+  /** the best evaluation so far (on the same maps, against the same opponents) */
+  best?: { generation: number; wins: number; maps: number };
+  /** `keepBest`: the networks went back to the best ones, this generation's */
+  reverted?: number;
   slots: SlotStats[];
   /** milliseconds it took */
   ms: number;
@@ -203,7 +227,18 @@ export function createPopulation(
 ): Population {
   const random = seededRandom(options.seed ?? 1);
   const layout = options.layout ?? TINY_LAYOUT;
-  return { config, layout, rewards, slots: createSlots(config, random, options.saved, layout), rivals: null, rivalsAt: 0, generation: options.generation ?? 0, steps: 0, random };
+  return {
+    config,
+    layout,
+    rewards,
+    slots: createSlots(config, random, options.saved, layout),
+    rivals: null,
+    rivalsAt: 0,
+    generation: options.generation ?? 0,
+    steps: 0,
+    random,
+    poolRecord: new Map(),
+  };
 }
 
 /**
@@ -331,6 +366,47 @@ export function poolOf(config: Pick<LiteConfig, "pool" | "difficulty">, rivals?:
   return ready.length ? ready : [`ai:${config.difficulty}`];
 }
 
+/** A pool's evaluation: its fixed opponents (Armata's AI, the Sentinel), the yardstick; only saves: them. */
+export function evaluationPool(config: Pick<LiteConfig, "pool" | "difficulty">, rivals?: PoolRivals): string[] {
+  const all = poolOf(config, rivals);
+  const fixed = all.filter((entry) => !entry.startsWith("save:"));
+  return fixed.length ? fixed : all;
+}
+
+/** How much of a pool's record a generation keeps (~20 generations' memory). */
+export const POOL_MEMORY = 0.95;
+/** An opponent always beaten still gets this weight (against ~1 for one never beaten): now and then a pair. */
+export const POOL_FLOOR = 0.05;
+
+/**
+ * How much an opponent of the pool is played under `poolFocus`: the share of its battles lost lately (none yet: half),
+ * plus `POOL_FLOOR`.
+ */
+export function poolWeight(record?: OpponentWins): number {
+  const rate = ((record?.wins ?? 0) + 0.5) / ((record?.maps ?? 0) + 1);
+  return POOL_FLOOR + 1 - rate;
+}
+
+/**
+ * Each pair's opponent: in turn (shifted a step each generation), or under focus by their weights, together (stochastic
+ * universal sampling: each opponent its share of the pairs, rounded by one draw, its pairs side by side).
+ */
+export function pairOpponents(opponents: readonly string[], pairs: number, generation: number, record: ReadonlyMap<string, OpponentWins> | null, random: () => number): string[] {
+  if (!record) return Array.from({ length: pairs }, (_, pair) => opponents[(pair + generation) % opponents.length]!);
+  const weights = opponents.map((entry) => poolWeight(record.get(entry)));
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  const start = random();
+  const chosen: string[] = [];
+  let at = 0;
+  let reach = weights[0]!;
+  for (let pair = 0; pair < pairs; pair += 1) {
+    const pointer = ((start + pair) / pairs) * total;
+    while (pointer >= reach && at < opponents.length - 1) reach += weights[(at += 1)]!;
+    chosen.push(opponents[at]!);
+  }
+  return chosen;
+}
+
 /** A battle against one opponent of the pool. */
 export function poolJob(entry: string, base: Pick<BattleJob, "brains" | "mapSeed" | "seed">, rivals?: PoolRivals): BattleJob {
   if (entry === "sentinel") return { ...base, rivals: null, rivalScript: "sentinel", opponent: entry };
@@ -380,6 +456,7 @@ export function planGeneration(population: Population, pool?: PoolRivals): Gener
   // a pool's: each pair plays one of its opponents, in turn (shifted a step each generation)
   const opponents = config.opponent === "pool" ? poolOf(config, pool) : null;
   const pairs = Math.max(1, Math.floor(config.population / 2));
+  const against = opponents ? pairOpponents(opponents, pairs, population.generation, config.poolFocus ? population.poolRecord : null, random) : null;
   const noise: Float32Array[][] = [];
   const jobs: BattleJob[] = [];
   for (let pair = 0; pair < pairs; pair += 1) {
@@ -398,7 +475,7 @@ export function planGeneration(population: Population, pool?: PoolRivals): Gener
         for (let i = 0; i < params.length; i += 1) params[i] = slot.params[i]! + sign * config.sigma * e[i]!;
         return params;
       });
-      if (opponents) jobs.push(poolJob(opponents[(pair + population.generation) % opponents.length]!, { brains, mapSeed, seed }, pool));
+      if (against) jobs.push(poolJob(against[pair]!, { brains, mapSeed, seed }, pool));
       else jobs.push({ brains, mapSeed, seed, ...(rivals ? { rivals } : {}), ...(config.opponent === "sentinel" ? { rivalScript: "sentinel" as const } : {}) });
     }
   }
@@ -425,6 +502,7 @@ export function applyGeneration(population: Population, plan: GenerationPlan, re
       count += 1;
     });
   }
+  recordPool(population.poolRecord, results, jobs);
   population.steps += 1;
   const t = population.steps;
   slots.forEach((slot, index) => {
@@ -453,6 +531,19 @@ export function applyGeneration(population: Population, plan: GenerationPlan, re
   return count ? total / count : 0;
 }
 
+/** A pool's record: the generation's training battles added to what's kept of the earlier ones. */
+function recordPool(record: Map<string, OpponentWins>, results: BattleResult[], jobs: readonly BattleJob[]) {
+  if (!jobs.some((job) => job.opponent)) return;
+  for (const each of record.values()) {
+    each.wins *= POOL_MEMORY;
+    each.maps *= POOL_MEMORY;
+  }
+  for (const [entry, { wins, maps }] of Object.entries(againstOf(results, jobs))) {
+    const each = record.get(entry) ?? { wins: 0, maps: 0 };
+    record.set(entry, { wins: each.wins + wins, maps: each.maps + maps });
+  }
+}
+
 /**
  * Who red is in the evaluation: its rules (null), blue's networks as they are now ("mirror"), or networks kept
  * before (a save's, fitted to these settings by `rivalsFrom`).
@@ -466,13 +557,13 @@ export type EvaluationRivals = Float32Array[] | "mirror" | "sentinel" | "pool" |
  */
 export function evaluationJobs(
   population: Population,
-  maps: readonly number[] = population.config.sameMap ? [population.config.mapSeed] : EVAL_MAPS,
+  maps: readonly number[] = population.config.sameMap ? [population.config.mapSeed] : evalMapsOf(population.config.evalMaps),
   against: EvaluationRivals = null,
   pool?: PoolRivals,
 ): BattleJob[] {
   const brains = population.slots.map((slot) => Float32Array.from(slot.params));
-  // a pool's: each of its opponents on the maps
-  if (against === "pool") return poolOf(population.config, pool).flatMap((entry) => maps.map((mapSeed) => poolJob(entry, { brains, mapSeed, seed: mapSeed }, pool)));
+  // a pool's: each of its fixed opponents on the maps (the saves it trains against are beaten soon: no yardstick)
+  if (against === "pool") return evaluationPool(population.config, pool).flatMap((entry) => maps.map((mapSeed) => poolJob(entry, { brains, mapSeed, seed: mapSeed }, pool)));
   if (against === "sentinel") return maps.map((mapSeed) => ({ brains, mapSeed, seed: mapSeed, rivals: null, rivalScript: "sentinel" }));
   const rivals = against === "mirror" ? population.slots.map((slot) => Float32Array.from(slot.params)) : against;
   return maps.map((mapSeed) => ({ brains, mapSeed, seed: mapSeed, rivals }));
@@ -520,8 +611,8 @@ export function summarizeEvaluation(population: Population, results: BattleResul
   };
 }
 
-/** A pool's evaluation: the wins against each opponent (its entry). */
-function againstOf(results: BattleResult[], jobs: readonly BattleJob[]): Record<string, OpponentWins> {
+/** Battles against a pool: the wins against each opponent (its entry). */
+export function againstOf(results: BattleResult[], jobs: readonly BattleJob[]): Record<string, OpponentWins> {
   const tally: Record<string, OpponentWins> = {};
   results.forEach((result, index) => {
     const entry = jobs[index]?.opponent;
@@ -557,6 +648,48 @@ export function runGeneration(population: Population, now: () => number = () => 
     plan.jobs.map((job) => playJob(plan.config, plan.rewards, job)),
   );
   return { generation: population.generation, meanReward, ...evaluate(population), ms: now() - started };
+}
+
+/** An evaluation this share of its maps below the best one so far: `keepBest` goes back to the best networks. */
+export const REVERT_DROP = 0.15;
+
+/** The best evaluated networks so far, with their Adam moments (going back to them goes on from where they were). */
+export interface Elite {
+  /** what the evaluation was (its maps, opponents, settings): a different one starts the best over */
+  key: string;
+  generation: number;
+  wins: number;
+  maps: number;
+  slots: { params: Float32Array; m: Float32Array; v: Float32Array }[];
+}
+
+const eliteOf = (population: Population, key: string, wins: number, maps: number): Elite => ({
+  key,
+  generation: population.generation,
+  wins,
+  maps,
+  slots: population.slots.map((slot) => ({ params: Float32Array.from(slot.params), m: Float32Array.from(slot.m), v: Float32Array.from(slot.v) })),
+});
+
+/**
+ * An evaluation against the best so far: at least as good, it's the best now; `REVERT_DROP` of the maps below it (and
+ * `keepBest`), the networks go back to the best's. A different evaluation (`key`) or networks of another shape start
+ * the best over.
+ */
+export function judgeElite(population: Population, elite: Elite | null, key: string, wins: number, maps: number): { elite: Elite; reverted: boolean } {
+  const fits =
+    elite?.key === key &&
+    elite.slots.length === population.slots.length &&
+    elite.slots.every((slot, index) => slot.params.length === population.slots[index]!.params.length);
+  if (!elite || !fits || maps === 0 || wins / maps >= elite.wins / Math.max(1, elite.maps)) return { elite: eliteOf(population, key, wins, maps), reverted: false };
+  if (!population.config.keepBest || wins / maps > elite.wins / elite.maps - REVERT_DROP) return { elite, reverted: false };
+  population.slots.forEach((slot, index) => {
+    const best = elite.slots[index]!;
+    slot.params.set(best.params);
+    slot.m.set(best.m);
+    slot.v.set(best.v);
+  });
+  return { elite, reverted: true };
 }
 
 export const saveSlots = (slots: Slot[]): SavedSlot[] => slots.map((slot) => ({ kind: slot.kind, params: Array.from(slot.params) }));

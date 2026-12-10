@@ -160,8 +160,24 @@ West's doctrine, the master list of what its commander and units must do and how
   play), 16 at most. Each pair of a generation plays one, in turn (`planGeneration`: pair + generation, both its
   variations the same), and a variation's reward is ranked only among those against the same opponent
   (`opponentRanks`: a hard one would rank low whatever the networks did, and drown the others). The evaluation "as in
-  training" plays every opponent on the evaluation maps, and keeps the wins against each (`GenerationStats.against`:
-  the Training card shows them); the battle shown takes them in turn.
+  training" plays the pool's fixed opponents (Armata's AI, the Sentinel; its saves only when it holds nothing else:
+  `evaluationPool`, saves are beaten soon and stop measuring anything) on the evaluation maps, and keeps the wins
+  against each (`GenerationStats.against`: the Training card shows them); the battle shown takes them in turn.
+  **Focus** (`poolFocus`, "More battles against the opponents it loses to"): the pairs go by weight rather than in turn,
+  each opponent's `poolWeight` = 0.05 + the share of its training battles lost lately (`Population.poolRecord`, each
+  generation's added and the earlier ones decayed by `POOL_MEMORY` 0.95: ~20 generations; none yet: half), shared by
+  stochastic universal sampling (`pairOpponents`: one draw, each opponent's pairs side by side, so its group ranks more
+  than one pair). A save always beaten gets a pair now and then; the training battles against each show as
+  `GenerationStats.trained`. Not kept in a save: a tab starts it over (a few generations).
+- **The evaluation's cadence and the best networks** (Fable's review, 2026-12-10: one evaluation of 30 maps was ±2.4
+  maps of noise, the whole gain over fresh networks ~3): "Judged every" (`evalEvery`) generations, a run's first and
+  last too; the generations between carry the last one's numbers with `judged` (its generation). "Judged on"
+  (`evalMaps`) the first n of `EVAL_SEEDS` (101 on, 104 left out: the same map as 103). The lead keeps the best
+  evaluation so far with its networks and Adam moments (`judgeElite`, `GenerationStats.best`); one of another kind
+  (maps, opponents, East's settings: `evaluationKey`) starts it over, as new networks or a new "against" do. With
+  "Go back to the best networks on a drop" (`keepBest`), an evaluation `REVERT_DROP` (15 %) of its maps below the
+  best goes back to them (`reverted`, the networks sent to the page at once). A best is a lucky evaluation as often as
+  a good network: the margin keeps noise from reverting every time.
 - **Speed**: Armata's engine is CPU only. A 5-minute battle takes a core about 5–15 s, so a generation of 24 battles
   and 3 evaluation ones is ~15–20 s on 15 cores of an M5.
 - **Saves**: version 4. A save of lite's own simulator (3) loads with its settings and rewards, its networks fresh.

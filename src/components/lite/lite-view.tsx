@@ -28,8 +28,8 @@ import { NumberField } from "@/components/lite/number-field";
 import { Knob, Segmented } from "@/components/controls/knob";
 import { knobLabel, rewardScale } from "@/lib/knob";
 import { appliesTo, type UnitRewardKey } from "@/lib/lite/armata/kind-rewards";
-import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
-import { LITE_DURATION_MAX } from "@/schemas/entities/lite";
+import { DEFAULT_CONFIG, DEFAULT_REWARDS, EVAL_SEEDS } from "@/lib/lite/defaults";
+import { LITE_DURATION_MAX, LITE_EVAL_EVERY_MAX } from "@/schemas/entities/lite";
 import { PoolPicker, PoolWins } from "@/components/lite/pool-picker";
 import { BridgeCard } from "@/components/lab/bridge-card";
 import { $lite } from "@/store/subjects";
@@ -58,7 +58,7 @@ import {
 } from "@/store/actions/lite";
 import { HIDDEN_SIZES } from "@/lib/lite/brain";
 import type { RewardWeights } from "@/lib/lite/sim";
-import type { SlotKind } from "@/lib/lite/trainer";
+import { REVERT_DROP, type SlotKind } from "@/lib/lite/trainer";
 import { ARMATA_KINDS as KINDS, type ArmataKind as UnitKind } from "@/lib/lite/armata/kinds";
 
 /**
@@ -419,8 +419,26 @@ function TrainingCard({ sim }: { sim: LiteSim }) {
             <dt className="text-muted-foreground">Won</dt>
             <dd>
               {last.wins}/{last.maps} maps
+              {last.judged !== undefined && <span className="text-muted-foreground"> · judged at generation {last.judged}</span>}
               {last.against && <PoolWins against={last.against} />}
             </dd>
+            {last.best && (
+              <>
+                <dt className="text-muted-foreground">Best so far</dt>
+                <dd>
+                  {last.best.wins}/{last.best.maps} maps, generation {last.best.generation}
+                  {last.reverted !== undefined && <span className="text-muted-foreground"> · back to its networks after a drop</span>}
+                </dd>
+              </>
+            )}
+            {last.trained && (
+              <>
+                <dt className="text-muted-foreground">Trained against</dt>
+                <dd>
+                  <PoolWins against={last.trained} label="This generation's training battles against each opponent of the pool, and those won" />
+                </dd>
+              </>
+            )}
             <dt className="text-muted-foreground">Zones at the end</dt>
             <dd>
               {last.zonesBlue.toFixed(1)} blue · {last.zonesRed.toFixed(1)} red
@@ -779,6 +797,26 @@ function SettingsCard() {
               onCommit={(value) => updateLiteConfig({ maps: value })}
             />
           )}
+          <Knob
+            label="Judged every"
+            unit="gen."
+            hint="Generations between evaluations (a run's last is always judged); the generations between show the last one. Fewer evaluations leave more of the cores to training"
+            value={config.evalEvery}
+            scale={{ min: 1, max: LITE_EVAL_EVERY_MAX, step: 1 }}
+            defaultValue={DEFAULT_CONFIG.evalEvery}
+            onCommit={(value) => updateLiteConfig({ evalEvery: value })}
+          />
+          {!config.sameMap && (
+            <Knob
+              label="Judged on"
+              unit="maps"
+              hint={`The evaluation's maps (from 101 on, 104 left out: the same map as 103), against each of East's: more maps, less luck in its count (3 maps: a win more or less is a third)`}
+              value={config.evalMaps}
+              scale={{ min: 1, max: EVAL_SEEDS.length, step: 1 }}
+              defaultValue={DEFAULT_CONFIG.evalMaps}
+              onCommit={(value) => updateLiteConfig({ evalMaps: value })}
+            />
+          )}
           {config.opponent === "self" && (
             <Knob
               label="East's copy every"
@@ -855,6 +893,13 @@ function SettingsCard() {
           />
         </div>
         <div className="flex flex-wrap items-end gap-3">
+          <label
+            className="flex items-center gap-2 text-sm"
+            title={`The best evaluation so far is kept with its networks; one ${Math.round(REVERT_DROP * 100)} % of its maps below it goes back to them (a different evaluation starts the best over)`}
+          >
+            <input type="checkbox" checked={config.keepBest} onChange={(event) => updateLiteConfig({ keepBest: event.target.checked })} />
+            Go back to the best networks on a drop
+          </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={config.sameMap} onChange={(event) => updateLiteConfig({ sameMap: event.target.checked })} />
             Train on one map
@@ -868,7 +913,8 @@ function SettingsCard() {
           <p className="text-xs text-muted-foreground">
             Armata&apos;s own rules: a minute of preparation, 1,000 credits to start and 200 a minute (less as the army grows, more
             when behind), 30 units a side at most, fog of war. West&apos;s commander buys every unit; each pair of battles plays one of
-            the training maps, and each generation is judged on maps 101–103.
+            the training maps, and the evaluation plays the networks as they are on maps from 101 on (a pool&apos;s: against its
+            Armata&apos;s AI and Sentinel, the saves only when it holds nothing else).
           </p>
         </div>
       </CardContent>

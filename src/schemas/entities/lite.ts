@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { HIDDEN_SIZES } from "@/lib/lite/brain";
-import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
+import { DEFAULT_CONFIG, DEFAULT_REWARDS, EVAL_SEEDS } from "@/lib/lite/defaults";
 import type { RewardWeights } from "@/lib/lite/sim";
 import type { GenerationStats, LiteConfig, SavedSlot } from "@/lib/lite/trainer";
 import { KINDS, MAX_SEATS, MAX_WEAPONS, type Abilities, type AbilityOverrides, type Roster } from "@/lib/lite/units";
@@ -65,6 +65,9 @@ export const AbilityOverridesSchema = z.object({ blue: ArmyAbilitiesSchema, red:
  */
 export const LITE_DURATION_MAX = 2700;
 
+/** The most generations between evaluations. */
+export const LITE_EVAL_EVERY_MAX = 50;
+
 /** The most opponents a pool holds. */
 export const LITE_POOL_MAX = 16;
 
@@ -85,6 +88,11 @@ export const LiteConfigSchema = z.object({
   opponent: z.enum(["scripted", "none", "self", "sentinel", "pool"]),
   // a pool's opponents: Armata's AI at a level, the Sentinel, networks kept on the server (saves from before: none)
   pool: z.array(PoolEntrySchema).max(LITE_POOL_MAX).default([]),
+  // a pool's battles to the opponents it loses to, the evaluation's cadence and maps, back to the best (saves from before: as then)
+  poolFocus: z.boolean().default(DEFAULT_CONFIG.poolFocus),
+  evalEvery: z.number().int().min(1).max(LITE_EVAL_EVERY_MAX).default(DEFAULT_CONFIG.evalEvery),
+  evalMaps: z.number().int().min(1).max(EVAL_SEEDS.length).default(DEFAULT_CONFIG.evalMaps),
+  keepBest: z.boolean().default(DEFAULT_CONFIG.keepBest),
   // self-play (#474): generations between red's copies of the networks
   selfEvery: z.number().int().min(1).max(1000).default(20),
   sameMap: z.boolean(),
@@ -140,6 +148,7 @@ export const RewardWeightsSchema = z.object({
 export const SavedSlotSchema = z.object({ kind: SlotKindSchema, params: z.array(z.number()).max(100_000) }) satisfies z.ZodType<SavedSlot>;
 
 const stat = z.number();
+const tally = z.object({ wins: z.number().int().min(0), maps: z.number().int().min(0) });
 export const GenerationStatsSchema = z.object({
   generation: z.number().int().min(0),
   meanReward: stat,
@@ -153,8 +162,13 @@ export const GenerationStatsSchema = z.object({
   aliveRed: stat,
   wins: z.number().int().min(0),
   maps: z.number().int().min(0),
-  against: z.record(z.string(), z.object({ wins: z.number().int().min(0), maps: z.number().int().min(0) })).optional(),
+  against: z.record(z.string(), tally).optional(),
   slots: z.array(z.object({ kind: SlotKindSchema, reward: stat })),
+  // (in the order the lead says them: a save read back writes the same)
+  judged: z.number().int().min(0).optional(),
+  reverted: z.number().int().min(0).optional(),
+  trained: z.record(z.string(), tally).optional(),
+  best: z.object({ generation: z.number().int().min(0), wins: z.number().int().min(0), maps: z.number().int().min(0) }).optional(),
   ms: stat,
 }) satisfies z.ZodType<GenerationStats>;
 

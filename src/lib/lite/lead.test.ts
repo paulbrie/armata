@@ -106,10 +106,21 @@ describe("lite lead (#733: Armata's battles)", () => {
     const expected = [1, 2].map(() => {
       const plan = planGeneration(here);
       const meanReward = applyGeneration(here, plan, plan.jobs.map(fakeResult));
-      return { generation: here.generation, meanReward, ...summarizeEvaluation(here, evaluationJobs(here).map(fakeResult)), ms: 0 };
+      const evaluation = summarizeEvaluation(here, evaluationJobs(here).map(fakeResult));
+      // every map won: each evaluation as good as the best, the best now
+      return { generation: here.generation, meanReward, ...evaluation, best: { generation: here.generation, wins: evaluation.wins, maps: evaluation.maps }, ms: 0 };
     });
     expect(of("generation").map((message) => message.stats)).toEqual(expected);
     expect(of("paused")[0]!.slots).toEqual(saveSlots(here.slots));
+  });
+
+  it("judges every evalEvery generations, and a run's first and last; those between show the last evaluation", async () => {
+    const { lead: it, until, of } = lead();
+    it.receive({ type: "init", epoch: 1, config: { ...config, evalEvery: 3 }, rewards: DEFAULT_REWARDS, slots: null, keep: false, generation: 0, seed: 4 });
+    it.receive({ type: "helpers", ports: [helperPort(), helperPort()] });
+    it.receive({ type: "run", generations: 5 });
+    await until(() => of("paused").length === 1);
+    expect(of("generation").map((message) => message.stats.judged)).toEqual([undefined, 1, undefined, 3, undefined]);
   });
 
   it("lays its networks out for Armata: one per kind, then the commander", () => {
