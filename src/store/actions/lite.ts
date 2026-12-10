@@ -862,6 +862,9 @@ export function liteBridgeState(history = 5) {
     rewards: plain(state.rewards),
     last: plain(state.history.slice(-Math.max(0, history))),
     watch: plain(state.watch),
+    // why a training stopped that wasn't asked to (the page's error), and what it last told the person
+    error: state.error,
+    notice: state.notice,
   };
 }
 

@@ -387,6 +387,8 @@ describe("lite actions (#733: Armata's battles)", () => {
     await until(() => $lite.getValue().error !== null);
     expect($lite.getValue().error).toMatch(/out of memory/);
     expect($lite.getValue().training).toBe("paused");
+    // the agent reads why over the bridge
+    expect(liteBridgeState(0)).toMatchObject({ training: "paused", error: expect.stringMatching(/out of memory/) });
   });
 
   it("picks up where this browser left off", async () => {
