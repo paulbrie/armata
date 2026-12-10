@@ -1,4 +1,5 @@
 import { EngineError, type GameEngine } from "@/lib/armata/sim/wasm";
+import { sessionCaller, sessionEngine, type SessionModule } from "./session";
 
 /**
  * Finds and loads Armata's game module from the live site (knowledge/armata-browser-sim.md). Its files have
@@ -62,13 +63,20 @@ export const BATTLE_METHODS = [
 
 interface GlueNamespace {
   Battle?: { resume?: unknown; prototype?: Record<string, unknown> };
+  /** armata.game since 2026-12-10: the battle behind a session (`session.ts`) */
+  Session?: unknown;
+  aborted?: unknown;
   default?: (input: { module_or_path: WebAssembly.Module }) => Promise<{ memory?: WebAssembly.Memory }>;
 }
+
+/** The engine behind a session (its battle's methods are named in each call: checked as they're called). */
+const sessionShaped = (ns: GlueNamespace) => typeof ns.Session === "function";
 
 /** The names it lacks (empty: usable). */
 export function missingFromEngine(ns: GlueNamespace): string[] {
   const missing: string[] = [];
   if (typeof ns.default !== "function") missing.push("init");
+  if (sessionShaped(ns)) return missing;
   if (typeof ns.Battle?.resume !== "function") missing.push("Battle.resume");
   for (const name of BATTLE_METHODS) if (typeof ns.Battle?.prototype?.[name] !== "function") missing.push(`Battle.${name}`);
   return missing;
@@ -77,8 +85,8 @@ export function missingFromEngine(ns: GlueNamespace): string[] {
 /** Imports the glue, compiles and instantiates the module. In a worker (Chrome refuses big modules' sync init on a page). */
 export async function loadEngine(files: EngineFiles, fetcher: typeof fetch = fetch): Promise<GameEngine> {
   const exported = (await import(/* webpackIgnore: true */ files.glue)) as Record<string, unknown>;
-  // the glue exports the bindings' namespace under a minified name
-  const ns = (Object.values(exported).find((value) => value && typeof value === "object" && "Battle" in value) ?? exported) as GlueNamespace;
+  // the glue exports the bindings' namespace under a minified name (with its Battle, or since 2026-12-10 its Session)
+  const ns = (Object.values(exported).find((value) => value && typeof value === "object" && ("Battle" in value || "Session" in value)) ?? exported) as GlueNamespace;
   const missing = missingFromEngine(ns);
   if (missing.length) throw new EngineError(`Armata's game module changed: it lacks ${missing.join(", ")}`);
   const response = await fetcher(files.wasm, { credentials: "omit" });
@@ -86,5 +94,6 @@ export async function loadEngine(files: EngineFiles, fetcher: typeof fetch = fet
   const compiled = await WebAssembly.compile(await response.arrayBuffer());
   const instance = await ns.default!({ module_or_path: compiled });
   if (!instance.memory) throw new EngineError("Armata's game module has no memory export");
+  if (sessionShaped(ns)) return sessionEngine(sessionCaller(ns as SessionModule), instance.memory);
   return { Battle: ns.Battle as GameEngine["Battle"], memory: instance.memory };
 }

@@ -45,5 +45,8 @@ describe("the engine's files on the site", () => {
     const withoutStep: Record<string, unknown> = { ...prototype };
     delete withoutStep.step;
     expect(missingFromEngine({ Battle: { prototype: withoutStep } })).toEqual(["init", "Battle.resume", "Battle.step"]);
+    // armata.game since 2026-12-10: the battle behind a session (its methods named in each call)
+    expect(missingFromEngine({ default: async () => ({}), Session: class {} })).toEqual([]);
+    expect(missingFromEngine({ Session: class {} })).toEqual(["init"]);
   });
 });

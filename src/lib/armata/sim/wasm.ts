@@ -29,6 +29,11 @@ export interface EngineBattle {
   publication_ptr(side: string): number;
   observation_layout(): string;
   free(): void;
+  /**
+   * The side's publication's words, when the engine hands them over itself (armata.game since 2026-12-10: its battle
+   * behind a session, `lab/engine.ts`, no pointer into its memory); else `publish` and `publication_ptr` give them
+   */
+  words?(side: string): Uint32Array;
 }
 
 export interface GameEngine {
@@ -121,6 +126,7 @@ export class WasmGame implements SimGame {
   }
 
   private words(side: string): Uint32Array {
+    if (this.battle.words) return this.battle.words(side);
     const length = this.battle.publish(side);
     // copied out: the engine's memory may grow (and move) on the next call
     return new Uint32Array(this.engine.memory.buffer, this.battle.publication_ptr(side), length).slice();
