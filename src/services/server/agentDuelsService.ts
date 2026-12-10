@@ -96,13 +96,18 @@ export const createDuel = withAuditLog(
     for (const [side, agent] of [["blueAgentId", blue], ["redAgentId", red]] as const) {
       if (!agent.enabled) throw new ValidationError(`${agent.name} is disabled: enable it first`, [{ path: side, message: "Disabled" }]);
     }
-    const [{ active }] = await db
-      .select({ active: count() })
-      .from(agentDuels)
-      .where(and(eq(agentDuels.ownerId, viewer.sub), inArray(agentDuels.status, ACTIVE)));
-    if (active >= ACTIVE_DUELS_MAX) throw new ConflictError(`You already have ${ACTIVE_DUELS_MAX} duels waiting or under way`);
-    const [row] = await db.insert(agentDuels).values({ ownerId: viewer.sub, blueAgentId, redAgentId }).returning({ id: agentDuels.id });
-    const [duel] = await publicDuels(eq(agentDuels.id, row.id), 1);
+    // counted and kept in one transaction, its owner's row locked: duels asked for at once can't pass the limit together
+    const id = await db.transaction(async (tx) => {
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, viewer.sub)).for("update");
+      const [{ active }] = await tx
+        .select({ active: count() })
+        .from(agentDuels)
+        .where(and(eq(agentDuels.ownerId, viewer.sub), inArray(agentDuels.status, ACTIVE)));
+      if (active >= ACTIVE_DUELS_MAX) throw new ConflictError(`You already have ${ACTIVE_DUELS_MAX} duels waiting or under way`);
+      const [row] = await tx.insert(agentDuels).values({ ownerId: viewer.sub, blueAgentId, redAgentId }).returning({ id: agentDuels.id });
+      return row!.id;
+    });
+    const [duel] = await publicDuels(eq(agentDuels.id, id), 1);
     return duel;
   },
   { describe: ([viewer, input], duel) => ({ userId: viewer.sub, blueAgentId: input.blueAgentId, redAgentId: input.redAgentId, duelId: duel?.id }) },
