@@ -97,15 +97,18 @@ describe("armata.game's engine behind a session (2026-12-10)", () => {
     expect(log.find((call) => call.method === "Battle.new")!.args).toEqual(["{scenario}", BigInt(42)]);
   });
 
-  it("says what the engine refused or failed, and answers through `aborted` once it has crashed", () => {
+  it("acks a refused order with its reason, says what the engine failed, and answers through `aborted` once it has crashed", () => {
     const log: { handle: number; method: string; args: WireValue[] }[] = [];
     const engine = sessionEngine(sessionCaller(fakeModule(log, { crash: true })), memory);
     const battle = engine.Battle.resume("{}", "{}", 0);
-    expect(() => battle.accept_order("blue", "nobody", "{}", false)).toThrow(/refused accept_order: wrong_player/);
+    // an order refused outright: an ack with its reason, as the battle before answered one (play goes on)
+    expect(JSON.parse(battle.accept_order("blue", "nobody", "{}", false))).toEqual({ error: { reason: "wrong_player" }, refused: [] });
     expect(() => battle.digest()).toThrow(/failed digest: the engine crashed/);
     // crashed: every call after it answers through `aborted`, without calling the session again
     const calls = log.length;
     expect(() => battle.observation_layout()).toThrow(/the engine crashed/);
     expect(log.length).toBe(calls);
+    // and freeing the battle doesn't throw (what frees it frees its decoders next)
+    expect(() => battle.free()).not.toThrow();
   });
 });

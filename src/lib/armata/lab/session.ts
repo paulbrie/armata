@@ -167,6 +167,16 @@ export function encodeAnswer(status: number, values: readonly WireValue[]): Uint
   return writer.done();
 }
 
+/** The engine refused a call (an order not for this player, a unit not offered…): `reason` its word for why. */
+export class EngineRefused extends EngineError {
+  constructor(
+    message: string,
+    readonly reason: string,
+  ) {
+    super(message);
+  }
+}
+
 /** One call on the session: its value (or values), or the engine's refusal or failure as an error. */
 export type SessionCall = (handle: number, method: string, args: readonly WireValue[]) => WireValue | WireValue[];
 
@@ -188,7 +198,8 @@ export function sessionCaller(module: SessionModule): SessionCall {
     } else answer = module.aborted!(request);
     const { status, values } = decodeAnswer(answer);
     if (status === 0) return values.length > 1 ? values : values[0];
-    throw new EngineError(`Armata's engine ${status === 1 ? "refused" : "failed"} ${method}: ${String(values[0])}`);
+    if (status === 1) throw new EngineRefused(`Armata's engine refused ${method}: ${String(values[0])}`, String(values[0]));
+    throw new EngineError(`Armata's engine failed ${method}: ${String(values[0])}`);
   };
 }
 
@@ -229,8 +240,14 @@ class SessionBattle implements EngineBattle {
     return String(this.method("digest"));
   }
 
+  /** the ack; an order the engine refuses outright is an ack with its reason, as the battle before answered one */
   accept_order(side: string, player: string, order: string, queued: boolean): string {
-    return String(this.method("accept_order", side, player, order, queued));
+    try {
+      return String(this.method("accept_order", side, player, order, queued));
+    } catch (error) {
+      if (!(error instanceof EngineRefused)) throw error;
+      return JSON.stringify({ error: { reason: error.reason }, refused: [] });
+    }
   }
 
   words(side: string): Uint32Array {
@@ -251,8 +268,13 @@ class SessionBattle implements EngineBattle {
     return String(this.method("observation_layout"));
   }
 
+  /** never throws (a crashed engine answers every call with a failure): what frees the battle frees the rest after it */
   free(): void {
-    this.method("free");
+    try {
+      this.method("free");
+    } catch {
+      // the engine is gone with the battle in it
+    }
   }
 }
 
