@@ -7,7 +7,7 @@ import type { AdminUser } from "@/schemas/entities/admin-user";
 
 const user = (patch: Partial<AdminUser> = {}): AdminUser => ({
   id: "11111111-1111-4111-8111-111111111111",
-  email: "player@gmail.com",
+  email: "player@example.com",
   name: "Player",
   role: "user",
   status: "pending",
@@ -28,7 +28,7 @@ describe("admin users actions (#430)", () => {
   it("loads every account and counts the ones waiting", async () => {
     vi.spyOn(adminUsersApiClient, "list").mockResolvedValue({ users: [user(), other] });
     await loadAdminUsers();
-    expect($adminUsers.getValue()).toMatchObject({ status: "ready", pending: 1, list: [{ email: "player@gmail.com" }, { email: "ana@example.com" }] });
+    expect($adminUsers.getValue()).toMatchObject({ status: "ready", pending: 1, list: [{ email: "player@example.com" }, { email: "ana@example.com" }] });
   });
 
   it("polls the waiting count, keeping the last one when a poll fails", async () => {

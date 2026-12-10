@@ -14,24 +14,24 @@ const { accessRequestMail, notifyAccessRequest, usersPageUrl } = await import("@
 describe("notificationsService: access requests by email (#430)", () => {
   it("writes who asks and where to answer", () => {
     expect(usersPageUrl()).toBe("https://armata.example.com/admin/users");
-    const mail = accessRequestMail({ email: "player@gmail.com", name: "Player One", again: false });
+    const mail = accessRequestMail({ email: "player@example.com", name: "Player One", again: false });
     expect(mail.subject).toBe("Armata: Player One asks to join");
-    expect(mail.text).toContain("Player One <player@gmail.com>");
+    expect(mail.text).toContain("Player One <player@example.com>");
     expect(mail.text).toContain("https://armata.example.com/admin/users");
-    expect(accessRequestMail({ email: "player@gmail.com", name: null, again: true }).subject).toBe("Armata: player@gmail.com asks to join (again)");
+    expect(accessRequestMail({ email: "player@example.com", name: null, again: true }).subject).toBe("Armata: player@example.com asks to join (again)");
   });
 
   it("sends it to the super admins", async () => {
     const send = vi.fn<SendMail>(async () => {});
-    await expect(notifyAccessRequest({ email: "player@gmail.com", name: null, again: false }, send)).resolves.toBe(true);
-    expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: ["boss@example.com"], subject: "Armata: player@gmail.com asks to join" }));
+    await expect(notifyAccessRequest({ email: "player@example.com", name: null, again: false }, send)).resolves.toBe(true);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: ["boss@example.com"], subject: "Armata: player@example.com asks to join" }));
   });
 
   it("sends nothing without an SMTP server, and never throws when sending fails", async () => {
-    await expect(notifyAccessRequest({ email: "player@gmail.com", name: null, again: false }, null)).resolves.toBe(false);
+    await expect(notifyAccessRequest({ email: "player@example.com", name: null, again: false }, null)).resolves.toBe(false);
     const failing = vi.fn<SendMail>(async () => {
       throw new Error("connection refused");
     });
-    await expect(notifyAccessRequest({ email: "player@gmail.com", name: null, again: false }, failing)).resolves.toBe(false);
+    await expect(notifyAccessRequest({ email: "player@example.com", name: null, again: false }, failing)).resolves.toBe(false);
   });
 });

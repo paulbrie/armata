@@ -26,7 +26,7 @@ beforeAll(async () => {
 });
 
 function idToken(claims: Record<string, unknown>, options: { issuer?: string; audience?: string } = {}) {
-  return new SignJWT({ email: "Someone@Gmail.com", email_verified: true, nonce: "n1", ...claims })
+  return new SignJWT({ email: "Someone@Example.com", email_verified: true, nonce: "n1", ...claims })
     .setProtectedHeader({ alg: "RS256", kid: "k1" })
     .setSubject("google-sub-1")
     .setIssuer(options.issuer ?? "https://accounts.google.com")
@@ -103,7 +103,7 @@ describe("verifyGoogleIdToken", () => {
       await verifyGoogleIdToken(await idToken({ name: "Some One" }), { clientId: CLIENT_ID, nonce: "n1", keys }),
     ).toEqual({
       sub: "google-sub-1",
-      email: "someone@gmail.com",
+      email: "someone@example.com",
       name: "Some One",
     });
   });

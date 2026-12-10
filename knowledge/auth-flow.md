@@ -26,7 +26,7 @@ Protocol: `src/lib/auth/google.ts`; orchestration: `src/services/server/googleAu
    `scope=openid email profile`, `prompt=select_account`.
 3. Google redirects to `GET /api/auth/callback/google` (public, rate limited; the URI registered with the
    OAuth client is `APP_URL` + base path + `/api/auth/callback/google`, i.e.
-   `https://paul.cloud.teleporthq.ai/projects/armata/api/auth/callback/google`). `completeGoogleSignIn()`:
+   `https://example.com/projects/armata/api/auth/callback/google`). `completeGoogleSignIn()`:
    `?error=` means cancelled. The flow cookie must parse (`readOAuthFlow`: the schema, at most 10 minutes old)
    and its state must equal `?state=` (else "expired": this also blocks login CSRF). Then the code + verifier are
    exchanged at Google's token endpoint. The ID token is verified against Google's JWKS (RS256, iss
