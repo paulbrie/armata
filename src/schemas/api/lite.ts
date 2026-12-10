@@ -44,3 +44,11 @@ export type HomeLiteNetworksResponse = z.output<typeof HomeLiteNetworksResponseS
 // #733: a save of Armata's battles (the home page plays it on Lite Sim), its history left out
 export const HomeLiteSaveResponseSchema = z.object({ network: HomeLiteNetworkSchema, save: LiteSaveSchema });
 export type HomeLiteSaveResponse = z.output<typeof HomeLiteSaveResponseSchema>;
+
+/** The most battles a training tab reports at once (a minute's on a big computer, with its evaluation). */
+export const TRAINING_BATTLES_REPORT_MAX = 5000;
+/** A training tab's latest battles (its generations' training and evaluation ones), for the home page's count. */
+export const AddTrainingBattlesRequestSchema = z.object({ battles: z.number().int().min(1).max(TRAINING_BATTLES_REPORT_MAX) });
+/** Every training battle played (the home page's count). */
+export const TrainingBattlesResponseSchema = z.object({ total: z.number().int().min(0) });
+export type TrainingBattlesResponse = z.output<typeof TrainingBattlesResponseSchema>;

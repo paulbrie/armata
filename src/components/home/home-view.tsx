@@ -5,6 +5,7 @@ import { withBasePath } from "@/lib/base-path";
 import { EXTENSION_ZIP_PATH } from "@/lib/extension";
 import { HomeBattle } from "@/components/home/home-battle";
 import { ArenaBoard } from "@/components/home/arena-board";
+import { TrainingBattlesCount } from "@/components/home/training-battles-count";
 
 /**
  * The home page (#429): this app as an arena for measuring small intelligence against large in Armata's battles,
@@ -127,6 +128,7 @@ export function HomeView() {
               weights, teams of them, leading language models and open models trained for the job all fight the same battles,
               against the same enemy. The record says how much intelligence a battle really takes.
             </p>
+            <TrainingBattlesCount />
             <Bracketed className="flex max-w-xl flex-col gap-4">
               <p className="text-xs font-semibold tracking-[0.2em] text-[#73dbff] uppercase">Enter the arena</p>
               <div className="flex flex-wrap items-center gap-3">

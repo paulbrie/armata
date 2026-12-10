@@ -16,6 +16,11 @@ export function handleHomeLoaded(networks: HomeState["networks"]): void {
   });
 }
 
+/** Every training battle played, as the server counts them (the hero's). */
+export function handleHomeTrainingBattles(total: number): void {
+  $home.getValue().trainingBattles = total;
+}
+
 export function handleHomeFailed(): void {
   batch(() => {
     const state = $home.getValue();

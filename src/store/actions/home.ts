@@ -1,5 +1,13 @@
-import { homeLiteApiClient, homeMapsApiClient, liteNetworksApiClient, type HomeLiteApiClient, type LiteNetworksApiClient } from "@/services/client/lite-networks-api-client";
-import { handleHomeBattle, handleHomeFailed, handleHomeLoaded, handleHomeLoading, handleHomeMapSize, handleHomeOwn, handleHomePick } from "@/store/handlers/home";
+import {
+  homeLiteApiClient,
+  homeMapsApiClient,
+  liteNetworksApiClient,
+  trainingBattlesApiClient,
+  type HomeLiteApiClient,
+  type LiteNetworksApiClient,
+  type TrainingBattlesApiClient,
+} from "@/services/client/lite-networks-api-client";
+import { handleHomeBattle, handleHomeFailed, handleHomeTrainingBattles, handleHomeLoaded, handleHomeLoading, handleHomeMapSize, handleHomeOwn, handleHomePick } from "@/store/handlers/home";
 import { TINY_SAVE_VERSION } from "@/schemas/entities/lite";
 import { $home } from "@/store/subjects";
 import type { HomePick, HomeState } from "@/store/types";
@@ -34,6 +42,8 @@ export interface HomeDeps {
   loadMap: (seed: number, duel: boolean, size: HomeMapSize) => Promise<WasmMapSource>;
   /** #733: a signed-in visitor's own saves (anyone else: refused, none) */
   ownApi: () => Pick<LiteNetworksApiClient, "list" | "load">;
+  /** every training battle played (the hero's count) */
+  battlesApi: () => Pick<TrainingBattlesApiClient, "total">;
 }
 
 type Side = "blue" | "red";
@@ -46,6 +56,7 @@ const defaults: HomeDeps = {
   spawnWorker: () => new Worker(withBasePath("/lab/lite-worker.js"), { type: "module", name: "armata-home-battle" }) as unknown as HomeWorker,
   loadMap: async (seed, duel, size) => (await homeMapsApiClient.map(seed, duel, size)).map,
   ownApi: () => liteNetworksApiClient,
+  battlesApi: () => trainingBattlesApiClient,
 };
 let deps: HomeDeps = defaults;
 const saves = new Map<string, Promise<LiteSave | null>>();
@@ -66,6 +77,16 @@ export async function loadHomeNetworks(): Promise<void> {
     handleHomeLoaded(networks);
   } catch {
     handleHomeFailed();
+  }
+}
+
+/** Reads every training battle played, for the hero's count (one unreadable keeps the last read). */
+export async function loadTrainingBattles(): Promise<void> {
+  try {
+    const { total } = await deps.battlesApi().total();
+    handleHomeTrainingBattles(total);
+  } catch {
+    // the count stays as last read (none: the hero says nothing of it)
   }
 }
 

@@ -8,6 +8,7 @@ import {
   homeMatchIds,
   loadHomeNetworks,
   loadOwnHomeNetworks,
+  loadTrainingBattles,
   nextHomeMatch,
   setHomeDeps,
   setHomeMapSize,
@@ -45,6 +46,18 @@ afterEach(() => {
   stopHomeBattle();
   setHomeDeps(null);
   $home.next(initialHomeState());
+});
+
+describe("the hero's count of training battles", () => {
+  it("reads every training battle played, and keeps the last read when the server can't say", async () => {
+    const total = vi.fn().mockResolvedValueOnce({ total: 1_234_567 }).mockRejectedValueOnce(new Error("down"));
+    setHomeDeps({ battlesApi: () => ({ total }) });
+    expect($home.getValue().trainingBattles).toBeNull();
+    await loadTrainingBattles();
+    expect($home.getValue().trainingBattles).toBe(1_234_567);
+    await loadTrainingBattles();
+    expect($home.getValue().trainingBattles).toBe(1_234_567);
+  });
 });
 
 describe("the home page's battle networks (#667, #669)", () => {

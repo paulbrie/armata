@@ -225,6 +225,8 @@ let battles: FakeBattle[];
 let leads: FakeLead[];
 let stored: Map<string, string>;
 let downloads: { name: string; text: string }[];
+/** the battles the tab reported to the home page's count */
+let reported: number[] = [];
 let mapsLoaded: MapRef[];
 
 /** The training's battle workers (the battle shown has a worker of its own). */
@@ -261,11 +263,14 @@ function fakes(seedFrom = 1, extra: Partial<LiteDeps> = {}) {
     seed: () => seed++,
     download: (name, text) => void downloads.push({ name, text }),
     hardware: () => 8,
+    reportBattles: async (count) => void reported.push(count),
+    ...(extra.reportBattles ? { reportBattles: extra.reportBattles } : {}),
   });
 }
 
 beforeEach(() => {
   watchCut = false;
+  reported = [];
   $lite.next(initialLiteState());
   battles = [];
   leads = [];
@@ -389,6 +394,21 @@ describe("lite actions (#733: Armata's battles)", () => {
     expect($lite.getValue().training).toBe("paused");
     // the agent reads why over the bridge
     expect(liteBridgeState(0)).toMatchObject({ training: "paused", error: expect.stringMatching(/out of memory/) });
+  });
+
+  it("reports its battles to the home page's count: each generation's training and evaluation ones, when it pauses at the latest", async () => {
+    openLite();
+    quick();
+    setLiteRunFor(2);
+    startLiteTraining();
+    await until(() => $lite.getValue().training === "paused");
+    await settle();
+    const { history, config } = $lite.getValue();
+    expect(history).toHaveLength(2);
+    const played = history.reduce((sum, stats) => sum + config.population + (stats.judged === undefined ? stats.maps : 0), 0);
+    expect(reported.reduce((sum, count) => sum + count, 0)).toBe(played);
+    // the first generation's at once (nothing reported yet), the rest when it paused
+    expect(reported.length).toBeGreaterThanOrEqual(1);
   });
 
   it("picks up where this browser left off", async () => {

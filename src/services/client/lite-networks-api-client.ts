@@ -5,10 +5,12 @@ import {
   LiteNetworkResponseSchema,
   LiteNetworkSummaryResponseSchema,
   LiteNetworksResponseSchema,
+  TrainingBattlesResponseSchema,
   type HomeLiteNetworksResponse,
   type HomeLiteSaveResponse,
   type LiteNetworkResponse,
   type LiteNetworkSummary,
+  type TrainingBattlesResponse,
 } from "@/schemas/api/lite";
 import { OkResponseSchema, type OkResponse } from "@/schemas/api/common";
 import type { LiteSave } from "@/schemas/entities/lite";
@@ -78,3 +80,20 @@ export class HomeMapsApiClient extends BaseApiClient {
 }
 
 export const homeMapsApiClient = new HomeMapsApiClient();
+
+/** Training battles: a tab's latest added to its person's count, and everyone's total (anyone: the home page's). */
+export class TrainingBattlesApiClient extends BaseApiClient {
+  constructor(fetcher?: Fetcher, basePath?: string) {
+    super("/api", fetcher, basePath);
+  }
+
+  add(battles: number): Promise<OkResponse> {
+    return this.post("/lite/battles", OkResponseSchema, { battles });
+  }
+
+  total(): Promise<TrainingBattlesResponse> {
+    return this.get("/public/training-battles", TrainingBattlesResponseSchema);
+  }
+}
+
+export const trainingBattlesApiClient = new TrainingBattlesApiClient();

@@ -17,7 +17,8 @@ import {
   handleLiteTraining,
   handleLiteWatch,
 } from "@/store/handlers/lite";
-import { liteNetworksApiClient, type LiteNetworksApiClient } from "@/services/client/lite-networks-api-client";
+import { liteNetworksApiClient, trainingBattlesApiClient, type LiteNetworksApiClient } from "@/services/client/lite-networks-api-client";
+import { TRAINING_BATTLES_REPORT_MAX } from "@/schemas/api/lite";
 import { tellAgent } from "@/store/actions/lab-bridge";
 import { LITE_SAVE_VERSION, LiteConfigSchema, LiteSaveSchema, RewardWeightsSchema, type LiteSave } from "@/schemas/entities/lite";
 import { labMapsApiClient } from "@/services/client/tnn-api-client";
@@ -80,6 +81,8 @@ export interface LiteDeps {
   /** this computer's cores */
   hardware: () => number;
   now: () => number;
+  /** this tab's latest battles, added to its person's count (the home page's total) */
+  reportBattles: (battles: number) => Promise<unknown>;
 }
 
 const browserDeps: LiteDeps = {
@@ -106,6 +109,7 @@ const browserDeps: LiteDeps = {
   hardware: () => (typeof navigator === "undefined" ? 1 : navigator.hardwareConcurrency || 2),
   now: () => Date.now(),
   api: () => liteNetworksApiClient,
+  reportBattles: (battles) => trainingBattlesApiClient.add(battles),
 };
 
 let deps: LiteDeps = browserDeps;
@@ -187,6 +191,9 @@ interface LiteTab {
   pool: Map<string, SavedSlot[]>;
   /** #733: the simulator this tab trains on (its own copy in this browser: two tabs can train on both) */
   sim: LiteSim;
+  /** battles played and not reported yet (the home page's count), and when they last were */
+  unreported: number;
+  reportedAt: number;
 }
 const tab: LiteTab = ((globalThis as typeof globalThis & { __armataLiteTab2?: LiteTab }).__armataLiteTab2 ??= {
   open: false,
@@ -206,9 +213,33 @@ const tab: LiteTab = ((globalThis as typeof globalThis & { __armataLiteTab2?: Li
   west: null,
   pool: new Map(),
   sim: "armata",
+  unreported: 0,
+  reportedAt: 0,
 });
-// (a tab kept from before the pool: it has none yet)
+// (a tab kept from before the pool: it has none yet; from before the count: nothing to report)
 tab.pool ??= new Map();
+tab.unreported ??= 0;
+tab.reportedAt ??= 0;
+
+/** How often a training tab reports its battles to the home page's count (and when it pauses or closes). */
+export const REPORT_BATTLES_EVERY_MS = 60_000;
+
+/** A generation's battles counted: its training's (the population) and its evaluation's, when it was judged. */
+function countBattles(stats: GenerationStats) {
+  tab.unreported += $lite.getValue().config.population + (stats.judged === undefined ? stats.maps : 0);
+  if (deps.now() - tab.reportedAt >= REPORT_BATTLES_EVERY_MS) reportBattles();
+}
+
+/** The battles counted since the last report, to the server (one that fails is kept for the next). */
+function reportBattles() {
+  const battles = Math.min(tab.unreported, TRAINING_BATTLES_REPORT_MAX);
+  if (battles <= 0) return;
+  tab.unreported -= battles;
+  tab.reportedAt = deps.now();
+  void deps.reportBattles(battles).catch(() => {
+    tab.unreported += battles;
+  });
+}
 
 /** $lite's settings are proxies: the workers (and the battles) take plain copies. */
 const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -328,6 +359,7 @@ function heard(message: FromLead) {
       if ($lite.getValue().training !== "idle") handleLiteProgress(message.progress);
       break;
     case "generation":
+      countBattles(message.stats);
       tab.heard.push(message.stats);
       tab.flushTimer ??= setTimeout(flush, LITE_FLUSH_MS);
       break;
@@ -343,6 +375,7 @@ function heard(message: FromLead) {
     case "paused": {
       tab.networks = message.slots;
       flush();
+      reportBattles();
       connectBattles(0); // the cores are free again
       handleLiteProgress(null);
       if (message.finished) {
@@ -482,6 +515,7 @@ export const liteSim = (): LiteSim => tab.sim;
 export function closeLite(): void {
   if (!tab.open) return;
   flush();
+  reportBattles();
   saveLite();
   for (const worker of tab.battles) worker.terminate();
   tab.battles = [];

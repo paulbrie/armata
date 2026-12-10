@@ -463,6 +463,8 @@ export interface HomeState {
   own: { id: string; name: string; generation: number }[];
   /** #733: the battle on screen (Lite Sim, in the visitor's browser) */
   battle: HomeBattleState;
+  /** every training battle played (the hero's count; null: not read yet, or unreadable) */
+  trainingBattles: number | null;
 }
 
 /** #733, the home page's battle on screen: who plays, how far it's got (its map and frames stay out: `actions/home.ts`). */

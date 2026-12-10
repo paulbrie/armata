@@ -141,6 +141,20 @@
       "when": 1796861575752,
       "tag": "0019_battles_live",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796926444777,
+      "tag": "0020_training_battles",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796926445662,
+      "tag": "0021_training_battles_seed",
+      "breakpoints": true
     }
   ]
 }

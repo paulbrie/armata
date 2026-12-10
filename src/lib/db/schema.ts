@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  date,
   type AnyPgColumn,
   index,
   integer,
@@ -422,3 +423,19 @@ export const liteNetworks = pgTable(
 );
 
 export type LiteNetworkRow = typeof liteNetworks.$inferSelect;
+
+/**
+ * Training battles played (the home page's count): each person's per day, added by their training tabs after each
+ * generation (training's and the evaluation's); a row with no person is the count before it began, estimated from the
+ * charts kept in the saves (`migrations/0021_training_battles_seed.sql`) or its person deleted.
+ */
+export const trainingBattles = pgTable(
+  "training_battles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    day: date("day", { mode: "string" }).notNull().default(sql`current_date`),
+    battles: bigint("battles", { mode: "number" }).notNull(),
+  },
+  (table) => [uniqueIndex("training_battles_user_day_idx").on(table.userId, table.day), check("training_battles_positive", sql`${table.battles} >= 0`)],
+);

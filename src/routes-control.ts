@@ -352,6 +352,13 @@ export const routesTable: readonly RouteRule[] = [
     description: "The user's /lite networks saved on the server (no weights in the list), and saving one",
   },
   {
+    route: "/api/lite/battles",
+    methods: ["POST"],
+    roles: SIGNED_IN,
+    rateLimit: { limit: 30, windowMs: 60 * 1000 },
+    description: "A training tab's latest battles, added to its person's count (the home page's total of training battles)",
+  },
+  {
     route: "/api/lite/networks/:id",
     methods: ["GET", "DELETE"],
     roles: SIGNED_IN,
@@ -399,6 +406,13 @@ export const routesTable: readonly RouteRule[] = [
     public: true,
     rateLimit: { limit: 30, windowMs: 60 * 1000 },
     description: "A map for the home page's battle, to anyone: only its maps (HOME_MAP_SEEDS), of a size, against the AI or a duel's (#733)",
+  },
+  {
+    route: "/api/public/training-battles",
+    methods: ["GET"],
+    public: true,
+    rateLimit: { limit: 60, windowMs: 60 * 1000 },
+    description: "Every training battle played: the home page's count",
   },
   {
     route: "/api/public/lite/home",

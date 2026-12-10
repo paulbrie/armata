@@ -189,6 +189,14 @@ West's doctrine, the master list of what its commander and units must do and how
   "Go back to the best networks on a drop" (`keepBest`), an evaluation `REVERT_DROP` (15 %) of its maps below the
   best goes back to them (`reverted`, the networks sent to the page at once). A best is a lucky evaluation as often as
   a good network: the margin keeps noise from reverting every time.
+- **Training battles counted** (2026-12-10, the home page's hero): each training tab adds its generations' battles
+  (the population, plus the evaluation's maps when that generation was judged) and reports them every
+  `REPORT_BATTLES_EVERY_MS` (a minute) and when it pauses or closes (`POST /api/lite/battles`, at most
+  `TRAINING_BATTLES_REPORT_MAX` at once, a failed report kept for the next). The server keeps a row per person per day
+  (`training_battles`); the count before it began is a row with no person, estimated once by the migration
+  `0021_training_battles_seed.sql` from the charts kept in the saves (a line per generation, the same line in several
+  saves of a training counted once). Anyone reads the total (`GET /api/public/training-battles`); the hero reads it
+  again every minute.
 - **Speed**: Armata's engine is CPU only. A 5-minute battle takes a core about 5–15 s, so a generation of 24 battles
   and 3 evaluation ones is ~15–20 s on 15 cores of an M5.
 - **Saves**: version 4. A save of lite's own simulator (3) loads with its settings and rewards, its networks fresh.
