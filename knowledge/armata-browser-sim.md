@@ -25,7 +25,28 @@ It is an internal, undocumented interface, though; the documented route is the c
   (immutable, one-year cache). A page on our origin can fetch `index.html`, find the current asset names, and
   load the module without us hosting a copy.
 
-## The interface (from the glue)
+## Since armata.game's 2026-12-10 build: the battle behind a `Session`
+
+The module no longer exports `Battle`: it exports a `Session` (and `BuiltinSeat`, `WorldView`, `Showground`…) whose
+one method, `call(bytes)`, takes a request and answers bytes. The site's own worker (`assets/worker-*.js`) wraps it in a
+`Proxy` that makes the `Battle` below again; `src/lib/armata/lab/session.ts` does the same (`sessionEngine`), and
+`lab/engine.ts` loads either shape.
+- **A request**: the object's handle (u32; 0: a static, `Battle.new`, `Battle.resume`, `Battle.from_replay`), the
+  method's name (text), its arguments. **An answer**: a status byte (0 done, 1 refused, 2 failed: the reason as text)
+  and its values. **Values**, tagged: 0 nothing, 1 a boolean (u8), 2 a number (f64), 3 a u64, 4 text (u32 length +
+  UTF-8), 5 a typed array (u32 count + its bytes: words), 6 an object's handle (u32). Little-endian.
+- **`tick(ticks, seats, sides, …)`** replaces `step()`, `tick()` and `finished()`: it plays `ticks` (0: none) and answers
+  `[tick, finished, seated, digest?, …the publications of the sides listed]`. With `seats` false the built-in AI still
+  plays inside it (checked on the M5, 2026-12-10: Armata's AI bought, moved and took zones).
+- **`publish(side)`** answers the side's words themselves (tag 5), no pointer into the memory (`publication_ptr` is
+  gone): `EngineBattle.words`.
+- **`Battle.new(scenario, seed)`** takes the seed as a number (f64), not a u64 ("takes a number as argument 2").
+- `accept_order`, `digest`, `observation_layout`, `free` as before; an order refused outright may come as status 1 (read
+  as an ack with its reason).
+- The briefing changed with it: a mount's `weapons` are `{ row, name? }` objects (the id is `row`), not ids
+  (`WeaponRefSchema` reads both); with ids only, the server failed to make any new map ("Something went wrong").
+
+## The interface (from the glue, until 2026-12-10)
 
 `Battle`, the simulation:
 - `new Battle(scenario, seed)`, `Battle.resume(scenario, replay, tick)`, `Battle.from_replay(scenario, replay)`.
