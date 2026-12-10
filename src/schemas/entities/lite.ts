@@ -57,6 +57,14 @@ export const AbilitiesSchema = z
 const ArmyAbilitiesSchema = z.object(Object.fromEntries(KINDS.map((kind) => [kind, AbilitiesSchema])) as Record<(typeof KINDS)[number], typeof AbilitiesSchema>).partial();
 export const AbilityOverridesSchema = z.object({ blue: ArmyAbilitiesSchema, red: ArmyAbilitiesSchema }).partial() satisfies z.ZodType<AbilityOverrides>;
 
+/**
+ * The longest battle a training plays, in seconds of fighting: 45 min. Armata's own battle has no clock: it ends when a
+ * side's score reaches its `victory_score` (1000) or holds every zone. Holding a majority all along scores it in its
+ * `majority_s` (1800 s), but a lead that changes hands takes longer (both sides' scores grow; ~40 min when they're
+ * even): #770 stopped at 1800 and still cut those.
+ */
+export const LITE_DURATION_MAX = 2700;
+
 export const LiteConfigSchema = z.object({
   population: z.number().int().min(2).max(200).multipleOf(2),
   sigma: z.number().positive().max(2),
@@ -65,8 +73,8 @@ export const LiteConfigSchema = z.object({
     .number()
     .int()
     .refine((size) => (HIDDEN_SIZES as readonly number[]).includes(size), `One of ${HIDDEN_SIZES.join(", ")}`),
-  /** seconds of fighting; #770: up to Armata's own length (its `majority_s`, 30 min) */
-  duration: z.number().int().min(10).max(1800),
+  /** seconds of fighting, up to `LITE_DURATION_MAX` */
+  duration: z.number().int().min(10).max(LITE_DURATION_MAX),
   blue: RosterSchema,
   opponent: z.enum(["scripted", "none", "self", "sentinel"]),
   // self-play (#474): generations between red's copies of the networks

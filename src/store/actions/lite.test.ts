@@ -463,9 +463,9 @@ describe("lite actions (#733: Armata's battles)", () => {
     expect($lite.getValue().generation).toBe(1);
   });
 
-  it("says when the battle shown was cut at the battle's length, which goes up to Armata's own 1800 s (#770)", async () => {
-    expect(updateLiteConfig({ duration: 1800 })).toBeNull();
-    expect(updateLiteConfig({ duration: 1830 })).toMatch(/duration/);
+  it("says when the battle shown was cut at the battle's length, which goes up to 45 min (#770)", async () => {
+    expect(updateLiteConfig({ duration: 2700 })).toBeNull();
+    expect(updateLiteConfig({ duration: 2730 })).toMatch(/duration/);
     watchCut = true;
     openLite();
     await until(() => $lite.getValue().watch.over);

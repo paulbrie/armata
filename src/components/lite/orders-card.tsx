@@ -41,7 +41,7 @@ export function OrdersCard() {
           // #770: the battle stopped at the training's length, not at Armata's end: no orders after it
           <p className="text-sm text-muted-foreground" data-testid="lite-orders-cut">
             The battle was cut at {clock(watch.cut)}, the Battle length set in Training: no order after it. Armata&apos;s own battle goes on
-            until a side wins, 30:00 at most (raise the length up to 1800 s to see it to its end).
+            until a side wins (raise the length, up to 45 min, to see it to its end).
           </p>
         )}
         {orders.length === 0 ? (

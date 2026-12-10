@@ -29,6 +29,7 @@ import { Knob, Segmented } from "@/components/controls/knob";
 import { knobLabel, rewardScale } from "@/lib/knob";
 import { appliesTo, type UnitRewardKey } from "@/lib/lite/armata/kind-rewards";
 import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
+import { LITE_DURATION_MAX } from "@/schemas/entities/lite";
 import { BridgeCard } from "@/components/lab/bridge-card";
 import { $lite } from "@/store/subjects";
 import { loadCurrentUser } from "@/store/actions/auth";
@@ -760,9 +761,9 @@ function SettingsCard() {
           <Knob
             label="Battle"
             unit="s"
-            hint="Seconds of fighting, after Armata's minute of preparation; a battle still going then is cut (Armata's own ends by 1800 s). The networks read the time as a share of it: a new length rescales that"
+            hint="Seconds of fighting, after Armata's minute of preparation; a battle still going then is cut (Armata's own goes on until a side's score reaches 1000: 30 min holding a majority all along, longer when the lead changes hands). The networks read the time as a share of it: a new length rescales that"
             value={config.duration}
-            scale={{ min: 60, max: 1800, step: 30 }}
+            scale={{ min: 60, max: LITE_DURATION_MAX, step: 30 }}
             defaultValue={DEFAULT_CONFIG.duration}
             onCommit={(value) => updateLiteConfig({ duration: value })}
           />
