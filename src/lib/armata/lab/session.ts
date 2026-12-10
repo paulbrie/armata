@@ -284,8 +284,9 @@ export function sessionEngine(call: SessionCall, memory: WebAssembly.Memory): Ga
     if (!(answer instanceof Handle)) throw new EngineError("Armata's engine answered no battle");
     return new SessionBattle(call, answer);
   };
+  // (`Battle.new` takes its seed as a number on the session: "takes a number as argument 2, not an integer")
   const Battle = function (this: unknown, scenario: string, seed: bigint) {
-    return battleOf(call(0, "Battle.new", [scenario, seed]));
+    return battleOf(call(0, "Battle.new", [scenario, Number(seed)]));
   } as unknown as GameEngine["Battle"];
   (Battle as { resume: GameEngine["Battle"]["resume"] }).resume = (scenario, replay, tick) => battleOf(call(0, "Battle.resume", [scenario, replay, tick]));
   return { Battle, memory };

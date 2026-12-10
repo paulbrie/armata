@@ -91,10 +91,10 @@ describe("armata.game's engine behind a session (2026-12-10)", () => {
     expect(battle.digest()).toBe("abc");
     battle.free();
     expect(log.at(-1)).toMatchObject({ handle: 7, method: "free" });
-    // a battle started afresh: `new Battle(scenario, seed)`, the seed a u64
+    // a battle started afresh: `new Battle(scenario, seed)`, the seed sent as a number (the session refuses a u64)
     const fresh = new engine.Battle("{scenario}", BigInt(42));
     expect(fresh.tick()).toBe(10);
-    expect(log.find((call) => call.method === "Battle.new")!.args).toEqual(["{scenario}", BigInt(42)]);
+    expect(log.find((call) => call.method === "Battle.new")!.args).toEqual(["{scenario}", 42]);
   });
 
   it("acks a refused order with its reason, says what the engine failed, and answers through `aborted` once it has crashed", () => {
