@@ -11,9 +11,13 @@ const SCRIPT = [
   'p=`<svg viewBox="0 0 10 10"><x:script xmlns:x="http://www.w3.org/2000/svg">alert(1)</x:script></svg>`,',
   'q=`<svg viewBox="0 0 10 10"><a><set attributeName="href" to="javascript:alert(1)"/><path d="M0 0z"/></a></svg>`,',
   's=`<svg viewBox="0 0 10 10"><!-- --><path d="M0 0z"/></svg>`,',
+  // a ">" inside a quoted value, to hide the attributes after it; text between tags
+  'u=`<svg viewBox="0 0 10 10" fill=">" onload="alert(1)"><path d="M0 0z"/></svg>`,',
+  'w=`<svg viewBox="0 0 10 10">alert<path d="M0 0z"/></svg>`,',
   'ci=Object.assign({"../../../../assets/icons/hud/eye.svg":t,"../../../../assets/icons/units/us_m1e3_abrams.svg":n,',
   '"../../../../assets/icons/units/bad.svg":r,"../../../../assets/icons/units/worse.svg":o,"../../../../assets/icons/units/../x.svg":n,',
-  '"../../../../assets/icons/units/prefixed.svg":p,"../../../../assets/icons/units/animated.svg":q,"../../../../assets/icons/units/commented.svg":s});',
+  '"../../../../assets/icons/units/prefixed.svg":p,"../../../../assets/icons/units/animated.svg":q,"../../../../assets/icons/units/commented.svg":s,',
+  '"../../../../assets/icons/units/hidden.svg":u,"../../../../assets/icons/units/texted.svg":w});',
 ].join("");
 
 describe("Armata's unit icons, read from its site's script", () => {

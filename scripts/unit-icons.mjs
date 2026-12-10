@@ -33,17 +33,31 @@ const ATTRIBUTES = new Set([
   "stroke-linejoin", "stroke-opacity", "opacity", "transform", "d", "cx", "cy", "r", "rx", "ry", "x", "y", "x1", "y1", "x2", "y2", "points",
 ]);
 
+/** a tag, read whole: its name, then `name="value"` attributes (double-quoted, no < or > inside), then > or /> */
+const TAG = /<(\/?)([A-Za-z][\w:-]*)((?:\s+[A-Za-z][\w:-]*\s*=\s*"[^"<>]*")*)\s*(\/?)>/y;
+const ATTRIBUTE = /([A-Za-z][\w:-]*)\s*=\s*"[^"<>]*"/g;
+
 /**
- * An SVG that is only a drawing: its elements and attributes all from the allowlists (no script, handler, link,
- * animation or foreign content, whatever its namespace prefix), no comment, CDATA or processing instruction.
+ * An SVG that is only a drawing: read from end to end as tags and nothing else (whitespace between them), each tag
+ * whole, its element and attributes all from the allowlists. No script, handler, link, animation or foreign content
+ * (whatever its prefix), no comment, CDATA, text or processing instruction: anything the reading can't account for
+ * refuses the icon.
  */
 const plainSvg = (/** @type {string} */ svg) => {
-  if (!svg.startsWith("<svg") || /<[!?]/.test(svg)) return false;
-  for (const [, name] of svg.matchAll(/<\/?([^\s>/]+)/g)) if (!ELEMENTS.has(name)) return false;
-  // each attribute's name: what precedes an "=" inside a tag (values are quoted: an "=" inside one is skipped)
-  for (const [, tag] of svg.matchAll(/<[^\s>/]+([^>]*)>/g)) {
-    const names = tag.replace(/"[^"]*"|'[^']*'/g, "").match(/[^\s=/]+(?=\s*=)/g) ?? [];
-    if (names.some((name) => !ATTRIBUTES.has(name))) return false;
+  if (!svg.startsWith("<svg")) return false;
+  let at = 0;
+  while (at < svg.length) {
+    const space = /\s*/y;
+    space.lastIndex = at;
+    space.exec(svg);
+    at = space.lastIndex;
+    if (at >= svg.length) break;
+    TAG.lastIndex = at;
+    const tag = TAG.exec(svg);
+    if (!tag) return false;
+    if (!ELEMENTS.has(tag[2])) return false;
+    for (const [, name] of tag[3].matchAll(ATTRIBUTE)) if (!ATTRIBUTES.has(name)) return false;
+    at = TAG.lastIndex;
   }
   return true;
 };
