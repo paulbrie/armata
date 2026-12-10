@@ -15,17 +15,18 @@ describe("a training map from the server", () => {
     expect(waits).toEqual([13_000, (RETRY_WAIT_S + 2) * 1000]);
   });
 
-  it("asks again while the server is away a moment (a deploy: 502–504, or no answer)", async () => {
+  it("asks again while the server is away a moment (a deploy: 502–504, no answer, or not the map)", async () => {
     let calls = 0;
     const answers: (() => Promise<Response>)[] = [
       async () => new Response("Bad gateway", { status: 502 }),
       async () => Promise.reject(new TypeError("Failed to fetch")),
       async () => new Response("", { status: 503 }),
+      async () => new Response("<html>swapping</html>", { status: 200 }),
       async () => ok(),
     ];
     const map = await loadMapRetrying("/m", () => (calls++, answers.shift()!()), async () => {});
     expect(map.key).toBe("108:medium");
-    expect(calls).toBe(4);
+    expect(calls).toBe(5);
     await expect(loadMapRetrying("/m", () => Promise.reject(new TypeError("Failed to fetch")), async () => {})).rejects.toThrow("Failed to fetch");
   });
 
