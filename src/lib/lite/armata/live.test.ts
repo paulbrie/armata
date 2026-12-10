@@ -62,7 +62,9 @@ async function play(commander: LiteCommander, game: FakeArmata, seconds: number,
 describe("a save from /training as an agent's commander (#767)", () => {
   it("plays the seat every second as in training: buys, says ready, sends its units, and tells its orders", async () => {
     const game = new FakeArmata();
-    const decisions = await play(new LiteCommander("T.12", save({ zones: "one" })), game, 40);
+    const commander = new LiteCommander("T.12", save({ zones: "one" }));
+    expect(commander.liveLines()).toEqual([]);
+    const decisions = await play(commander, game, 40);
     const sent = game.sent.flatMap((step) => step.orders.map((each) => each.order.kind));
     expect(sent).toContain("confirm_purchase");
     expect(sent).toContain("ready");
@@ -72,6 +74,10 @@ describe("a save from /training as an agent's commander (#767)", () => {
     // its standing orders: each kind fielded, its zone and stance
     expect(decisions.at(-1)!.plan).toMatch(/infantry: the right zone, balanced/);
     expect(decisions.at(-1)!.plan).toMatch(/Bought so far: \d+ infantry/);
+    // the live view's lines (the Army tab): the same zone and stance, its stance's value, fielded and bought
+    const lines = commander.liveLines();
+    expect(lines[0]).toMatch(/^infantry: the right zone, balanced \(stance -?\d\.\d\d\); \d+ fielded, \d+ bought$/);
+    expect(lines).toContainEqual(expect.stringMatching(/^Destroyed \d+, lost \d+/));
     // its words, a line each: "m:ss tag: text" (#768 reads them back)
     const words = decisions.map((decision) => decision.rationale).filter(Boolean);
     expect(words.length).toBeGreaterThan(0);

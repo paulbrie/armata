@@ -8,7 +8,7 @@ import { seededRandom } from "../map";
 import { createSlots } from "../trainer";
 import { ARMATA_KINDS as KINDS } from "./kinds";
 import { KIND_WORDS, stanceWord, type CommanderNote } from "./explain";
-import { ZONE_NAMES } from "./commander-net";
+import { ZONE_NAMES, type KindOrder } from "./commander-net";
 import { ARMATA_LAYOUT } from "./trainer";
 import { LiteSeat } from "./seat";
 
@@ -59,29 +59,17 @@ export class LiteCommander implements Commander {
     return this.seat;
   }
 
-  /** The live view's lines (the Army tab): each kind's zone and stance, its units' count, what its seat counted. */
+  /** The live view's lines (the Army tab): each kind's zone and stance, its units fielded and bought, what its seat counted. */
   liveLines(): string[] {
     const seat = this.seat;
     if (!seat) return [];
     const split = this.save.config.zones === "split";
-    const counts = new Map<string, number>();
-    for (const id of seat.fielded) {
-      const kind = seat.kindOf(id);
-      if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
-    }
+    const fielded = fieldedByKind(seat);
     const lines = KINDS.flatMap((kind, k) => {
-      if (!counts.has(kind)) return [];
+      const count = fielded.get(kind);
+      if (!count) return [];
       const order = seat.kindOrders[k]!;
-      const zones =
-        split && order.shares
-          ? order.shares
-              .map((share, zone) => ({ share, zone }))
-              .filter(({ share }) => share >= 0.05)
-              .sort((a, b) => b.share - a.share)
-              .map(({ share, zone }) => `${ZONE_NAMES[zone] ?? zone + 1} ${Math.round(share * 100)}%`)
-              .join(", ")
-          : (ZONE_NAMES[order.zone] ?? String(order.zone + 1));
-      return [`${KIND_WORDS[kind]}: ${zones}, ${stanceWord(order.stance)} (stance ${order.stance.toFixed(2)}), ${seat.bought[kind]} bought`];
+      return [`${KIND_WORDS[kind]}: ${zonesOf(order, split)}, ${stanceWord(order.stance)} (stance ${order.stance.toFixed(2)}); ${count} fielded, ${seat.bought[kind]} bought`];
     });
     const refusals = Object.entries(seat.refusals)
       .sort((a, b) => b[1] - a[1])
@@ -130,26 +118,35 @@ export class LiteCommander implements Commander {
 
 const zoneName = (zone: number) => `the ${ZONE_NAMES[zone] ?? `${zone + 1}`} zone`;
 
-/** Its commander's standing orders, a line per kind fielded: "infantry: the middle zone (60%), the right zone (40%), attacking". */
-function planOf(seat: LiteSeat, split: boolean): string {
-  const fielded = new Set<string>();
+/** A kind's zone, or (split) its zones by share: "the middle zone (60%), the right zone (40%)". */
+function zonesOf(order: KindOrder, split: boolean): string {
+  // (a kind not split goes whole to its highest-scored zone, whatever its shares)
+  if (!split || !order.shares) return zoneName(order.zone);
+  return order.shares
+    .map((share, zone) => ({ share, zone }))
+    .filter(({ share }) => share >= 0.05)
+    .sort((a, b) => b.share - a.share)
+    .map(({ share, zone }) => `${zoneName(zone)} (${Math.round(share * 100)}%)`)
+    .join(", ");
+}
+
+/** The units the seat has fielded this battle, by kind. */
+function fieldedByKind(seat: LiteSeat): Map<string, number> {
+  const counts = new Map<string, number>();
   for (const id of seat.fielded) {
     const kind = seat.kindOf(id);
-    if (kind) fielded.add(kind);
+    if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
+  return counts;
+}
+
+/** Its commander's standing orders, a line per kind fielded: "infantry: the middle zone (60%), the right zone (40%), attacking". */
+function planOf(seat: LiteSeat, split: boolean): string {
+  const fielded = fieldedByKind(seat);
   const lines = KINDS.flatMap((kind, k) => {
     if (!fielded.has(kind)) return [];
     const order = seat.kindOrders[k]!;
-    // (a kind not split goes whole to its highest-scored zone, whatever its shares)
-    const zones = split && order.shares
-      ? order.shares
-          .map((share, zone) => ({ share, zone }))
-          .filter(({ share }) => share >= 0.05)
-          .sort((a, b) => b.share - a.share)
-          .map(({ share, zone }) => `${zoneName(zone)} (${Math.round(share * 100)}%)`)
-          .join(", ")
-      : zoneName(order.zone);
-    return [`${KIND_WORDS[kind]}: ${zones}, ${stanceWord(order.stance)}`];
+    return [`${KIND_WORDS[kind]}: ${zonesOf(order, split)}, ${stanceWord(order.stance)}`];
   });
   const bought = KINDS.filter((kind) => seat.bought[kind] > 0).map((kind) => `${seat.bought[kind]} ${KIND_WORDS[kind]}`);
   return [
