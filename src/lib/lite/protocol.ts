@@ -32,7 +32,9 @@ export type ToLead =
   /** send the networks as they are now (the answer carries `request`) */
   | { type: "networks"; request: number }
   /** who red is in the evaluation: its rules (null), blue's networks as they are ("mirror"), kept ones (a save's), or #772 the Sentinel script */
-  | { type: "against"; against: SavedSlot[] | "mirror" | "sentinel" | null };
+  | { type: "against"; against: SavedSlot[] | "mirror" | "sentinel" | "pool" | null }
+  /** a pool's networks kept on the server (`save:<id>` entries), as loaded by the page: they play once they're here */
+  | { type: "pool"; saves: { entry: string; slots: SavedSlot[] }[] };
 
 /** #733, a battle worker (a core) as the lead sees it: the battle it plays now, and how far it's got. */
 export interface CoreStatus {

@@ -15,6 +15,7 @@ import {
   type EvaluationRivals,
   type LiteConfig,
   type Population,
+  type PoolRivals,
   type SavedSlot,
 } from "./trainer";
 
@@ -108,13 +109,24 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
   /** the maps loaded (or loading), by key: each loaded once for every worker */
   const maps = new Map<string, Promise<WasmMapSource>>();
   /** who red is in the evaluation (the page's choice), and kept networks fitted to the settings they were fitted for */
-  let against: SavedSlot[] | "mirror" | "sentinel" | null = null;
+  let against: SavedSlot[] | "mirror" | "sentinel" | "pool" | null = null;
   let fitted: { shape: string; rivals: Float32Array[] } | null = null;
   const evaluationRivals = (config: LiteConfig): EvaluationRivals => {
-    if (against === null || against === "mirror" || against === "sentinel") return against;
+    if (against === null || against === "mirror" || against === "sentinel" || against === "pool") return against;
     const shape = JSON.stringify([config.hidden]);
     if (fitted?.shape !== shape) fitted = { shape, rivals: rivalsFrom(config, against, ARMATA_LAYOUT).rivals };
     return fitted.rivals;
+  };
+
+  /** a pool's kept networks (its `save:<id>` entries), and fitted to the settings they were fitted for */
+  let poolSaves = new Map<string, SavedSlot[]>();
+  let poolFitted: { shape: string; rivals: PoolRivals } | null = null;
+  const poolRivals = (config: LiteConfig): PoolRivals => {
+    const shape = JSON.stringify([config.hidden, [...poolSaves.keys()]]);
+    if (poolFitted?.shape !== shape) {
+      poolFitted = { shape, rivals: new Map([...poolSaves].map(([entry, slots]) => [entry, rivalsFrom(config, slots, ARMATA_LAYOUT).rivals])) };
+    }
+    return poolFitted.rivals;
   };
 
   const networks = () => (population ? saveSlots(population.slots) : []);
@@ -232,17 +244,19 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
       while (running && population) {
         const current = population;
         const started = now();
-        const plan = planGeneration(current);
+        const pool = poolRivals(current.config);
+        const plan = planGeneration(current, pool);
         generationNow = current.generation + 1;
         for (const helper of helpers) helper.played = 0;
         const results = await playAll("training", plan.config, plan.rewards, plan.jobs);
         if (population !== current) continue; // new networks meanwhile: start over with them
         const meanReward = applyGeneration(current, plan, results);
-        const evaluation = await playAll("evaluation", plan.config, plan.rewards, evaluationJobs(current, undefined, evaluationRivals(current.config)));
+        const judged = evaluationJobs(current, undefined, evaluationRivals(current.config), pool);
+        const evaluation = await playAll("evaluation", plan.config, plan.rewards, judged);
         if (population !== current) continue;
         post({
           type: "generation",
-          stats: { generation: current.generation, meanReward, ...summarizeEvaluation(current, evaluation), ms: Math.round(now() - started) },
+          stats: { generation: current.generation, meanReward, ...summarizeEvaluation(current, evaluation, judged), ms: Math.round(now() - started) },
         });
         if (remaining !== null) {
           remaining -= 1;
@@ -310,6 +324,9 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
           break;
         case "networks":
           post({ type: "networks", slots: networks(), generation: population?.generation ?? 0, request: message.request });
+          break;
+        case "pool":
+          poolSaves = new Map(message.saves.map((save) => [save.entry, save.slots]));
           break;
         case "against":
           against = message.against;

@@ -33,9 +33,10 @@ export function mapQueryOf(map: MapRef): string {
 }
 
 /** The map a battle job plays: a duel's when red is networks or a script of ours (#772), of the settings' size. */
-export const mapOfJob = (config: Pick<LiteConfig, "difficulty" | "mapSize">, job: Pick<BattleJob, "mapSeed" | "rivals" | "rivalScript">): MapRef => ({
+export const mapOfJob = (config: Pick<LiteConfig, "difficulty" | "mapSize">, job: Pick<BattleJob, "mapSeed" | "rivals" | "rivalScript" | "difficulty">): MapRef => ({
   seed: job.mapSeed,
-  difficulty: config.difficulty,
+  // (a pool's Armata AI at its own level: the level is the map's)
+  difficulty: job.difficulty ?? config.difficulty,
   duel: !!job.rivals || !!job.rivalScript,
   size: config.mapSize,
 });

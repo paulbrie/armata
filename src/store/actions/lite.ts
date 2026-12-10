@@ -36,7 +36,7 @@ import { seededRandom } from "@/lib/lite/map";
 import type { FromLead, PortLike, ToLead } from "@/lib/lite/protocol";
 import type { LiteOrderEntry } from "@/store/types";
 import type { RewardWeights } from "@/lib/lite/sim";
-import { createSlots, rivalsFrom, saveSlots, type GenerationStats, type LiteConfig, type SavedSlot, type SlotKind } from "@/lib/lite/trainer";
+import { createSlots, poolJob, poolOf, rivalsFrom, saveSlots, type GenerationStats, type LiteConfig, type SavedSlot, type SlotKind } from "@/lib/lite/trainer";
 import type { Side } from "@/lib/lite/units";
 import { ARMATA_KINDS as KINDS, type ArmataKind as UnitKind } from "@/lib/lite/armata/kinds";
 
@@ -151,6 +151,8 @@ interface WatchRun {
   /** the networks playing it (blue's, by slot) and their hidden size */
   brains: Float32Array[];
   hidden: number;
+  /** a pool's training: the opponent East is (its entry) */
+  opponent?: string | null;
 }
 
 /**
@@ -181,6 +183,8 @@ interface LiteTab {
   against: SavedSlot[] | null;
   /** #733: the save blue (West) plays in the battle shown, when one is chosen (else the training's networks) */
   west: SavedSlot[] | null;
+  /** a pool's networks kept on the server, as loaded, by entry (`save:<id>`) */
+  pool: Map<string, SavedSlot[]>;
   /** #733: the simulator this tab trains on (its own copy in this browser: two tabs can train on both) */
   sim: LiteSim;
 }
@@ -200,8 +204,11 @@ const tab: LiteTab = ((globalThis as typeof globalThis & { __armataLiteTab2?: Li
   watches: 0,
   against: null,
   west: null,
+  pool: new Map(),
   sim: "armata",
 });
+// (a tab kept from before the pool: it has none yet)
+tab.pool ??= new Map();
 
 /** $lite's settings are proxies: the workers (and the battles) take plain copies. */
 const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -241,14 +248,40 @@ function initLead(slots: SavedSlot[] | null, keep = false) {
   tab.heard = [];
   toLead({ type: "init", epoch: tab.epoch, config: plain(config), rewards: plain(rewards), slots, keep, generation, seed: deps.seed() });
   sendAgainst();
+  void loadPool();
 }
+
+/** A pool's networks kept on the server, loaded (each once) and handed to the lead; one that can't be loaded is said. */
+async function loadPool(): Promise<void> {
+  const entries = $lite.getValue().config.pool.filter((entry) => entry.startsWith("save:"));
+  const missing: string[] = [];
+  for (const entry of entries) {
+    if (tab.pool.has(entry)) continue;
+    try {
+      const { save } = await deps.api().load(entry.slice("save:".length));
+      tab.pool.set(entry, save.slots);
+    } catch (error) {
+      missing.push(`${entry.slice("save:".length, "save:".length + 8)}… (${problemOf(error)})`);
+    }
+  }
+  const wanted = new Set($lite.getValue().config.pool);
+  toLead({ type: "pool", saves: [...tab.pool].filter(([entry]) => wanted.has(entry)).map(([entry, slots]) => ({ entry, slots })) });
+  if (missing.length) handleLiteNotice(`The pool plays without the saves it couldn't load: ${missing.join(", ")}`);
+}
+
+/** The pool's networks fitted to the settings, by entry (the battle shown's). */
+const poolRivalsOf = (config: LiteConfig) =>
+  new Map([...tab.pool].filter(([entry]) => config.pool.includes(entry)).map(([entry, slots]) => [entry, rivalsFrom(config, slots, ARMATA_LAYOUT).rivals] as const));
 
 /** Tells the lead who red is in the evaluation (the lead fits a save's networks to the settings itself). */
 function sendAgainst() {
   const { choice } = $lite.getValue().against;
   // #772: under the Sentinel's training, "as in training" is evaluated against it too
-  const sentinel = choice === "script" || (choice === "training" && $lite.getValue().config.opponent === "sentinel");
-  toLead({ type: "against", against: sentinel ? "sentinel" : choice === "mirror" ? "mirror" : choice === "save" && tab.against ? tab.against : null });
+  const { opponent } = $lite.getValue().config;
+  const sentinel = choice === "script" || (choice === "training" && opponent === "sentinel");
+  // a pool's training, "as in training": against each of its opponents
+  const pool = choice === "training" && opponent === "pool";
+  toLead({ type: "against", against: sentinel ? "sentinel" : pool ? "pool" : choice === "mirror" ? "mirror" : choice === "save" && tab.against ? tab.against : null });
 }
 
 // —— the workers ——
@@ -541,6 +574,7 @@ export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { bl
     toLead({ type: "tune", config: plain(next), rewards: plain(rewards) });
     // #772: the evaluation "as in training" follows the opponent (the Sentinel's training is evaluated against it)
     if (next.opponent !== config.opponent) sendAgainst();
+    if (next.pool.join() !== config.pool.join() || next.opponent !== config.opponent) void loadPool();
     const battleChanged = (["duration", "opponent", "difficulty", "maps", "sameMap", "mapSeed", "funding", "mapSize", "zones"] as const).some((key) => next[key] !== config[key]);
     if (battleChanged) newLiteWatchBattle(false);
     return null;
@@ -1049,10 +1083,21 @@ export function newLiteWatchBattle(nextMap = true, seed?: number): void {
   const brains = tab.west ? rivalsFrom(plainConfig, tab.west, ARMATA_LAYOUT).rivals : training;
   // red as chosen (as in training: the built-in AI, or blue's own networks under self-play)
   const { choice } = $lite.getValue().against;
+  const next = tab.watches + 1;
+  // a pool's training, as in training: its opponents in turn, a battle each
+  const pooled =
+    choice === "training" && plainConfig.opponent === "pool"
+      ? (() => {
+          const rivalsByEntry = poolRivalsOf(plainConfig);
+          const opponents = poolOf(plainConfig, rivalsByEntry);
+          return poolJob(opponents[next % opponents.length]!, { brains, mapSeed, seed: mapSeed }, rivalsByEntry);
+        })()
+      : null;
   // #772: the Sentinel's rules (chosen, or the training's opponent)
-  const rivalScript = choice === "script" || (choice === "training" && plainConfig.opponent === "sentinel") ? ("sentinel" as const) : undefined;
-  const rivals =
-    choice === "rules" || rivalScript
+  const rivalScript = pooled ? pooled.rivalScript : choice === "script" || (choice === "training" && plainConfig.opponent === "sentinel") ? ("sentinel" as const) : undefined;
+  const rivals = pooled
+    ? (pooled.rivals ?? null)
+    : choice === "rules" || rivalScript
       ? null
       : choice === "mirror"
         ? training
@@ -1064,12 +1109,12 @@ export function newLiteWatchBattle(nextMap = true, seed?: number): void {
   if (tab.watch && tab.watcher) tab.watcher.postMessage({ type: "unwatch", id: tab.watch.id });
   tab.watches += 1;
   const id = tab.watches;
-  tab.watch = { id, mapSeed, scene: null, frames: [], kills: [], done: false, orders: [], notes: [], purchases: [], publishedAt: 0, brains, hidden: plainConfig.hidden };
+  tab.watch = { id, mapSeed, scene: null, frames: [], kills: [], done: false, orders: [], notes: [], purchases: [], publishedAt: 0, brains, hidden: plainConfig.hidden, opponent: pooled?.opponent ?? null };
   handleLiteWatch({ mapSeed, orders: [], notes: [], shown: 0, problem: null, frames: 0, ready: false, over: false, cut: null, generation: $lite.getValue().generation, battle: id, loading: "map", loadingSince: Date.now() });
   publishWatch(true);
   const watcher = tab.watcher;
   if (!watcher) return;
-  const ref: MapRef = { seed: mapSeed, difficulty: plainConfig.difficulty, duel: rivals !== null || !!rivalScript, size: plainConfig.mapSize };
+  const ref: MapRef = { seed: mapSeed, difficulty: pooled?.difficulty ?? plainConfig.difficulty, duel: rivals !== null || !!rivalScript, size: plainConfig.mapSize };
   deps.loadMap(ref).then(
     (map) => {
       if (tab.watch?.id !== id) return;
@@ -1125,6 +1170,8 @@ export function liteWatchReport(every = 10) {
     battle: state.battle,
     mapSeed: run.mapSeed,
     generation: state.generation,
+    // a pool's training: the opponent East was (its entry)
+    opponent: run.opponent ?? null,
     // who played West (#733): null, the training's networks (of `generation`); else the save chosen on the battle card
     west: westOf(),
     over: run.done,

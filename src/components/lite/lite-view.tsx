@@ -30,6 +30,7 @@ import { knobLabel, rewardScale } from "@/lib/knob";
 import { appliesTo, type UnitRewardKey } from "@/lib/lite/armata/kind-rewards";
 import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
 import { LITE_DURATION_MAX } from "@/schemas/entities/lite";
+import { PoolPicker, PoolWins } from "@/components/lite/pool-picker";
 import { BridgeCard } from "@/components/lab/bridge-card";
 import { $lite } from "@/store/subjects";
 import { loadCurrentUser } from "@/store/actions/auth";
@@ -418,6 +419,7 @@ function TrainingCard({ sim }: { sim: LiteSim }) {
             <dt className="text-muted-foreground">Won</dt>
             <dd>
               {last.wins}/{last.maps} maps
+              {last.against && <PoolWins against={last.against} />}
             </dd>
             <dt className="text-muted-foreground">Zones at the end</dt>
             <dd>
@@ -799,15 +801,17 @@ function SettingsCard() {
           />
           <Segmented
             label="Opponent"
-            hint="East in training: Armata's built-in AI, a frozen copy of West's networks, or the Sentinel (#772: fixed rules of ours, the same battle every time)"
-            value={config.opponent === "self" || config.opponent === "sentinel" ? config.opponent : "scripted"}
+            hint="East in training: Armata's built-in AI, a frozen copy of West's networks, the Sentinel (#772: fixed rules of ours, the same battle every time), or a pool of them and of networks kept on the server (each pair of networks plays one in turn: more than one way of fighting to answer)"
+            value={config.opponent === "self" || config.opponent === "sentinel" || config.opponent === "pool" ? config.opponent : "scripted"}
             options={[
               { value: "scripted", label: "Armata's AI" },
               { value: "self", label: "Self-play" },
               { value: "sentinel", label: "Sentinel" },
+              { value: "pool", label: "Pool" },
             ]}
             onChange={(opponent) => updateLiteConfig({ opponent })}
           />
+          {config.opponent === "pool" && <PoolPicker />}
           <Segmented
             label="Armata's AI"
             value={config.difficulty}

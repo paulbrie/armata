@@ -65,6 +65,12 @@ export const AbilityOverridesSchema = z.object({ blue: ArmyAbilitiesSchema, red:
  */
 export const LITE_DURATION_MAX = 2700;
 
+/** The most opponents a pool holds. */
+export const LITE_POOL_MAX = 16;
+
+/** A pool's opponent: `ai:easy|medium|hard`, `sentinel`, or `save:<uuid>` (networks kept on the server). */
+export const PoolEntrySchema = z.string().regex(/^(ai:(easy|medium|hard)|sentinel|save:[0-9a-f-]{36})$/, "ai:<level>, sentinel or save:<id>");
+
 export const LiteConfigSchema = z.object({
   population: z.number().int().min(2).max(200).multipleOf(2),
   sigma: z.number().positive().max(2),
@@ -76,7 +82,9 @@ export const LiteConfigSchema = z.object({
   /** seconds of fighting, up to `LITE_DURATION_MAX` */
   duration: z.number().int().min(10).max(LITE_DURATION_MAX),
   blue: RosterSchema,
-  opponent: z.enum(["scripted", "none", "self", "sentinel"]),
+  opponent: z.enum(["scripted", "none", "self", "sentinel", "pool"]),
+  // a pool's opponents: Armata's AI at a level, the Sentinel, networks kept on the server (saves from before: none)
+  pool: z.array(PoolEntrySchema).max(LITE_POOL_MAX).default([]),
   // self-play (#474): generations between red's copies of the networks
   selfEvery: z.number().int().min(1).max(1000).default(20),
   sameMap: z.boolean(),
@@ -145,6 +153,7 @@ export const GenerationStatsSchema = z.object({
   aliveRed: stat,
   wins: z.number().int().min(0),
   maps: z.number().int().min(0),
+  against: z.record(z.string(), z.object({ wins: z.number().int().min(0), maps: z.number().int().min(0) })).optional(),
   slots: z.array(z.object({ kind: SlotKindSchema, reward: stat })),
   ms: stat,
 }) satisfies z.ZodType<GenerationStats>;

@@ -817,6 +817,32 @@ describe("lite networks saved on the server (#474)", () => {
     await until(() => watcher().watches.at(-1)?.job.rivalScript === "sentinel");
   });
 
+  it("trains against a pool: its saves loaded and handed to the lead, the evaluation and the battle shown against each in turn", async () => {
+    const api = fakeServer();
+    openLite();
+    expect(await saveLiteToServer("Champion")).toBe(true);
+    const id = $lite.getValue().serverSaves![0]!.id;
+    const sent = vi.spyOn(leads[0]!, "postMessage");
+    const of = <T extends ToLead["type"]>(type: T) => sent.mock.calls.map(([message]) => message).filter((message): message is Extract<ToLead, { type: T }> => message.type === type);
+
+    expect(updateLiteConfig({ opponent: "pool", pool: ["ai:hard", "sentinel", `save:${id}`] })).toBeNull();
+    expect(of("against").at(-1)!.against).toBe("pool");
+    await until(() => of("pool").some((message) => message.saves.length === 1));
+    expect(api.load).toHaveBeenCalledWith(id);
+    expect(of("pool").at(-1)!.saves[0]).toMatchObject({ entry: `save:${id}` });
+    // the battles shown: the pool's opponents in turn (Armata's AI at its level, the Sentinel, the save)
+    const opponents = new Set<string>();
+    for (let n = 0; n < 3; n += 1) {
+      const before = watcher().watches.length;
+      newLiteWatchBattle(false);
+      await until(() => watcher().watches.length > before);
+      const job = watcher().watches.at(-1)!.job;
+      opponents.add(job.rivalScript ?? (job.rivals ? "save" : `ai:${mapsLoaded.at(-1)?.difficulty}`));
+    }
+    expect([...opponents].sort()).toEqual(["ai:hard", "save", "sentinel"]);
+    expect(updateLiteConfig({ pool: ["nobody"] })).toMatch(/pool/);
+  });
+
   it("plays West as a save in the battle shown, the training's networks again on request (#733)", async () => {
     const api = fakeServer();
     openLite();

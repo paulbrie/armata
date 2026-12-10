@@ -3,7 +3,24 @@ import { actionOf, createBrainRunner, FEATURES, features, initParams, INPUTS, pa
 import { seededRandom } from "./map";
 import { commanderFeatures, COMMANDER_FEATURES, COMMANDER_NET, COMMAND_STEPS, ordersOf } from "./commander";
 import { createWorld, DEFAULT_REWARDS, updateSight, wayToGoal } from "./sim";
-import { centredRanks, createMatch, createPopulation, createSlots, DEFAULT_CONFIG, evaluate, evaluationJobs, rivalsFrom, runGeneration, saveSlots, type LiteConfig } from "./trainer";
+import {
+  centredRanks,
+  createMatch,
+  createPopulation,
+  createSlots,
+  DEFAULT_CONFIG,
+  evaluate,
+  evaluationJobs,
+  opponentRanks,
+  planGeneration,
+  poolOf,
+  rivalsFrom,
+  runGeneration,
+  saveSlots,
+  summarizeEvaluation,
+  type LiteConfig,
+} from "./trainer";
+import type { BattleResult } from "./sim";
 
 const small: LiteConfig = {
   ...DEFAULT_CONFIG,
@@ -236,6 +253,50 @@ describe("lite self-play (#474)", () => {
     const played = createMatch(scripted, DEFAULT_REWARDS, mirror.brains, 3, 3, kept);
     for (let step = 0; step < COMMAND_STEPS + 1; step += 1) played.advance();
     expect(played.world.orders.red.some((order) => order.zone !== 1 || order.stance !== 0)).toBe(true);
+  });
+
+  describe("a pool of opponents", () => {
+    const SAVE = "save:0343cda3-330f-4a4e-8c47-8bab2ace4884";
+    const pooled: LiteConfig = { ...small, opponent: "pool", population: 8, pool: ["ai:hard", "sentinel", SAVE] };
+    const kept = () => new Map([[SAVE, createSlots(small, seededRandom(8)).map((slot) => slot.params)]]);
+
+    it("plays a save only once it's loaded, and Armata's AI at the settings' level when nothing else can", () => {
+      expect(poolOf(pooled)).toEqual(["ai:hard", "sentinel"]);
+      expect(poolOf(pooled, kept())).toEqual(["ai:hard", "sentinel", SAVE]);
+      expect(poolOf({ ...pooled, pool: [SAVE] })).toEqual([`ai:${pooled.difficulty}`]);
+    });
+
+    it("gives each pair one opponent in turn (both its variations the same), shifted a step each generation", () => {
+      const rivals = kept();
+      const population = createPopulation(pooled, DEFAULT_REWARDS, { seed: 4 });
+      const plan = planGeneration(population, rivals);
+      expect(plan.jobs.map((job) => job.opponent)).toEqual(["ai:hard", "ai:hard", "sentinel", "sentinel", SAVE, SAVE, "ai:hard", "ai:hard"]);
+      // each as that opponent plays: Armata's AI at its level, the Sentinel's script, the save's networks
+      expect(plan.jobs[0]).toMatchObject({ rivals: null, difficulty: "hard" });
+      expect(plan.jobs[2]).toMatchObject({ rivals: null, rivalScript: "sentinel" });
+      expect(plan.jobs[4]!.rivals).toBe(rivals.get(SAVE));
+      population.generation += 1;
+      expect(planGeneration(population, rivals).jobs[0]!.opponent).toBe("sentinel");
+    });
+
+    it("ranks the variations among those that met the same opponent", () => {
+      const jobs = [{ opponent: "a" }, { opponent: "a" }, { opponent: "b" }, { opponent: "b" }];
+      // b is far harder: together, its better variation would still rank below a's worse one
+      expect(opponentRanks([100, 90, 1, 2], jobs)).toEqual([0.5, -0.5, -0.5, 0.5]);
+      expect(opponentRanks([100, 90, 1, 2], [])).toEqual(centredRanks([100, 90, 1, 2]));
+    });
+
+    it("is evaluated against each opponent on the maps, and tells the wins against each", () => {
+      const population = createPopulation(pooled, DEFAULT_REWARDS, { seed: 4 });
+      const jobs = evaluationJobs(population, [101, 102], "pool", kept());
+      expect(jobs.map((job) => `${job.opponent}@${job.mapSeed}`)).toEqual(["ai:hard@101", "ai:hard@102", "sentinel@101", "sentinel@102", `${SAVE}@101`, `${SAVE}@102`]);
+      const result = (outcome: "won" | "lost") =>
+        ({ rewards: [], score: { blue: 0, red: 0 }, zones: { blue: 0, red: 0 }, alive: { blue: 0, red: 0 }, start: { blue: 0, red: 0 }, outcome }) as unknown as BattleResult;
+      const stats = summarizeEvaluation(population, [result("won"), result("won"), result("lost"), result("won"), result("lost"), result("lost")], jobs);
+      expect(stats).toMatchObject({ wins: 3, maps: 6, against: { "ai:hard": { wins: 2, maps: 2 }, sentinel: { wins: 1, maps: 2 }, [SAVE]: { wins: 0, maps: 2 } } });
+      // no pool: no breakdown
+      expect(summarizeEvaluation(population, [result("won")], evaluationJobs(population, [101])).against).toBeUndefined();
+    });
   });
 
   it("fits a save's networks to these settings as red's: the n-th of each kind, fresh where none fits", () => {

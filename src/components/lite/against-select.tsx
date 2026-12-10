@@ -23,7 +23,7 @@ export function againstLabel(against: LiteAgainst, opponent: string): string {
     case "save":
       return `“${against.name ?? "a save"}”`;
     default:
-      return opponent === "self" ? "these networks (self-play)" : opponent === "sentinel" ? "the Sentinel (our rules)" : "Armata's AI";
+      return opponent === "self" ? "these networks (self-play)" : opponent === "sentinel" ? "the Sentinel (our rules)" : opponent === "pool" ? "the pool, each in turn" : "Armata's AI";
   }
 }
 
@@ -53,7 +53,7 @@ export function AgainstSelect() {
         onChange={(event) => void setLiteAgainst(event.target.value)}
       >
         <option value="training">
-          As in training{opponent === "self" ? " (self-play; evaluation: Armata's AI)" : opponent === "sentinel" ? " (the Sentinel)" : " (Armata's AI)"}
+          As in training{opponent === "self" ? " (self-play; evaluation: Armata's AI)" : opponent === "sentinel" ? " (the Sentinel)" : opponent === "pool" ? " (the pool, each in turn)" : " (Armata's AI)"}
         </option>
         <option value="rules">Armata&apos;s AI</option>
         <option value="script">The Sentinel (our rules)</option>

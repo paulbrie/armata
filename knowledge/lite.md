@@ -149,6 +149,16 @@ West's doctrine, the master list of what its commander and units must do and how
     plays a save kept on the server (or `file:<export.json>`) against it, or either against Armata's AI (`--east ai
     --difficulty hard`), in Node worker threads on Armata's engine (as `tnn-node-sim.ts`; ~300–700 MB a thread: run it
     in a memory-capped scope, a few threads).
+- **A pool of opponents** (Opponent → "Pool", `config.pool`): so the networks learn to answer more than one way of
+  fighting, not the one opponent they train against (D.Commander, trained on Armata's AI, bought air defence first
+  whoever it met, and lost to the Sentinel, which never flies). Its entries: `ai:easy|medium|hard` (Armata's AI at
+  that level, on that level's map: `BattleJob.difficulty`), `sentinel`, `save:<id>` (networks kept on the server,
+  frozen: the page loads them, `loadPool`, and hands them to the lead, `{ type: "pool" }`; one not loaded yet doesn't
+  play), 16 at most. Each pair of a generation plays one, in turn (`planGeneration`: pair + generation, both its
+  variations the same), and a variation's reward is ranked only among those against the same opponent
+  (`opponentRanks`: a hard one would rank low whatever the networks did, and drown the others). The evaluation "as in
+  training" plays every opponent on the evaluation maps, and keeps the wins against each (`GenerationStats.against`:
+  the Training card shows them); the battle shown takes them in turn.
 - **Speed**: Armata's engine is CPU only. A 5-minute battle takes a core about 5–15 s, so a generation of 24 battles
   and 3 evaluation ones is ~15–20 s on 15 cores of an M5.
 - **Saves**: version 4. A save of lite's own simulator (3) loads with its settings and rewards, its networks fresh.
