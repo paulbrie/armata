@@ -71,6 +71,11 @@ describe("the Sentinel, a scripted side (#772)", () => {
     expect(buys({ "theirs: helicopter worth": 0.41, "ours: airDefense": 0.4 })).toBe("tank");
     expect(buys({ "theirs: aircraft worth": 3, "ours: airDefense": 0.6 })).toBe("airDefense");
     expect(buys({ "theirs: aircraft worth": 3, "ours: airDefense": 0.8 })).toBe("tank");
+    // the wanted kind not offered to the seat after all: the mix's next, never artillery, helicopters or jets
+    script.commander(commanderInput(zones, { credits: 0.7, "theirs: helicopter worth": 0.41 }), out);
+    const instead = purchaseOf(out, (kind) => kind !== "airDefense", KINDS.map(() => 0));
+    expect(instead?.kind).toBe("tank");
+    expect(purchaseOf(out, (kind) => kind !== "airDefense" && kind !== "tank", KINDS.map(() => 0))?.kind).toBe("infantry");
   });
 
   it("sends its spearhead to the nearest zone not its own, keeps it there until taken, and rushes back to one of its own being taken", () => {

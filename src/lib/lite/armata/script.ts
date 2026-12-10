@@ -110,8 +110,10 @@ export class SentinelScript implements SeatScript {
     const have = KINDS.map((kind) => Math.round(input[at(`ours: ${kind}`)]! * 5));
     const wanted = wantAir ? "airDefense" : purchaseOf(out, (kind) => Number.isFinite(this.prices[kind]), have)?.kind;
     // said as the buying scores (the seat buys the kind furthest below its share: this one), saved for until it can
-    // afford it (`SPEND_ANYWAY` aside: every kind it buys costs less)
-    for (const kind of KINDS) out[BUY_BASE + k(kind)] = kind === wanted ? 1 : -1;
+    // afford it. The others keep their mix's order, halved: should the seat buy something else after all (the wanted
+    // kind not offered to it, or dearer than priced; credits past `SPEND_ANYWAY`), it's the mix's next, not
+    // whatever is cheapest (artillery, jets)
+    for (const kind of KINDS) out[BUY_BASE + k(kind)] = kind === wanted ? 1 : Number.isFinite(this.prices[kind]) ? SENTINEL_MIX[kind] * 0.5 - 0.5 : -1;
     const credits = input[at("credits")]! * 1000;
     out[SPEND_OUT] = wanted && credits >= this.prices[wanted] ? 1 : -1;
   }
