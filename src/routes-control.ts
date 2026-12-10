@@ -194,6 +194,12 @@ export const routesTable: readonly RouteRule[] = [
   },
   { route: "/api/agents", methods: ["GET", "POST"], roles: SIGNED_IN, description: "The user's Armata AIs; connect one" },
   {
+    route: "/api/agents/duels",
+    methods: ["GET", "POST"],
+    roles: SIGNED_IN,
+    description: "The user's agent duels (two of their AIs fighting each other in a room the agent worker hosts); ask for one",
+  },
+  {
     route: "/api/agents/:id",
     methods: ["PATCH", "DELETE"],
     roles: SIGNED_IN,

@@ -1,11 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { $agents, $play, initialAgentsState, initialPlayState } from "@/store/subjects";
-import { changeAgent, closeDoctrine, connectAgent, loadAgentLiteNetworks, loadAgents, openDoctrine, removeAgent, saveDoctrine } from "@/store/actions/agents";
+import {
+  DUELS_POLL_MS,
+  changeAgent,
+  closeDoctrine,
+  connectAgent,
+  loadAgentLiteNetworks,
+  loadAgents,
+  openDoctrine,
+  removeAgent,
+  saveDoctrine,
+  startDuel,
+  stopDuels,
+  watchDuels,
+} from "@/store/actions/agents";
 import { liteNetworksApiClient } from "@/services/client/lite-networks-api-client";
 import { refreshFeed, selectAgent, showDrawerView, startPlay, stopFeed } from "@/store/actions/play";
 import { agentsApiClient } from "@/services/client/agents-api-client";
 import { ApiError } from "@/services/client/base-api-client";
-import { agent, battle, decision } from "@/test/agents";
+import { agent, battle, decision, duel } from "@/test/agents";
 
 const B1 = "11111111-1111-4111-8111-111111111111";
 const OTHER = "7f1c2b3a-6a4e-4a8e-9d3b-0b2a4c5d6e7f";
@@ -109,6 +122,51 @@ describe("agents actions", () => {
     update.mockRejectedValueOnce(new ApiError("Invalid input", 400, "validation_error", [{ path: "generalInstructions", message: "Keep them under 1000 characters" }]));
     await expect(changeAgent(agent().id, { generalInstructions: "x" })).resolves.toBe(false);
     expect($agents.getValue().error).toBeTruthy();
+  });
+});
+
+describe("duel actions", () => {
+  beforeEach(() => $agents.next(initialAgentsState()));
+  afterEach(() => {
+    stopDuels();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("asks for a duel and shows it first, or keeps the form's error", async () => {
+    $agents.getValue().duels.list = [duel({ id: B1, status: "done" })];
+    const create = vi.spyOn(agentsApiClient, "createDuel").mockResolvedValueOnce({ duel: duel() });
+    await expect(startDuel({ blueAgentId: agent().id, redAgentId: OTHER })).resolves.toBe(true);
+    expect(create).toHaveBeenCalledWith({ blueAgentId: agent().id, redAgentId: OTHER });
+    expect($agents.getValue().duels).toMatchObject({ saving: false, formError: null, list: [{ id: duel().id }, { id: B1 }] });
+
+    create.mockRejectedValueOnce(new ApiError("You already have 5 duels waiting or under way", 409, "conflict"));
+    await expect(startDuel({ blueAgentId: agent().id, redAgentId: OTHER })).resolves.toBe(false);
+    expect($agents.getValue().duels).toMatchObject({ saving: false, formError: "You already have 5 duels waiting or under way" });
+  });
+
+  it("loads the duels, then asks again only while one is waiting or under way", async () => {
+    vi.useFakeTimers();
+    const list = vi
+      .spyOn(agentsApiClient, "duels")
+      .mockResolvedValueOnce({ duels: [duel({ status: "playing", room: "ABC", battle: "b1" })] })
+      .mockResolvedValueOnce({ duels: [duel({ status: "done", winner: "blue" })] });
+    await watchDuels();
+    expect($agents.getValue().duels).toMatchObject({ status: "ready", list: [{ status: "playing", room: "ABC" }] });
+
+    await vi.advanceTimersByTimeAsync(DUELS_POLL_MS);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect($agents.getValue().duels.list).toMatchObject([{ status: "done", winner: "blue" }]);
+
+    // nothing under way: no more asking
+    await vi.advanceTimersByTimeAsync(DUELS_POLL_MS * 3);
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it("says when the duels can't be read", async () => {
+    vi.spyOn(agentsApiClient, "duels").mockRejectedValueOnce(new ApiError("x", 0, "network_error"));
+    await watchDuels();
+    expect($agents.getValue().duels).toMatchObject({ status: "error", error: expect.stringMatching(/reach the server/) });
   });
 });
 

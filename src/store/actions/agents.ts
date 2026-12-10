@@ -15,12 +15,19 @@ import {
   handleDoctrineLoaded,
   handleDoctrineOpening,
   handleDoctrineSaving,
+  handleDuelCreated,
+  handleDuelFailed,
+  handleDuelStarting,
+  handleDuelsFailed,
+  handleDuelsLoaded,
+  handleDuelsLoading,
 } from "@/store/handlers/agents";
 import { agentsApiClient } from "@/services/client/agents-api-client";
 import { liteNetworksApiClient } from "@/services/client/lite-networks-api-client";
 import { playsOnArmata } from "@/schemas/entities/lite";
 import { savedDoctrine } from "@/lib/armata/commanders/doctrine";
-import type { CreateAgentRequest, UpdateAgentRequest } from "@/schemas/api/agents";
+import type { CreateAgentRequest, CreateDuelRequest, UpdateAgentRequest } from "@/schemas/api/agents";
+import type { DuelStatus } from "@/schemas/entities/duel";
 
 /** Loads the user's agents into $agents (once at a time). */
 export async function loadAgents(): Promise<void> {
@@ -127,4 +134,65 @@ export async function saveDoctrine(agentId: string, doctrine: string | null): Pr
 
 export function closeDoctrine(): void {
   handleDoctrineClosed();
+}
+
+// --- agent duels ---------------------------------------------------------------------------------
+
+/** How often the Duel card asks how its duels are doing while one is waiting or under way. */
+export const DUELS_POLL_MS = 10_000;
+const ACTIVE_DUEL: DuelStatus[] = ["queued", "hosting", "playing"];
+
+let duelsTimer: ReturnType<typeof setTimeout> | null = null;
+let duelsInFlight = false;
+
+/** Loads the person's duels (once at a time); a refresh keeps the list shown while it's under way. */
+export async function loadDuels(): Promise<void> {
+  if (duelsInFlight) return;
+  duelsInFlight = true;
+  if ($agents.getValue().duels.status !== "ready") handleDuelsLoading();
+  try {
+    const { duels } = await agentsApiClient.duels();
+    handleDuelsLoaded(duels);
+  } catch (error) {
+    handleDuelsFailed(error);
+  } finally {
+    duelsInFlight = false;
+  }
+}
+
+/** Whether a duel is waiting for the worker or under way (worth asking again). */
+export const hasActiveDuel = () => $agents.getValue().duels.list.some((duel) => ACTIVE_DUEL.includes(duel.status));
+
+function scheduleDuels(): void {
+  duelsTimer = setTimeout(async () => {
+    const visible = typeof document === "undefined" || document.visibilityState === "visible";
+    if (visible && hasActiveDuel()) await loadDuels();
+    if (duelsTimer !== null) scheduleDuels();
+  }, DUELS_POLL_MS);
+}
+
+/** Loads the duels, then refreshes them every DUELS_POLL_MS while one is waiting or under way, until `stopDuels()`. */
+export async function watchDuels(): Promise<void> {
+  stopDuels();
+  scheduleDuels();
+  await loadDuels();
+}
+
+export function stopDuels(): void {
+  if (duelsTimer) clearTimeout(duelsTimer);
+  duelsTimer = null;
+}
+
+/** Asks for a duel between two of the person's agents. Resolves to whether it was queued. */
+export async function startDuel(input: CreateDuelRequest): Promise<boolean> {
+  if ($agents.getValue().duels.saving) return false;
+  handleDuelStarting();
+  try {
+    const { duel } = await agentsApiClient.createDuel(input);
+    handleDuelCreated(duel);
+    return true;
+  } catch (error) {
+    handleDuelFailed(error);
+    return false;
+  }
 }

@@ -7,6 +7,9 @@ import {
   DecisionPayloadResponseSchema,
   AgentsResponseSchema,
   CreateAgentRequestSchema,
+  CreateDuelRequestSchema,
+  DuelResponseSchema,
+  DuelsResponseSchema,
   SetAgentDoctrineRequestSchema,
   UpdateAgentRequestSchema,
   type AgentDoctrineResponse,
@@ -16,6 +19,9 @@ import {
   type DecisionPayloadResponse,
   type AgentsResponse,
   type CreateAgentRequest,
+  type CreateDuelRequest,
+  type DuelResponse,
+  type DuelsResponse,
   type UpdateAgentRequest,
 } from "@/schemas/api/agents";
 import { OkResponseSchema, type OkResponse } from "@/schemas/api/common";
@@ -31,6 +37,16 @@ export class AgentsApiClient extends BaseApiClient {
 
   create(input: CreateAgentRequest): Promise<AgentResponse> {
     return this.post("", AgentResponseSchema, CreateAgentRequestSchema.parse(input));
+  }
+
+  /** the person's agent duels, newest first */
+  duels(): Promise<DuelsResponse> {
+    return this.get("/duels", DuelsResponseSchema);
+  }
+
+  /** asks the agent worker for a duel between two of the person's agents */
+  createDuel(input: CreateDuelRequest): Promise<DuelResponse> {
+    return this.post("/duels", DuelResponseSchema, CreateDuelRequestSchema.parse(input));
   }
 
   update(id: string, patch: UpdateAgentRequest): Promise<AgentResponse> {

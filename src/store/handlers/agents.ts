@@ -4,6 +4,7 @@ import { ApiError } from "@/services/client/base-api-client";
 import type { AgentFeedResponse } from "@/schemas/api/agents";
 import type { LiteNetworkSummary } from "@/schemas/api/lite";
 import type { CommanderPayload, PublicAgent } from "@/schemas/entities/agent";
+import type { PublicDuel } from "@/schemas/entities/duel";
 import type { DrawerView } from "@/store/types";
 
 // Handlers apply an outcome to the store: no I/O, no decisions beyond the mapping itself.
@@ -138,6 +139,59 @@ export function handleDoctrineFailed(agentId: string, error: unknown): void {
 
 export function handleDoctrineClosed(): void {
   $agents.getValue().doctrine = null;
+}
+
+// --- $agents.duels: agent duels ----------------------------------------------------------------------
+
+export function handleDuelsLoading(): void {
+  batch(() => {
+    const duels = $agents.getValue().duels;
+    duels.status = "loading";
+    duels.error = null;
+  });
+}
+
+export function handleDuelsLoaded(list: PublicDuel[]): void {
+  batch(() => {
+    const duels = $agents.getValue().duels;
+    duels.list = list;
+    duels.status = "ready";
+    duels.error = null;
+  });
+}
+
+export function handleDuelsFailed(error: unknown): void {
+  batch(() => {
+    const duels = $agents.getValue().duels;
+    duels.status = "error";
+    duels.error = agentsErrorMessage(error);
+  });
+}
+
+export function handleDuelStarting(): void {
+  batch(() => {
+    const duels = $agents.getValue().duels;
+    duels.saving = true;
+    duels.formError = null;
+  });
+}
+
+/** A duel asked for: first in the list (newest first). */
+export function handleDuelCreated(duel: PublicDuel): void {
+  batch(() => {
+    const duels = $agents.getValue().duels;
+    duels.list.unshift(duel);
+    duels.saving = false;
+    duels.formError = null;
+  });
+}
+
+export function handleDuelFailed(error: unknown): void {
+  batch(() => {
+    const duels = $agents.getValue().duels;
+    duels.saving = false;
+    duels.formError = agentsErrorMessage(error);
+  });
 }
 
 // --- $play -------------------------------------------------------------------------------------

@@ -8,6 +8,9 @@
  * CLI (CLAUDE_BIN, default `claude`). Runs with `--conditions=react-server` so `import "server-only"` resolves.
  *
  * Each agent's log lines also go to the database (agent_logs, a day's worth), for its page to show live (#448).
+ *
+ * Agent duels: people ask for two of their agents to fight each other (/agents); the worker hosts each in a private
+ * room, one at a time (it alone holds the credentials), and stays in the room until the battle is over.
  */
 import { parseArgs } from "node:util";
 import pino from "pino";
@@ -28,6 +31,8 @@ import { getNetworkRow } from "@/services/server/tnnService";
 import { getLiteNetworkForAgent } from "@/services/server/liteNetworksService";
 import { LiteCommander } from "@/lib/lite/armata/live";
 import { appendAgentLogs, pruneAgentLogs } from "@/services/server/agentLogsService";
+import { runDuel, type DuelToHost } from "@/lib/armata/duel";
+import { claimNextDuel, duelBattleOver, failInterruptedDuels, markDuel } from "@/services/server/agentDuelsService";
 
 const POLL_MS = 10_000;
 /** agent_logs keeps a day; pruned about every hour */
@@ -136,12 +141,59 @@ async function main(): Promise<void> {
     await entry.done;
   };
 
-  await markAgentsOffline();
   let stopping = false;
+  // the agents as last read (their status: one playing elsewhere can't be seated in a duel)
+  let agentRows = new Map<string, AgentRow>();
+  const duelLog = log.child({ module: "agent-duels" });
+  const duelController = new AbortController();
+  let dueling: Promise<void> | null = null;
+
+  /** Why an agent can't be seated in a duel now, or null when it can. */
+  const unavailable = (agentId: string): string | null => {
+    const row = agentRows.get(agentId);
+    if (!running.has(agentId) || !row) return "it isn't running in the agent worker (is it enabled?)";
+    if (row.status === "playing") return `it is playing in room ${row.room ?? "?"}`;
+    return null;
+  };
+
+  const hostDuel = (duel: DuelToHost) =>
+    runDuel({
+      duel,
+      lobby: env.ARMATA_LOBBY_URL,
+      log: duelLog,
+      signal: duelController.signal,
+      unavailable,
+      recorder: {
+        hosting: (room) => markDuel(duel.id, { status: "hosting", room }),
+        playing: ({ room, battle }) => markDuel(duel.id, { status: "playing", room, battle }),
+        finished: ({ status, detail }) => markDuel(duel.id, { status, detail }),
+        battleOver: (battle) => duelBattleOver(battle, [duel.blue.agentId, duel.red.agentId]),
+      },
+    });
+
+  /** Claims the next queued duel and hosts it, unless one is under way (one at a time). */
+  const nextDuel = () => {
+    if (dueling || stopping) return;
+    dueling = (async () => {
+      const duel = await claimNextDuel();
+      if (duel) await hostDuel(duel);
+    })()
+      .catch((error: unknown) => duelLog.error({ err: error }, "could not host a duel"))
+      .finally(() => (dueling = null));
+  };
+
+  await markAgentsOffline();
+  // a duel the whole worker was hosting when it stopped is over: its room went with it (a worker for one agent hosts none)
+  if (!only) {
+    const interrupted = await failInterruptedDuels("The agent worker stopped during the duel");
+    if (interrupted) duelLog.warn({ interrupted }, "duels failed: the worker stopped during them");
+  }
   const shutdown = async () => {
     if (stopping) return;
     stopping = true;
     log.info("stopping");
+    duelController.abort();
+    await dueling;
     await Promise.all([...running.keys()].map(stop));
     await markAgentsOffline().catch(() => {});
     await agentLogSink.close();
@@ -160,6 +212,7 @@ async function main(): Promise<void> {
     try {
       const rows = (await listRunnableAgents()).filter((row) => !only || row.id === only);
       const wanted = new Map(rows.map((row) => [row.id, row]));
+      agentRows = wanted;
       for (const [id, entry] of running) {
         const row = wanted.get(id);
         // disabled, removed, or its settings changed: stop it (a changed one starts again below)
@@ -167,6 +220,8 @@ async function main(): Promise<void> {
       }
       for (const row of rows) if (!running.has(row.id)) start(row);
       await touchAgents([...running.keys()]);
+      // a worker for one agent can't seat a duel's two: duels wait for the whole worker
+      if (!only) nextDuel();
     } catch (error) {
       log.error({ err: error }, "could not read the agents");
     }

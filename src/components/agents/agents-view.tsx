@@ -28,6 +28,7 @@ import { changeAgent, closeDoctrine, connectAgent, loadAgentLiteNetworks, loadAg
 import type { LiteNetworkSummary } from "@/schemas/api/lite";
 import { loadNetworks } from "@/store/actions/lab";
 import { ExtensionCard } from "@/components/agents/extension-card";
+import { DuelCard } from "@/components/agents/duel-card";
 
 const selectClass = "h-8 w-full rounded-lg border bg-background px-2 text-sm";
 
@@ -83,6 +84,8 @@ export function AgentsView() {
           ))}
         </ul>
       </div>
+
+      <DuelCard />
 
       <ExtensionCard />
     </section>

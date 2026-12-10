@@ -13,6 +13,7 @@ import type { NetworksImportResponse } from "@/schemas/api/admin-networks";
 import type { BattleSummary } from "@/schemas/api/battles";
 import type { AgentLogLine, CommanderPayload, DecisionEntry, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
 import type { PublicApiToken } from "@/schemas/entities/api-token";
+import type { PublicDuel } from "@/schemas/entities/duel";
 import type { AdminUser } from "@/schemas/entities/admin-user";
 import type { ExposedNetwork, PublicNetwork, PublicTraining } from "@/schemas/entities/tnn";
 import type { RewardWeights } from "@/lib/lite/sim";
@@ -50,6 +51,18 @@ export interface AgentsState {
   doctrine: DoctrineEditorState | null;
   /** #767: the person's saves from /training that play Armata (the "lite" commander's picker), newest first */
   liteNetworks: LiteNetworkSummary[];
+  /** agent duels: the person's two agents fighting each other in a room the worker hosts */
+  duels: DuelsState;
+}
+
+/** The Duel card: the person's duels (newest first), and asking for one. */
+export interface DuelsState {
+  list: PublicDuel[];
+  status: LoadStatus;
+  error: string | null;
+  /** a duel is being asked for */
+  saving: boolean;
+  formError: string | null;
 }
 
 /** #442: a Claude agent's doctrine being read or edited. */

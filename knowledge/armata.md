@@ -32,7 +32,9 @@ npm run agent (worker) ───────────────────
   `{ room }` whenever the AI's seat changes; the AI opens `GET /rooms/<code>`, posts `{kind:"ready"}` to
   `/rooms/<code>/act`, and a later `state` record carries `phase.ticket` (`address`, `battle`, `player`, `side`).
   Hosting by program (`src/lib/armata/host.ts`): `GET /build`, `POST /hello`, `POST /rooms`, `add_bot`,
-  `add_seat` (built-in AI), `ready`, `start`, then the host's battle `ready` order.
+  `add_seat` (built-in AI; for a duel, `add_bot` the second AI on Blue's open seat, or on a seat `add_seat` opens),
+  `ready`, `start`, then the host's battle `ready` order. The host stays in the room until the battle is over: a
+  battle every person has left ends.
 - **Streams.** Records: 12-byte LE header (u32 length, u32 id, u8 kind, u8 flags, 2 zero bytes) + payload padded
   to 4 (`src/lib/armata/stream.ts`). Kinds: 0 open, 1 publication, 2 status, 3 state, 4 end, 5 chat. A
   publication is u32 tick, f32 stepMs, then u32 words for the decoder (#771: until 2026-12-09 a 16-byte hex digest
@@ -73,6 +75,7 @@ npm run agent (worker) ───────────────────
 | `src/lib/armata/runner.ts` | one AI end to end: seat → battle → decisions beside the stream → recorder |
 | `scripts/agent-worker.ts` | `npm run agent`: runs every enabled agent, restarts one whose settings change |
 | `scripts/armata-host.ts` | `npm run agent:host -- --agent <id>`: host a private room, the agent vs the built-in AI |
+| `src/lib/armata/duel.ts`, `agentDuelsService.ts` | agent duels: the worker hosts two of a person's agents against each other (below) |
 | `scripts/agent-try.ts` | `npm run agent:try`: one decision on a recorded situation (prompt work, no game needed); `--say "…"` adds an instruction |
 | `src/lib/armata/sim/` | Armata's simulation (`armata` CLI) behind `SimBackend`; `playEpisode`: one offline game ([tnn.md](tnn.md)) |
 | `src/lib/armata/tnn/` | tiny nets: network, inputs/outputs, `TnnCommander`, evolution, trainer loop ([tnn.md](tnn.md)) |
@@ -226,6 +229,32 @@ tiny nets; `battles.result`/`scores` label the games.
    refused or unsent. What a decision saw (`decisions.situation`) and the orders exactly as sent load only when it
    is opened (`GET /api/battles/:id/decisions/:decision`), and the prompt Claude got (#454) is a link to its payload.
    `battleReviewService` (read only; a battle of someone else's agent answers 404).
+
+## Agent duels
+
+A person makes two of their own agents fight each other: the Duel card on `/agents` (pick Blue and Red, "Start the
+duel") → `POST /api/agents/duels` → an `agent_duels` row, `queued`. Both agents must be the person's own and enabled;
+at most `ACTIVE_DUELS_MAX` (5) queued or under way per person. Credentials never leave the server, so the hosting
+happens in the agent worker (`scripts/agent-worker.ts`), the process that already plays every enabled agent:
+
+1. Every poll (10 s), one duel at a time and only in the whole worker (not `--agent <id>`): `claimNextDuel()` moves the
+   oldest queued duel of an approved person to `hosting` (row-locked, `skip locked`) and hands back both credentials.
+2. `runDuel` (`src/lib/armata/duel.ts`, no database: a recorder is injected) fails it at once when an agent isn't
+   running in this worker or is playing elsewhere; else `hostRoom` makes a private room (its code recorded), seats Red's
+   agent and Blue's by `add_bot`, readies the host, starts once the room `canStart`. The agents' own runners, waiting on
+   their seat streams, take the seats and play as in any battle (each records its side in `battles`). No battle
+   within `DUEL_START_WITHIN_MS` (3 min): the host leaves and the duel fails, its detail saying where it stopped.
+3. Started: `playing`, with the room's code and the battle's id (the ticket's). The host waits (`HostedRoom.ended`)
+   until the room's phase leaves `battle`, the room's stream ends, the agents' records say the battle is over
+   (`duelBattleOver`: one finished, or both ended; read every 10 s), or `DUEL_MAX_MS` (75 min) passes; then leaves
+   and marks the duel `done` (or `failed` with the error's message).
+4. A worker that stops during a duel leaves its room and fails it; at its next start any `hosting`/`playing` duel is
+   failed ("The agent worker stopped during the duel").
+
+The outcome isn't stored on the duel: `listDuels` reads both agents' `battles` rows for the duel's battle id; Blue's
+`result` (won / lost / draw) says who won, else Red's. The card lists the person's latest 20 duels (status, when, room,
+battle id, the winner, the detail; each agent's name links to its record of the battle on `/battles/:id`) and asks
+again every 10 s while one is queued, hosting or playing.
 
 ## Replays (#411, checked 2026-12-04)
 

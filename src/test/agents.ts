@@ -1,4 +1,5 @@
 import type { DecisionEntry, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
+import type { PublicDuel } from "@/schemas/entities/duel";
 
 /** Agent, battle and decision fixtures for the store and client tests. */
 
@@ -55,4 +56,19 @@ export const decision = (id: number, battleId: string): DecisionEntry => ({
   error: null,
   durationMs: 1000,
   createdAt: "2026-12-03T10:00:00.000Z",
+});
+
+export const duel = (overrides: Partial<PublicDuel> = {}): PublicDuel => ({
+  id: "21111111-1111-4111-8111-111111111111",
+  status: "queued",
+  blue: { agentId: agent().id, name: "Claude", battleId: null },
+  red: { agentId: "7f1c2b3a-6a4e-4a8e-9d3b-0b2a4c5d6e7f", name: "Scripted", battleId: null },
+  room: null,
+  battle: null,
+  detail: null,
+  winner: null,
+  createdAt: "2026-12-10T10:00:00.000Z",
+  startedAt: null,
+  finishedAt: null,
+  ...overrides,
 });

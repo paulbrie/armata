@@ -17,7 +17,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { ROLES, USER_STATUSES } from "../../schemas/common/roles";
-import { AGENT_STATUSES, BATTLE_STATUSES, COMMANDERS, MESSAGE_AUTHORS, TRAINING_RUNNERS, TRAINING_STATUSES } from "../../schemas/common/armata";
+import { AGENT_STATUSES, BATTLE_STATUSES, COMMANDERS, DUEL_STATUSES, MESSAGE_AUTHORS, TRAINING_RUNNERS, TRAINING_STATUSES } from "../../schemas/common/armata";
 
 // Only services (src/services/server/*Service.ts) import this. After a change: `npm run db:generate` (then commit it).
 
@@ -195,6 +195,42 @@ export const battles = pgTable(
 
 export type BattleRow = typeof battles.$inferSelect;
 export type NewBattleRow = typeof battles.$inferInsert;
+
+/**
+ * Agent duels: a person's two agents fighting each other in a private room the agent worker hosts (Blue's and Red's
+ * credentials never leave the server, so the worker seats them). Each agent records its side of the battle in
+ * `battles` as usual; `battle` is the battle server's id they share, which is how a duel finds its outcome there.
+ */
+export const agentDuels = pgTable(
+  "agent_duels",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    blueAgentId: uuid("blue_agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    redAgentId: uuid("red_agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    status: text("status").$type<(typeof DUEL_STATUSES)[number]>().notNull().default("queued"),
+    // written by the worker: the room's code once made, the battle's id once started, and why it ended
+    room: text("room"),
+    battle: text("battle"),
+    detail: text("detail"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("agent_duels_status_idx").on(table.status, table.createdAt),
+    index("agent_duels_owner_idx").on(table.ownerId, table.createdAt),
+    check("agent_duels_status", sql`${table.status} in ('queued', 'hosting', 'playing', 'done', 'failed')`),
+  ],
+);
+
+export type AgentDuelRow = typeof agentDuels.$inferSelect;
 
 export const decisions = pgTable(
   "decisions",

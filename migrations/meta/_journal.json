@@ -155,6 +155,13 @@
       "when": 1796926445662,
       "tag": "0021_training_battles_seed",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796937963778,
+      "tag": "0022_agent_duels",
+      "breakpoints": true
     }
   ]
 }

@@ -25,3 +25,9 @@ export const TRAINING_RUNNERS = ["server", "browser"] as const;
  * (quick matches) at +30% income, hard +60%.
  */
 export const AI_DIFFICULTIES = ["easy", "medium", "hard"] as const;
+
+/**
+ * An agent duel (agent_duels.status): waiting for the agent worker, its room being made and the agents seated, its
+ * battle under way, over, or failed (the room never started, the worker stopped: `detail` says).
+ */
+export const DUEL_STATUSES = ["queued", "hosting", "playing", "done", "failed"] as const;
