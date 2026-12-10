@@ -262,14 +262,22 @@ export function playBattle(config: LiteConfig, rewards: RewardWeights, brains: F
   return result(match.world);
 }
 
-/** Centred ranks in [-0.5, 0.5]: only the order of the rewards counts. */
+/**
+ * Centred ranks in [-0.5, 0.5]: only the order of the rewards counts. Equal rewards share their average rank, so a
+ * pair that did equally (a kind bought in neither of its battles: both 0) moves its network nowhere, rather than a
+ * full step one way or the other by the order they came in.
+ */
 export function centredRanks(values: number[]): number[] {
   const order = values.map((value, index) => ({ value, index })).sort((a, b) => a.value - b.value);
   const ranks = new Array<number>(values.length);
   const n = values.length;
-  order.forEach(({ index }, rank) => {
-    ranks[index] = n > 1 ? rank / (n - 1) - 0.5 : 0;
-  });
+  for (let start = 0; start < n; ) {
+    let end = start;
+    while (end + 1 < n && order[end + 1]!.value === order[start]!.value) end += 1;
+    const rank = (start + end) / 2;
+    for (let k = start; k <= end; k += 1) ranks[order[k]!.index] = n > 1 ? rank / (n - 1) - 0.5 : 0;
+    start = end + 1;
+  }
   return ranks;
 }
 

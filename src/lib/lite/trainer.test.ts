@@ -284,6 +284,9 @@ describe("lite self-play (#474)", () => {
       // b is far harder: together, its better variation would still rank below a's worse one
       expect(opponentRanks([100, 90, 1, 2], jobs)).toEqual([0.5, -0.5, -0.5, 0.5]);
       expect(opponentRanks([100, 90, 1, 2], [])).toEqual(centredRanks([100, 90, 1, 2]));
+      // a pair that did equally (its kind bought in neither battle) gets no weight, whatever their order
+      expect(opponentRanks([0, 0, 5, 3], jobs)).toEqual([0, 0, 0.5, -0.5]);
+      centredRanks([3, 0, 0, 3]).forEach((rank, index) => expect(rank).toBeCloseTo([1 / 3, -1 / 3, -1 / 3, 1 / 3][index]!, 10));
     });
 
     it("is evaluated against each opponent on the maps, and tells the wins against each", () => {
