@@ -89,6 +89,7 @@ const REWARDS: { key: RewardKey; label: string; hint: string; who: "unit" | "com
   { key: "resupply", label: "Resupply", hint: "a supply truck: per unit's strength or ammunition it gives back to a friend within 50 m", who: "unit" },
   { key: "steady", label: "Artillery steady", hint: "artillery: per second it stands still with an enemy its side has identified in range", who: "unit" },
   { key: "teamKill", label: "Enemy destroyed", hint: "each enemy unit lost, whoever got it, per 200 credits of its price", who: "commander" },
+  { key: "armourKill", label: "Armour destroyed", hint: "each enemy tank lost, on top of Enemy destroyed, per 200 credits of its price (a T-90: about 2): answering tanks with tanks", who: "commander" },
   { key: "teamLoss", label: "Unit lost", hint: "each of its own lost, per 200 credits of its price (an Apache: about 2, a squad: under 0.5)", who: "commander" },
   { key: "win", label: "Match won", hint: "the match won, as Armata judges it (lost: minus); holding all three zones ends it", who: "commander" },
   { key: "score", label: "Score margin", hint: "per point of Armata's score (zones held over time) it gains on the enemy, or loses", who: "commander" },

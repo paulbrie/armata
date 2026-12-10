@@ -340,6 +340,22 @@ describe("lite on Armata (#733)", () => {
     expect(shotDown - left).toBeCloseTo(DEFAULT_REWARDS.teamKill * (price / 200), 5);
   });
 
+  it.each([
+    { what: "an enemy tank", key: "us_m1_abrams_sep_v3_trophy", price: 480, armour: true },
+    { what: "an enemy IFV", key: "eastern_bmp_ifv_family_bmp_3", price: 200, armour: false },
+  ])("pays the commander Armour destroyed for $what only when it's armour, by its price", async ({ key, price, armour }) => {
+    const commanderReward = async (armourKill: number) => {
+      const game = new FakeArmata([{ kind: key, at: [100, 100] }]);
+      game.report = false;
+      game.departures.push({ id: game.units[0]!.id, withdrawS: 70, goneS: 75, withdraw: false });
+      const result = await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: brains("infantry", 2) }, red: null, hidden: HIDDEN, rewards: { ...DEFAULT_REWARDS, armourKill }, duration: 120 });
+      return result.rewards[KINDS.length]!;
+    };
+    const without = await commanderReward(0);
+    const paid = await commanderReward(50);
+    expect(paid - without).toBeCloseTo(armour ? 50 * (price / 200) : 0, 5);
+  });
+
   it("counts any of Armata's jets as the aircraft kind, and West buys the F-16C for it", () => {
     const context = fakeContext();
     expect(kindOfKey(context.units, "eastern_mig_29_fulcrum_mig_29smt")).toBe("aircraft");

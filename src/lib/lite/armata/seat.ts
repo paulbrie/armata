@@ -542,6 +542,7 @@ export class LiteSeat {
         this.countedKills.add(`enemy:${id}`);
         this.destroyed += 1;
         commander(weights.teamKill * this.priceOf(key));
+        if (threatOf(this.context.units, key) === "tank") commander(weights.armourKill * this.priceOf(key));
         // the kill goes to those who last aimed at it
         const shooters = [...(this.lastShooters.get(id) ?? [])].filter((shooter) => this.units.has(shooter));
         for (const shooter of shooters) {
@@ -593,6 +594,7 @@ export class LiteSeat {
       } else {
         this.destroyed += 1;
         commander(weights.teamKill * this.priceOf(kill.victim.kind));
+        if (threatOf(this.context.units, kill.victim.kind) === "tank") commander(weights.armourKill * this.priceOf(kill.victim.kind));
         if (kill.killer?.side === this.side && kill.killer.id !== null) {
           const killer = this.units.get(kill.killer.id);
           if (killer) add(killer.kind, this.kindWeights[killer.kind].kill * (1 + this.stanceOf(killer.kind) / 2));

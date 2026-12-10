@@ -137,6 +137,7 @@ export const RewardWeightsSchema = z.object({
   capture: weight.default(DEFAULT_REWARDS.capture),
   zoneLost: weight.default(DEFAULT_REWARDS.zoneLost),
   teamKill: weight.default(DEFAULT_REWARDS.teamKill),
+  armourKill: weight.default(DEFAULT_REWARDS.armourKill),
   teamLoss: weight.default(DEFAULT_REWARDS.teamLoss),
   teamZone: weight.default(DEFAULT_REWARDS.teamZone),
   // #733: a kind's own unit rewards over the shared ones (saves from before: none)

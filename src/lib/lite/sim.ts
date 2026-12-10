@@ -60,6 +60,8 @@ export interface RewardWeights {
   zoneLost: number;
   /** the commander: each enemy unit destroyed */
   teamKill: number;
+  /** on Armata, the commander: each enemy tank destroyed, on top (per 200 credits of its price): tanks answered with tanks */
+  armourKill: number;
   /** the commander: each of its own lost */
   teamLoss: number;
   /** the commander: per second, for each zone its side holds */
