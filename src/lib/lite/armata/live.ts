@@ -59,6 +59,41 @@ export class LiteCommander implements Commander {
     return this.seat;
   }
 
+  /** The live view's lines (the Army tab): each kind's zone and stance, its units' count, what its seat counted. */
+  liveLines(): string[] {
+    const seat = this.seat;
+    if (!seat) return [];
+    const split = this.save.config.zones === "split";
+    const counts = new Map<string, number>();
+    for (const id of seat.fielded) {
+      const kind = seat.kindOf(id);
+      if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    }
+    const lines = KINDS.flatMap((kind, k) => {
+      if (!counts.has(kind)) return [];
+      const order = seat.kindOrders[k]!;
+      const zones =
+        split && order.shares
+          ? order.shares
+              .map((share, zone) => ({ share, zone }))
+              .filter(({ share }) => share >= 0.05)
+              .sort((a, b) => b.share - a.share)
+              .map(({ share, zone }) => `${ZONE_NAMES[zone] ?? zone + 1} ${Math.round(share * 100)}%`)
+              .join(", ")
+          : (ZONE_NAMES[order.zone] ?? String(order.zone + 1));
+      return [`${KIND_WORDS[kind]}: ${zones}, ${stanceWord(order.stance)} (stance ${order.stance.toFixed(2)}), ${seat.bought[kind]} bought`];
+    });
+    const refusals = Object.entries(seat.refusals)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([reason, count]) => `${reason} ×${count}`);
+    return [
+      ...lines,
+      `Destroyed ${seat.destroyed}, lost ${seat.lost}${seat.refused ? `, orders refused ${seat.refused}` : ""}`,
+      ...(refusals.length ? [`Refused: ${refusals.join("; ")}`] : []),
+    ];
+  }
+
   async decide({ context, view, instructions }: DecisionInput): Promise<CommanderDecision> {
     if (!view) throw new Error("A network from Training plays from the battle's view, and none came");
     const seat = this.seatFor(context);

@@ -8,7 +8,7 @@ import type { GamePlace } from "./place";
 
 /** The Orders tab keeps this many of the battle's decisions (the newest). */
 export const MAX_DECISIONS = 300;
-export const PANEL_TABS: readonly PanelTab[] = ["chat", "decisions", "orders", "general"];
+export const PANEL_TABS: readonly PanelTab[] = ["chat", "decisions", "orders", "army", "general"];
 
 // Handlers apply outcomes to $commander: no I/O.
 
@@ -97,6 +97,8 @@ function resetFeed(agentId: string | null): void {
   state.battle = null;
   state.latest = null;
   state.decisions = [];
+  state.live = null;
+  state.liveAt = null;
   state.messages = [];
   state.unread = 0;
   state.feedError = null;
@@ -130,6 +132,9 @@ export function handleFeedLoaded(feed: ExtFeedResponse): void {
     }
     const newest = feed.decisions.at(-1);
     if (newest && (!state.latest || newest.id > state.latest.id)) state.latest = newest;
+    // (a server from before the live view sends none)
+    state.live = feed.live ?? null;
+    state.liveAt = feed.liveAt ?? null;
     mergeMessages(feed.messages, true);
     state.feedError = null;
   });

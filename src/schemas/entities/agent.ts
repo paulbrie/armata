@@ -236,3 +236,125 @@ export const AgentMessageSchema = z.object({
   createdAt: IsoDateTimeSchema,
 });
 export type AgentMessage = z.output<typeof AgentMessageSchema>;
+
+/**
+ * An agent's battle as it stands, every 2 s (`src/lib/armata/live.ts`, the runner; `battles.live`): its money and
+ * what it did with it, each of its units, the enemy it has identified, the zones, its orders and the game's answers.
+ * Shown live by the Commander extension's Army tab, to tune the agents.
+ */
+const PointSchema = z.array(z.number()).length(2);
+
+export const LiveUnitSchema = z.object({
+  id: z.number().int(),
+  kind: z.string(),
+  name: z.string(),
+  category: z.string().nullable(),
+  at: PointSchema,
+  /** 0–100: a vehicle's hull, a squad's average soldier */
+  health: z.number(),
+  /** living soldiers, "6/8" (squads) */
+  soldiers: z.string().optional(),
+  /** rounds left, % of the most it has carried; absent: its weapons never run out */
+  ammo: z.number().optional(),
+  state: z.string(),
+  /** its current order ("move → [980, 760]") */
+  order: z.string().optional(),
+  /** what its weapons aim at now ("T-90M 41", "a contact", "the ground") */
+  aiming: z.array(z.string()).optional(),
+  inside: z.string().optional(),
+  suppression: z.string().optional(),
+  smoke: z.number().optional(),
+  holdingFire: z.boolean().optional(),
+  withdrawing: z.boolean().optional(),
+  /** the objective it stands in (id), if any */
+  zone: z.string().optional(),
+  cost: z.number().nullable(),
+  /** seconds of battle since it took the field */
+  sinceS: z.number(),
+});
+export type LiveUnit = z.output<typeof LiveUnitSchema>;
+
+export const LiveEnemySchema = z.object({
+  id: z.number().int(),
+  kind: z.string(),
+  name: z.string(),
+  category: z.string().nullable(),
+  cost: z.number().nullable(),
+  at: PointSchema,
+  /** metres to the nearest unit of ours */
+  nearestM: z.number().nullable(),
+  damaged: z.boolean().optional(),
+  inBuilding: z.boolean().optional(),
+});
+export type LiveEnemy = z.output<typeof LiveEnemySchema>;
+
+export const LiveStateSchema = z.object({
+  tick: z.number().int(),
+  timeS: z.number(),
+  phase: z.string(),
+  /** seconds of fighting (after the preparation) */
+  fightingS: z.number(),
+  preparationRemainingS: z.number().nullable(),
+  scores: z.object({ us: z.number(), them: z.number() }).nullable(),
+  result: z.string().nullable(),
+  money: z.object({
+    credits: z.number(),
+    incomePerMinute: z.number().nullable(),
+    /** units on the field (the game's count) and the cap */
+    units: z.number().nullable(),
+    cap: z.number().nullable(),
+    /** purchases on their way */
+    pending: z.array(z.object({ kind: z.string(), name: z.string() })),
+    /** credits at the first look, spent on purchases the game admitted, and received since (income, bounties, refunds) */
+    start: z.number(),
+    spent: z.number(),
+    received: z.number(),
+  }).nullable(),
+  /** what it bought this battle, by kind (admitted purchases) */
+  bought: z.array(z.object({ kind: z.string(), name: z.string(), count: z.number().int(), credits: z.number() })),
+  /** its army's worth on the field (credits), and the enemy's it has identified now */
+  worth: z.object({ ours: z.number(), theirs: z.number() }),
+  objectives: z.array(
+    z.object({
+      id: z.string(),
+      owner: z.string().nullable(),
+      capturing: z.string().nullable(),
+      progress: z.number(),
+      contested: z.boolean(),
+      /** our units and the enemies identified within 200 m of it */
+      ours: z.number().int(),
+      theirs: z.number().int(),
+    }),
+  ),
+  units: z.array(LiveUnitSchema),
+  /** our units gone this battle: destroyed (lost), or left the field (refunded, a jet out of fuel); `atS`: seconds of fighting */
+  gone: z.array(z.object({ id: z.number().int(), name: z.string(), cost: z.number().nullable(), atS: z.number(), how: z.enum(["lost", "left"]) })),
+  enemies: z.array(LiveEnemySchema),
+  contacts: z.number().int(),
+  /** enemy units identified at least once this battle */
+  enemiesSeen: z.number().int(),
+  orders: z.object({
+    sent: z.number().int(),
+    admitted: z.number().int(),
+    refused: z.number().int(),
+    unsent: z.number().int(),
+    /** units of admitted orders that couldn't carry them out */
+    unitsRefused: z.number().int(),
+    /** why, most frequent first */
+    reasons: z.array(z.object({ reason: z.string(), count: z.number().int() })),
+    /** by kind of order (move, attack, confirm_purchase…) */
+    byKind: z.array(z.object({ kind: z.string(), count: z.number().int() })),
+  }),
+  decisions: z.object({
+    count: z.number().int(),
+    failed: z.number().int(),
+    /** how long the last one took and the mean (ms) */
+    lastMs: z.number().nullable(),
+    meanMs: z.number().nullable(),
+    /** seconds of battle since the last one */
+    sinceS: z.number().nullable(),
+  }),
+  /** the commander's own state in words (a Training network: each kind's zone and stance…) */
+  commander: z.array(z.string()),
+});
+export type LiveState = z.output<typeof LiveStateSchema>;

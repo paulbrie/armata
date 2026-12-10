@@ -22,6 +22,9 @@ import {
 } from "./actions";
 import { agent, battle, decision } from "@/test/agents";
 import type { AgentMessage } from "@/schemas/entities/agent";
+import { PlainViewSchema } from "@/schemas/armata/view";
+import { rawSampleViews, sampleContext } from "@/lib/armata/fixtures";
+import { LiveTracker } from "@/lib/armata/live";
 
 const TOKEN = `armata_ext_${"x".repeat(43)}`;
 const B1 = "11111111-1111-4111-8111-111111111111";
@@ -224,6 +227,24 @@ describe("Commander panel actions", () => {
     answer = { ...answer, battle: battle(B2), decisions: [decision(5, B2)] };
     await refreshFeed();
     expect($commander.getValue().decisions.map((item) => item.id)).toEqual([5]);
+  });
+
+  it("keeps the battle as it stands for the Army tab, the poll's latest; none from a server without it", async () => {
+    const tracker = new LiveTracker(sampleContext());
+    const view = structuredClone(rawSampleViews[1]);
+    tracker.look(PlainViewSchema.parse(view), view);
+    const live = tracker.state(["holding"])!;
+    let answer: Record<string, unknown> = { agent: agent(), battle: battle(B1), decisions: [], messages: [], live, liveAt: "2026-12-10T00:00:02.000Z" };
+    const server = fakeServer({ [`GET ${feedPath}`]: () => ok(answer) });
+    configureCommander({ api: server.api, storage: memoryStorage() });
+    Object.assign($commander.getValue(), { auth: "signedIn", agentId: agent().id });
+
+    await refreshFeed();
+    expect($commander.getValue()).toMatchObject({ live: { money: { credits: 80 }, commander: ["holding"] }, liveAt: "2026-12-10T00:00:02.000Z" });
+    expect($commander.getValue().live!.units).toHaveLength(9);
+    answer = { agent: agent(), battle: battle(B1), decisions: [], messages: [] };
+    await refreshFeed();
+    expect($commander.getValue()).toMatchObject({ live: null, liveAt: null });
   });
 
   it("saves the general instructions, and remembers the tab", async () => {

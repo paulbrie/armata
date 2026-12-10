@@ -1,13 +1,15 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/pglite";
 import { ConflictError, NotFoundError } from "@/lib/errors";
-import { sampleContext } from "@/lib/armata/fixtures";
+import { rawSampleViews, sampleContext } from "@/lib/armata/fixtures";
+import { LiveTracker } from "@/lib/armata/live";
+import { PlainViewSchema } from "@/schemas/armata/view";
 import type { DecisionRecord } from "@/lib/armata/runner";
 
 vi.mock("@/lib/db", async () => ({ db: await createTestDb() }));
 
 const { db } = await import("@/lib/db");
-const { decisions, users } = await import("@/lib/db/schema");
+const { battles, decisions, users } = await import("@/lib/db/schema");
 const { eq } = await import("drizzle-orm");
 const agentsService = await import("@/services/server/agentsService");
 const battlesService = await import("@/services/server/battlesService");
@@ -198,6 +200,19 @@ describe("agentsService and battlesService", () => {
     expect(await battlesService.getDecisionPayload(admin, agentId, ids[0]!)).toEqual({ payload: null });
     await expect(battlesService.getDecisionPayload(bob, agentId, ids[1]!)).rejects.toBeInstanceOf(NotFoundError);
     await expect(battlesService.getDecisionPayload(ana, agentId, 999_999)).rejects.toBeInstanceOf(NotFoundError);
+
+    // the live view: none until the runner writes one, then the latest, with when; one of another shape: none
+    expect(feed).toMatchObject({ live: null, liveAt: null });
+    const tracker = new LiveTracker(context);
+    const view = structuredClone(rawSampleViews[1]);
+    tracker.look(PlainViewSchema.parse(view), view);
+    await battlesService.setBattleLive(first, tracker.state(["holding"])!);
+    const withLive = await battlesService.getAgentFeed(ana, agentId, {});
+    expect(withLive.live).toMatchObject({ phase: "preparation", money: { credits: 80 }, commander: ["holding"] });
+    expect(withLive.live!.units).toHaveLength(9);
+    expect(Date.parse(withLive.liveAt!)).toBeGreaterThan(Date.now() - 60_000);
+    await db.update(battles).set({ live: { shape: "old" } }).where(eq(battles.id, first));
+    expect(await battlesService.getAgentFeed(ana, agentId, {})).toMatchObject({ live: null, liveAt: null });
 
     const newer = await battlesService.recordDecision(first, record(30));
     expect((await battlesService.getAgentFeed(ana, agentId, { after: ids[1] })).decisions.map((decision) => decision.id)).toEqual([newer]);

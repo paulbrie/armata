@@ -56,6 +56,8 @@ export interface Commander {
   readonly pace?: "second";
   /** what the game made of the orders of its last decision (with `pace`), in the orders' order; null: none sent */
   settle?(orders: readonly WireOrder[], result: SendResult | null): void;
+  /** its own state in words for the live view (the Army tab): a Training network's zone and stance by kind… */
+  liveLines?(): string[];
 }
 
 export const emptyMemory = (): CommanderMemory => ({ plan: null, recent: [] });

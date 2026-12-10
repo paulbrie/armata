@@ -15,6 +15,8 @@ export const initialCommanderState = (): CommanderState => ({
   battle: null,
   latest: null,
   decisions: [],
+  live: null,
+  liveAt: null,
   tab: "chat",
   savingGeneral: false,
   generalError: null,

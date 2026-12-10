@@ -155,6 +155,19 @@ browser extension: a panel over the game on armata.game.
   #106; Javelin Team #102 → (745, 990)", "Attack enemy T-90M #137 …"; #405): `orderOutcomes` gets the names of
   the situation the commander saw (`unitNamesOf`); a unit it didn't list stays `#id`. Labels are stored on the
   decision, so older rows keep theirs.
+- **Army (the live view)**: the battle as the agent stands in it, every 2 s, for tuning the agents: the runner
+  keeps a `LiveTracker` (`src/lib/armata/live.ts`, pure) beside the decisions, on its own clock (`LIVE_EVERY_MS`,
+  not `writeDecision`'s: a slow Claude decision doesn't hold it, a network's every-second decisions don't speed it),
+  and writes `LiveState` (`schemas/entities/agent.ts`) to `battles.live` / `live_at` (`setBattleLive`), once more
+  at the battle's end. It holds: credits, income, units / cap, purchases on the way; credits spent (admitted
+  purchases) and received since the first look (income, bounties, refunds); each unit (health, soldiers, ammunition
+  %, state, order, what its weapons aim at, the zone it stands in, suppressed, inside, holding fire, withdrawing,
+  smoke, time on the field); units gone (lost, or left: refunded, a jet out of fuel; missing two looks); the zones
+  (holder, capture, ours and theirs within 200 m); the enemy identified now (worth, metres from ours), contacts,
+  enemies seen in all; orders by answer and kind and the refusals' reasons; decisions (count, failed, time taken);
+  the commander's own lines (`Commander.liveLines`: a Training network's zone and stance by kind). The feed
+  (`getAgentFeed`, so `/api/ext/agents/:id/feed` too) carries it as `live` / `liveAt` (a state of another shape:
+  null); the extension's Army tab (`extension/src/overlay/army.tsx`) shows it, "N s old" when it stops coming.
 - **2v2**: the view doesn't say which enemy player owns a spotted unit (fog). `BattleContext.players` lists every
   seat (you / ally / enemy, side, faction, controller, lane entry), so "focus red-2" is resolved from where its
   units come from and which lane they fight on.

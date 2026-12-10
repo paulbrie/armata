@@ -1,10 +1,13 @@
-import type { AgentMessage, DecisionEntry, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
+import type { AgentMessage, DecisionEntry, LiveState, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
 import type { GamePlace } from "./place";
 
 export type Side = "left" | "right";
 
-/** The panel's views: the chat, its decisions (why, #463), every order the AI sent this battle, its general instructions. */
-export type PanelTab = "chat" | "decisions" | "orders" | "general";
+/**
+ * The panel's views: the chat, its decisions (why, #463), every order the AI sent this battle, its army as it stands
+ * (money, units, the enemy, every 2 s), its general instructions.
+ */
+export type PanelTab = "chat" | "decisions" | "orders" | "army" | "general";
 
 /** The Commander panel over the game. */
 export interface CommanderState {
@@ -29,6 +32,9 @@ export interface CommanderState {
   latest: DecisionEntry | null;
   /** its battle's decisions, oldest first (the last MAX_DECISIONS): the Orders tab */
   decisions: DecisionEntry[];
+  /** its battle as it stands (the Army tab), and when the agent wrote it (ISO) */
+  live: LiveState | null;
+  liveAt: string | null;
   tab: PanelTab;
   /** the General tab's save */
   savingGeneral: boolean;

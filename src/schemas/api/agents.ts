@@ -1,10 +1,12 @@
 import { z } from "zod";
+import { IsoDateTimeSchema } from "@/schemas/common/primitives";
 import {
   AgentLogLineSchema,
   CommanderPayloadSchema,
   CreateAgentInputSchema,
   DecisionEntrySchema,
   DoctrineSchema,
+  LiveStateSchema,
   PublicAgentSchema,
   PublicBattleSchema,
   UpdateAgentInputSchema,
@@ -34,6 +36,9 @@ export const AgentFeedResponseSchema = z.object({
   agent: PublicAgentSchema,
   battle: PublicBattleSchema.nullable(),
   decisions: z.array(DecisionEntrySchema),
+  /** its latest battle as it stands (every 2 s while it runs; the last at its end), and when it was written */
+  live: LiveStateSchema.nullable().optional(),
+  liveAt: IsoDateTimeSchema.nullable().optional(),
 });
 export type AgentFeedResponse = z.output<typeof AgentFeedResponseSchema>;
 

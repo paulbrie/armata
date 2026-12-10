@@ -22,7 +22,7 @@ import type { Commander } from "@/lib/armata/commanders/types";
 import { TnnCommander } from "@/lib/armata/tnn/commander";
 import type { AgentRow } from "@/lib/db/schema";
 import { agentDoctrine, agentGeneralInstructions, listRunnableAgents, markAgentsOffline, setAgentStatus, touchAgents } from "@/services/server/agentsService";
-import { finishBattle, recordDecision, startBattle } from "@/services/server/battlesService";
+import { finishBattle, recordDecision, setBattleLive, startBattle } from "@/services/server/battlesService";
 import { battleInstructions } from "@/services/server/agentMessagesService";
 import { getNetworkRow } from "@/services/server/tnnService";
 import { getLiteNetworkForAgent } from "@/services/server/liteNetworksService";
@@ -87,6 +87,7 @@ function recorderFor(row: AgentRow): AgentRecorder {
     decision: async (battleId, record) => {
       await recordDecision(battleId, record);
     },
+    live: (battleId, state) => setBattleLive(battleId, state),
     battleEnded: (battleId, outcome) => finishBattle(battleId, outcome),
     instructions: (battleId, afterId) => battleInstructions(battleId, afterId),
     generalInstructions: () => agentGeneralInstructions(row.id),

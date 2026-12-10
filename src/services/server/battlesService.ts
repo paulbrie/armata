@@ -10,10 +10,12 @@ import {
   CommanderPayloadSchema,
   DecisionEntrySchema,
   DecisionSnapshotSchema,
+  LiveStateSchema,
   OrderOutcomeSchema,
   PublicBattleSchema,
   type BattleStatus,
   type DecisionEntry,
+  type LiveState,
   type PublicAgent,
   type PublicBattle,
 } from "@/schemas/entities/agent";
@@ -134,6 +136,11 @@ export const finishBattle = withAuditLog(
   { describe: ([battleId, outcome]) => ({ battleId, status: outcome.status, result: outcome.result }) },
 );
 
+/** The battle as it stands (the runner, every 2 s): not audited (it's a view, not a change anyone made). */
+export async function setBattleLive(battleId: string, state: LiveState): Promise<void> {
+  await db.update(battles).set({ live: state, liveAt: new Date() }).where(eq(battles.id, battleId));
+}
+
 /**
  * One decision; not audited line by line (it is its own record), the worker logs a summary. Also marks the
  * instructions it read, and adds the commander's reply to the chat.
@@ -186,6 +193,9 @@ export interface AgentFeed {
   agent: PublicAgent;
   battle: PublicBattle | null;
   decisions: DecisionEntry[];
+  /** the latest battle as it stands (the runner's, every 2 s), and when it was written */
+  live: LiveState | null;
+  liveAt: string | null;
 }
 
 const FEED_LIMIT = 100;
@@ -197,7 +207,7 @@ const FEED_LIMIT = 100;
 export async function getAgentFeed(viewer: Pick<SessionClaims, "sub" | "role">, agentId: string, query: AgentFeedQuery): Promise<AgentFeed> {
   const agent = toPublicAgent(await getAgentRow(viewer, agentId));
   const [battle] = await db.select().from(battles).where(eq(battles.agentId, agentId)).orderBy(desc(battles.startedAt)).limit(1);
-  if (!battle) return { agent, battle: null, decisions: [] };
+  if (!battle) return { agent, battle: null, decisions: [], live: null, liveAt: null };
 
   const rows =
     query.after !== undefined
@@ -210,7 +220,15 @@ export async function getAgentFeed(viewer: Pick<SessionClaims, "sub" | "role">, 
       : (
           await db.select(DECISION_FEED_COLUMNS).from(decisions).where(eq(decisions.battleId, battle.id)).orderBy(desc(decisions.id)).limit(FEED_LIMIT)
         ).reverse();
-  return { agent, battle: toPublicBattle(battle), decisions: rows.map(toDecisionEntry) };
+  // (a state of another shape, from before a change of it, isn't shown)
+  const live = LiveStateSchema.safeParse(battle.live);
+  return {
+    agent,
+    battle: toPublicBattle(battle),
+    decisions: rows.map(toDecisionEntry),
+    live: live.success ? live.data : null,
+    liveAt: live.success ? (battle.liveAt?.toISOString() ?? null) : null,
+  };
 }
 
 /** #454: exactly what the commander was sent for one of the agent's decisions (owner or admin); null when nothing was. */

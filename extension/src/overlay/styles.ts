@@ -194,6 +194,35 @@ a:hover { border-bottom-color: rgb(var(--hud-accent)); }
 .order.unsent .mark { color: rgb(var(--hud-warn)); }
 .order .units { display: block; color: rgb(var(--hud-dim)); font-size: 10.5px; }
 
+/* army: the battle as it stands (money, zones, units, the enemy, orders) */
+.army .summary { color: rgb(var(--hud-dim)); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.army .stale, .army .warn { color: rgb(var(--hud-warn)); }
+.army section { display: flex; flex-direction: column; gap: 4px; }
+.army h3 { margin: 0; font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: rgb(var(--hud-accent)); text-shadow: var(--hud-halo); }
+.army .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 8px; margin: 0; }
+.army .stats div { border-left: 1px solid rgb(var(--hud-accent) / 0.3); padding-left: 6px; min-width: 0; }
+.army .stats dt { color: rgb(var(--hud-dim)); font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; }
+.army .stats dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.army .rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.army .row { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; border-left: 1px solid rgb(var(--hud-accent) / 0.25); padding-left: 6px; }
+.army .row .name { font-weight: 700; }
+.army .dim, .army .note { color: rgb(var(--hud-dim)); }
+.army .note { margin: 0; font-size: 10.5px; overflow-wrap: anywhere; }
+.army .zone.us { border-left-color: rgb(var(--hud-good)); }
+.army .zone.them { border-left-color: rgb(var(--hud-bad)); }
+.army .unit { flex-direction: column; align-items: stretch; }
+.army .unit .head { display: flex; align-items: center; gap: 6px; }
+.army .unit .head .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.army .unit .num { width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+.army .bar { width: 64px; height: 5px; flex: none; background: rgb(var(--hud-accent) / 0.12); }
+.army .bar span { display: block; height: 100%; }
+.army .bar.good span { background: rgb(var(--hud-good)); }
+.army .bar.warn span { background: rgb(var(--hud-warn)); }
+.army .bar.bad span { background: rgb(var(--hud-bad)); }
+.army .detail { display: flex; flex-wrap: wrap; gap: 0 6px; color: rgb(var(--hud-dim)); font-size: 10.5px; }
+.army .detail .part + .part::before { content: "· "; color: rgb(var(--hud-dim) / 0.6); }
+.army .lines { margin: 0; padding-left: 14px; font-size: 10.5px; }
+
 /* general instructions */
 .general label { font-weight: 700; color: rgb(var(--hud-accent)); }
 .general textarea { resize: vertical; min-height: 96px; max-height: 260px; }

@@ -7,6 +7,7 @@ import type { Commander, DecisionInput } from "@/lib/armata/commanders/types";
 import { encodeRecord } from "@/lib/armata/stream";
 import { fakeServer, jsonReply, streamReply, type FakeRecord, type FakeRequest } from "@/lib/armata/fake-server.test-helper";
 import { rawSampleViews, sampleBriefing } from "@/lib/armata/fixtures";
+import { LiveStateSchema, type LiveState } from "@/schemas/entities/agent";
 
 const LOBBY = "https://lobby.test";
 const CREDENTIAL = "0123456789abcdef0123456789abcdef";
@@ -82,6 +83,7 @@ function session(
   const outcomes: BattleOutcome[] = [];
   const started: string[] = [];
   const decoderLog: string[] = [];
+  const lives: LiveState[] = [];
   const recorder: AgentRecorder = {
     status: async (update) => {
       statuses.push(update.status);
@@ -92,6 +94,10 @@ function session(
       return "battle-row";
     },
     decision: async (_battleId, record) => void decisions.push(record),
+    live: async (battleId, state) => {
+      expect(battleId).toBe("battle-row");
+      lives.push(structuredClone(state));
+    },
     battleEnded: async (_battleId, outcome) => {
       outcomes.push(outcome);
       controller.abort();
@@ -115,7 +121,7 @@ function session(
     retryDelayMs: 10,
     ...options.timing,
   });
-  return { done, controller, server, statuses, details, decisions, outcomes, started, decoderLog };
+  return { done, controller, server, statuses, details, decisions, outcomes, started, decoderLog, lives };
 }
 
 describe("runAgent", () => {
@@ -145,6 +151,22 @@ describe("runAgent", () => {
       [1, false],
     ]);
     expect(run.outcomes).toEqual([{ status: "finished", result: null, scores: { us: 0, them: 0 } }]);
+  });
+
+  it("writes the battle as it stands for the live view, on its own clock: at its first look and at its end", async () => {
+    const run = session();
+    await run.done;
+    // the first look (then not again within LIVE_EVERY_MS), and the end's
+    expect(run.lives).toHaveLength(2);
+    const [first, last] = run.lives.map((state) => LiveStateSchema.parse(state));
+    expect(first!).toMatchObject({ tick: 114, phase: "preparation", money: { credits: 80 } });
+    expect(first!.units).toHaveLength(9);
+    // the end's counts the decision's orders and what the game made of them
+    expect(last!.orders).toMatchObject({ sent: 2, admitted: 2, refused: 0 });
+    expect(last!.decisions.count).toBe(1);
+    expect(last!.bought.map((each) => [each.kind, each.count])).toEqual([["us_army_scouts_light_patrol", 1]]);
+    // the decisions are written as before
+    expect(run.decisions).toHaveLength(1);
   });
 
   it("records a commander's failure as a decision with an error (and sends nothing)", async () => {

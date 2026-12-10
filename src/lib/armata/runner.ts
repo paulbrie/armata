@@ -3,12 +3,13 @@ import { SUPPORTED_API, type Briefing } from "@/schemas/armata/briefing";
 import { BattleStatusSchema, StreamOpenSchema, type Ticket } from "@/schemas/armata/lobby";
 import { DECISION_TEXT_MAX, type CommanderDecision, type CommanderOrder, type WireOrder } from "@/schemas/armata/orders";
 import { PlainViewSchema, type PlainView } from "@/schemas/armata/view";
-import type { AgentStatus, BattleStatus, Commander as CommanderKind, DecisionSnapshot, OrderOutcome } from "@/schemas/entities/agent";
+import type { AgentStatus, BattleStatus, Commander as CommanderKind, DecisionSnapshot, LiveState, OrderOutcome } from "@/schemas/entities/agent";
 import { BattleConnection, type SendResult } from "@/lib/armata/battle";
 import type { ViewDecoder } from "@/lib/armata/decoder";
 import { seatUpdates, takeSeat } from "@/lib/armata/lobby";
 import { orderOutcomes, toWireOrders, unitNamesOf } from "@/lib/armata/orders";
 import { buildBattleContext, buildSituation, snapshotOf, type BattleContext, type Situation } from "@/lib/armata/situation";
+import { LiveTracker } from "@/lib/armata/live";
 import { ArmataHttpError, publicationTick, publicationWords, recordJson, type Fetcher } from "@/lib/armata/stream";
 import { emptyMemory, lastLines, type Commander, type CommanderMemory, type CommanderPayload, type Instruction } from "@/lib/armata/commanders/types";
 
@@ -65,6 +66,8 @@ export interface AgentRecorder {
   instructions(battleId: string, afterId: number): Promise<{ id: number; text: string }[]>;
   /** the agent's general instructions as they are now (none when absent) */
   generalInstructions?(): Promise<string>;
+  /** the battle as it stands (`live.ts`), every `LIVE_EVERY_MS` while it runs and once at its end */
+  live?(battleId: string, state: LiveState): Promise<void>;
   battleEnded(battleId: string, outcome: BattleOutcome): Promise<void>;
 }
 
@@ -90,6 +93,8 @@ export interface AgentRunnerOptions {
 
 /** The instructions a commander is shown: the latest ones of the battle. */
 export const MAX_INSTRUCTIONS = 12;
+/** the live view's state is written this often (the Commander extension polls every 2 s) */
+export const LIVE_EVERY_MS = 2000;
 
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -243,6 +248,17 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
   };
   let lastSecond = -1;
 
+  // the battle as it stands, for the live view (the Army tab): on its own clock, apart from the decisions (a slow
+  // decision doesn't hold it up; a network's every-second decisions don't speed it up)
+  const live = new LiveTracker(context);
+  let liveAt = 0;
+  let liveWriting: Promise<void> | null = null;
+  const writeLive = (): Promise<void> => {
+    const state = live.state(play.commander.liveLines?.() ?? []);
+    if (!state || !play.recorder.live) return Promise.resolve();
+    return play.recorder.live(play.battleId, state).catch((failure) => log.warn({ err: message(failure) }, "could not record the live state"));
+  };
+
   const readView = (): { plain: PlainView; raw: unknown } | null => {
     const raw = decoder.plainView();
     const parsed = PlainViewSchema.safeParse(raw);
@@ -293,6 +309,7 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
     }
     if (wire.length) play.commander.settle?.(wire, result);
     const outcomes = orderOutcomes(orders, result, context, unitNamesOf(situation));
+    live.decided(orders, outcomes, { ms: Date.now() - started, failed: error !== null, timeS: situation.timeS });
     const seen = decision ? given.filter((item) => item.fresh).map((item) => item.id) : [];
     if (decision) {
       memory.plan = decision.plan;
@@ -421,7 +438,16 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
             break;
           }
           after = record.id;
-          if (!fresh || deciding) continue;
+          if (!fresh) continue;
+          if (!liveWriting && Date.now() - liveAt >= LIVE_EVERY_MS) {
+            liveAt = Date.now();
+            const seen = readView();
+            if (seen) {
+              live.look(seen.plain, seen.raw);
+              liveWriting = writeLive().finally(() => (liveWriting = null));
+            }
+          }
+          if (deciding) continue;
 
           const tick = publicationTick(record);
           const second = Math.floor(tick / ticksPerSecond);
@@ -475,6 +501,10 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
   if (unwritten) await writeDecision(unwritten);
   const final = opened ? readView() : null;
   const situation = final ? buildSituation(context, final.plain) : null;
+  // the live view's last state: the battle as it ended
+  if (liveWriting) await Promise.race([liveWriting, sleep(5000)]);
+  if (final) live.look(final.plain, final.raw);
+  await writeLive();
   return {
     status: ended ?? "abandoned",
     result: situation?.result ?? null,

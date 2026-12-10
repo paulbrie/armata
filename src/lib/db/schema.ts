@@ -184,6 +184,10 @@ export const battles = pgTable(
     scores: jsonb("scores").$type<{ us: number; them: number } | null>(),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
+    // the battle as it stands (src/lib/armata/live.ts LiveState): written every 2 s while it runs, the last at its end;
+    // the Commander extension's Army tab reads it
+    live: jsonb("live"),
+    liveAt: timestamp("live_at", { withTimezone: true }),
   },
   (table) => [index("battles_agent_started_idx").on(table.agentId, table.startedAt)],
 );
