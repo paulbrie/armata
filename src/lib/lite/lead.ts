@@ -138,6 +138,8 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
   /** the last evaluation (`evalEvery`: the generations between show it), and the best one so far, with its networks */
   let lastEvaluation: { generation: number; stats: EvaluationStats } | null = null;
   let elite: Elite | null = null;
+  /** changes of the evaluation (settings, against, the pool's saves): one during an evaluation leaves it unshown */
+  let evaluationChanges = 0;
   /** the best evaluation's numbers: after going back to its networks, the generations between show them */
   let eliteStats: { generation: number; stats: EvaluationStats } | null = null;
   /** what of the settings an evaluation is played with: a change judges the next generation afresh */
@@ -280,12 +282,14 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
         let evaluated: EvaluationStats & { judged?: number; reverted?: number };
         if (due) {
           const judged = evaluationJobs(current, undefined, evaluationRivals(plan.config), pool);
+          const changes = evaluationChanges;
           const evaluation = await playAll("evaluation", plan.config, plan.rewards, judged);
           if (population !== current) continue;
           evaluated = summarizeEvaluation(current, evaluation, judged);
-          lastEvaluation = { generation: current.generation, stats: evaluated };
+          // the evaluation changed while it played: shown this once, the next generation judged afresh
+          lastEvaluation = changes === evaluationChanges ? { generation: current.generation, stats: evaluated } : null;
           const verdict = judgeElite(current, elite, evaluationKey(plan.config, judged), evaluated.wins, evaluated.maps);
-          if (verdict.elite !== elite) eliteStats = lastEvaluation;
+          if (verdict.elite !== elite) eliteStats = { generation: current.generation, stats: evaluated };
           if (verdict.reverted) {
             evaluated = { ...evaluated, reverted: verdict.elite.generation };
             // the networks now are the best's: so are the numbers the generations between show
@@ -368,7 +372,10 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
         case "tune":
           if (population) {
             // another evaluation: the next generation is judged afresh
-            if (judgedWith(message.config) !== judgedWith(population.config)) lastEvaluation = null;
+            if (judgedWith(message.config) !== judgedWith(population.config)) {
+              lastEvaluation = null;
+              evaluationChanges += 1;
+            }
             population.config = message.config;
             population.rewards = message.rewards;
           }
@@ -378,6 +385,9 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
           break;
         case "pool":
           poolSaves = new Map(message.saves.map((save) => [save.entry, save.slots]));
+          // a pool of saves alone is evaluated against them: judged afresh
+          lastEvaluation = null;
+          evaluationChanges += 1;
           break;
         case "against":
           against = message.against;
@@ -385,6 +395,7 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
           elite = null;
           eliteStats = null;
           lastEvaluation = null;
+          evaluationChanges += 1;
           break;
       }
     },
