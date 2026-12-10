@@ -1,77 +1,147 @@
-# armata
+# Armata arena
 
-Watch Claude play [Armata](https://www.armata.game): you start a game on armata.game itself (`/play` says how), and
-`/play`'s drawer shows every decision the AI makes (its rationale, the orders it sent, and how the game answered). The AI plays
-through Armata's AI API, driven by Claude Code's CLI (`claude -p`) from a worker process. Details:
-[knowledge/armata.md](knowledge/armata.md). The **Lab** trains tiny neural networks to command a side, on Armata's
-own simulation against its built-in AI, and hands the best ones to an AI to play online:
-[knowledge/tnn.md](knowledge/tnn.md).
+**How small can a commander be?**
 
-Next.js 16 full-stack app: App Router, TypeScript (strict), Tailwind v4 + shadcn/ui, `subjecto` store,
-Postgres 17 + Drizzle, Zod, Google sign-in with database sessions, pino, vitest + Playwright.
+An arena for measuring small intelligence against large in [Armata](https://www.armata.game), a real-time
+combined-arms wargame with real physics and fog of war. Tiny neural networks of a few thousand weights, trained by
+evolution on the players' own computers, fight the same battles as leading language models (Claude) and Armata's
+own built-in AI: same maps, same rules, same budget, same clock. The record says how much intelligence a battle
+really takes.
+
+> Armata is its developer's game; this project plays it through its public AI interface and is not affiliated with
+> it. The game's files (its simulation, stream decoder and unit icons) are downloaded from armata.game when needed and
+> never committed here.
+
+## What's inside
+
+| | |
+|---|---|
+| **Training** (`/training`) | West's networks learn Armata's battles in your browser: one small network per kind of unit and one for the commander, trained by evolution strategies on Armata's own engine, running in Web Workers on every core. Opponents: Armata's AI at each level, the **Sentinel** (fixed rules of ours), and earlier networks, weighted toward those it still loses to. See [How training works](#how-training-works). |
+| **Lite Sim** (`/training/lite`) | Armata's battles distilled (same maps, units and rules, a battle in a fraction of a second), to try a training idea before it runs on Armata's engine. |
+| **Agents** (`/agents`) | Armata AIs commanded by Claude (`claude -p`, a decision every few seconds, with a written doctrine and your instructions mid-battle), by a tiny net, or by networks from Training. They play online on armata.game; **duels** set two of your agents against each other. |
+| **Play** (`/play`) | Watch an agent play: every decision, its rationale, the orders it sent and how the game answered. |
+| **Home page** | A live battle between two trained networks, played on Lite Sim in the visitor's browser, and the count of every training battle played so far. |
+| **Networks** (`/networks`) | Tiny nets their owners chose to publish, with their exam on unseen maps; anyone can download one and run it beside the game. |
+| **Browser extension** | *Armata Commander*: a chat panel on armata.game to give your AI instructions while it plays (`npm run extension:build`). |
+| **Lab bridge** | A coding agent (Claude Code, say) pairs with your training tab by a one-use code and drives it: start, pause, change settings, watch battles, export networks. Your computer plays; the agent reads the results. |
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  subgraph browser["Your browser"]
+    page["/training page"] --> lead["lead worker<br/>(evolution, networks)"]
+    lead --> w1["battle workers<br/>(Armata's engine, one per core)"]
+  end
+  subgraph server["Next.js server"]
+    api["API routes<br/>(Zod in, service, Zod out)"] --> db[("Postgres")]
+    maps["map maker<br/>(Armata's command line)"]
+    worker["agent worker<br/>(Claude, tiny nets, duels)"]
+  end
+  site["armata.game"]
+  w1 -- "loads the engine (wasm)" --> site
+  lead -- "maps" --> maps
+  page -- "saves, battle counts" --> api
+  worker -- "plays agents' seats" --> site
+  worker --> db
+```
+
+- The **server** never plays training battles: it makes maps, stores saves and results, and runs the agent worker.
+  The battles are played by the people training, in their browsers.
+- **Agents** play live games on armata.game's servers through its AI interface: the worker reads each battle's stream
+  and sends orders.
+- Everything the app accepts or answers goes through **Zod** schemas; every route is declared once in
+  [`src/routes-control.ts`](src/routes-control.ts) (access, CSRF, rate limits); services are the only database
+  callers. Details: [knowledge/architecture.md](knowledge/architecture.md).
 
 ## Quick start
 
 Requires Node 24 (`nvm use`) and Docker.
 
 ```bash
-cp .env.example .env          # then set AUTH_GOOGLE_ID / AUTH_GOOGLE_SECRET and SUPER_ADMIN_EMAILS
+cp .env.example .env            # set AUTH_GOOGLE_ID / AUTH_GOOGLE_SECRET and SUPER_ADMIN_EMAILS
 npm install
-docker compose up -d && npm run migrate && npm run dev
+docker compose up -d            # Postgres on 127.0.0.1:5560
+npm run migrate
+npm run dev                     # http://localhost:3022/projects/armata
 ```
 
-Open http://localhost:3022/projects/armata (set `NEXT_BASE_PATH=` empty in `.env` to serve at the root) and sign in
-with Google: an email in `SUPER_ADMIN_EMAILS` is let in as admin, anyone else waits for an admin (`/admin/users`), or
-`npm run user:create -- --email someone@example.com [--role admin]` authorises them beforehand.
+Sign in with Google: an email in `SUPER_ADMIN_EMAILS` gets in as admin; anyone else asks to join and waits for an
+admin (`/admin/users`), or `npm run user:create -- --email someone@example.com` lets them in beforehand. Set
+`NEXT_BASE_PATH=` empty in `.env` to serve the app at the root.
 
-## Playing Armata
+To train on Armata's engine and play agents, fetch the game's files (kept in the git-ignored `vendor/`):
 
 ```bash
-npm run armata:fetch          # Armata's stream decoder → vendor/armata-client/ (again when the game updates)
-npm run agent                 # the agent worker: plays every enabled AI (needs `claude` logged in)
+npm run armata:fetch -- --sim   # the stream decoder, and the simulation the server makes maps with (~100 MB)
+npm run lab:build               # the training's battle worker, with the decoder bundled in (part of `build`)
+npm run agent                   # the agent worker: plays every enabled agent (needs `claude` signed in)
 ```
 
-1. Sign in, open **Play**, and in the game frame open **Developer (Your AIs)**: add an AI and copy its credential.
-2. **Agents**: paste the credential (commander: Claude CLI, model e.g. `sonnet`).
-3. In the game frame: host a room, seat your AI, give the other side the built-in AI, ready, start. Or without
-   the game page: `npm run agent:host -- --agent <id> --minutes 10`.
-4. Watch the drawer. `npm run agent:try` asks Claude for one decision on a recorded situation (no game needed).
+## How training works
 
-## Training tiny nets
+West's side is played by **one network per kind of unit** (infantry, tanks, helicopters, IFVs, artillery, air
+defence, supply, jets) and **one for the commander**, which buys the army and sends each kind to a zone with a stance.
+Fixed rules of ours turn their outputs into Armata's orders (a garrison stays on a threatened zone, units don't chase
+past a leash, squads ride their IFVs…). Which rules are fixed, rewarded or left to learning is kept in
+[knowledge/lite-doctrine.md](knowledge/lite-doctrine.md).
 
-```bash
-npm run armata:fetch -- --sim # Armata's simulation as a command line → vendor/armata-sim/ (~100 MB)
-npm run trainer               # plays the queued trainings, one at a time, its games in parallel
-```
+Each generation:
 
-1. **Lab**: start a training (network size, generations, variations, game length…). The trainer plays it; the
-   chart grows a point per generation (the exam's fitness, the variations' mean and best).
-2. Keep the best network under a name.
-3. **Agents**: set an AI's commander to *Tiny net* and pick the network; it plays online like any other.
+1. **Variations.** Every network is nudged by random noise, in antithetic pairs (+noise and −noise on the same map).
+2. **Battles.** Each pair plays one opponent of the pool, on one of the training maps, in the browser's workers.
+3. **Update.** Each network moves along its own noise, weighted by the ranks of its own rewards against the same
+   opponent (Adam). Equal rewards share their rank.
+4. **Evaluation**, every few generations: the networks as they are, on maps they never train on, against Armata's AI
+   at each level and the Sentinel. The best networks so far are kept and taken back when a later evaluation falls
+   well below them.
 
-## Scripts
+The commander sees only what fog of war lets it see: its zones and what's near them, its army and credits, East's
+units identified (and remembered a while once out of sight), where East's armour was last seen. Rewards pay kills
+weighed by price, zones taken and held, and the match won. More: [knowledge/lite.md](knowledge/lite.md).
 
-- `npm run dev` / `npm run build` / `npm start` (build and start apply migrations first; start runs the standalone server on :3022, and on Railway the agent worker beside it)
-- `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:e2e`
-- `npm run db:generate` (new migration from `src/lib/db/schema.ts`), `npm run migrate`, `npm run db:studio`
-- `docker compose --profile tools up -d` adds pgAdmin (http://localhost:5561) and MailHog (http://localhost:5562)
-
-## Endpoints
+## Documentation
 
 | | |
 |---|---|
-| `GET /api/health` | `{ status, checks.database }`, 200 or 503 |
-| `GET /api/auth/google?next=` · `GET /api/auth/callback/google` | Google sign-in (the only one) → a session cookie |
-| `POST /api/auth/logout` | deletes the session, clears its cookie |
-| `GET /api/auth/me` | `{ user }` (signed in) |
-| `GET /api/agents` · `POST /api/agents` | the user's Armata AIs · connect one `{ name, credential, commander, model?, decisionIntervalS }` |
-| `PATCH /api/agents/:id` · `DELETE /api/agents/:id` | change (`enabled`, `commander`, `model`, …) · disconnect (owner or admin) |
-| `GET /api/agents/:id/feed?after=<decision id>` | `{ agent, battle, decisions }`: the latest battle, decisions after the cursor |
-| `GET /api/trainings` · `POST /api/trainings` | the user's tiny-net trainings · queue one `{ name, config, fromNetworkId? }` |
-| `GET /api/trainings/:id` · `DELETE /api/trainings/:id` | one with its chart · delete (not while running) |
-| `POST /api/trainings/:id/actions` | `{ action: "stop" }` · `{ action: "resume", generations? }` · `{ action: "keep", name }` (→ the kept network) |
-| `GET /api/networks` · `PATCH /api/networks/:id` · `DELETE /api/networks/:id` | kept networks (with weights) · rename · delete |
+| [knowledge/architecture.md](knowledge/architecture.md) | Request and client paths, the store, the API console |
+| [knowledge/lite.md](knowledge/lite.md) | Training on Armata's engine in the browser: networks, inputs, rewards, pool, evaluation, the bridge |
+| [knowledge/lite-doctrine.md](knowledge/lite-doctrine.md) | What West's commander and units must do, and how training applies each rule |
+| [knowledge/armata.md](knowledge/armata.md) | Agents on armata.game: the AI interface, commanders, decisions, duels |
+| [knowledge/armata-browser-sim.md](knowledge/armata-browser-sim.md) | Armata's engine in a page: how it's found, loaded and driven |
+| [knowledge/tnn.md](knowledge/tnn.md) | The Lab's tiny nets and their trainer |
+| [knowledge/auth-flow.md](knowledge/auth-flow.md) | Google sign-in, sessions, access requests |
+| [knowledge/data-model.md](knowledge/data-model.md) | The database tables |
+| [knowledge/railway.md](knowledge/railway.md) | Deploying on Railway |
+| [CLAUDE.md](CLAUDE.md) | The project's conventions, for contributors and coding agents alike |
 
-Mutating requests need the `x-csrf-token` header (the value of the `armata_csrf` cookie).
+## Repository layout
 
-Conventions for contributors and agents: [CLAUDE.md](CLAUDE.md). Architecture notes: [knowledge/](knowledge/).
+```
+src/app/            pages (static shells) and API routes (thin)
+src/components/     React components: they render the store and call actions
+src/store/          subjecto subjects, actions (logic, API calls) and handlers (state changes)
+src/services/       server: the only database callers · client: typed API clients
+src/schemas/        Zod: entities, API bodies, common types, Armata's wire shapes
+src/lib/lite/       training: evolution, networks, Lite Sim, Armata's seat and battle worker (pure)
+src/lib/armata/     agents, Armata's AI interface, its engine in the browser, the Lab's tiny nets
+scripts/            agent worker, trainer, bridge, fetch and build scripts
+migrations/         SQL migrations (drizzle-kit)
+knowledge/          architecture and design notes
+extension/          the Armata Commander browser extension
+```
+
+## Development
+
+```bash
+npm run typecheck && npm run lint && npm test && npm run build   # all four pass before a change is done
+npm run test:e2e                # Playwright smoke, desktop and mobile
+npm run db:generate             # after editing src/lib/db/schema.ts: the next migration (commit it)
+```
+
+Conventions (Zod as the single contract, the routes table, thin layers, the store, tests beside the code) are in
+[CLAUDE.md](CLAUDE.md).
+
+## License
+
+[MIT](LICENSE).
