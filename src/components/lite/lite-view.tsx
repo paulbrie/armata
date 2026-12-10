@@ -414,7 +414,7 @@ function TrainingCard({ sim }: { sim: LiteSim }) {
           <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm tabular-nums">
             <dt className="text-muted-foreground">Evaluation</dt>
             <dd>
-              {last.evalReward.toFixed(1)} per unit · red: {evaluationLabel(opponent)}
+              {last.evalReward.toFixed(1)} per unit · red: {evaluationLabel(opponent, config.pool)}
             </dd>
             <dt className="text-muted-foreground">Commander</dt>
             <dd>{(last.commanderReward ?? 0).toFixed(1)}</dd>

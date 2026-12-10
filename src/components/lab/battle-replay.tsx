@@ -691,56 +691,102 @@ export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, a
   );
 }
 
+/** the lines a list shows folded: its box always this high, so the card doesn't move as the battle plays */
+const LINES_FOLDED = 6;
+
+/**
+ * A list of one-line rows in a box `LINES_FOLDED` lines high whatever it holds (none, a few, many: no layout shift as
+ * the playhead moves), its first rows; "Show all" opens it to every row (scrolling past 60 % of the screen's
+ * height), a choice of the person's. Each row is cut to one line, its whole text in its title.
+ */
+export function FoldedList({
+  label,
+  heading,
+  rows,
+  empty,
+  ordered = false,
+}: {
+  label: string;
+  heading: ReactNode;
+  rows: { key: string; title: string; content: ReactNode }[];
+  empty: string;
+  ordered?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const shown = open ? rows : rows.slice(0, LINES_FOLDED);
+  const List = ordered ? "ol" : "ul";
+  return (
+    <section aria-label={label} className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <h3 className="min-w-0 truncate text-sm font-medium">{heading}</h3>
+        {rows.length > LINES_FOLDED && (
+          <button type="button" className="shrink-0 text-xs text-muted-foreground underline-offset-2 hover:underline" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? `Show ${LINES_FOLDED}` : `Show all (${rows.length})`}
+          </button>
+        )}
+      </div>
+      {/* 6 rows of 1rem, 5 gaps of 0.125rem, 0.5rem of padding each side and a 1px border: 7.75rem */}
+      <List className={`flex flex-col gap-0.5 rounded-md border p-2 text-xs ${open ? "max-h-[60vh] min-h-[7.75rem] overflow-y-auto" : "h-[7.75rem] overflow-hidden"}`}>
+        {rows.length === 0 ? (
+          <li className="h-4 truncate leading-4 text-muted-foreground">{empty}</li>
+        ) : (
+          shown.map((row) => (
+            <li key={row.key} className="h-4 shrink-0 truncate leading-4" title={row.title}>
+              {row.content}
+            </li>
+          ))
+        )}
+      </List>
+    </section>
+  );
+}
+
 /**
  * Who destroyed whom, up to the playhead, newest first (the game's report; a kill nobody is credited with says so).
  * Always shown, so the layout doesn't jump when the first kill comes: left of the map on wide screens (#418).
  */
-/** the kills listed at most (the latest; the count above has them all): the card doesn't grow a scroll */
-const KILLS_LISTED = 5;
-
-function KillList({ kills, upTo, name, className }: { kills: BattleKill[]; upTo: number; name: (kind: string) => string; className?: string }) {
+function KillList({ kills, upTo, name }: { kills: BattleKill[]; upTo: number; name: (kind: string) => string }) {
   const shown = kills.filter((kill) => kill.timeS <= upTo);
   const bySide = (side: string) => shown.filter((kill) => kill.killer?.side === side).length;
   const sides = [...new Set(kills.flatMap((kill) => [kill.victim.side, kill.killer?.side ?? kill.victim.side]))];
+  const text = (who: { side: string; id: number | null; kind: string }) => `${capitalize(who.side)} ${name(who.kind)}${who.id !== null ? ` #${who.id}` : ""}`;
   const unit = (who: { side: string; id: number | null; kind: string }) => (
     <span className={sideText(who.side)}>
       {capitalize(who.side)} {name(who.kind)}
       {who.id !== null && <span className="text-muted-foreground"> #{who.id}</span>}
     </span>
   );
-  return (
-    <section aria-label="Kills" className={`flex min-w-0 flex-col gap-1.5 ${className ?? ""}`}>
-      <h3 className="text-sm font-medium">
-        Kills
-        {sides.length > 0 && (
-          <span className="font-normal text-muted-foreground"> · {sides.map((side) => `${capitalize(side)} ${bySide(side)}`).join(" · ")}</span>
+  const rows = [...shown].reverse().map((kill, index) => ({
+    key: `${kill.tick}:${kill.victim.side}:${kill.victim.id ?? index}`,
+    title: `${clock(kill.timeS)} ${kill.killer ? `${text(kill.killer)} destroyed ${text(kill.victim)}` : `${text(kill.victim)} was destroyed (nobody credited)`}`,
+    content: (
+      <>
+        <span className="tabular-nums text-muted-foreground">{clock(kill.timeS)}</span>{" "}
+        {kill.killer ? (
+          <>
+            {unit(kill.killer)} <span className="text-muted-foreground">destroyed</span> {unit(kill.victim)}
+          </>
+        ) : (
+          <>
+            {unit(kill.victim)} <span className="text-muted-foreground">was destroyed (nobody credited)</span>
+          </>
         )}
-      </h3>
-      {shown.length === 0 ? (
-        <p className="text-xs text-muted-foreground">None yet at this point of the battle.</p>
-      ) : (
-        <ol className="flex flex-col gap-0.5 rounded-md border p-2 text-xs" aria-label={`The latest ${Math.min(KILLS_LISTED, shown.length)} kills, newest first`}>
-          {shown
-            .slice(-KILLS_LISTED)
-            .reverse()
-            .map((kill, index) => (
-              <li key={`${kill.tick}:${kill.victim.side}:${kill.victim.id ?? index}`} className="flex flex-wrap gap-x-1.5">
-                <span className="tabular-nums text-muted-foreground">{clock(kill.timeS)}</span>
-                {kill.killer ? (
-                  <>
-                    {unit(kill.killer)} <span className="text-muted-foreground">destroyed</span> {unit(kill.victim)}
-                  </>
-                ) : (
-                  <>
-                    {unit(kill.victim)} <span className="text-muted-foreground">was destroyed (nobody credited)</span>
-                  </>
-                )}
-              </li>
-            ))}
-          {shown.length > KILLS_LISTED && <li className="text-muted-foreground">and {shown.length - KILLS_LISTED} before</li>}
-        </ol>
-      )}
-    </section>
+      </>
+    ),
+  }));
+  return (
+    <FoldedList
+      label="Kills, newest first"
+      ordered
+      heading={
+        <>
+          Kills
+          {sides.length > 0 && <span className="font-normal text-muted-foreground"> · {sides.map((side) => `${capitalize(side)} ${bySide(side)}`).join(" · ")}</span>}
+        </>
+      }
+      rows={rows}
+      empty="None yet at this point of the battle."
+    />
   );
 }
 
@@ -750,35 +796,39 @@ function KillList({ kills, upTo, name, className }: { kills: BattleKill[]; upTo:
  */
 function TargetList({ frame, name }: { frame: BattleFrame | null; name: (kind: string) => string }) {
   const aiming = (frame?.units ?? []).filter((unit) => (unit.targets ?? []).length > 0);
+  const text = (who: { side: string; id: number; kind: string }) => `${capitalize(who.side)} ${name(who.kind)} #${who.id}`;
   const unit = (who: { side: string; id: number; kind: string }) => (
     <span className={sideText(who.side)}>
       {capitalize(who.side)} {name(who.kind)}
       <span className="text-muted-foreground"> #{who.id}</span>
     </span>
   );
+  const rows = aiming.flatMap((shooter) =>
+    (shooter.targets ?? []).map((target, i) => {
+      const victim = target.kind === "unit" ? frame!.units.find((item) => item.side === target.side && item.id === target.id) : undefined;
+      const aimedAt = victim ? text(victim) : targetLabel(target, frame!, name);
+      return {
+        key: `${shooter.side}:${shooter.id}:${i}`,
+        title: `${text(shooter)} → ${aimedAt}`,
+        content: (
+          <>
+            {unit(shooter)} <span className="text-muted-foreground">→</span> {victim ? unit(victim) : <span className="text-muted-foreground">{aimedAt}</span>}
+          </>
+        ),
+      };
+    }),
+  );
   return (
-    <section aria-label="Targeting now" className="flex min-w-0 flex-col gap-1.5">
-      <h3 className="text-sm font-medium">
-        Targeting now
-        {frame && <span className="font-normal text-muted-foreground"> · at {clock(frame.timeS)}</span>}
-      </h3>
-      {aiming.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No weapon aims at anything in this frame.</p>
-      ) : (
-        <ul className="flex max-h-56 flex-col gap-0.5 overflow-y-auto rounded-md border p-2 text-xs lg:max-h-[40vh]">
-          {aiming.flatMap((shooter) =>
-            (shooter.targets ?? []).map((target, i) => {
-              const victim = target.kind === "unit" ? frame!.units.find((item) => item.side === target.side && item.id === target.id) : undefined;
-              return (
-                <li key={`${shooter.side}:${shooter.id}:${i}`} className="flex flex-wrap gap-x-1.5">
-                  {unit(shooter)} <span className="text-muted-foreground">→</span>{" "}
-                  {victim ? unit(victim) : <span className="text-muted-foreground">{targetLabel(target, frame!, name)}</span>}
-                </li>
-              );
-            }),
-          )}
-        </ul>
-      )}
-    </section>
+    <FoldedList
+      label="Targeting now"
+      heading={
+        <>
+          Targeting now
+          {frame && <span className="font-normal text-muted-foreground"> · at {clock(frame.timeS)}</span>}
+        </>
+      }
+      rows={rows}
+      empty="No weapon aims at anything in this frame."
+    />
   );
 }

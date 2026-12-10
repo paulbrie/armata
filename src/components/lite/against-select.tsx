@@ -27,9 +27,16 @@ export function againstLabel(against: LiteAgainst, opponent: string): string {
   }
 }
 
-/** Who red is in the evaluation: as in training (self-play's against Armata's AI, a yardstick that doesn't move). */
-export function evaluationLabel(opponent: string): string {
-  return opponent === "sentinel" ? "the Sentinel (our rules)" : opponent === "pool" ? "the pool's Armata's AI and Sentinel" : "Armata's AI";
+/**
+ * Who red is in the evaluation: as in training (self-play's against Armata's AI, a yardstick that doesn't move); a
+ * pool's, its fixed opponents (Armata's AI, the Sentinel), its saves only when it holds nothing else (`evaluationPool`).
+ */
+export function evaluationLabel(opponent: string, pool: readonly string[] = []): string {
+  if (opponent === "sentinel") return "the Sentinel (our rules)";
+  if (opponent !== "pool") return "Armata's AI";
+  const fixed = pool.filter((entry) => !entry.startsWith("save:"));
+  if (fixed.length) return fixed.map((entry) => (entry === "sentinel" ? "the Sentinel" : `Armata's AI ${entry.slice(3)}`)).join(", ");
+  return pool.length ? "the pool's saves" : "Armata's AI";
 }
 
 export function AgainstSelect() {
