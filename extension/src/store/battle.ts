@@ -246,7 +246,7 @@ export function fightStartS(live: LiveState | null, decisions: readonly Decision
 
 /**
  * The score over the fighting: each decision's snapshot (made fighting, with scores), then the live state's score
- * as the last point; from 0–0 at the start. Empty before the fighting.
+ * as the last point; from 0–0 at the start when the decisions reach back to it. Empty before the fighting.
  */
 export function scoreSeries(decisions: readonly DecisionEntry[], live: LiveState | null): Duo[] {
   const start = fightStartS(live, decisions);
@@ -257,9 +257,17 @@ export function scoreSeries(decisions: readonly DecisionEntry[], live: LiveState
     if (!snapshot?.scores || snapshot.phase === "preparation") continue;
     points.push({ s: Math.max(0, snapshot.timeS - start), us: snapshot.scores.us, them: snapshot.scores.them });
   }
+  // from 0–0 only when the decisions reach back to the fighting's start (one from the preparation, or a first score
+  // soon after it): a long battle's oldest decisions are dropped (the store keeps its latest), and a panel opened
+  // mid-battle gets only the recent ones: a line from 0–0 would draw a history that wasn't
+  const firstS = points.length ? Math.min(...points.map((point) => point.s)) : Infinity;
+  const fromStart = decisions.some((decision) => decision.snapshot?.phase === "preparation") || firstS <= SCORE_FROM_START_S;
   if (live?.scores && live.phase !== "preparation") points.push({ s: live.fightingS, us: live.scores.us, them: live.scores.them });
-  return tidy(points, { s: 0, us: 0, them: 0 });
+  return tidy(points, fromStart ? { s: 0, us: 0, them: 0 } : null);
 }
+
+/** a first score this soon after the fighting's start still draws from 0–0 (a decision every few seconds) */
+export const SCORE_FROM_START_S = 60;
 
 /** In time order, one point per second (the latest), from `origin` when the first comes later. */
 function tidy(points: Duo[], origin: Duo | null): Duo[] {

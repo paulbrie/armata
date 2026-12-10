@@ -18,6 +18,7 @@ import {
   MAX_WORTH_POINTS,
   niceTicks,
   project,
+  SCORE_FROM_START_S,
   scoreSeries,
   spendingBars,
   worthSeries,
@@ -222,6 +223,20 @@ describe("the Battle tab's figures", () => {
     ]);
     // before the fighting: nothing
     expect(scoreSeries([decisions[0]!], live({ phase: "preparation", fightingS: 0 }))).toEqual([]);
+  });
+
+  it("starts the race at 0–0 only when the decisions reach back to the fighting's start (none made up after a gap)", () => {
+    // a long battle's latest decisions only (the oldest dropped), or a panel opened mid-battle: from the first kept
+    const late = [withSnapshot(7, 900, { us: 120, them: 80 }), withSnapshot(8, 930, { us: 125, them: 82 })];
+    const state = live({ timeS: 960, fightingS: 900, scores: { us: 130, them: 85 } });
+    expect(scoreSeries(late, state)).toEqual([
+      { s: 840, us: 120, them: 80 },
+      { s: 870, us: 125, them: 82 },
+      { s: 900, us: 130, them: 85 },
+    ]);
+    // a first score soon after the start (no decision kept from the preparation): still from 0–0
+    const early = [withSnapshot(2, 60 + SCORE_FROM_START_S - 10, { us: 1, them: 0 })];
+    expect(scoreSeries(early, live({ timeS: 100, fightingS: 40, scores: { us: 2, them: 0 } }))[0]).toEqual({ s: 0, us: 0, them: 0 });
   });
 
   it("races a network agent's scores the same way (its decisions carry the same snapshots)", () => {
