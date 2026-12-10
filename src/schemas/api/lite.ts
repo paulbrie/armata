@@ -45,8 +45,8 @@ export type HomeLiteNetworksResponse = z.output<typeof HomeLiteNetworksResponseS
 export const HomeLiteSaveResponseSchema = z.object({ network: HomeLiteNetworkSchema, save: LiteSaveSchema });
 export type HomeLiteSaveResponse = z.output<typeof HomeLiteSaveResponseSchema>;
 
-/** The most battles a training tab reports at once (a minute's on a big computer, with its evaluation). */
-export const TRAINING_BATTLES_REPORT_MAX = 5000;
+/** The most battles a training tab reports at once (a minute's on a big computer, Lite Sim's battles in well under a second each). */
+export const TRAINING_BATTLES_REPORT_MAX = 100_000;
 /** A training tab's latest battles (its generations' training and evaluation ones), for the home page's count. */
 export const AddTrainingBattlesRequestSchema = z.object({ battles: z.number().int().min(1).max(TRAINING_BATTLES_REPORT_MAX) });
 /** Every training battle played (the home page's count). */

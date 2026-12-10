@@ -96,4 +96,5 @@ export class TrainingBattlesApiClient extends BaseApiClient {
   }
 }
 
-export const trainingBattlesApiClient = new TrainingBattlesApiClient();
+/** (its reports kept alive: the last one goes as the page closes) */
+export const trainingBattlesApiClient = new TrainingBattlesApiClient((input, init) => fetch(input, { ...init, keepalive: true }));

@@ -470,6 +470,8 @@ export function openLite(sim: LiteSim = "armata"): void {
   }
   listen(tab.lead);
   tab.open = true;
+  // the battles counted since the last report go as the page closes or reloads (no cleanup runs then)
+  if (typeof window !== "undefined") window.addEventListener("pagehide", reportBattles);
   tab.savedAt = deps.now();
   handleLiteTraining("idle");
   initLead(tab.networks);
@@ -516,6 +518,7 @@ export function closeLite(): void {
   if (!tab.open) return;
   flush();
   reportBattles();
+  if (typeof window !== "undefined") window.removeEventListener("pagehide", reportBattles);
   saveLite();
   for (const worker of tab.battles) worker.terminate();
   tab.battles = [];

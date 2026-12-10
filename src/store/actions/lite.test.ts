@@ -411,6 +411,28 @@ describe("lite actions (#733: Armata's battles)", () => {
     expect(reported.length).toBeGreaterThanOrEqual(1);
   });
 
+  it("reports the battles counted since the last report as the page closes or reloads", async () => {
+    const page = new EventTarget();
+    vi.stubGlobal("window", page);
+    // a clock that never moves: no report falls due by itself
+    fakes(1, { now: () => 0 });
+    try {
+      openLite();
+      quick();
+      setLiteRunFor(0);
+      startLiteTraining();
+      await until(() => $lite.getValue().history.length >= 1);
+      expect(reported).toEqual([]);
+      page.dispatchEvent(new Event("pagehide"));
+      // what was counted went as the page did
+      expect(reported).toHaveLength(1);
+      expect(reported[0]).toBeGreaterThanOrEqual($lite.getValue().config.population);
+    } finally {
+      closeLite();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("picks up where this browser left off", async () => {
     openLite();
     quick();

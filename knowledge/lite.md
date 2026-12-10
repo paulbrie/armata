@@ -191,8 +191,10 @@ West's doctrine, the master list of what its commander and units must do and how
   a good network: the margin keeps noise from reverting every time.
 - **Training battles counted** (2026-12-10, the home page's hero): each training tab adds its generations' battles
   (the population, plus the evaluation's maps when that generation was judged) and reports them every
-  `REPORT_BATTLES_EVERY_MS` (a minute) and when it pauses or closes (`POST /api/lite/battles`, at most
-  `TRAINING_BATTLES_REPORT_MAX` at once, a failed report kept for the next). The server keeps a row per person per day
+  `REPORT_BATTLES_EVERY_MS` (a minute), when it pauses or closes, and as the page goes (`pagehide`: a closed or
+  reloaded tab runs no cleanup; the request kept alive) (`POST /api/lite/battles`, at most
+  `TRAINING_BATTLES_REPORT_MAX`, 100,000, at once: Lite Sim's battles take well under a second; a failed report kept
+  for the next). The server keeps a row per person per day
   (`training_battles`); the count before it began is a row with no person, estimated once by the migration
   `0021_training_battles_seed.sql` from the charts kept in the saves (a line per generation, the same line in several
   saves of a training counted once). Anyone reads the total (`GET /api/public/training-battles`); the hero reads it
