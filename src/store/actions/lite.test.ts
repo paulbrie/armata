@@ -768,7 +768,7 @@ describe("lite networks saved on the server (#474)", () => {
     expect($lite.getValue().serverBusy).toBeNull();
   });
 
-  it("plays East as a save, West's own networks or Armata's AI in the evaluation and the battle shown", async () => {
+  it("plays East as a save, West's own networks or Armata's AI in the battle shown, the evaluation as in training", async () => {
     const api = fakeServer();
     openLite();
     expect(await saveLiteToServer("Rival")).toBe(true);
@@ -779,39 +779,38 @@ describe("lite networks saved on the server (#474)", () => {
     await setLiteAgainst(`save:${id}`);
     expect(api.load).toHaveBeenCalledWith(id);
     expect($lite.getValue().against).toEqual({ choice: "save", saveId: id, name: "Rival", busy: false });
-    expect($lite.getValue().notice).toMatch(/East plays “Rival”/);
-    // the save as kept: a network per kind, the commander
-    expect(against().at(-1)!.against).toHaveLength(KINDS.length + 1);
-    // the battle shown: East by the save's networks, on a duel's map
+    expect($lite.getValue().notice).toMatch(/East plays “Rival” \(generation \d+\) in the battle shown/);
+    // the battle shown: East by the save's networks (a network per kind, the commander), on a duel's map
     await until(() => watcher().watches.at(-1)?.job.rivals?.length === KINDS.length + 1);
     expect(mapsLoaded.at(-1)).toMatchObject({ duel: true });
 
     await setLiteAgainst("mirror");
-    expect(against().at(-1)!.against).toBe("mirror");
     await setLiteAgainst("rules");
-    expect(against().at(-1)!.against).toBeNull();
     await until(() => watcher().watches.at(-1)?.job.rivals === null);
+    // the evaluation stays as in training whoever East plays on screen: the lead isn't told of any of them
+    expect(against()).toEqual([]);
 
     await setLiteAgainst("save:00000000-0000-4000-8000-000000000099");
     expect($lite.getValue().notice).toMatch(/Not loaded/);
     expect($lite.getValue().against).toMatchObject({ choice: "rules", busy: false });
   });
 
-  it("plays East as the Sentinel (#772): chosen, or as in training when it's the training's opponent", async () => {
+  it("plays East as the Sentinel (#772): chosen for the battle shown, or as in training when it's the training's opponent (the evaluation too)", async () => {
     openLite();
     const sent = vi.spyOn(leads[0]!, "postMessage");
     const against = () => sent.mock.calls.map(([message]) => message).filter((message): message is Extract<ToLead, { type: "against" }> => message.type === "against");
 
     await setLiteAgainst("script");
     expect($lite.getValue().against).toMatchObject({ choice: "script", busy: false });
-    expect(against().at(-1)!.against).toBe("sentinel");
+    // the battle shown only: the evaluation stays as in training
+    expect(against()).toEqual([]);
     // the battle shown: East by the script, on a duel's map, no networks for it
     await until(() => watcher().watches.at(-1)?.job.rivalScript === "sentinel");
     expect(watcher().watches.at(-1)!.job.rivals).toBeNull();
     expect(mapsLoaded.at(-1)).toMatchObject({ duel: true });
 
     await setLiteAgainst("training");
-    expect(against().at(-1)!.against).toBeNull();
+    expect(against()).toEqual([]);
     expect(updateLiteConfig({ opponent: "sentinel" })).toBeNull();
     expect(against().at(-1)!.against).toBe("sentinel");
     await until(() => watcher().watches.at(-1)?.job.rivalScript === "sentinel");

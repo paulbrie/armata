@@ -179,7 +179,7 @@ interface LiteTab {
   /** the worker that plays the battle on screen, and the last battle's id */
   watcher: BattleWorker | null;
   watches: number;
-  /** the save red plays in the evaluation and the battle shown (its networks as kept), when one is chosen */
+  /** the save red plays in the battle shown (its networks as kept), when one is chosen */
   against: SavedSlot[] | null;
   /** #733: the save blue (West) plays in the battle shown, when one is chosen (else the training's networks) */
   west: SavedSlot[] | null;
@@ -273,15 +273,15 @@ async function loadPool(): Promise<void> {
 const poolRivalsOf = (config: LiteConfig) =>
   new Map([...tab.pool].filter(([entry]) => config.pool.includes(entry)).map(([entry, slots]) => [entry, rivalsFrom(config, slots, ARMATA_LAYOUT).rivals] as const));
 
-/** Tells the lead who red is in the evaluation (the lead fits a save's networks to the settings itself). */
+/**
+ * Tells the lead who red is in the evaluation: as in training, whatever East plays in the battle shown (a battle
+ * watched against another opponent changed the evaluation, its line and its best before: 2026-12-10, the M5 judged
+ * on 10 maps against one opponent): #772 the Sentinel under its training, a pool's opponents under a pool's, else
+ * East's rules (self-play too: a yardstick that doesn't move).
+ */
 function sendAgainst() {
-  const { choice } = $lite.getValue().against;
-  // #772: under the Sentinel's training, "as in training" is evaluated against it too
   const { opponent } = $lite.getValue().config;
-  const sentinel = choice === "script" || (choice === "training" && opponent === "sentinel");
-  // a pool's training, "as in training": against each of its opponents
-  const pool = choice === "training" && opponent === "pool";
-  toLead({ type: "against", against: sentinel ? "sentinel" : pool ? "pool" : choice === "mirror" ? "mirror" : choice === "save" && tab.against ? tab.against : null });
+  toLead({ type: "against", against: opponent === "sentinel" ? "sentinel" : opponent === "pool" ? "pool" : null });
 }
 
 // —— the workers ——
@@ -769,8 +769,8 @@ export async function setLiteServerSaveHome(id: string, home: boolean): Promise<
 }
 
 /**
- * Who red is in the evaluation and the battle shown: "training" (the evaluation against East's rules, the battle
- * shown against the training's opponent), "rules", "mirror" (blue's networks as they are now), or `save:<id>`
+ * Who red is in the battle shown (the evaluation stays as in training, `sendAgainst`): "training" (the training's
+ * opponent), "rules", "mirror" (blue's networks as they are now), or `save:<id>`
  * (networks saved on the server, fitted to these settings: the n-th of each kind, a fresh one where none fits).
  */
 export async function setLiteAgainst(choice: string): Promise<void> {
@@ -778,7 +778,6 @@ export async function setLiteAgainst(choice: string): Promise<void> {
     tab.against = null;
     handleLiteAgainst({ choice, saveId: null, name: null, busy: false });
     handleLiteNotice(null);
-    sendAgainst();
     newLiteWatchBattle(false);
     return;
   }
@@ -794,9 +793,8 @@ export async function setLiteAgainst(choice: string): Promise<void> {
     const { fitted, of } = rivalsFrom(plain($lite.getValue().config), save.slots, ARMATA_LAYOUT);
     handleLiteAgainst({ choice: "save", saveId: id, name: network.name, busy: false });
     handleLiteNotice(
-      `East plays “${network.name}” (generation ${network.generation}) in the evaluation and the battle shown${fitted < of ? `: ${fitted} of the ${of} networks these settings need fit, the others start fresh` : ""}.`,
+      `East plays “${network.name}” (generation ${network.generation}) in the battle shown${fitted < of ? `: ${fitted} of the ${of} networks these settings need fit, the others start fresh` : ""}.`,
     );
-    sendAgainst();
     newLiteWatchBattle(false);
   } catch (error) {
     handleLiteAgainst({ busy: false });

@@ -135,8 +135,8 @@ West's doctrine, the master list of what its commander and units must do and how
 - **The networks** (`trainer.ts`' `ARMATA_LAYOUT`): one per kind, then the commander's. Fresh, a unit's "go" leans on
   (0.55) and the commander's "spend" a little (0.3). The evolution is lite's as it was: antithetic pairs, each
   network along its own noise by the ranks of its own rewards (Adam), a slot whose kind wasn't bought isn't moved.
-  A pair plays one of maps 1 to `config.maps` (or the one map); the evaluation is maps 101–103 against Armata's AI
-  at `config.difficulty`, or East as chosen on the battle card.
+  A pair plays one of maps 1 to `config.maps` (or the one map); the evaluation is on maps from 101 on against East as
+  in training (Armata's AI at `config.difficulty`, the Sentinel, a pool's), whoever East plays on the battle card.
 - **The Sentinel** (#772, `script.ts`): East (or West) played by fixed rules of ours, no networks, no dice: the same
   battle every time. It is a `SeatScript` (`SeatOptions.script`): from the inputs a network would see, the outputs it
   would say, so the seat turns them into orders, purchases and Commander notes (explained by occlusion as a
@@ -146,8 +146,7 @@ West's doctrine, the master list of what its commander and units must do and how
   (one of its own being taken, else the nearest not its own, kept until taken), the infantry and IFVs on the next;
   units engage what's in reach, else fight their way to their zone; hurt vehicles go to a supply truck, artillery
   sets up within 900 m of its zone, squads ride. It plays a duel's map (`BattleJob.rivalScript`): "East plays" →
-  "The Sentinel" (the evaluation and the battle shown), or Opponent → "Sentinel" (training, evaluated against it
-  "as in training").
+  "The Sentinel" (the battle shown), or Opponent → "Sentinel" (training, evaluated against it).
   - On this machine: `npm run lite:duel -- --west save:<name|id> --east script [--maps 101,102,103] [--workers 3]`
     plays a save kept on the server (or `file:<export.json>`) against it, or either against Armata's AI (`--east ai
     --difficulty hard`), in Node worker threads on Armata's engine (as `tnn-node-sim.ts`; ~300–700 MB a thread: run it
@@ -364,13 +363,15 @@ West's doctrine, the master list of what its commander and units must do and how
     commander's the same, by its reward.
   - Then the evaluation: the networks as they are, on maps 101–103 (or the training map). A map is won when blue
     destroyed more than it lost (even: held zones longer, `won`).
-  - Red in the evaluation is the page's choice ("Red plays" on the battle card, `setLiteAgainst`, `$lite.against`;
-    this tab's, not saved): East's rules (the default, "as in training"), blue's networks as they are ("mirror"),
-    or a save kept on the server. The lead gets it as `{ type: "against" }` and passes it to `evaluationJobs` as
-    `BattleJob.rivals` (any opponent but "none": `createMatch` and the GPU play red by `rivals` when given). A
-    save's networks are fitted to the settings as a load fits them (`rivalsFrom`: the n-th of each kind, a fresh
-    one where none fits; the notice says how many fit). The battle on screen plays red the same way ("as in
-    training": the training's opponent). A new choice moves the chart's evaluation line.
+  - Red in the evaluation is as in training (`sendAgainst`: the Sentinel under its training, a pool's opponents
+    under a pool's, else East's rules), whoever East plays in the battle on screen (2026-12-10: the battle card's
+    choice set the evaluation too, and a battle watched against one opponent judged the training on it, reset its
+    best and moved its line). The battle card's "East plays" (`setLiteAgainst`, `$lite.against`; this tab's, not
+    saved) is the battle shown's alone: East's rules, blue's networks as they are ("mirror"), the Sentinel, or a
+    save kept on the server. The lead can still evaluate against a save or a mirror (`{ type: "against" }` passed to
+    `evaluationJobs` as `BattleJob.rivals`), the page no longer asks it. A save's networks are fitted to the
+    settings as a load fits them (`rivalsFrom`: the n-th of each kind, a fresh one where none fits; the notice says
+    how many fit).
 - A new roster keeps the n-th network of each kind; a new hidden size starts afresh.
 - In Node: about 80 ms per 5 min battle with 10 against 10 (#470: lines of sight over the ground, every pair, every
   step), so a generation of 24 battles plus the evaluation takes about 2–2.5 s on one core, 0.3 s on eight.

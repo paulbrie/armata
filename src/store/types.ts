@@ -357,7 +357,7 @@ export interface LiteState {
   /** the networks this person saved on the server (null: not read yet), and what's under way with them */
   serverSaves: LiteNetworkSummary[] | null;
   serverBusy: "list" | "save" | "load" | "delete" | "home" | null;
-  /** who red is in the evaluation and the battle shown (this tab's choice) */
+  /** who red is in the battle shown (this tab's choice; the evaluation is as in training) */
   against: LiteAgainst;
   /** #733: who blue (West) is in the battle shown: the training's networks, or a save (this tab's choice) */
   west: LiteWest;
@@ -366,8 +366,7 @@ export interface LiteState {
 }
 
 /**
- * Red in the evaluation and the battle shown: as in training (the evaluation against East's rules, the battle shown
- * against the training's opponent), East's rules, blue's networks as they are now (mirror), a save kept on the
+ * Red in the battle shown (the evaluation is as in training whatever it is): the training's opponent, East's rules, blue's networks as they are now (mirror), a save kept on the
  * server (`saveId`, its `name`), or #772 the Sentinel (our fixed rules, `armata/script.ts`).
  */
 export interface LiteAgainst {

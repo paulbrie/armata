@@ -15,7 +15,7 @@ import type { WatchFrame } from "@/lib/lite/armata/watch";
 import { ZONE_NAMES } from "@/lib/lite/armata/commander-net";
 import { LiteChart } from "@/components/lite/lite-chart";
 import { MACHINE, NetworkCard } from "@/components/lite/network-card";
-import { AgainstSelect, againstLabel, WestSelect, westLabel } from "@/components/lite/against-select";
+import { AgainstSelect, againstLabel, evaluationLabel, WestSelect, westLabel } from "@/components/lite/against-select";
 import { BattleLoading } from "@/components/lite/battle-loading";
 import { BattleSummary, battleSummaryOf } from "@/components/lite/battle-summary";
 import { BattleChartsCard, CommanderCard } from "@/components/lite/commander-card";
@@ -216,8 +216,8 @@ export function LiteView({ sim }: { sim: LiteSim }) {
     progress: (
       <div className="flex flex-col gap-3">
         <p className="text-sm text-muted-foreground">
-          The evaluation is the networks as they are, on the same maps every generation, against red as chosen on the battle card
-          (&quot;East plays&quot;; a new choice moves the line); the mean is that generation&apos;s battles (each unit&apos;s weights nudged).
+          The evaluation is the networks as they are, on the same maps every generation, against East as in training (whoever
+          East plays in the battle on screen); the mean is that generation&apos;s battles (each unit&apos;s weights nudged).
         </p>
         <LiteChart history={history} />
       </div>
@@ -322,7 +322,9 @@ function TrainingCard({ sim }: { sim: LiteSim }) {
   const [generation] = useDeepSubject($lite, "generation");
   const [history] = useDeepSubject($lite, "history");
   const [savedAt] = useDeepSubject($lite, "savedAt");
-  const [against] = useDeepSubject($lite, "against");
+  // (the settings as a whole: a nested path goes stale when they are replaced)
+  const [config] = useDeepSubject($lite, "config");
+  const opponent = config.opponent;
   const [runFor] = useDeepSubject($lite, "runFor");
   const [runUntil] = useDeepSubject($lite, "runUntil");
   const [cores] = useDeepSubject($lite, "cores");
@@ -412,7 +414,7 @@ function TrainingCard({ sim }: { sim: LiteSim }) {
           <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm tabular-nums">
             <dt className="text-muted-foreground">Evaluation</dt>
             <dd>
-              {last.evalReward.toFixed(1)} per unit · red: {againstLabel(against, "scripted")}
+              {last.evalReward.toFixed(1)} per unit · red: {evaluationLabel(opponent)}
             </dd>
             <dt className="text-muted-foreground">Commander</dt>
             <dd>{(last.commanderReward ?? 0).toFixed(1)}</dd>

@@ -11,7 +11,7 @@ import type { LiteAgainst, LiteWest } from "@/store/types";
 /** The choice as the select's value: "training", "rules", "mirror", "script", or `save:<id>`. */
 const valueOf = (against: LiteAgainst) => (against.choice === "save" ? `save:${against.saveId}` : against.choice);
 
-/** Who red is in the evaluation and the battle on screen: East's rules, these networks, or networks kept on the server. */
+/** Who red is in the battle on screen: East's rules, these networks, or networks kept on the server. */
 export function againstLabel(against: LiteAgainst, opponent: string): string {
   switch (against.choice) {
     case "rules":
@@ -27,6 +27,11 @@ export function againstLabel(against: LiteAgainst, opponent: string): string {
   }
 }
 
+/** Who red is in the evaluation: as in training (self-play's against Armata's AI, a yardstick that doesn't move). */
+export function evaluationLabel(opponent: string): string {
+  return opponent === "sentinel" ? "the Sentinel (our rules)" : opponent === "pool" ? "the pool's Armata's AI and Sentinel" : "Armata's AI";
+}
+
 export function AgainstSelect() {
   const [against] = useDeepSubject($lite, "against");
   const [saves] = useDeepSubject($lite, "serverSaves");
@@ -39,7 +44,7 @@ export function AgainstSelect() {
   const missing = against.choice === "save" && !listed.some((save) => save.id === against.saveId);
   return (
     <div className="flex items-center gap-1.5">
-      <Label htmlFor={id} className="text-sm" title="East (red) in the evaluation (the Training card's numbers, the chart's line) and in the battle on screen">
+      <Label htmlFor={id} className="text-sm" title="East (red) in the battle on screen; the evaluation (the Training card's numbers, the chart's line) stays as in training">
         East plays
       </Label>
       <select
@@ -53,7 +58,7 @@ export function AgainstSelect() {
         onChange={(event) => void setLiteAgainst(event.target.value)}
       >
         <option value="training">
-          As in training{opponent === "self" ? " (self-play; evaluation: Armata's AI)" : opponent === "sentinel" ? " (the Sentinel)" : opponent === "pool" ? " (the pool, each in turn)" : " (Armata's AI)"}
+          As in training{opponent === "self" ? " (self-play)" : opponent === "sentinel" ? " (the Sentinel)" : opponent === "pool" ? " (the pool, each in turn)" : " (Armata's AI)"}
         </option>
         <option value="rules">Armata&apos;s AI</option>
         <option value="script">The Sentinel (our rules)</option>
