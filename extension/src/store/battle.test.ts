@@ -237,6 +237,11 @@ describe("the Battle tab's figures", () => {
     // a first score soon after the start (no decision kept from the preparation): still from 0–0
     const early = [withSnapshot(2, 60 + SCORE_FROM_START_S - 10, { us: 1, them: 0 })];
     expect(scoreSeries(early, live({ timeS: 100, fightingS: 40, scores: { us: 2, them: 0 } }))[0]).toEqual({ s: 0, us: 0, them: 0 });
+    // early in the fighting, no decision with scores yet: the live score alone, from 0–0
+    expect(scoreSeries([], live({ timeS: 80, fightingS: 20, scores: { us: 1, them: 0 } }))).toEqual([
+      { s: 0, us: 0, them: 0 },
+      { s: 20, us: 1, them: 0 },
+    ]);
   });
 
   it("races a network agent's scores the same way (its decisions carry the same snapshots)", () => {

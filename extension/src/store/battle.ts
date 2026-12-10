@@ -260,9 +260,10 @@ export function scoreSeries(decisions: readonly DecisionEntry[], live: LiveState
   // from 0–0 only when the decisions reach back to the fighting's start (one from the preparation, or a first score
   // soon after it): a long battle's oldest decisions are dropped (the store keeps its latest), and a panel opened
   // mid-battle gets only the recent ones: a line from 0–0 would draw a history that wasn't
+  if (live?.scores && live.phase !== "preparation") points.push({ s: live.fightingS, us: live.scores.us, them: live.scores.them });
+  // (the live score counts: early in the fighting, before a decision has scores, it alone draws from 0–0)
   const firstS = points.length ? Math.min(...points.map((point) => point.s)) : Infinity;
   const fromStart = decisions.some((decision) => decision.snapshot?.phase === "preparation") || firstS <= SCORE_FROM_START_S;
-  if (live?.scores && live.phase !== "preparation") points.push({ s: live.fightingS, us: live.scores.us, them: live.scores.them });
   return tidy(points, fromStart ? { s: 0, us: 0, them: 0 } : null);
 }
 
