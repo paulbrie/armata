@@ -21,6 +21,16 @@ export const PANEL_CSS = `
   --hud-warn: 255 204 102;
   --hud-glow: 5px;
   --hud-halo: 0 0 2px #000000f2, 0 0 5px #000000b3;
+  /* the Battle tab's figures: the dataviz palette's dark steps, validated on the panel's glass (#08121a): ours and
+     theirs (blue, red), and what a unit does (aqua, orange, violet: all pairs; holding is the neutral dim) */
+  --viz-surface: #08121a;
+  --viz-ours: #3987e5;
+  --viz-theirs: #e66767;
+  --viz-none: rgb(var(--hud-dim));
+  --viz-moving: #199e70;
+  --viz-engaging: #d95926;
+  --viz-withdrawing: #9085e9;
+  --viz-holding: rgb(var(--hud-dim));
   position: fixed; bottom: 16px; right: 16px; z-index: 2147483647;
   font: 11.5px/1.45 var(--hud-font); color: rgb(var(--hud-text)); letter-spacing: 0.02em;
 }
@@ -87,14 +97,16 @@ button { cursor: pointer; }
 }
 .latest .rationale { margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
-/* tabs: the game's menu tabs (a diamond, wide capitals, a glowing underline when selected) */
-.tabs { display: flex; gap: 2px; margin: 0 12px; padding-top: 6px; border-bottom: 1px solid rgb(var(--hud-accent) / 0.22); }
+/* tabs: the game's menu tabs (a diamond, wide capitals, a glowing underline when selected); six fit the panel's width
+   (a narrower window scrolls them) */
+.tabs { display: flex; gap: 0; margin: 0 12px; padding-top: 6px; border-bottom: 1px solid rgb(var(--hud-accent) / 0.22); overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
 .tab {
-  position: relative; padding: 7px 7px 7px 20px; border: 0; border-radius: 0; background: none;
-  color: rgb(var(--hud-dim)); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase;
+  position: relative; flex: none; padding: 7px 5px 7px 16px; border: 0; border-radius: 0; background: none;
+  color: rgb(var(--hud-dim)); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase;
 }
 .tab::before {
-  content: ""; position: absolute; left: 8px; top: 50%; width: 5px; height: 5px; margin-top: -1px;
+  content: ""; position: absolute; left: 6px; top: 50%; width: 5px; height: 5px; margin-top: -1px;
   border: 1px solid rgb(var(--hud-accent) / 0.6); transform: translateY(-50%) rotate(45deg);
 }
 .tab:hover { color: rgb(var(--hud-text)); }
@@ -222,6 +234,29 @@ a:hover { border-bottom-color: rgb(var(--hud-accent)); }
 .army .detail { display: flex; flex-wrap: wrap; gap: 0 6px; color: rgb(var(--hud-dim)); font-size: 10.5px; }
 .army .detail .part + .part::before { content: "· "; color: rgb(var(--hud-dim) / 0.6); }
 .army .lines { margin: 0; padding-left: 14px; font-size: 10.5px; }
+
+/* the Battle tab's figures (plain SVG, as wide as the panel) */
+.viz-figure { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.viz-svg { display: block; width: 100%; height: auto; overflow: visible; font-family: var(--hud-font); }
+.viz-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; color: rgb(var(--hud-dim)); font-size: 10px; }
+.viz-legend > span { display: inline-flex; align-items: center; gap: 4px; }
+.viz-readout { margin-left: auto; color: rgb(var(--hud-text)); font-variant-numeric: tabular-nums; }
+.viz-field { fill: rgb(var(--hud-accent) / 0.03); stroke: rgb(var(--hud-accent) / 0.16); stroke-width: 1; }
+.viz-route { stroke: var(--viz-ours); stroke-opacity: 0.4; stroke-width: 1; }
+.viz-mark { stroke: var(--viz-surface); stroke-width: 1.5; paint-order: stroke; }
+.viz-contested { fill: none; stroke: rgb(var(--hud-text)); stroke-width: 1; stroke-dasharray: 2 2; }
+.viz-label, .viz-tick { fill: rgb(var(--hud-dim)); font-size: 9px; }
+.viz-tick { font-variant-numeric: tabular-nums; }
+.viz-text { fill: rgb(var(--hud-text)); font-size: 9.5px; font-variant-numeric: tabular-nums; }
+.viz-grid { stroke: rgb(var(--hud-accent) / 0.1); stroke-width: 1; }
+.viz-axis { stroke: rgb(var(--hud-accent) / 0.3); stroke-width: 1; }
+.viz-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.viz-link { fill: none; stroke: rgb(var(--hud-accent) / 0.25); stroke-width: 1; }
+.viz-flow { fill: none; stroke: var(--viz-ours); stroke-opacity: 0.45; stroke-linecap: round; }
+.viz-node { fill: rgb(var(--hud-glass) / 0.85); stroke: rgb(var(--hud-accent) / 0.3); stroke-width: 1; }
+.viz-commander { fill: rgb(var(--hud-accent) / 0.12); stroke: rgb(var(--hud-accent)); stroke-width: 1.5; }
+.viz-crown { fill: rgb(var(--hud-accent)); }
+.viz .lines { color: rgb(var(--hud-dim)); }
 
 /* general instructions */
 .general label { font-weight: 700; color: rgb(var(--hud-accent)); }

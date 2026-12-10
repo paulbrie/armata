@@ -1,13 +1,15 @@
 import type { AgentMessage, DecisionEntry, LiveState, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
 import type { GamePlace } from "./place";
+import type { WorthPoint } from "./battle";
 
 export type Side = "left" | "right";
 
 /**
- * The panel's views: the chat, its decisions (why, #463), every order the AI sent this battle, its army as it stands
- * (money, units, the enemy, every 2 s), its general instructions.
+ * The panel's views: the chat, its decisions (why, #463), every order the AI sent this battle, the battle in figures (the
+ * map, the chain of command, the score and the armies over time, spending and losses), its army as it stands (money,
+ * units, the enemy, every 2 s), its general instructions.
  */
-export type PanelTab = "chat" | "decisions" | "orders" | "army" | "general";
+export type PanelTab = "chat" | "decisions" | "orders" | "battle" | "army" | "general";
 
 /** The Commander panel over the game. */
 export interface CommanderState {
@@ -35,6 +37,8 @@ export interface CommanderState {
   /** its battle as it stands (the Army tab), and when the agent wrote it (ISO) */
   live: LiveState | null;
   liveAt: string | null;
+  /** the armies' worth at each new state of this battle (the Battle tab's chart; reset with the battle) */
+  worth: WorthPoint[];
   tab: PanelTab;
   /** the General tab's save */
   savingGeneral: boolean;

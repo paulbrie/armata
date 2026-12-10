@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PlainViewSchema } from "@/schemas/armata/view";
 import { LiveStateSchema } from "@/schemas/entities/agent";
 import { rawSampleViews, sampleContext } from "@/lib/armata/fixtures";
+import { buildSituation } from "@/lib/armata/situation";
 import { LiveTracker } from "./live";
 
 const raw = () => structuredClone(rawSampleViews[1]) as { own: { id: number; withdrawing?: boolean }[] };
@@ -23,6 +24,25 @@ describe("the live view (LiveTracker)", () => {
     expect(state.worth.ours).toBeGreaterThan(0);
     expect(state.commander).toEqual(["tanks: middle"]);
     expect(state.gone).toEqual([]);
+  });
+
+  it("places the zones (centre, radius) and the map (size, both entries), for the extension's Battle tab", () => {
+    const context = sampleContext();
+    const tracker = new LiveTracker(context);
+    const view = raw();
+    tracker.look(plain(view), view);
+    const state = LiveStateSchema.parse(tracker.state());
+    // (where the view puts each zone; its radius from the briefing)
+    const situation = buildSituation(context, plain(view));
+    expect(state.objectives.map((zone) => [zone.id, zone.at, zone.radius])).toEqual(situation.objectives.map((zone) => [zone.id, zone.at, 50]));
+    expect(state.objectives.find((zone) => zone.id === "crossroads")?.at).toEqual([888, 900]);
+    expect(state.map).toEqual({ size: [2000, 1500], home: context.home, enemyHome: context.enemyHome });
+    // a state written before them still parses
+    const old: Record<string, unknown> = { ...state, objectives: state.objectives.map((zone) => ({ ...zone, at: undefined, radius: undefined })) };
+    delete old.map;
+    const parsed = LiveStateSchema.parse(old);
+    expect(parsed.map).toBeUndefined();
+    expect(parsed.objectives[0]!.at).toBeUndefined();
   });
 
   it("counts what it bought and spent, the orders by answer and kind, the refusals' reasons, its decisions", () => {

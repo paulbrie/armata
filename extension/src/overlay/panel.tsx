@@ -22,6 +22,7 @@ import { placeLabel } from "../store/place";
 import type { PanelTab } from "../store/types";
 import { onPanelKey } from "./keyboard";
 import { Army } from "./army";
+import { Battle } from "./battle";
 
 /** Examples for an empty chat: a click puts one in the box. */
 const SUGGESTIONS = ["Focus the enemy coming from the left lane", "Hold the nearest objective, don't push", "Fall back and regroup at our entry", "Buy anti-tank"];
@@ -315,7 +316,7 @@ function Composer() {
 }
 
 // #768: "decisions" (the stored tab's name) is the Command tab
-const TAB_LABEL: Record<PanelTab, string> = { chat: "Chat", decisions: "Command", orders: "Orders", army: "Army", general: "General" };
+const TAB_LABEL: Record<PanelTab, string> = { chat: "Chat", decisions: "Command", orders: "Orders", battle: "Battle", army: "Army", general: "General" };
 
 /** What a commander that isn't Claude is, in words ("lite": a network saved from Training, #767). */
 const playsWhat = (agent: PublicAgent) => (agent.commander === "tnn" ? "a tiny net" : agent.commander === "lite" ? "a training network" : "the scripted AI");
@@ -473,6 +474,8 @@ function Tabs({ root }: { root: ShadowRoot }) {
           <Command />
         ) : tab === "orders" ? (
           <Orders />
+        ) : tab === "battle" ? (
+          <Battle />
         ) : tab === "army" ? (
           <Army />
         ) : (

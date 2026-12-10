@@ -5,10 +5,11 @@ import { ExtApiError } from "../api";
 import { $commander } from "./subjects";
 import type { PanelTab, Side, StoredPrefs } from "./types";
 import type { GamePlace } from "./place";
+import { appendWorth } from "./battle";
 
 /** The Orders tab keeps this many of the battle's decisions (the newest). */
 export const MAX_DECISIONS = 300;
-export const PANEL_TABS: readonly PanelTab[] = ["chat", "decisions", "orders", "army", "general"];
+export const PANEL_TABS: readonly PanelTab[] = ["chat", "decisions", "orders", "battle", "army", "general"];
 
 // Handlers apply outcomes to $commander: no I/O.
 
@@ -58,6 +59,7 @@ export function handleSignedOut(reason: string | null): void {
     state.battle = null;
     state.latest = null;
     state.decisions = [];
+    state.worth = [];
     state.messages = [];
     state.unread = 0;
     state.feedError = null;
@@ -99,6 +101,7 @@ function resetFeed(agentId: string | null): void {
   state.decisions = [];
   state.live = null;
   state.liveAt = null;
+  state.worth = [];
   state.messages = [];
   state.unread = 0;
   state.feedError = null;
@@ -122,6 +125,7 @@ export function handleFeedLoaded(feed: ExtFeedResponse): void {
     if (state.battle?.id !== feed.battle?.id) {
       state.latest = null;
       state.decisions = [];
+      state.worth = [];
     }
     state.battle = feed.battle;
     const known = state.decisions.at(-1)?.id ?? 0;
@@ -135,6 +139,9 @@ export function handleFeedLoaded(feed: ExtFeedResponse): void {
     // (a server from before the live view sends none)
     state.live = feed.live ?? null;
     state.liveAt = feed.liveAt ?? null;
+    // the Battle tab's worth over time: a point per new state
+    const worth = appendWorth(state.worth, state.live, state.liveAt);
+    if (worth !== state.worth) state.worth = worth;
     mergeMessages(feed.messages, true);
     state.feedError = null;
   });

@@ -124,10 +124,8 @@ export class LiveTracker {
     const enemyNames = new Map(situation.enemies.map((enemy) => [enemy.id, `${enemy.name} ${enemy.id}`]));
     const aimed = (target: FrameTarget) => (target.kind === "unit" ? (enemyNames.get(target.id) ?? `unit ${target.id}`) : target.kind === "contact" ? "a contact" : "the ground");
     const objectives = situation.objectives;
-    const zoneOf = (at: readonly number[]) => {
-      const radius = (id: string) => this.context.objectives.find((objective) => objective.id === id)?.radius ?? 50;
-      return objectives.find((objective) => distance(objective.at, at) <= radius(objective.id) + 30)?.id;
-    };
+    const radiusOf = (id: string) => this.context.objectives.find((objective) => objective.id === id)?.radius;
+    const zoneOf = (at: readonly number[]) => objectives.find((objective) => distance(objective.at, at) <= (radiusOf(objective.id) ?? 50) + 30)?.id;
     const wallet = situation.wallet;
     const start = this.start ?? wallet?.credits ?? 0;
     const fightingS = this.fightS === null ? 0 : Math.max(0, situation.timeS - this.fightS);
@@ -211,7 +209,11 @@ export class LiveTracker {
         contested: objective.contested,
         ours: situation.own.filter((unit) => distance(unit.at, objective.at) <= NEAR_M).length,
         theirs: situation.enemies.filter((enemy) => distance(enemy.at, objective.at) <= NEAR_M).length,
+        at: objective.at,
+        // (the briefing's radius; 0 when it gives none)
+        ...(radiusOf(objective.id) ? { radius: radiusOf(objective.id) } : {}),
       })),
+      map: { size: this.context.mapSize, home: this.context.home, enemyHome: this.context.enemyHome },
       units,
       gone: [...this.gone],
       enemies,

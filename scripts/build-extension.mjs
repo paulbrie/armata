@@ -24,7 +24,11 @@ const railway = process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILW
 const origin = new URL(process.env.APP_URL || railway || "http://localhost:3022").origin;
 const appUrl = `${origin}${basePath}`;
 const gameOrigins = [...new Set(["https://www.armata.game", "https://armata.game", new URL(process.env.ARMATA_SITE_URL || "https://www.armata.game").origin])];
-const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+/**
+ * The extension's own version (the manifest's): bumped with each change to the extension, so an installed copy can be
+ * told from a newer one (chrome://extensions shows it). Until 0.2.0 it was package.json's (0.1.0). 0.2.0: the Battle tab.
+ */
+const version = "0.2.0";
 
 const out = join(root, "extension", values.test ? "dist-test" : "dist");
 await rm(out, { recursive: true, force: true });

@@ -324,8 +324,13 @@ export const LiveStateSchema = z.object({
       /** our units and the enemies identified within 200 m of it */
       ours: z.number().int(),
       theirs: z.number().int(),
+      /** its centre and radius (m); absent from states written before the extension's Battle tab */
+      at: PointSchema.optional(),
+      radius: z.number().optional(),
     }),
   ),
+  /** the map's size (m) and where each side's purchases come in (our entry; the enemy's, if known); absent before the Battle tab */
+  map: z.object({ size: PointSchema, home: PointSchema, enemyHome: PointSchema.nullable() }).optional(),
   units: z.array(LiveUnitSchema),
   /** our units gone this battle: destroyed (lost), or left the field (refunded, a jet out of fuel); `atS`: seconds of fighting */
   gone: z.array(z.object({ id: z.number().int(), name: z.string(), cost: z.number().nullable(), atS: z.number(), how: z.enum(["lost", "left"]) })),

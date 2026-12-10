@@ -177,6 +177,19 @@ browser extension: a panel over the game on armata.game.
   the commander's own lines (`Commander.liveLines`: a Training network's zone and stance by kind). The feed
   (`getAgentFeed`, so `/api/ext/agents/:id/feed` too) carries it as `live` / `liveAt` (a state of another shape:
   null); the extension's Army tab (`extension/src/overlay/army.tsx`) shows it, "N s old" when it stops coming.
+- **Battle tab** (the extension, before Army; extension 0.2.0, its own version in `scripts/build-extension.mjs`): the
+  same state in figures, plain SVG, for any commander (Claude or a network: nothing reads `live.commander`, shown
+  only as an extra under the chain): a map (zones washed and ringed by holder, a dashed ring when contested, our
+  units as dots with their order's route, the enemy identified as diamonds, both entries; the map's size framing it,
+  else everything known), the chain of command (our units by name, each linked to the zone it stands in or the zone
+  nearest its order's destination, "elsewhere" otherwise; a pip per unit: moving, holding, engaging = aiming at
+  something, withdrawing; zones with holder and who's near), the score race (the decisions' snapshots on the
+  fighting's clock, the live score last), the armies' worth over time (the store keeps a point per new `liveAt`,
+  `worth`, 600 at most, thinned, reset with the battle: it starts when the panel does), credits spent by kind and
+  units lost by name. `LiveState` carries for it each zone's `at`/`radius` and `map` {size, home, enemyHome}
+  (optional: older states parse, the map then fits to the points). Derivations in `extension/src/store/battle.ts`
+  (tested), drawing in `extension/src/overlay/battle.tsx`; colours `--viz-*` in `styles.ts`, the dataviz palette's
+  dark steps validated on the panel's glass.
 - **2v2**: the view doesn't say which enemy player owns a spotted unit (fog). `BattleContext.players` lists every
   seat (you / ally / enemy, side, faction, controller, lane entry), so "focus red-2" is resolved from where its
   units come from and which lane they fight on.
