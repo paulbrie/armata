@@ -682,7 +682,8 @@ export function judgeElite(population: Population, elite: Elite | null, key: str
     elite.slots.length === population.slots.length &&
     elite.slots.every((slot, index) => slot.params.length === population.slots[index]!.params.length);
   if (!elite || !fits || maps === 0 || wins / maps >= elite.wins / Math.max(1, elite.maps)) return { elite: eliteOf(population, key, wins, maps), reverted: false };
-  if (!population.config.keepBest || wins / maps > elite.wins / elite.maps - REVERT_DROP) return { elite, reverted: false };
+  // (a drop of REVERT_DROP exactly goes back too: 27 of 40 below 33 is 0.15, which 0.825 − 0.15 misses by a rounding)
+  if (!population.config.keepBest || elite.wins / elite.maps - wins / maps < REVERT_DROP - 1e-9) return { elite, reverted: false };
   population.slots.forEach((slot, index) => {
     const best = elite.slots[index]!;
     slot.params.set(best.params);

@@ -384,6 +384,10 @@ describe("lite self-play (#474)", () => {
       expect(verdict.reverted).toBe(true);
       expect([...population.slots[0]!.params]).toEqual([...best]);
       expect([...population.slots[0]!.m]).toEqual([...bestM]);
+      // a drop of REVERT_DROP exactly (33 → 27 of 40): back too, whatever the rounding
+      const exact = judgeElite(population, null, "exact", 33, 40).elite;
+      population.slots[0]!.params[0]! += 1;
+      expect(judgeElite(population, exact, "exact", 27, 40).reverted).toBe(true);
       // not asked to: kept
       population.config = { ...population.config, keepBest: false };
       population.slots[0]!.params[0]! += 1;
