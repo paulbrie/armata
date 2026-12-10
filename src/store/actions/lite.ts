@@ -575,7 +575,9 @@ export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { bl
     // #772: the evaluation "as in training" follows the opponent (the Sentinel's training is evaluated against it)
     if (next.opponent !== config.opponent) sendAgainst();
     if (next.pool.join() !== config.pool.join() || next.opponent !== config.opponent) void loadPool();
-    const battleChanged = (["duration", "opponent", "difficulty", "maps", "sameMap", "mapSeed", "funding", "mapSize", "zones"] as const).some((key) => next[key] !== config[key]);
+    const battleChanged =
+      (["duration", "opponent", "difficulty", "maps", "sameMap", "mapSeed", "funding", "mapSize", "zones"] as const).some((key) => next[key] !== config[key]) ||
+      next.pool.join() !== config.pool.join();
     if (battleChanged) newLiteWatchBattle(false);
     return null;
   }
