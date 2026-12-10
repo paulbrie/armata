@@ -13,6 +13,8 @@ import {
   kindOrdersOf,
   splitZones,
   purchaseOf,
+  ARMOUR_NEAR_M,
+  ARMOUR_SEEN_S,
   RESELL_OUT,
   SEEN_FORGET_S,
   SPEND_ANYWAY,
@@ -260,7 +262,7 @@ export class LiteSeat {
   private readonly lastShooters = new Map<number, Set<number>>();
   private lastLookS: number | null = null;
   /** East's units identified (the fog's: what our units saw), their class and when last seen: its army as we know it */
-  private enemySeen = new Map<number, { threat: Threat; lastS: number }>();
+  private enemySeen = new Map<number, { threat: Threat; lastS: number; at: readonly number[] }>();
   /** counter purchases on their way: the next unit of the kind to take the field is the counter */
   private readonly counterQueue: { kind: UnitKind; counters: Threat; timeS: number }[] = [];
   /** whether the purchase of its last decision was a counter (at most one purchase a decision: its ack says) */
@@ -875,7 +877,7 @@ export class LiteSeat {
    * of sight. Each look in training (`observe`) and each decision (an agent's game has no rewards, no `observe`).
    */
   private rememberEnemies(situation: Situation, timeS: number): void {
-    for (const enemy of situation.enemies) this.enemySeen.set(enemy.id, { threat: threatOf(this.context.units, enemy.kind), lastS: timeS });
+    for (const enemy of situation.enemies) this.enemySeen.set(enemy.id, { threat: threatOf(this.context.units, enemy.kind), lastS: timeS, at: enemy.at });
     for (const [id, seen] of this.enemySeen) if (timeS - seen.lastS > SEEN_FORGET_S) this.enemySeen.delete(id);
   }
 
@@ -940,6 +942,15 @@ export class LiteSeat {
       const theirs = [...this.enemySeen.values()].filter((seen) => seen.threat === threat).length;
       const ours = own.filter((unit) => threatOf(this.context.units, unit.kind) === threat).length;
       put((theirs - ours) / 5);
+    }
+    // where East's armour is: its tanks seen near each zone in the last ARMOUR_SEEN_S, where each was last seen
+    const timeS = look.timeS;
+    for (let zone = 0; zone < ZONES; zone += 1) {
+      const point = this.zonePoints[zone];
+      const armour = point
+        ? [...this.enemySeen.values()].filter((seen) => seen.threat === "tank" && timeS - seen.lastS <= ARMOUR_SEEN_S && distanceM(seen.at, point.center) <= ARMOUR_NEAR_M).length
+        : 0;
+      put(armour / 5);
     }
   }
 

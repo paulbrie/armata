@@ -160,6 +160,10 @@ const GROUPS: Group[] = [
       },
     };
   }),
+  ...Array.from({ length: ZONES }, (_, zone): Group => {
+    const index = at(`zone ${zone + 1} East's armour near` as (typeof COMMANDER_FEATURES)[number]);
+    return { indices: [index], phrase: (x, name) => (x[index]! > 0 ? `East's armour (${count(x[index]!, 5)}) near the ${name(zone)} zone` : null) };
+  }),
 ];
 
 /** a stance's band, as the seat plays it (−0.3: holds its fire; +0.3: attack-moves) */

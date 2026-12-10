@@ -56,10 +56,18 @@ export const COMMANDER_FEATURES = [
   // only what our units saw; one out of sight that long is forgotten, destroyed or not) less ours of that class (/ 5),
   // so 12 tanks met two or three at a time show as 12 (the Sentinel's, while it showed 2 at a time); at the end
   ...THREATS.map((threat) => `${threat}: theirs seen lately − ours` as const),
+  // where East's armour is: its tanks identified within `ARMOUR_NEAR_M` of each zone in the last `ARMOUR_SEEN_S` (the
+  // fog's, at the place each was last seen; / 5), so tanks can be sent against tanks and IFVs kept from them (the
+  // Sentinel's T-90s fought at the middle while ours sat on a quiet zone); at the end
+  ...Array.from({ length: ZONES }, (_, zone) => `zone ${zone + 1} East's armour near` as const),
 ] as const;
 
 /** an enemy out of sight this long is forgotten from East's army as seen (destroyed or gone: the fog can't tell) */
 export const SEEN_FORGET_S = 180;
+/** East's armour "near" a zone: within this of its centre (tanks fight from 700 m) */
+export const ARMOUR_NEAR_M = 500;
+/** and seen there this recently (a tank moves on) */
+export const ARMOUR_SEEN_S = 60;
 
 export const COMMANDER_OUTPUT_NAMES = [
   ...ARMATA_KINDS.flatMap((kind) => [...Array.from({ length: ZONES }, (_, zone) => `${kind} → ${ZONE_NAMES[zone]}`), `${kind} stance`]),

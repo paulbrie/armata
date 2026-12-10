@@ -6,7 +6,7 @@ import { buildSituation } from "@/lib/armata/situation";
 import { emptyMemory, lastLines } from "@/lib/armata/commanders/types";
 import { paramCount } from "../brain";
 import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "../defaults";
-import { ARMATA_COMMANDER_NET, COMMANDER_FEATURES, SEEN_FORGET_S, ZONES } from "./commander-net";
+import { ARMATA_COMMANDER_NET, ARMOUR_SEEN_S, COMMANDER_FEATURES, SEEN_FORGET_S, ZONES } from "./commander-net";
 import type { Threat } from "./kinds";
 import { FakeArmata, fakeContext } from "./fake-armata.test-helper";
 import { ARMATA_KINDS as KINDS } from "./kinds";
@@ -157,6 +157,30 @@ describe("a save from /training as an agent's commander (#767)", () => {
     expect(read[36]!.transport).toBe(3);
     // out of sight past SEEN_FORGET_S: forgotten
     expect(read[6 + 30 + SEEN_FORGET_S + 9]!.transport).toBe(0);
+  });
+
+  it("tells the commander where East's armour is: its tanks seen near each zone in the last ARMOUR_SEEN_S", async () => {
+    // an enemy tank at the crossroads, seen by ours beside it
+    const game = new FakeArmata([{ kind: "us_m1_abrams_sep_v3_trophy", at: [888, 900] }]);
+    game.spawn("blue", 0, "us_m1_abrams_sep_v3_trophy", [900, 910]);
+    game.credits = 0;
+    const commander = new LiteCommander("T.12", save({ zones: "one" }));
+    const input = () => (commander as unknown as { seat: { commanderInput: Float32Array } }).seat.commanderInput;
+    const armour = () =>
+      Array.from({ length: ZONES }, (_, zone) => Math.round(input()[COMMANDER_FEATURES.indexOf(`zone ${zone + 1} East's armour near` as (typeof COMMANDER_FEATURES)[number])]! * 5));
+    const read: Record<number, number[]> = {};
+    await play(commander, game, 6 + ARMOUR_SEEN_S + 15, [], (second) => {
+      if (second === 6 || second === 6 + 20 || second === 6 + ARMOUR_SEEN_S + 14) read[second] = armour();
+      // then out of our sight (beyond 800 m of ours)
+      if (second === 6) for (const unit of game.units.filter((each) => each.side === "red")) [unit.x, unit.y] = [100, 1790];
+    });
+    // the crossroads' zone only
+    expect(read[6]!.reduce((sum, value) => sum + value, 0)).toBe(1);
+    expect(read[6]).toContain(1);
+    // where it was last seen, a while
+    expect(read[26]).toEqual(read[6]);
+    // past ARMOUR_SEEN_S: nowhere known
+    expect(read[6 + ARMOUR_SEEN_S + 14]).toEqual([0, 0, 0]);
   });
 
   it("keeps the newest whole lines that fit", () => {

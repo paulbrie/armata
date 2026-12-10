@@ -72,6 +72,11 @@ West's doctrine, the master list of what its commander and units must do and how
   East view). The commander's "theirs" inputs before were what's identified at that moment: against the Sentinel's 12
   tanks, met two or three at a time, it saw two or three. Remembered at each look in training (`observe`) and at each
   decision (`commanderFeatures`: an agent's game has no `observe`).
+- **Where East's armour is** (2026-12-10): for each zone, East's tanks identified within `ARMOUR_NEAR_M` (500 m: tanks
+  fight from 700 m) of its centre in the last `ARMOUR_SEEN_S` (60 s), at the place each was last seen (/ 5; the last
+  three inputs). Against the Sentinel our tanks sat on a quiet zone of ours while its T-90s destroyed our Bradleys at
+  the middle (map 101, generation 340: not one T-90 destroyed); the zone inputs before counted East near a zone
+  whatever its class.
 - **Counters, resupply, resale** (#733): the commander sees the enemy by threat (aircraft apart from helicopters)
   and its worth; its "counter" output buys the answer to the most valuable threat identified (`COUNTERS`: air
   defence against anything that flies, tanks against armour and air defence, Bradleys against infantry, helicopters
