@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ArmoryUnit, ArmoryWeapon } from "@/schemas/api/armory";
+import { WeaponRefSchema } from "@/schemas/armata/briefing";
 
 /**
  * The Armory (#733): Armata's catalogue as its briefing gives it (`rules.catalog[0]`: every unit of every faction,
@@ -9,7 +10,7 @@ import type { ArmoryUnit, ArmoryWeapon } from "@/schemas/api/armory";
 
 const num = z.number().nullable().optional();
 const Armour = z.looseObject({ front: num, side: num, rear: num, roof: num });
-const Mount = z.looseObject({ name: z.string().nullable().optional(), weapons: z.array(z.string()).default([]) });
+const Mount = z.looseObject({ name: z.string().nullable().optional(), weapons: z.array(WeaponRefSchema).default([]) });
 const UnitEntry = z.looseObject({
   name: z.string(),
   description: z.string().nullable().optional(),
