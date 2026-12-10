@@ -52,7 +52,14 @@ export const COMMANDER_FEATURES = [
   // what of ours is near each zone: units that fight for it (tanks, squads, IFVs) and support (air defence, supply,
   // artillery), so a zone taken by support alone is seen as such (added at the end: kept networks read them as 0)
   ...Array.from({ length: ZONES }, (_, zone) => [`zone ${zone + 1} fighting near`, `zone ${zone + 1} support near`] as const).flat(),
+  // East's army as we've seen it against ours, by class: its units identified in the last `SEEN_FORGET_S` (the fog's:
+  // only what our units saw; one out of sight that long is forgotten, destroyed or not) less ours of that class (/ 5),
+  // so 12 tanks met two or three at a time show as 12 (the Sentinel's, while it showed 2 at a time); at the end
+  ...THREATS.map((threat) => `${threat}: theirs seen lately − ours` as const),
 ] as const;
+
+/** an enemy out of sight this long is forgotten from East's army as seen (destroyed or gone: the fog can't tell) */
+export const SEEN_FORGET_S = 180;
 
 export const COMMANDER_OUTPUT_NAMES = [
   ...ARMATA_KINDS.flatMap((kind) => [...Array.from({ length: ZONES }, (_, zone) => `${kind} → ${ZONE_NAMES[zone]}`), `${kind} stance`]),

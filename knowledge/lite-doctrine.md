@@ -46,6 +46,7 @@ The commander is one network per side, deciding every 5 s (`COMMAND_EVERY_S`).
 | Resell what's useless | Learnt (its "resell" output) + **rule** on what may go: a unit idle in a quiet zone, or air defence with nothing flying for 2 minutes; never a unit on the field under 90 s, a garrison, or a carrier with its squad; the dearest goes first, one every 30 s at most | `RESELL_AFTER_S` 90, `AIR_IDLE_S` 120, `RESELL_EVERY_S` 30 | in place | Air defence bought for jets was resold at once |
 | Keep the army supplied | Learnt: it sees the share of its army hurt and short of ammunition; supply trucks are a kind it buys | — | in place | — |
 | Know the price of a loss | **Reward**: "Enemy destroyed" and "Unit lost" per 200 credits of the unit's price | `PRICE_UNIT` 200 | in place | An Apache lost counted as a squad lost |
+| Know East's army, not only what's in sight now | Learnt: per class, East's units identified in the last 3 minutes less ours (the fog's: only what our units saw; forgotten after 3 minutes unseen) | `SEEN_FORGET_S` 180 | in place | Against the Sentinel's 12 tanks it saw 2 or 3 at a time, bought 6 tanks and 3 air defence for an enemy that never flies |
 | Save for a dear unit when it's the right answer | **Rule**: the kind its army wants most is saved for (the row above); past 600 credits it buys what it can pay | `SPEND_ANYWAY` 600 | in place | The same battle: never a tank bought after the first |
 
 ### Zones

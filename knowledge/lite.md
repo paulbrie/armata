@@ -65,6 +65,13 @@ West's doctrine, the master list of what its commander and units must do and how
 - **What's near each zone**: besides each zone's owner, capture, ours and East's near, the commander sees our fighting
   units near it (tanks, squads, IFVs) apart from our support (air defence, supply, artillery): the last six inputs,
   so a zone held by support alone shows, and networks kept from before read them as 0 (`upgradeParams`).
+- **East's army as seen** (2026-12-10): the commander sees, by class (infantry, armour, IFVs, helicopters, jets,
+  artillery, air defence), East's units identified in the last `SEEN_FORGET_S` (180 s) less ours of that class (/ 5;
+  the last seven inputs). Only what our units saw (the fog's `situation.enemies`), remembered once out of sight, and
+  forgotten after 180 s unseen, destroyed or not (through the fog the two look alike, and an agent's game has no
+  East view). The commander's "theirs" inputs before were what's identified at that moment: against the Sentinel's 12
+  tanks, met two or three at a time, it saw two or three. Remembered at each look in training (`observe`) and at each
+  decision (`commanderFeatures`: an agent's game has no `observe`).
 - **Counters, resupply, resale** (#733): the commander sees the enemy by threat (aircraft apart from helicopters)
   and its worth; its "counter" output buys the answer to the most valuable threat identified (`COUNTERS`: air
   defence against anything that flies, tanks against armour and air defence, Bradleys against infantry, helicopters

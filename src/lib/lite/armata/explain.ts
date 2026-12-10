@@ -150,6 +150,16 @@ const GROUPS: Group[] = [
       },
     };
   }),
+  ...THREATS.map((threat): Group => {
+    const index = at(`${threat}: theirs seen lately − ours`);
+    return {
+      indices: [index],
+      phrase: (x) => {
+        const more = Math.round(x[index]! * 5);
+        return more > 0 ? `East has shown ${more} more ${THREAT_WORDS[threat]} than we field` : more < 0 ? `we field ${-more} more ${THREAT_WORDS[threat]} than East has shown` : null;
+      },
+    };
+  }),
 ];
 
 /** a stance's band, as the seat plays it (−0.3: holds its fire; +0.3: attack-moves) */

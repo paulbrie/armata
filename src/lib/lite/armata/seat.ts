@@ -14,6 +14,7 @@ import {
   splitZones,
   purchaseOf,
   RESELL_OUT,
+  SEEN_FORGET_S,
   SPEND_ANYWAY,
   SPEND_OUT,
   ZONE_NEAR_M,
@@ -258,6 +259,8 @@ export class LiteSeat {
   /** who last aimed at each enemy unit (its kill goes to them) */
   private readonly lastShooters = new Map<number, Set<number>>();
   private lastLookS: number | null = null;
+  /** East's units identified (the fog's: what our units saw), their class and when last seen: its army as we know it */
+  private enemySeen = new Map<number, { threat: Threat; lastS: number }>();
   /** counter purchases on their way: the next unit of the kind to take the field is the counter */
   private readonly counterQueue: { kind: UnitKind; counters: Threat; timeS: number }[] = [];
   /** whether the purchase of its last decision was a counter (at most one purchase a decision: its ack says) */
@@ -634,6 +637,7 @@ export class LiteSeat {
       const threat = threatOf(this.context.units, enemy.kind);
       return threat === "helicopter" || threat === "aircraft";
     })) this.airSeenS = look.timeS;
+    this.rememberEnemies(situation, look.timeS);
     const takingZone = (unit: OwnUnit) =>
       situation.objectives.some((objective) => objective.owner !== "us" && distanceM(unit.position, objective.at) <= (this.context.objectives.find((each) => each.id === objective.id)?.radius ?? 50) + TAKE_SLACK_M);
     // the supply trucks of ours (a unit whose strength or ammunition rises within their reach was served by them)
@@ -866,7 +870,17 @@ export class LiteSeat {
     return ofKind.filter((item) => item.variant === own).sort(byCost)[0] ?? ofKind.sort(byCost)[0]!;
   }
 
+  /**
+   * East's army as seen: each unit identified now (the fog's: what our units see), remembered `SEEN_FORGET_S` once out
+   * of sight. Each look in training (`observe`) and each decision (an agent's game has no rewards, no `observe`).
+   */
+  private rememberEnemies(situation: Situation, timeS: number): void {
+    for (const enemy of situation.enemies) this.enemySeen.set(enemy.id, { threat: threatOf(this.context.units, enemy.kind), lastS: timeS });
+    for (const [id, seen] of this.enemySeen) if (timeS - seen.lastS > SEEN_FORGET_S) this.enemySeen.delete(id);
+  }
+
   commanderFeatures(look: SeatLook, situation: Situation, out: Float32Array): void {
+    this.rememberEnemies(situation, look.timeS);
     let index = 0;
     const put = (value: number) => {
       out[index] = Number.isFinite(value) ? value : 0;
@@ -920,6 +934,12 @@ export class LiteSeat {
       const roleOf = (unit: OwnUnit) => kindOfKey(this.context.units, unit.kind);
       put(near.filter((unit) => FIGHTING.has(roleOf(unit))).length / 5);
       put(near.filter((unit) => SUPPORT.has(roleOf(unit))).length / 5);
+    }
+    // East's army as seen lately against ours, by class (theirs: identified in the last SEEN_FORGET_S)
+    for (const threat of THREATS) {
+      const theirs = [...this.enemySeen.values()].filter((seen) => seen.threat === threat).length;
+      const ours = own.filter((unit) => threatOf(this.context.units, unit.kind) === threat).length;
+      put((theirs - ours) / 5);
     }
   }
 

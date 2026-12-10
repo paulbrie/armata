@@ -6,7 +6,8 @@ import { buildSituation } from "@/lib/armata/situation";
 import { emptyMemory, lastLines } from "@/lib/armata/commanders/types";
 import { paramCount } from "../brain";
 import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "../defaults";
-import { ARMATA_COMMANDER_NET, COMMANDER_FEATURES, ZONES } from "./commander-net";
+import { ARMATA_COMMANDER_NET, COMMANDER_FEATURES, SEEN_FORGET_S, ZONES } from "./commander-net";
+import type { Threat } from "./kinds";
 import { FakeArmata, fakeContext } from "./fake-armata.test-helper";
 import { ARMATA_KINDS as KINDS } from "./kinds";
 import { LITE_REPLY, LiteCommander, notesText } from "./live";
@@ -40,11 +41,19 @@ function save(overrides: Partial<LiteSave["config"]> = {}): LiteSave {
 }
 
 /** The agent runner's part, a second at a time: the view, the commander's orders, what the game made of them. */
-async function play(commander: LiteCommander, game: FakeArmata, seconds: number, instructions = [] as { id: number; text: string; fresh: boolean }[]) {
+async function play(
+  commander: LiteCommander,
+  game: FakeArmata,
+  seconds: number,
+  instructions = [] as { id: number; text: string; fresh: boolean }[],
+  /** before each second of the same battle (a new `play` is a new battle: a new context, a new seat) */
+  each?: (second: number) => void,
+) {
   const context = fakeContext();
   const decisions = [];
   let gesture = 0;
   for (let second = 0; second < seconds; second++) {
+    each?.(second);
     const raw = game.view("blue");
     const plain = PlainViewSchema.parse(raw);
     const decision = await commander.decide({ context, situation: buildSituation(context, plain), memory: emptyMemory(), instructions, view: { plain, raw } });
@@ -121,6 +130,33 @@ describe("a save from /training as an agent's commander (#767)", () => {
     ]);
     expect(near).toContainEqual([2, 2]);
     expect(near).toContainEqual([0, 1]);
+  });
+
+  it("tells the commander East's army as seen lately against ours, by class: remembered out of sight, forgotten after SEEN_FORGET_S", async () => {
+    // three BMPs at the crossroads, seen by our tank beside them
+    const game = new FakeArmata([
+      { kind: "eastern_bmp_ifv_family_bmp_3", at: [888, 900] },
+      { kind: "eastern_bmp_ifv_family_bmp_3", at: [890, 905] },
+      { kind: "eastern_bmp_ifv_family_bmp_3", at: [895, 895] },
+    ]);
+    game.spawn("blue", 0, "us_m1_abrams_sep_v3_trophy", [900, 910]);
+    const commander = new LiteCommander("T.12", save({ zones: "one" }));
+    const input = () => (commander as unknown as { seat: { commanderInput: Float32Array } }).seat.commanderInput;
+    const seen = (threat: Threat) => Math.round(input()[COMMANDER_FEATURES.indexOf(`${threat}: theirs seen lately − ours`)]! * 5);
+    // nothing to buy with: our army stays the one tank
+    game.credits = 0;
+    const read: Record<number, { transport: number; tank: number }> = {};
+    // one battle: at 6 s what it saw; then East's IFVs out of our sight (beyond 800 m of any of ours)
+    await play(commander, game, 6 + 30 + SEEN_FORGET_S + 10, [], (second) => {
+      if ([6, 36, 6 + 30 + SEEN_FORGET_S + 9].includes(second)) read[second] = { transport: seen("transport"), tank: seen("tank") };
+      if (second === 6) for (const unit of game.units.filter((each) => each.side === "red")) [unit.x, unit.y] = [100, 1790];
+    });
+    // three IFVs shown, none of ours; a tank of ours, none of theirs
+    expect(read[6]).toEqual({ transport: 3, tank: -1 });
+    // out of sight 30 s: still counted
+    expect(read[36]!.transport).toBe(3);
+    // out of sight past SEEN_FORGET_S: forgotten
+    expect(read[6 + 30 + SEEN_FORGET_S + 9]!.transport).toBe(0);
   });
 
   it("keeps the newest whole lines that fit", () => {
