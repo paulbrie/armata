@@ -137,6 +137,19 @@ const GROUPS: Group[] = [
   { indices: [at("hurt")], phrase: (x) => (x[at("hurt")]! > 0 ? `${Math.round(x[at("hurt")]! * 100)} % of the army hurt` : null) },
   { indices: [at("loitering")], phrase: (x) => (x[at("loitering")]! > 0 ? `${count(x[at("loitering")]!, 5)} idle in quiet zones` : null) },
   { indices: [at("air defence idle")], phrase: (x) => (x[at("air defence idle")]! > 0 ? `${count(x[at("air defence idle")]!, 5)} air defence with nothing flying` : null) },
+  ...Array.from({ length: ZONES }, (_, zone): Group => {
+    const fighting = at(`zone ${zone + 1} fighting near` as (typeof COMMANDER_FEATURES)[number]);
+    const support = at(`zone ${zone + 1} support near` as (typeof COMMANDER_FEATURES)[number]);
+    return {
+      indices: [fighting, support],
+      phrase: (x, name) => {
+        const f = count(x[fighting]!, 5);
+        const s = count(x[support]!, 5);
+        if (s > 0 && f === 0) return `only support (${s}) near the ${name(zone)} zone`;
+        return f > 0 ? `${f} fighting units${s > 0 ? ` and ${s} support` : ""} near the ${name(zone)} zone` : null;
+      },
+    };
+  }),
 ];
 
 /** a stance's band, as the seat plays it (−0.3: holds its fire; +0.3: attack-moves) */

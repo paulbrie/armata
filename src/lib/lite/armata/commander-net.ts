@@ -49,6 +49,9 @@ export const COMMANDER_FEATURES = [
   "hurt",
   "loitering",
   "air defence idle",
+  // what of ours is near each zone: units that fight for it (tanks, squads, IFVs) and support (air defence, supply,
+  // artillery), so a zone taken by support alone is seen as such (added at the end: kept networks read them as 0)
+  ...Array.from({ length: ZONES }, (_, zone) => [`zone ${zone + 1} fighting near`, `zone ${zone + 1} support near`] as const).flat(),
 ] as const;
 
 export const COMMANDER_OUTPUT_NAMES = [

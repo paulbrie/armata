@@ -62,6 +62,9 @@ West's doctrine, the master list of what its commander and units must do and how
   AH-64E, M109A7, air defence (M-SHORAD Stryker), supply (M977 HEMTT: set up, it repairs vehicles, replaces
   soldiers and gives first aid within 50 m) and aircraft (F-16C: ~10 s after it's bought, it circles where it's sent
   with 180 s of fuel, then withdraws and leaves; save version 6) for West; East's when a network plays East.
+- **What's near each zone**: besides each zone's owner, capture, ours and East's near, the commander sees our fighting
+  units near it (tanks, squads, IFVs) apart from our support (air defence, supply, artillery): the last six inputs,
+  so a zone held by support alone shows, and networks kept from before read them as 0 (`upgradeParams`).
 - **Counters, resupply, resale** (#733): the commander sees the enemy by threat (aircraft apart from helicopters)
   and its worth; its "counter" output buys the answer to the most valuable threat identified (`COUNTERS`: air
   defence against anything that flies, tanks against armour and air defence, Bradleys against infantry, helicopters

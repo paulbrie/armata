@@ -56,6 +56,7 @@ The commander is one network per side, deciding every 5 s (`COMMAND_EVERY_S`).
 | Take zones | **Reward**: "Score margin" per point gained on East; "Zone taken" +30, "Zone lost" −30 | `score` 1, `capture` 30, `zoneLost` −30 | in place | — |
 | Only ground units take zones | **Rule**: the commander counts only ground units at a zone; helicopters watch over a zone from 400 m behind it, spread over 80 m | `OVERWATCH_M` 400, `OVERWATCH_SPREAD_M` 80 | in place | Lone helicopters tried to take zones |
 | Keep what we hold when attacking elsewhere | **Rule**: at a zone of ours under threat (an enemy or contact within 600 m, or being taken), the two ground units nearest its centre stay, whatever their kind's order | `GARRISON` 2, `QUIET_M` 600 | in place | Map 109, generation 231: a whole kind sent off emptied the last zone held |
+| Take zones with fighting units, not support (air defence, supply trucks, artillery sent alone to capture one) | Learnt: the commander sees, for each zone, our fighting units near (tanks, squads, IFVs) and our support near (air defence, supply, artillery), the last commander inputs (kept networks read them as 0 until they learn them). **Reward**: "Take zone" can be set to 0 for air defence and supply in the per-kind unit rewards, so they aren't paid for capturing | `FIGHTING`, `SUPPORT` (`seat.ts`) | in place | The commander sent air defence and supply to capture zones; T-90s killed M-SHORADs sent alone to attack |
 | Don't sit on a quiet zone of ours | **Reward**: "Loitering" charges each unit beyond the garrison of two, per second, in a quiet zone. "Zone held under threat" pays only while it's threatened | `loiter` −0.1, `teamZone` 0.1 | in place | Units sat on owned zones without supporting others |
 | Pick the zone where the fight can be won | Learnt: it sees our and their units near each zone | `ZONE_NEAR_M` 200 | in place | — |
 | Split a kind across zones (hold one, take another with the same kind) | Learnt, with "Zones per kind: split": its zone scores per kind read as shares, the kind's units split by them (each keeps its zone while it can) | `ZONE_SHARPNESS` 3 | better on Lite Sim (2026-12-09: from the same generation-67 networks, 60 generations each, the evaluation won 72–82 % split against 45–57 % one, holding more zones; from the first generations on); to try on Armata (#733) | 4 infantry could only all go to one zone |
@@ -147,8 +148,9 @@ The doctrine we want but don't have yet:
    reward or learnt).
 2. Prefer a reward when the networks could learn it, and a rule when they can't in reasonable time or when breaking it
    loses the match (the garrison, the leash).
-3. A new input or output for the networks changes their shape: it goes at the end, and a save of the old shape is
-   refused (`LITE_SAVE_VERSION`). Train afresh, or from a save where it fits.
+3. A new input or output for the networks changes their shape: it goes at the end, and a network of the old shape is
+   fitted with zero weights for it (`upgradeParams`: it plays as before until training uses it), in a tab, a pool or
+   an agent alike. A shape that can't be fitted (another hidden size) starts afresh.
 4. Check it on a battle (`npm run bridge -- lite watch <file> --map N --wait`) before a long training.
 
 ## How to read a battle for these

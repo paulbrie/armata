@@ -6,7 +6,7 @@ import { buildSituation } from "@/lib/armata/situation";
 import { emptyMemory, lastLines } from "@/lib/armata/commanders/types";
 import { paramCount } from "../brain";
 import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "../defaults";
-import { ARMATA_COMMANDER_NET, ZONES } from "./commander-net";
+import { ARMATA_COMMANDER_NET, COMMANDER_FEATURES, ZONES } from "./commander-net";
 import { FakeArmata, fakeContext } from "./fake-armata.test-helper";
 import { ARMATA_KINDS as KINDS } from "./kinds";
 import { LITE_REPLY, LiteCommander, notesText } from "./live";
@@ -98,6 +98,29 @@ describe("a save from /training as an agent's commander (#767)", () => {
     expect(again[0]!.plan).toBe("No units on the field yet. Units lost 0.");
     const tiny = { ...save(), version: 3 } as unknown as LiteSave;
     expect(() => new LiteCommander("old", tiny)).toThrow(/can't play Armata/);
+  });
+
+  it("tells the commander, for each zone, our fighting units near and our support near", async () => {
+    const game = new FakeArmata([]);
+    // at the crossroads: two tanks, an air defence vehicle and a supply truck; on the hill: air defence alone
+    for (const [kind, at] of [
+      ["us_m1_abrams_sep_v3_trophy", [888, 900]],
+      ["us_m1_abrams_sep_v3_trophy", [900, 910]],
+      ["us_stryker_m_shorad_gun_and_missile_air_defense_vehicle", [880, 890]],
+      ["us_m977_hemtt_general_resupply", [870, 905]],
+      ["us_stryker_m_shorad_gun_and_missile_air_defense_vehicle", [160, 220]],
+    ] as [string, [number, number]][])
+      game.spawn("blue", 0, kind, at);
+    const commander = new LiteCommander("T.12", save({ zones: "one" }));
+    // (the preparation: nobody moves yet)
+    await play(commander, game, 6);
+    const input = (commander as unknown as { seat: { commanderInput: Float32Array } }).seat.commanderInput;
+    const near = Array.from({ length: ZONES }, (_, zone) => [
+      Math.round(input[COMMANDER_FEATURES.indexOf(`zone ${zone + 1} fighting near` as (typeof COMMANDER_FEATURES)[number])]! * 5),
+      Math.round(input[COMMANDER_FEATURES.indexOf(`zone ${zone + 1} support near` as (typeof COMMANDER_FEATURES)[number])]! * 5),
+    ]);
+    expect(near).toContainEqual([2, 2]);
+    expect(near).toContainEqual([0, 1]);
   });
 
   it("keeps the newest whole lines that fit", () => {

@@ -130,6 +130,10 @@ const DEFENDING = 2;
 const UNLOAD_AT_M = 150;
 /** or with an enemy its side has identified this near (metres) */
 const UNLOAD_ENEMY_M = 400;
+/** the kinds that fight for a zone, and those that support them (the commander sees each near every zone) */
+const FIGHTING: ReadonlySet<UnitKind> = new Set(["tank", "infantry", "transport"]);
+const SUPPORT: ReadonlySet<UnitKind> = new Set(["airDefense", "supply", "artillery"]);
+
 /** a unit missing from its side's view this many looks in a row is gone (destroyed, unless resold) */
 const GONE_LOOKS = 2;
 /** the commander's pay for a unit destroyed or lost is per this many credits of its price */
@@ -910,6 +914,14 @@ export class LiteSeat {
     put(share(own.filter((unit) => strengthOf(unit, this.context.units[unit.kind]) < HURT_BELOW).length));
     put(this.loitering.size / 5);
     put(this.idleAirDefence(own, situation).length / 5);
+    // each zone: our fighting units near, and our support near (a zone taken by air defence or trucks alone shows)
+    for (let zone = 0; zone < ZONES; zone += 1) {
+      const point = this.zonePoints[zone];
+      const near = point ? own.filter((unit) => !this.flies(unit) && distanceM(unit.position, point.center) <= ZONE_NEAR_M) : [];
+      const roleOf = (unit: OwnUnit) => kindOfKey(this.context.units, unit.kind);
+      put(near.filter((unit) => FIGHTING.has(roleOf(unit))).length / 5);
+      put(near.filter((unit) => SUPPORT.has(roleOf(unit))).length / 5);
+    }
   }
 
   /** The nearest friend (not aboard) that's hurt or short of ammunition: a supply truck's work. */
