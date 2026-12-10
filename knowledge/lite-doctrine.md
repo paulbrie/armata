@@ -41,12 +41,12 @@ The commander is one network per side, deciding every 5 s (`COMMAND_EVERY_S`).
 | Rule | How | Constant | Status | From |
 |---|---|---|---|---|
 | Spend credits: they do nothing kept | Learnt (its "spend" output) + **rule**: at 600 credits or more it buys anyway | `SPEND_ANYWAY` 600 | in place | A run learnt to buy nothing (no losses, reward 0) and training stood still |
-| Buy a mixed army, not one kind | **Rule**: a buying score per kind is read as the army's shares; each purchase goes to the kind furthest below its share | `MIX_SHARPNESS` 3 | in place | One-kind armies |
+| Buy a mixed army, not one kind | **Rule**: a buying score per kind is read as the army's shares; each purchase goes to the kind furthest below its share, saved for while it can't be paid (below 600 credits) | `MIX_SHARPNESS` 3 | in place | One-kind armies. 2026-12-10: it bought the furthest below its share *among those it could pay*, so the cheapest kind went whenever its price came in: 18 supply trucks and one tank against the Sentinel's 11 tanks (map 101, generation 109) |
 | Answer what East fields (air defence against aircraft and helicopters, tanks against armour, Bradleys against infantry, helicopters against artillery, tanks against air defence) | **Rule**: the counters table, bought when its "counter" output is above −0.5. **Reward**: "Counter" pays a counter unit for hurting what it answers | `COUNTERS` (`kinds.ts`), `COUNTER_ABOVE` −0.5, a counter forgotten after `COUNTER_WAIT_S` 90 s | in place | Left alone it never countered; its Apaches flew into East's air defence |
 | Resell what's useless | Learnt (its "resell" output) + **rule** on what may go: a unit idle in a quiet zone, or air defence with nothing flying for 2 minutes; never a unit on the field under 90 s, a garrison, or a carrier with its squad; the dearest goes first, one every 30 s at most | `RESELL_AFTER_S` 90, `AIR_IDLE_S` 120, `RESELL_EVERY_S` 30 | in place | Air defence bought for jets was resold at once |
 | Keep the army supplied | Learnt: it sees the share of its army hurt and short of ammunition; supply trucks are a kind it buys | — | in place | — |
 | Know the price of a loss | **Reward**: "Enemy destroyed" and "Unit lost" per 200 credits of the unit's price | `PRICE_UNIT` 200 | in place | An Apache lost counted as a squad lost |
-| Save for a dear unit when it's the right answer | — (it can only save below 600 credits) | — | open | — |
+| Save for a dear unit when it's the right answer | **Rule**: the kind its army wants most is saved for (the row above); past 600 credits it buys what it can pay | `SPEND_ANYWAY` 600 | in place | The same battle: never a tank bought after the first |
 
 ### Zones
 

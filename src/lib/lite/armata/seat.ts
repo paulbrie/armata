@@ -750,10 +750,8 @@ export class LiteSeat {
     const fielded = (wallet.units ?? situation.own.length) + wallet.pending.length;
     const cap = wallet.cap ?? this.context.rules.maxUnits ?? Infinity;
     const buys = KINDS.map((kind) => this.buyOf(kind, situation));
-    const canBuy = (kind: UnitKind) => {
-      const buy = buys[KINDS.indexOf(kind)];
-      return fielded < cap && !!buy && buy.cost <= wallet.credits;
-    };
+    const offered = (kind: UnitKind) => fielded < cap && !!buys[KINDS.indexOf(kind)];
+    const canBuy = (kind: UnitKind) => offered(kind) && buys[KINDS.indexOf(kind)]!.cost <= wallet.credits;
     // its army by kind: on the field (aboard too) and on the way
     const have = KINDS.map(
       (kind) =>
@@ -764,7 +762,8 @@ export class LiteSeat {
     const resell = this.resellNow(look, situation);
     if (resell) orders.push(resell);
     const forced = wallet.credits >= SPEND_ANYWAY;
-    const purchase = purchaseOf(this.commanderOutput, canBuy, have, this.threatWorth(situation), forced);
+    // the kind its army wants most, saved for while it can't pay (not the cheapest bought whenever its price comes in)
+    const purchase = purchaseOf(this.commanderOutput, canBuy, have, this.threatWorth(situation), forced, offered);
     if (this.options.explain && this.startS !== null) {
       const resoldId = resell?.kind === "refund" ? resell.units[0] : undefined;
       const note = explainDecision({

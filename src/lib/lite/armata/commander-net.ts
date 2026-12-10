@@ -171,9 +171,12 @@ export interface Purchase {
 
 /**
  * "spend" above 0: with "counter" above 0, the answer to the most valuable threat it has identified (`threats`: their
- * worth by threat) that it can buy now; else (or when there's none to answer) the kind it can buy now that's furthest
- * below its share of the army it wants (`armyShares`, counting `have`: its units by kind, those on the way too), as
- * the Lab's tiny nets buy (#416: a single most-wanted kind made an army of one kind). "spend" at 0 or below: nothing
+ * worth by threat) that it can buy now; else (or when there's none to answer) the kind furthest below its share of the
+ * army it wants (`armyShares`, counting `have`: its units by kind, those on the way too), as the Lab's tiny nets buy
+ * (#416: a single most-wanted kind made an army of one kind). Given `offered` (the kinds it could buy at all, credits
+ * aside), that kind among them, and it saves for it while it can't pay (the cheapest kind bought whenever its price
+ * came in: 18 supply trucks and one tank against the Sentinel's 11); `force` (credits past `SPEND_ANYWAY`): the
+ * furthest below its share it can pay. Without `offered`: among those it can buy now. "spend" at 0 or below: nothing
  * (it saves).
  */
 export function purchaseOf(
@@ -183,6 +186,8 @@ export function purchaseOf(
   threats?: Partial<Record<Threat, number>>,
   /** buy whatever "spend" says (#733: credits past `SPEND_ANYWAY` do nothing kept) */
   force = false,
+  /** the kinds it could buy at all, credits aside (offered, room in the army): the one it wants most is saved for */
+  offered?: (kind: ArmataKind) => boolean,
 ): Purchase | null {
   if (out[SPEND_OUT]! <= 0 && !force) return null;
   if (out[COUNTER_OUT]! > COUNTER_ABOVE && threats) {
@@ -192,15 +197,26 @@ export function purchaseOf(
   const shares = armyShares(out);
   const counts = have ?? ARMATA_KINDS.map(() => 0);
   const after = counts.reduce((sum, count) => sum + count, 0) + 1;
-  let best: ArmataKind | null = null;
-  let bestGap = -Infinity;
-  ARMATA_KINDS.forEach((kind, k) => {
-    if (!canBuy(kind)) return;
-    const gap = shares[k]! * after - counts[k]!;
-    if (gap > bestGap || (gap === bestGap && best !== null && shares[k]! > shares[ARMATA_KINDS.indexOf(best)]!)) {
-      best = kind;
-      bestGap = gap;
-    }
-  });
+  /** the kind furthest below its share among those `eligible` */
+  const furthest = (eligible: (kind: ArmataKind) => boolean): ArmataKind | null => {
+    let best: ArmataKind | null = null;
+    let bestGap = -Infinity;
+    ARMATA_KINDS.forEach((kind, k) => {
+      if (!eligible(kind)) return;
+      const gap = shares[k]! * after - counts[k]!;
+      if (gap > bestGap || (gap === bestGap && best !== null && shares[k]! > shares[ARMATA_KINDS.indexOf(best)]!)) {
+        best = kind;
+        bestGap = gap;
+      }
+    });
+    return best;
+  };
+  if (offered) {
+    const wanted = furthest(offered);
+    if (wanted && canBuy(wanted)) return { kind: wanted, counters: null };
+    // saving for it (past SPEND_ANYWAY: the next it can pay)
+    if (!force) return null;
+  }
+  const best = furthest(canBuy);
   return best ? { kind: best, counters: null } : null;
 }
