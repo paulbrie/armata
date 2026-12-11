@@ -120,6 +120,8 @@ export const routesTable: readonly RouteRule[] = [
     description: "A shell on the server in the browser, for super admins (#428, #441: log the Claude Code CLI in once deployed)",
   },
   { route: "/admin/users", methods: ["GET"], roles: ADMIN, description: "Who may sign in: accept or decline requests, authorise emails (#430)" },
+  { route: "/blog", methods: ["GET"], public: true, description: "The blog: short progress notes (#919; static, the posts are lib/blog/posts.ts)" },
+  { route: "/blog/:slug", methods: ["GET"], public: true, description: "A blog post (#919; an unknown slug is not found)" },
   { route: "/networks", methods: ["GET"], public: true, description: "Battlegroups and tiny nets their owners show, to download and run (#416); owners pick theirs" },
   {
     route: "/tnn/armata-tnn.mjs",

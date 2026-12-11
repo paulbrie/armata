@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bot, Boxes, BrainCircuit, Crosshair, Eye, FlaskConical, Gamepad2, LayoutDashboard, LogIn, LogOut, SquareTerminal, Swords, Users } from "lucide-react";
+import { Bot, Boxes, BrainCircuit, Crosshair, Eye, FlaskConical, Gamepad2, LayoutDashboard, LogIn, LogOut, Newspaper, SquareTerminal, Swords, Users } from "lucide-react";
 import { useDeepSubject } from "subjecto/react";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -126,6 +126,15 @@ export function HeaderBar({ variant, className }: { variant: HeaderVariant; clas
         >
           <Boxes aria-hidden />
           {!compact && "Networks"}
+        </Link>
+        {/* #919: progress notes, for anyone */}
+        <Link
+          href="/blog"
+          aria-label={compact ? "Blog" : undefined}
+          className={buttonVariants({ variant: "ghost", size: compact ? "icon" : "default" })}
+        >
+          <Newspaper aria-hidden />
+          {!compact && "Blog"}
         </Link>
         {signedIn && user.role === "admin" && <UsersLink compact={compact} />}
         {signedIn && superAdmin && (
