@@ -98,8 +98,9 @@ button { cursor: pointer; }
 .latest .rationale { margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* tabs: the game's menu tabs (a diamond, wide capitals, a glowing underline when selected); six fit the panel's width
-   (a narrower window scrolls them) */
-.tabs { display: flex; gap: 0; margin: 0 12px; padding-top: 6px; border-bottom: 1px solid rgb(var(--hud-accent) / 0.22); overflow-x: auto; scrollbar-width: none; }
+   (a narrower window scrolls them). Never shrunk: scrolling sideways, the strip has no minimum height in the panel's
+   column, and a long tab (the Orders of a whole battle) squeezed it to its diamonds (#909) */
+.tabs { flex: none; display: flex; gap: 0; margin: 0 12px; padding-top: 6px; border-bottom: 1px solid rgb(var(--hud-accent) / 0.22); overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
 .tab {
   position: relative; flex: none; padding: 7px 5px 7px 16px; border: 0; border-radius: 0; background: none;

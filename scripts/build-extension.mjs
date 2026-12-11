@@ -27,8 +27,9 @@ const gameOrigins = [...new Set(["https://www.armata.game", "https://armata.game
 /**
  * The extension's own version (the manifest's): bumped with each change to the extension, so an installed copy can be
  * told from a newer one (chrome://extensions shows it). Until 0.2.0 it was package.json's (0.1.0). 0.2.0: the Battle tab.
+ * 0.2.1: the tab strip no longer shrinks to its diamonds under a long tab (#909).
  */
-const version = "0.2.0";
+const version = "0.2.1";
 
 const out = join(root, "extension", values.test ? "dist-test" : "dist");
 await rm(out, { recursive: true, force: true });
