@@ -124,6 +124,16 @@ export interface GoogleIdentity {
   /** lower-cased, verified by Google */
   email: string;
   name?: string;
+  /** #908: the profile claims Google gave (absent ones are null) */
+  claims?: GoogleProfileClaims;
+}
+
+export interface GoogleProfileClaims {
+  givenName: string | null;
+  familyName: string | null;
+  picture: string | null;
+  locale: string | null;
+  hostedDomain: string | null;
 }
 
 /** Verifies an ID token and returns the identity; only verified emails are accepted. */
@@ -148,7 +158,13 @@ export async function verifyGoogleIdToken(
   if (!claims.data.email_verified) throw new SignInFlowError("google_unverified", "Google email is not verified");
   const email = EmailSchema.safeParse(claims.data.email);
   if (!email.success) throw new SignInFlowError("google_failed", "Google ID token has an unusable email");
-  return { sub: claims.data.sub, email: email.data, name: claims.data.name };
+  const { given_name, family_name, picture, locale, hd } = claims.data;
+  return {
+    sub: claims.data.sub,
+    email: email.data,
+    name: claims.data.name,
+    claims: { givenName: given_name ?? null, familyName: family_name ?? null, picture: picture ?? null, locale: locale ?? null, hostedDomain: hd ?? null },
+  };
 }
 
 /** Exchanges the authorization code (with the PKCE verifier) for Google's ID token. */

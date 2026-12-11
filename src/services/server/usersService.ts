@@ -13,10 +13,17 @@ import type { SessionClaims } from "@/schemas/common/auth";
 import {
   AdminUserSchema,
   AuthorizeEmailInputSchema,
+  PersonLookupSchema,
+  SignInProfileSchema,
   type AccessDecision,
   type AdminUser,
   type AuthorizeEmailInput,
+  type PersonLookup,
+  type SignInProfile,
 } from "@/schemas/entities/admin-user";
+import { env } from "@/lib/env";
+import { logger } from "@/lib/logger";
+import { LOOKUP_TIMEOUT_MS, lookUpPerson, type LookupAnswer, type LookupSubject } from "@/lib/people/lookup";
 
 export function toPublicUser(row: UserRow): PublicUser {
   return PublicUserSchema.parse({
@@ -83,6 +90,8 @@ export interface GoogleAccount {
   email: string;
   /** the account's display name, when Google gives it */
   name?: string;
+  /** #908: who asks, from this sign-in (kept only when it is an access request) */
+  profile?: SignInProfile;
 }
 
 export interface GoogleUserResult {
@@ -120,7 +129,10 @@ export const upsertGoogleUser = withAuditLog(
       if (options.admin && row.role !== "admin") changes.role = "admin";
       if (options.admin && row.status !== "approved") changes.status = "approved";
       if (name && row.name !== name) changes.name = name;
-      if (!options.admin && row.status !== "approved") changes.accessRequestedAt = new Date();
+      if (!options.admin && row.status !== "approved") {
+        changes.accessRequestedAt = new Date();
+        if (account.profile) changes.profile = account.profile;
+      }
       return changes;
     };
     /** `before`: the row as it was (null for a new one), to tell whether this request is news for the admins. */
@@ -160,6 +172,7 @@ export const upsertGoogleUser = withAuditLog(
           role: "user",
           status: "pending",
           accessRequestedAt: new Date(),
+          profile: options.admin ? null : (account.profile ?? null),
           ...promote,
           ...(options.admin ? { accessRequestedAt: null } : {}),
         })
@@ -198,7 +211,20 @@ export function toAdminUser(row: UserRow): AdminUser {
     googleLinked: row.googleSub !== null,
     accessRequestedAt: row.accessRequestedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
+    profile: SignInProfileSchema.nullable().catch(null).parse(row.profile ?? null),
+    lookup: shownLookup(row.lookup),
   });
+}
+
+/** A lookup still "running" past this was cut short (the server restarted mid-search): shown as failed. */
+export const LOOKUP_STALE_MS = LOOKUP_TIMEOUT_MS + 60 * 1000;
+
+function shownLookup(raw: unknown, now = Date.now()): PersonLookup | null {
+  const lookup = PersonLookupSchema.safeParse(raw);
+  if (!lookup.success) return null;
+  if (lookup.data.status === "running" && now - Date.parse(lookup.data.startedAt) > LOOKUP_STALE_MS)
+    return { ...lookup.data, status: "failed", error: "The lookup was cut short (the server restarted): look again." };
+  return lookup.data;
 }
 
 function requireAdmin(actor: Actor): void {
@@ -299,3 +325,50 @@ export async function findAuthorizedUser(id: string): Promise<UserRow | null> {
     .limit(1);
   return row ?? null;
 }
+
+const lookupLog = logger.child({ module: "user-lookup" });
+
+/** #908: what runs a lookup (tests replace Claude). */
+export type RunLookup = (subject: LookupSubject) => Promise<LookupAnswer>;
+
+const claudeLookup: RunLookup = (subject) => lookUpPerson(subject, { bin: env.CLAUDE_BIN });
+
+/**
+ * #908, an admin's "Look them up": Claude searches the web for who this account's owner probably is. Starts it in
+ * the background (a few minutes at most) and returns the account with its lookup `running` at once; the result (or
+ * the failure) lands on the account, which the Users page reads again. A lookup under way isn't started twice.
+ * `done` settles when it has (tests wait for it).
+ */
+export const lookUpUser = withAuditLog(
+  "user.look-up",
+  async (actor: Actor, id: string, run: RunLookup = claudeLookup): Promise<{ user: AdminUser; done: Promise<void> }> => {
+    requireAdmin(actor);
+    const target = await findUserById(id);
+    if (!target) throw new NotFoundError("User not found");
+    if (shownLookup(target.lookup)?.status === "running") return { user: toAdminUser(target), done: Promise.resolve() };
+
+    const startedAt = new Date().toISOString();
+    const running: PersonLookup = { status: "running", startedAt, finishedAt: null, summary: null, confidence: null, links: [], error: null };
+    const [row] = await db.update(users).set({ lookup: running }).where(eq(users.id, target.id)).returning();
+    const subject: LookupSubject = {
+      email: target.email,
+      name: target.name,
+      profile: SignInProfileSchema.nullable().catch(null).parse(target.profile ?? null),
+    };
+
+    const finish = (lookup: PersonLookup) =>
+      // only this lookup's row: a newer one (or a deleted account) is left alone
+      db.update(users).set({ lookup }).where(and(eq(users.id, target.id), sql`${users.lookup}->>'startedAt' = ${startedAt}`));
+    const done = run(subject)
+      .then((answer) => finish({ ...running, status: "done", finishedAt: new Date().toISOString(), ...answer }))
+      .catch((error: unknown) => {
+        const message = (error instanceof Error ? error.message : String(error)).slice(0, 600);
+        lookupLog.warn({ userId: target.id, err: message }, "lookup failed");
+        return finish({ ...running, status: "failed", finishedAt: new Date().toISOString(), error: message });
+      })
+      .then(() => undefined)
+      .catch((error: unknown) => lookupLog.error({ userId: target.id, err: String(error) }, "lookup not saved"));
+    return { user: toAdminUser(row), done };
+  },
+  { describe: ([actor, id], result) => ({ by: actor.sub, userId: id, email: result?.user.email }) },
+);

@@ -475,6 +475,14 @@ export const routesTable: readonly RouteRule[] = [
     description: "Let an account in or keep it out; delete one that isn't authorised (usersService: not yourself, not a super admin)",
   },
   {
+    route: "/api/admin/users/:id/lookup",
+    methods: ["POST"],
+    roles: ADMIN,
+    resourceValidator: userIdShape,
+    rateLimit: { limit: 10, windowMs: 60 * 1000 },
+    description: "Look up on the web who an account's owner probably is (#908: Claude with WebSearch/WebFetch, in the background; one at a time per account)",
+  },
+  {
     route: "/api/admin/users/:id/impersonation",
     methods: ["POST"],
     roles: ADMIN,

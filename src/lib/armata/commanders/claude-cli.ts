@@ -27,7 +27,7 @@ export interface ClaudeCliOptions {
 }
 
 /** The print-mode result line (`--output-format json`): only what we read. */
-const CliResultSchema = z.looseObject({
+export const CliResultSchema = z.looseObject({
   type: z.literal("result"),
   subtype: z.string().optional(),
   is_error: z.boolean().optional(),
@@ -144,40 +144,56 @@ export class ClaudeCliCommander implements Commander {
   }
 
   private run(args: string[], stdin: string, signal?: AbortSignal): Promise<string> {
-    const spawn = this.options.spawn ?? nodeSpawn;
-    const timeoutMs = this.options.timeoutMs ?? 120_000;
-    return new Promise((resolve, reject) => {
-      // a neutral working directory: no project CLAUDE.md or settings leak into the commander
-      const child = spawn(this.options.bin, args, { cwd: tmpdir(), stdio: ["pipe", "pipe", "pipe"] });
-      let stdout = "";
-      let stderr = "";
-      let settled = false;
-      const finish = (error: Error | null, value?: string) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", onAbort);
-        if (error) reject(error);
-        else resolve(value ?? "");
-      };
-      const timer = setTimeout(() => {
-        child.kill("SIGTERM");
-        finish(new ClaudeCliError(`claude took longer than ${Math.round(timeoutMs / 1000)} s`));
-      }, timeoutMs);
-      const onAbort = () => {
-        child.kill("SIGTERM");
-        finish(new ClaudeCliError("aborted"));
-      };
-      signal?.addEventListener("abort", onAbort, { once: true });
-      child.stdout?.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
-      child.stderr?.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
-      child.on("error", (error) => finish(new ClaudeCliError(`could not run ${this.options.bin}: ${error.message}`)));
-      child.on("close", (code) => {
-        if (code === 0) finish(null, stdout);
-        else finish(new ClaudeCliError(`claude exited with ${code}: ${failureText(stdout, stderr)}`));
-      });
-      child.stdin?.on("error", () => {});
-      child.stdin?.end(stdin);
-    });
+    return runClaudeCli({ bin: this.options.bin, args, stdin, signal, timeoutMs: this.options.timeoutMs, spawn: this.options.spawn });
   }
+}
+
+/**
+ * One `claude -p` run: the message on stdin, its stdout once it exits 0 (else a ClaudeCliError with what it said),
+ * killed past `timeoutMs` or on `signal`. Also #908's lookup of who asks to join (`src/lib/people/lookup.ts`).
+ */
+export function runClaudeCli(options: {
+  bin: string;
+  args: string[];
+  stdin: string;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  spawn?: typeof nodeSpawn;
+}): Promise<string> {
+  const { bin, args, stdin, signal } = options;
+  const spawn = options.spawn ?? nodeSpawn;
+  const timeoutMs = options.timeoutMs ?? 120_000;
+  return new Promise((resolve, reject) => {
+    // a neutral working directory: no project CLAUDE.md or settings leak into the run
+    const child = spawn(bin, args, { cwd: tmpdir(), stdio: ["pipe", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const finish = (error: Error | null, value?: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      if (error) reject(error);
+      else resolve(value ?? "");
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGTERM");
+      finish(new ClaudeCliError(`claude took longer than ${Math.round(timeoutMs / 1000)} s`));
+    }, timeoutMs);
+    const onAbort = () => {
+      child.kill("SIGTERM");
+      finish(new ClaudeCliError("aborted"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    child.stdout?.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+    child.stderr?.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+    child.on("error", (error) => finish(new ClaudeCliError(`could not run ${bin}: ${error.message}`)));
+    child.on("close", (code) => {
+      if (code === 0) finish(null, stdout);
+      else finish(new ClaudeCliError(`claude exited with ${code}: ${failureText(stdout, stderr)}`));
+    });
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(stdin);
+  });
 }

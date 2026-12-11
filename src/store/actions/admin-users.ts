@@ -92,3 +92,56 @@ export async function viewAs(id: string, options: { navigate: (href: string) => 
   }
   options.navigate("/dashboard");
 }
+
+/** How often the page reads the accounts again while a lookup runs (#908), and for how long at most. */
+export const LOOKUP_POLL_MS = 4000;
+const LOOKUP_POLL_MAX_MS = 6 * 60 * 1000;
+let lookupPoll: { timer: ReturnType<typeof setTimeout>; until: number } | null = null;
+
+const lookupRunning = () => $adminUsers.getValue().list.some((user) => user.lookup?.status === "running");
+
+/** Reads the accounts again every few seconds while a lookup runs, then stops (one poll at a time). */
+function watchLookups(): void {
+  if (lookupPoll) return;
+  const until = Date.now() + LOOKUP_POLL_MAX_MS;
+  const tick = () => {
+    lookupPoll = null;
+    if (!lookupRunning() || Date.now() > until) return;
+    lookupPoll = {
+      until,
+      timer: setTimeout(() => {
+        void loadAdminUsers().then(tick);
+      }, LOOKUP_POLL_MS),
+    };
+  };
+  tick();
+}
+
+/** Stops reading the accounts again (the page left). */
+export function stopWatchingLookups(): void {
+  if (lookupPoll) clearTimeout(lookupPoll.timer);
+  lookupPoll = null;
+}
+
+/**
+ * #908: looks up on the web who an account's owner probably is. The server starts it and the account comes back
+ * with its lookup running; the page reads it again until it ends.
+ */
+export async function lookUpUser(id: string): Promise<void> {
+  if ($adminUsers.getValue().busyIds.includes(id)) return;
+  handleAdminUserBusy(id, true);
+  try {
+    const { user } = await adminUsersApiClient.lookUp(id);
+    handleAdminUserSaved(user);
+  } catch (error) {
+    handleAdminUsersFailed(error);
+  } finally {
+    handleAdminUserBusy(id, false);
+  }
+  watchLookups();
+}
+
+/** After the accounts load: keep reading them while a lookup runs (one started before the page opened, too). */
+export function watchLookupsIfRunning(): void {
+  if (lookupRunning()) watchLookups();
+}

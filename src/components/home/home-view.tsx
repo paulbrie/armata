@@ -117,6 +117,13 @@ export function HomeView() {
             <p className="flex items-center gap-3">
               <span className={`${DISPLAY} text-2xl tracking-[0.3em] text-[#e6f5ff] [text-shadow:0_0_12px_rgba(115,219,255,0.45)]`}>Armata</span>
               <span className="border border-[#73dbff]/70 px-1.5 py-0.5 text-[0.65rem] tracking-[0.2em] text-[#73dbff] uppercase">Arena</span>
+              {/* #908: in alpha (a small group, things change every day) */}
+              <span
+                className="bg-[#ffb454] px-1.5 py-0.5 text-[0.65rem] font-semibold tracking-[0.2em] text-[#050f17] uppercase"
+                title="Armata is in alpha: a small group of people, and things change every day"
+              >
+                Alpha
+              </span>
             </p>
             <Eyebrow>Micro intelligence · against the giants</Eyebrow>
             <h1 className={`${DISPLAY} text-5xl leading-[0.95] font-medium tracking-[0.04em] text-[#f4fbff] sm:text-6xl lg:text-7xl`}>

@@ -39,6 +39,10 @@ export const users = pgTable(
     name: text("name"),
     // the last time someone not (or no longer) authorised tried to sign in with this account
     accessRequestedAt: timestamp("access_requested_at", { withTimezone: true }),
+    // #908: who asks, from their last request's Google sign-in (SignInProfileSchema)
+    profile: jsonb("profile"),
+    // #908: the last web lookup of who they are, an admin's "Look them up" (PersonLookupSchema)
+    lookup: jsonb("lookup"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()

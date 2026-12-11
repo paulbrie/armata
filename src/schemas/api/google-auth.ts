@@ -33,6 +33,13 @@ export const GoogleIdTokenClaimsSchema = z.object({
   email_verified: z.boolean(),
   nonce: z.string(),
   name: z.string().optional(),
+  // #908: the "profile" scope's claims, kept on an access request for the admins
+  given_name: z.string().optional(),
+  family_name: z.string().optional(),
+  picture: z.string().optional(),
+  locale: z.string().optional(),
+  /** the Google Workspace domain of a work or school account */
+  hd: z.string().optional(),
 });
 
 /** The OAuth flow cookie's payload (#434: not signed; only random values and the return path). */

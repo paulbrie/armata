@@ -20,3 +20,6 @@ export type SetUserAccessRequest = z.input<typeof SetUserAccessRequestSchema>;
 /** POST, PATCH: the account as it is now */
 export const AdminUserResponseSchema = z.object({ user: AdminUserSchema });
 export type AdminUserResponse = z.output<typeof AdminUserResponseSchema>;
+
+/** POST /api/admin/users/:id/lookup (#908): starts a web lookup of who the account is; the account, its lookup running */
+export const LookUpUserResponseSchema = AdminUserResponseSchema;

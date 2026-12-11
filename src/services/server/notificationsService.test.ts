@@ -21,6 +21,22 @@ describe("notificationsService: access requests by email (#430)", () => {
     expect(accessRequestMail({ email: "player@example.com", name: null, again: true }).subject).toBe("Armata: player@example.com asks to join (again)");
   });
 
+  it("says who they are, as their Google sign-in tells (#908)", () => {
+    const profile = {
+      picture: null,
+      givenName: "Player",
+      familyName: "One",
+      hostedDomain: "example.com",
+      locale: "fr",
+      device: "Chrome on macOS",
+      freeMail: false,
+      at: "2026-12-11T12:00:00.000Z",
+    };
+    expect(accessRequestMail({ email: "player@example.com", name: "Player One", again: false, profile }).text).toContain(
+      "Google Workspace account of example.com · language fr · asked from Chrome on macOS.",
+    );
+  });
+
   it("sends it to the super admins", async () => {
     const send = vi.fn<SendMail>(async () => {});
     await expect(notifyAccessRequest({ email: "player@example.com", name: null, again: false }, send)).resolves.toBe(true);

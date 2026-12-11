@@ -106,6 +106,18 @@ Each request is also mailed (`notificationsService`, nodemailer over `SMTP_URL`)
 day or more after its last try ("again"); a declined account is never mailed about. Sent in the background of the
 sign-in; without `SMTP_URL`, or when the server refuses, it is only logged.
 
+Who asks (#908): each request keeps what its Google sign-in tells (`users.profile`, `src/lib/people/profile.ts`):
+Google's photo, given and family name, the Workspace domain (`hd`: a work or school account), the language, the
+device (from the user agent), and whether the address is a public mailbox's; the Users page and the mail show it. An
+authorised account's sign-ins keep nothing. On the page, for someone waiting or declined:
+- **Look them up** (`POST /api/admin/users/:id/lookup`, `lib/people/lookup.ts`): `claude -p` with WebSearch and
+  WebFetch only (as the agent worker's commanders, its login in `CLAUDE_CONFIG_DIR`) searches the public web for who
+  they probably are: a summary, a confidence and the pages it rests on, in `users.lookup`. It runs in the background
+  of the web process (4 min at most; the page reads the accounts again every 4 s meanwhile); one still `running`
+  after a restart shows as failed.
+- **Email them** (`lib/people/alpha-mail.ts`): a `mailto:` on the alpha email, asking what they'd like to do during
+  the alpha (the admin's mail client sends it), or its text copied.
+
 Taking access away works at once: every session lookup joins the account and requires `approved` (the proxy and
 `requireSession()`), extension tokens and lab bridge tokens join on `status = approved` too, and the agent worker
 (`listRunnableAgents`) and the trainer (`claimNextTraining`) skip its AIs and trainings.

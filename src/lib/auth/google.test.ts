@@ -105,6 +105,18 @@ describe("verifyGoogleIdToken", () => {
       sub: "google-sub-1",
       email: "someone@example.com",
       name: "Some One",
+      claims: { givenName: null, familyName: null, picture: null, locale: null, hostedDomain: null },
+    });
+  });
+
+  it("keeps the profile claims for an access request (#908)", async () => {
+    const token = await idToken({ given_name: "Some", family_name: "One", picture: "https://lh3.googleusercontent.com/a/x", locale: "fr", hd: "example.com" });
+    expect((await verifyGoogleIdToken(token, { clientId: CLIENT_ID, nonce: "n1", keys })).claims).toEqual({
+      givenName: "Some",
+      familyName: "One",
+      picture: "https://lh3.googleusercontent.com/a/x",
+      locale: "fr",
+      hostedDomain: "example.com",
     });
   });
 

@@ -21,6 +21,7 @@ const {
   findUserByGoogleSub,
   findUserById,
   listUsersForAdmin,
+  lookUpUser,
   setUserAccess,
   toPublicUser,
   upsertGoogleUser,
@@ -177,6 +178,60 @@ describe("usersService", () => {
       await setUserAccess(admin, late.id, "denied");
       await deleteUserAccount(admin, late.id);
       expect(await findUserById(late.id)).toBeNull();
+    });
+
+    it("keeps who asks from their sign-in, only while they ask (#908)", async () => {
+      const profile = {
+        picture: "https://lh3.googleusercontent.com/a/x",
+        givenName: "Pro",
+        familyName: "File",
+        hostedDomain: "acme.io",
+        locale: "fr",
+        device: "Chrome on macOS",
+        freeMail: false,
+        at: "2026-12-11T12:00:00.000Z",
+      };
+      await upsertGoogleUser({ sub: "g-pro", email: "pro@acme.io", name: "Pro File", profile }, { admin: false });
+      const listed = (await listUsersForAdmin(admin)).find((user) => user.email === "pro@acme.io");
+      expect(listed).toMatchObject({ profile, lookup: null });
+      // an authorised account's sign-ins aren't kept
+      const boss = await upsertGoogleUser({ sub: "g-boss2", email: "boss2@example.com", profile }, { admin: true });
+      expect((await findUserById(boss.user.id))!.profile).toBeNull();
+    });
+
+    it("looks someone up on an admin's button, in the background (#908)", async () => {
+      const pro = (await findUserByEmail("pro@acme.io"))!;
+      await expect(lookUpUser({ sub: userId, role: "user" }, pro.id)).rejects.toBeInstanceOf(ForbiddenError);
+
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const run = vi.fn(async (subject: { email: string; profile: { hostedDomain: string | null } | null }) => {
+        await gate;
+        expect(subject).toMatchObject({ email: "pro@acme.io", profile: { hostedDomain: "acme.io" } });
+        return { summary: "Pro File works at Acme.", confidence: "high" as const, links: [{ title: "Acme", url: "https://acme.io/team" }] };
+      });
+      const started = await lookUpUser(admin, pro.id, run);
+      expect(started.user.lookup).toMatchObject({ status: "running", summary: null });
+      // a second click while it runs starts nothing
+      await lookUpUser(admin, pro.id, run);
+      release();
+      await started.done;
+      expect(run).toHaveBeenCalledTimes(1);
+      const after = (await listUsersForAdmin(admin)).find((user) => user.id === pro.id)!;
+      expect(after.lookup).toMatchObject({ status: "done", summary: "Pro File works at Acme.", confidence: "high", links: [{ url: "https://acme.io/team" }] });
+
+      const failed = await lookUpUser(admin, pro.id, async () => {
+        throw new Error("Not logged in");
+      });
+      await failed.done;
+      expect((await listUsersForAdmin(admin)).find((user) => user.id === pro.id)!.lookup).toMatchObject({ status: "failed", error: "Not logged in" });
+    });
+
+    it("shows a lookup cut short by a restart as failed (#908)", async () => {
+      const pro = (await findUserByEmail("pro@acme.io"))!;
+      const long = { status: "running", startedAt: "2026-01-01T00:00:00.000Z", finishedAt: null, summary: null, confidence: null, links: [], error: null };
+      await db.update(users).set({ lookup: long }).where(eq(users.id, pro.id));
+      expect((await listUsersForAdmin(admin)).find((user) => user.id === pro.id)!.lookup).toMatchObject({ status: "failed" });
     });
   });
 });

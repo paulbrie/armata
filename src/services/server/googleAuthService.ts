@@ -20,6 +20,7 @@ import { upsertGoogleUser } from "@/services/server/usersService";
 import { createSession } from "@/services/server/sessionsService";
 import { notifyAccessRequest } from "@/services/server/notificationsService";
 import type { PublicUser } from "@/schemas/entities/user";
+import { signInProfile } from "@/lib/people/profile";
 
 /** Google sign-in: start (redirect to Google) and complete (the callback). Protocol details: src/lib/auth/google.ts. */
 
@@ -69,6 +70,8 @@ export interface CompleteGoogleSignInInput {
   query: GoogleCallbackQuery;
   /** the flow cookie (null when missing, malformed or expired) */
   flow: OAuthFlow | null;
+  /** #908: the browser's user agent (the device an access request comes from) */
+  userAgent?: string | null;
   /** tests inject Google's token endpoint and keys */
   deps?: Pick<Parameters<typeof exchangeAuthorizationCode>[0], "fetchImpl"> &
     Pick<Parameters<typeof verifyGoogleIdToken>[1], "keys"> & { notify?: typeof notifyAccessRequest };
@@ -77,7 +80,7 @@ export interface CompleteGoogleSignInInput {
 /** Validates Google's answer against the flow we started, then signs the account in (creating it on first use). */
 export const completeGoogleSignIn = withAuditLog(
   "auth.login-google",
-  async ({ requestOrigin, query, flow, deps }: CompleteGoogleSignInInput): Promise<GoogleSignInResult> => {
+  async ({ requestOrigin, query, flow, userAgent, deps }: CompleteGoogleSignInInput): Promise<GoogleSignInResult> => {
     const config = requireGoogleConfig();
     if (query.error) throw new SignInFlowError("google_cancelled", `Google returned error "${query.error}"`);
     if (!flow) throw new SignInFlowError("google_expired", "Missing or expired OAuth flow cookie");
@@ -99,13 +102,15 @@ export const completeGoogleSignIn = withAuditLog(
       keys: deps?.keys,
     });
 
+    // #908: who asks, as their sign-in tells (kept only on an access request)
+    const profile = signInProfile(identity.email, identity.claims, userAgent ?? null);
     const { user, status, request } = await upsertGoogleUser(
-      { sub: identity.sub, email: identity.email, name: identity.name },
+      { sub: identity.sub, email: identity.email, name: identity.name, profile },
       { admin: env.SUPER_ADMIN_EMAILS.includes(identity.email) },
     );
     // #430: each access request is mailed to the admins (in the background: the person isn't kept waiting, and a
     // mail that can't go out is only logged)
-    if (request) void (deps?.notify ?? notifyAccessRequest)({ email: user.email, name: identity.name ?? null, again: request.again });
+    if (request) void (deps?.notify ?? notifyAccessRequest)({ email: user.email, name: identity.name ?? null, again: request.again, profile });
     // #430: only an authorised account gets a session; the admins see the request on their Users page
     if (status === "pending") throw new SignInFlowError("access_pending", "The account waits for an admin");
     if (status === "denied") throw new SignInFlowError("access_denied", "The account isn't authorised");

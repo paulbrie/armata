@@ -6,19 +6,30 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { format, formatDistanceToNow, parseISO } from "date-fns";
 import { useDeepSubject } from "subjecto/react";
-import { Check, Download, Eye, RefreshCw, Trash2, Upload, UserMinus, UserPlus, X } from "lucide-react";
+import { Check, Copy, Download, Eye, Loader2, Mail, RefreshCw, Search, Trash2, Upload, UserMinus, UserPlus, X } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { $adminUsers, $auth, $networksTransfer } from "@/store/subjects";
 import { importNetworksFile } from "@/store/actions/networks-transfer";
-import { authorizeEmail, deleteUser, loadAdminUsers, setUserAccess, viewAs } from "@/store/actions/admin-users";
+import {
+  authorizeEmail,
+  deleteUser,
+  loadAdminUsers,
+  lookUpUser,
+  setUserAccess,
+  stopWatchingLookups,
+  viewAs,
+  watchLookupsIfRunning,
+} from "@/store/actions/admin-users";
+import { profileLine } from "@/lib/people/profile";
+import { alphaInterestMail, alphaInterestMailto } from "@/lib/people/alpha-mail";
 import { withBasePath } from "@/lib/base-path";
 import { cn } from "@/lib/utils";
 import { loadCurrentUser } from "@/store/actions/auth";
 import { AuthorizeEmailRequestSchema } from "@/schemas/api/admin-users";
-import type { AdminUser } from "@/schemas/entities/admin-user";
+import type { AdminUser, PersonLookup } from "@/schemas/entities/admin-user";
 
 /**
  * The admins' Users page (#430): who may sign in. A new Google account waits here until an admin accepts or declines
@@ -36,7 +47,9 @@ export function UsersView() {
   useEffect(() => {
     // the header's user (its admin links)
     void loadCurrentUser({ navigate: (href) => router.replace(href), returnTo: "/admin/users" });
-    void loadAdminUsers();
+    // #908: a lookup started earlier (or by another admin) is read again until it ends
+    void loadAdminUsers().then(watchLookupsIfRunning);
+    return stopWatchingLookups;
   }, [router]);
 
   const waiting = list.filter((user) => user.status === "pending");
@@ -254,6 +267,11 @@ function UserRow({ user, isMe }: { user: AdminUser; isMe: boolean }) {
 
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3" data-testid="user-row">
+      {user.profile?.picture && (
+        // Google's photo, as their sign-in gave it (#908); no referrer: Google's servers refuse some
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={user.profile.picture} alt="" referrerPolicy="no-referrer" className="size-9 shrink-0 rounded-full bg-muted" />
+      )}
       <div className="min-w-0 flex-1 basis-60">
         <p className="truncate font-medium" title={user.email}>
           {user.email}
@@ -268,6 +286,7 @@ function UserRow({ user, isMe }: { user: AdminUser; isMe: boolean }) {
             <When iso={user.createdAt} prefix="added" />
           )}
         </p>
+        {user.profile && user.status !== "approved" && <p className="text-xs text-muted-foreground">{profileLine(user.email, user.profile)}</p>}
       </div>
 
       {confirming ? (
@@ -292,6 +311,7 @@ function UserRow({ user, isMe }: { user: AdminUser; isMe: boolean }) {
         <span className="text-xs text-muted-foreground">{isMe ? "Your own account" : "Always authorised (SUPER_ADMIN_EMAILS)"}</span>
       ) : (
         <div className="flex flex-wrap gap-2">
+          {user.status !== "approved" && <AskingTools user={user} busy={busy} />}
           {user.status === "pending" && (
             <>
               <Button size="sm" disabled={busy} onClick={() => void setUserAccess(user.id, "approved")} aria-label={`Accept ${user.email}`}>
@@ -337,6 +357,97 @@ function UserRow({ user, isMe }: { user: AdminUser; isMe: boolean }) {
           )}
         </div>
       )}
+      {user.lookup && user.status !== "approved" && <LookupResult lookup={user.lookup} />}
     </li>
+  );
+}
+
+/**
+ * #908, for someone who asks (or was declined): look them up on the web, and write to them, during the alpha, to ask
+ * what they'd like to do (their own mail client opens on the text; or copy it).
+ */
+function AskingTools({ user, busy }: { user: AdminUser; busy: boolean }) {
+  const [copied, setCopied] = useState(false);
+  const running = user.lookup?.status === "running";
+  const mail = { email: user.email, firstName: user.profile?.givenName ?? user.name?.split(/\s+/)[0] ?? null, from: null };
+  const copy = async () => {
+    const { subject, body } = alphaInterestMail(mail);
+    try {
+      await navigator.clipboard.writeText(`Subject: ${subject}\n\n${body}`);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // no clipboard (an insecure page): the mail link still works
+    }
+  };
+  return (
+    <>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={busy || running}
+        onClick={() => void lookUpUser(user.id)}
+        aria-label={`Look up ${user.email} on the web`}
+        title="Claude searches the public web for who they probably are (a minute or two)"
+      >
+        {running ? <Loader2 aria-hidden className="animate-spin" /> : <Search aria-hidden />}
+        {running ? "Looking…" : user.lookup ? "Look again" : "Look them up"}
+      </Button>
+      <a
+        href={alphaInterestMailto(mail)}
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+        aria-label={`Email ${user.email} to ask what they'd like to do during the alpha`}
+        title="Your mail client opens on an email asking what they'd like to do during the alpha"
+      >
+        <Mail aria-hidden />
+        Email them
+      </a>
+      <Button variant="ghost" size="icon-sm" onClick={() => void copy()} aria-label="Copy the alpha email's text" title="Copy the email's text">
+        {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+      </Button>
+    </>
+  );
+}
+
+const CONFIDENCE = { low: "low confidence", medium: "medium confidence", high: "high confidence" } as const;
+
+/** #908: what the web lookup found: who they probably are, how sure, and the pages it rests on. */
+function LookupResult({ lookup }: { lookup: PersonLookup }) {
+  if (lookup.status === "running")
+    return (
+      <p className="basis-full text-xs text-muted-foreground" role="status">
+        Looking them up on the web… (a minute or two)
+      </p>
+    );
+  if (lookup.status === "failed")
+    return (
+      <p className="basis-full text-xs text-destructive" role="alert">
+        The lookup failed: {lookup.error ?? "no reason given"}
+      </p>
+    );
+  return (
+    <div className="basis-full rounded-md border bg-muted/30 px-3 py-2 text-sm" data-testid="user-lookup">
+      <p className="text-xs text-muted-foreground">
+        On the web{lookup.confidence && <> · {CONFIDENCE[lookup.confidence]}</>}
+        {lookup.finishedAt && (
+          <>
+            {" · "}
+            <When iso={lookup.finishedAt} prefix="looked up" />
+          </>
+        )}
+      </p>
+      <p className="mt-1 whitespace-pre-line">{lookup.summary}</p>
+      {lookup.links.length > 0 && (
+        <ul className="mt-1 flex flex-col gap-0.5 text-xs">
+          {lookup.links.map((link) => (
+            <li key={link.url} className="truncate">
+              <a href={link.url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4" title={link.url}>
+                {link.title}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

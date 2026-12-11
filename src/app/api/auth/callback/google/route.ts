@@ -19,6 +19,7 @@ export const GET = withRoute(async (request: NextRequest) => {
       requestOrigin: request.nextUrl.origin,
       query: query.data,
       flow,
+      userAgent: request.headers.get("user-agent"),
     });
     response = redirectWithinApp(next);
     response.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(maxAgeSeconds));

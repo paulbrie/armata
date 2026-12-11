@@ -4,6 +4,7 @@ import {
   AdminUserResponseSchema,
   AdminUsersResponseSchema,
   AuthorizeEmailRequestSchema,
+  LookUpUserResponseSchema,
   PendingUsersResponseSchema,
   SetUserAccessRequestSchema,
   type AdminUserResponse,
@@ -33,6 +34,11 @@ export class AdminUsersApiClient extends BaseApiClient {
 
   setAccess(id: string, input: SetUserAccessRequest): Promise<AdminUserResponse> {
     return this.patch(`/${encodeURIComponent(id)}`, AdminUserResponseSchema, SetUserAccessRequestSchema.parse(input));
+  }
+
+  /** #908: starts a web lookup of who the account is (it comes back running) */
+  lookUp(id: string): Promise<AdminUserResponse> {
+    return this.post(`/${encodeURIComponent(id)}/lookup`, LookUpUserResponseSchema);
   }
 
   /** #441: this session views the app as the account (super admins) */

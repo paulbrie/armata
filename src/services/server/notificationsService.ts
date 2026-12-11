@@ -3,6 +3,8 @@ import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { mailer, type SendMail } from "@/lib/mail";
 import { publicEnv } from "@/lib/public-env";
+import { profileLine } from "@/lib/people/profile";
+import type { SignInProfile } from "@/schemas/entities/admin-user";
 
 const log = logger.child({ module: "notifications" });
 
@@ -12,6 +14,8 @@ export interface AccessRequest {
   name: string | null;
   /** an earlier request of theirs was already mailed (they tried again a day later or more) */
   again: boolean;
+  /** #908: who they are, as their Google sign-in tells */
+  profile?: SignInProfile | null;
 }
 
 /** Where the admins answer: the Users page on the public origin (APP_URL), or the path alone without one. */
@@ -25,8 +29,10 @@ export function accessRequestMail(request: AccessRequest): { subject: string; te
     subject: `Armata: ${request.name ?? request.email} asks to join${request.again ? " (again)" : ""}`,
     text: [
       `${who} signed in to Armata with Google and waits for your answer${request.again ? " (they asked before)" : ""}.`,
+      ...(request.profile ? [`${profileLine(request.email, request.profile)}.`] : []),
       "",
       `Accept or decline: ${usersPageUrl()}`,
+      "There you can also look them up on the web, or write to them to ask what they'd like to do during the alpha.",
       "",
       "You get this because your address is in ACCESS_REQUEST_EMAILS (or SUPER_ADMIN_EMAILS).",
     ].join("\n"),

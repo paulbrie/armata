@@ -1,6 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { $adminUsers, initialAdminUsersState } from "@/store/subjects";
-import { authorizeEmail, deleteUser, loadAdminUsers, loadPendingCount, setUserAccess, viewAs } from "@/store/actions/admin-users";
+import {
+  authorizeEmail,
+  deleteUser,
+  loadAdminUsers,
+  loadPendingCount,
+  LOOKUP_POLL_MS,
+  lookUpUser,
+  setUserAccess,
+  stopWatchingLookups,
+  viewAs,
+} from "@/store/actions/admin-users";
 import { adminUsersApiClient } from "@/services/client/admin-users-api-client";
 import { ApiError } from "@/services/client/base-api-client";
 import type { AdminUser } from "@/schemas/entities/admin-user";
@@ -15,6 +25,8 @@ const user = (patch: Partial<AdminUser> = {}): AdminUser => ({
   googleLinked: true,
   accessRequestedAt: "2026-12-07T16:00:00.000Z",
   createdAt: "2026-12-07T16:00:00.000Z",
+  profile: null,
+  lookup: null,
   ...patch,
 });
 const other = user({ id: "22222222-2222-4222-8222-222222222222", email: "ana@example.com", status: "approved", accessRequestedAt: null });
@@ -77,5 +89,31 @@ describe("admin users actions (#430)", () => {
     await viewAs(other.id, { navigate });
     expect(navigate).not.toHaveBeenCalled();
     expect($adminUsers.getValue()).toMatchObject({ busyIds: [], error: "A super admin can't be viewed as" });
+  });
+
+  it("looks someone up, then reads the accounts again until the lookup ends (#908)", async () => {
+    vi.useFakeTimers();
+    try {
+      const running = { status: "running" as const, startedAt: "2026-12-11T17:00:00.000Z", finishedAt: null, summary: null, confidence: null, links: [], error: null };
+      const done = { ...running, status: "done" as const, finishedAt: "2026-12-11T17:01:00.000Z", summary: "Works at Acme.", confidence: "high" as const };
+      $adminUsers.getValue().list = [user(), other];
+      const start = vi.spyOn(adminUsersApiClient, "lookUp").mockResolvedValue({ user: user({ lookup: running }) });
+      const list = vi
+        .spyOn(adminUsersApiClient, "list")
+        .mockResolvedValueOnce({ users: [user({ lookup: running }), other] })
+        .mockResolvedValueOnce({ users: [user({ lookup: done }), other] });
+      await lookUpUser(user().id);
+      expect(start).toHaveBeenCalledWith(user().id);
+      expect($adminUsers.getValue().list[0].lookup?.status).toBe("running");
+      await vi.advanceTimersByTimeAsync(LOOKUP_POLL_MS);
+      await vi.advanceTimersByTimeAsync(LOOKUP_POLL_MS);
+      expect($adminUsers.getValue().list[0].lookup).toMatchObject({ status: "done", summary: "Works at Acme." });
+      // it ended: no more reading
+      await vi.advanceTimersByTimeAsync(LOOKUP_POLL_MS * 3);
+      expect(list).toHaveBeenCalledTimes(2);
+    } finally {
+      stopWatchingLookups();
+      vi.useRealTimers();
+    }
   });
 });

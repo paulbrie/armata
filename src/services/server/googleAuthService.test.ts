@@ -99,17 +99,25 @@ describe("googleAuthService", () => {
         requestOrigin: "http://localhost:3022",
         query: { code: "auth-code", state: flow.state },
         flow,
+        userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         deps: { fetchImpl: googleAnswering("player@example.com", "sub-player", flow.nonce), keys, notify },
       });
     };
     await expect(signIn()).rejects.toMatchObject({ reason: "access_pending", status: 403 });
     // the admins get one mail for the request; trying again at once doesn't send another
-    expect(notify).toHaveBeenCalledExactlyOnceWith({ email: "player@example.com", name: null, again: false });
+    expect(notify).toHaveBeenCalledExactlyOnceWith({
+      email: "player@example.com",
+      name: null,
+      again: false,
+      profile: expect.objectContaining({ device: "Chrome on macOS", freeMail: false }),
+    });
     await expect(signIn()).rejects.toMatchObject({ reason: "access_pending" });
     expect(notify).toHaveBeenCalledTimes(1);
     const row = await findUserByEmail("player@example.com");
     expect(row).toMatchObject({ status: "pending", googleSub: "sub-player" });
     expect(row!.accessRequestedAt).toBeInstanceOf(Date);
+    // #908: who asks, kept for the admins
+    expect(row!.profile).toMatchObject({ device: "Chrome on macOS", hostedDomain: null });
 
     const admin = { sub: (await findUserByEmail("boss@example.com"))!.id, role: "admin" as const };
     await setUserAccess(admin, row!.id, "approved");
