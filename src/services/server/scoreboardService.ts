@@ -62,13 +62,19 @@ const anyEnemy = sql`exists (select 1 from ${players} p where p->>'relation' = '
 const byClaude = sql`exists (select 1 from ${decisions} d where d.battle_id = ${battles.id} and d.commander = 'claude')
   and not exists (select 1 from ${decisions} d where d.battle_id = ${battles.id} and d.commander <> 'claude')`;
 
-/** Claude's finished battles against Armata's built-in AI alone (every enemy seat its), and its decisions' median time. */
+// a game: its room and the battle server's id (#923: each agent in it has its own row, two Claude allies two)
+const game = sql`(${battles.room}, ${battles.battle})`;
+
+/**
+ * Claude's finished games against Armata's built-in AI alone (every enemy seat its), each counted once however many of
+ * its agents played it (allies share the result), and its decisions' median time.
+ */
 export async function claudeRecord(): Promise<ScoreboardClaude> {
   const [games] = await db
     .select({
-      won: sql<number>`count(*) filter (where ${battles.result} = 'won')`.mapWith(Number),
-      lost: sql<number>`count(*) filter (where ${battles.result} = 'lost')`.mapWith(Number),
-      drawn: sql<number>`count(*) filter (where ${battles.result} = 'draw')`.mapWith(Number),
+      won: sql<number>`count(distinct ${game}) filter (where ${battles.result} = 'won')`.mapWith(Number),
+      lost: sql<number>`count(distinct ${game}) filter (where ${battles.result} = 'lost')`.mapWith(Number),
+      drawn: sql<number>`count(distinct ${game}) filter (where ${battles.result} = 'draw')`.mapWith(Number),
     })
     .from(battles)
     .where(and(eq(battles.status, "finished"), sql`${battles.result} in ('won', 'lost', 'draw')`, anyEnemy, sql`not ${enemyNotAi}`, byClaude));

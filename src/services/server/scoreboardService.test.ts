@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/pglite";
 import type { ExposedLiteNetwork } from "@/schemas/api/lite";
+import type { NewBattleRow } from "@/lib/db/schema";
 
 vi.mock("@/lib/db", async () => ({ db: await createTestDb() }));
 
@@ -49,35 +50,41 @@ describe("claudeRecord (#868)", () => {
 
   beforeAll(async () => {
     const [ana] = await db.insert(users).values({ email: "ana@example.com", status: "approved" }).returning({ id: users.id });
-    const [claude, net] = await db
+    const [claude, net, ally] = await db
       .insert(agents)
       .values([
         { ownerId: ana!.id, name: "Claude", credential: "a".repeat(32), commander: "claude" },
         { ownerId: ana!.id, name: "Net", credential: "b".repeat(32), commander: "tnn" },
+        { ownerId: ana!.id, name: "Claude too", credential: "c".repeat(32), commander: "claude" },
       ])
       .returning({ id: agents.id });
-    const base = { room: "R", battle: "b", address: "https://battle.test", playerId: "p1", side: "blue", api: 1 };
+    // each row a game of its own (`b<index>`), but the team game's second Claude agent's
+    const base = { room: "R", address: "https://battle.test", playerId: "p1", side: "blue", api: 1 };
+    const games: (Omit<NewBattleRow, "battle"> & { battle?: string })[] = [
+      // against the built-in AI: won, lost (a team game, two Claude agents allied in it: one game), a draw
+      { ...base, agentId: claude!.id, context: context(["active_ai"]), status: "finished", result: "won" },
+      { ...base, agentId: claude!.id, context: context(["active_ai", "active_ai"], 1), status: "finished", result: "lost" },
+      { ...base, agentId: claude!.id, context: context(["active_ai"]), status: "finished", result: "draw" },
+      // left out: a person (or another agent) among the enemies, no result, still running, abandoned
+      { ...base, agentId: claude!.id, context: context(["human"]), status: "finished", result: "won" },
+      { ...base, agentId: claude!.id, context: context(["active_ai", "human"]), status: "finished", result: "won" },
+      { ...base, agentId: claude!.id, context: context(["active_ai"]), status: "finished", result: null },
+      { ...base, agentId: claude!.id, context: context(["active_ai"]), status: "running" },
+      { ...base, agentId: claude!.id, context: context(["active_ai"]), status: "abandoned" },
+      // a battle with no seats known, and one decided by a tiny net, and one switched midway
+      { ...base, agentId: claude!.id, context: {}, status: "finished", result: "won" },
+      { ...base, agentId: net!.id, context: context(["active_ai"]), status: "finished", result: "won" },
+      { ...base, agentId: claude!.id, context: context(["active_ai"]), status: "finished", result: "won" },
+      // the team game's other Claude agent (#923)
+      { ...base, agentId: ally!.id, context: context(["active_ai", "active_ai"], 1), status: "finished", result: "lost", battle: "b1", playerId: "p2" },
+    ];
     const rows = await db
       .insert(battles)
-      .values([
-        // against the built-in AI: won, lost, a draw (a team game too)
-        { ...base, agentId: claude!.id, context: context(["active_ai"]), status: "finished", result: "won" },
-        { ...base, agentId: claude!.id, context: context(["active_ai", "active_ai"], 1), status: "finished", result: "lost" },
-        { ...base, agentId: claude!.id, context: context(["active_ai"]), status: "finished", result: "draw" },
-        // left out: a person (or another agent) among the enemies, no result, still running, abandoned
-        { ...base, agentId: claude!.id, context: context(["human"]), status: "finished", result: "won" },
-        { ...base, agentId: claude!.id, context: context(["active_ai", "human"]), status: "finished", result: "won" },
-        { ...base, agentId: claude!.id, context: context(["active_ai"]), status: "finished", result: null },
-        { ...base, agentId: claude!.id, context: context(["active_ai"]), status: "running" },
-        { ...base, agentId: claude!.id, context: context(["active_ai"]), status: "abandoned" },
-        // a battle with no seats known, and one decided by a tiny net, and one switched midway
-        { ...base, agentId: claude!.id, context: {}, status: "finished", result: "won" },
-        { ...base, agentId: net!.id, context: context(["active_ai"]), status: "finished", result: "won" },
-        { ...base, agentId: claude!.id, context: context(["active_ai"]), status: "finished", result: "won" },
-      ])
+      .values(games.map((row, index) => ({ battle: `b${index}`, ...row })))
       .returning({ id: battles.id });
     const decision = { tick: 1, battleTimeS: 1, phase: "battle", situation: {}, orders: [], outcomes: [] };
     await db.insert(decisions).values([
+      { ...decision, battleId: rows[11]!.id, commander: "claude" as const, model: "sonnet", durationMs: 4500 },
       ...rows.slice(0, 9).map((row, index) => ({ ...decision, battleId: row.id, commander: "claude" as const, model: "sonnet", durationMs: 1000 * (index + 1) })),
       { ...decision, battleId: rows[0]!.id, commander: "claude" as const, durationMs: 60_000, error: "The commander failed: timeout" },
       { ...decision, battleId: rows[9]!.id, commander: "tnn" as const, durationMs: 5 },
@@ -87,7 +94,8 @@ describe("claudeRecord (#868)", () => {
   });
 
   it("counts Claude's finished battles against the built-in AI alone, and its decisions' median time (failed ones left out)", async () => {
-    expect(await scoreboard.claudeRecord()).toEqual({ games: 3, won: 1, lost: 1, drawn: 1, decisions: 10, medianMs: 4500 });
+    // the team game once, though both its Claude agents recorded it (#923)
+    expect(await scoreboard.claudeRecord()).toEqual({ games: 3, won: 1, lost: 1, drawn: 1, decisions: 11, medianMs: 4500 });
   });
 
   it("serves the board: none evaluated, no champion", async () => {
