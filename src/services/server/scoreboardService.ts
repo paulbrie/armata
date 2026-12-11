@@ -92,8 +92,36 @@ export async function claudeRecord(): Promise<ScoreboardClaude> {
   };
 }
 
-/** The board: the champion (none evaluated: null) and Claude's record. */
-export async function homeScoreboard(): Promise<ScoreboardResponse> {
+/** The board as read now: the champion (none evaluated: null) and Claude's record. */
+async function readScoreboard(): Promise<ScoreboardResponse> {
   const [groups, claude] = await Promise.all([listExposedLiteNetworks(), claudeRecord()]);
   return ScoreboardResponseSchema.parse({ champion: pickChampion(groups), claude });
+}
+
+/**
+ * How long the board is served as read (#924): every home page view asks for it, and Claude's record is a median over
+ * every decision kept plus a scan of every finished battle, so it is read at most once a minute per process. Its
+ * numbers move with whole battles and evaluations: a minute late is no loss.
+ */
+export const SCOREBOARD_TTL_MS = 60_000;
+
+let cached: { at: number; board: Promise<ScoreboardResponse> } | null = null;
+
+/**
+ * The board, read once a minute at most: the views within a minute of a reading get it, and those that come while it
+ * is being read wait for that same reading (one query, not one each). A failed reading isn't kept: the next view tries.
+ */
+export function homeScoreboard(now: () => number = Date.now): Promise<ScoreboardResponse> {
+  if (cached && now() - cached.at < SCOREBOARD_TTL_MS) return cached.board;
+  const entry = { at: now(), board: readScoreboard() };
+  cached = entry;
+  entry.board.catch(() => {
+    if (cached === entry) cached = null;
+  });
+  return entry.board;
+}
+
+/** Tests: the next view reads the board afresh. */
+export function forgetScoreboard(): void {
+  cached = null;
 }

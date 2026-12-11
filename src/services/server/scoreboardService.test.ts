@@ -91,6 +91,44 @@ describe("claudeRecord (#868)", () => {
   });
 
   it("serves the board: none evaluated, no champion", async () => {
+    scoreboard.forgetScoreboard();
     expect(await scoreboard.homeScoreboard()).toMatchObject({ champion: null, claude: { games: 3 } });
+  });
+
+  it("reads the board once a minute at most, one reading for the views that come during it (#924)", async () => {
+    scoreboard.forgetScoreboard();
+    let clock = 1_000;
+    const now = () => clock;
+    const select = vi.spyOn(db, "select");
+    // views at once: one reading (its two queries, the exposed list's one)
+    const [first, second] = await Promise.all([scoreboard.homeScoreboard(now), scoreboard.homeScoreboard(now)]);
+    expect(second).toBe(first);
+    const reads = select.mock.calls.length;
+    expect(reads).toBe(3);
+    // within the minute: the same board, no query
+    clock += scoreboard.SCOREBOARD_TTL_MS - 1;
+    expect(await scoreboard.homeScoreboard(now)).toBe(first);
+    expect(select).toHaveBeenCalledTimes(reads);
+    // a battle more, a minute on: read again
+    const [claude] = await db.select({ id: agents.id }).from(agents).limit(1);
+    const [battle] = await db
+      .insert(battles)
+      .values({ agentId: claude!.id, room: "R", battle: "b", address: "https://battle.test", playerId: "p1", side: "blue", api: 1, context: { players: [{ relation: "enemy", controller: "active_ai" }] }, status: "finished", result: "won" })
+      .returning({ id: battles.id });
+    await db.insert(decisions).values({ battleId: battle!.id, tick: 1, battleTimeS: 1, phase: "battle", situation: {}, orders: [], outcomes: [], commander: "claude", durationMs: 4500 });
+    select.mockClear();
+    clock += 1;
+    expect((await scoreboard.homeScoreboard(now)).claude).toMatchObject({ games: 4, won: 2 });
+    expect(select).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps no failed reading: the next view tries again (#924)", async () => {
+    scoreboard.forgetScoreboard();
+    const select = vi.spyOn(db, "select").mockImplementationOnce(() => {
+      throw new Error("database down");
+    });
+    await expect(scoreboard.homeScoreboard()).rejects.toThrow("database down");
+    select.mockRestore();
+    expect(await scoreboard.homeScoreboard()).toMatchObject({ champion: null });
   });
 });
