@@ -265,7 +265,7 @@ export const initialHomeState = (): HomeState => ({
   own: [],
   battle: { id: 0, mapSeed: null, west: null, east: null, loading: null, ready: false, frames: 0, over: false, problem: null, shown: 0, notes: { blue: [], red: [] } },
   trainingBattles: null,
-});
   scoreboard: { status: "idle", board: null },
+});
 
 export const $home = new DeepSubject<HomeState>(initialHomeState(), { name: "home" });

@@ -490,10 +490,10 @@ export interface HomeState {
   battle: HomeBattleState;
   /** every training battle played (the hero's count; null: not read yet, or unreadable) */
   trainingBattles: number | null;
-}
-
   /** #868: the hero's scoreboard (the best battlegroup shown against Armata's AI, Claude's totals; null: not read yet) */
   scoreboard: { status: "idle" | "loading" | "ready" | "failed"; board: ScoreboardResponse | null };
+}
+
 /** #733, the home page's battle on screen: who plays, how far it's got (its map and frames stay out: `actions/home.ts`). */
 export interface HomeBattleState {
   /** a new battle: a new id (news of another is dropped) */
