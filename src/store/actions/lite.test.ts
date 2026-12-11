@@ -666,6 +666,11 @@ describe("lite over the bridge", () => {
     expect(() => liteCommand({ do: "set", config: { population: 3 } })).toThrow(/population/);
     liteCommand({ do: "set", config: { population: 4, duration: 10, difficulty: "medium" }, rewards: { follow: 2 }, cores: 2 });
     expect($lite.getValue().config).toMatchObject({ population: 4, difficulty: "medium" });
+    // focus: the networks that learn, by name (an unknown one refused)
+    liteCommand({ do: "set", config: { train: ["helicopter", "commander"] } });
+    expect($lite.getValue().config.train).toEqual(["helicopter", "commander"]);
+    expect(() => liteCommand({ do: "set", config: { train: ["dragon"] } })).toThrow(/train/);
+    liteCommand({ do: "set", config: { train: [] } });
     expect($lite.getValue().rewards.follow).toBe(2);
     expect($lite.getValue().cores).toBe(2);
     expect(liteCommand({ do: "train", generations: 1 })).toMatchObject({ training: "running", runUntil: 1 });

@@ -14,6 +14,7 @@ export const armataSlotKinds = (): SlotKind[] => [...KINDS.map((): SlotKind => "
 
 export const ARMATA_LAYOUT: SlotLayout = {
   slotKinds: armataSlotKinds,
+  slotNames: () => [...KINDS, "commander"],
   shapeOf: (kind) => (kind === "commander" ? ARMATA_COMMANDER_NET : ARMATA_UNIT_NET),
   fresh(kind, hidden, random) {
     const shape = kind === "commander" ? ARMATA_COMMANDER_NET : ARMATA_UNIT_NET;

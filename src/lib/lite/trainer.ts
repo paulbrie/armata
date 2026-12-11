@@ -5,6 +5,7 @@ import { gaussian, seededRandom } from "./map";
 import { scriptedAction } from "./scripted";
 import { buy, createWorld, result, step, type Action, type BattleResult, type RewardWeights } from "./sim";
 import { armyWith, KINDS, rosterKinds, type AbilityOverrides, type Roster, type UnitKind } from "./units";
+import type { ArmataKind } from "./armata/kinds";
 
 /**
  * #469, the lite trainer: evolution strategies, one network per blue unit and one for its commander (the last slot).
@@ -40,6 +41,11 @@ export interface LiteConfig {
    * the ones it always beats now and then; off: each opponent in turn
    */
   poolFocus: boolean;
+  /**
+   * Focus: the networks that learn, by name (a kind's, as `slotNames` gives them, or `commander`); the others play as
+   * they are, unperturbed, so the ones that learn read their own nudges alone. None: all of them
+   */
+  train: (ArmataKind | "commander")[];
   /** generations between evaluations (a run's last is judged too); in between, a generation shows the last one's */
   evalEvery: number;
   /** the evaluation's maps: the first of `EVAL_SEEDS` */
@@ -108,6 +114,8 @@ export function reserveKindOf(kinds: SlotKind[], slot: number): UnitKind | null 
  */
 export interface SlotLayout {
   slotKinds(config: LiteConfig): SlotKind[];
+  /** each slot's name, what `config.train` lists: the kind it plays, or `commander` */
+  slotNames(config: LiteConfig): string[];
   shapeOf(kind: SlotKind): NetShape;
   /** a slot's fresh network */
   fresh(kind: SlotKind, hidden: number, random: () => number): Float32Array;
@@ -215,6 +223,7 @@ function freshParams(kind: SlotKind, hidden: number, random: () => number): Floa
 /** Lite's own simulator's layout (the home page's battle, until it plays Armata too). */
 export const TINY_LAYOUT: SlotLayout = {
   slotKinds,
+  slotNames: (config) => slotKinds(config).map((kind, slot, kinds) => (kind === "reserve" ? reserveKindOf(kinds, slot)! : kind)),
   shapeOf,
   fresh: freshParams,
   mapFor: (config, random) => (config.sameMap ? config.mapSeed : 1000 + Math.floor(random() * 1_000_000)),
@@ -445,9 +454,19 @@ export interface GenerationPlan {
   config: LiteConfig;
   rewards: RewardWeights;
   pairs: number;
-  /** by pair, then slot */
+  /** by pair, then slot (a slot that doesn't learn: zeros) */
   noise: Float32Array[][];
   jobs: BattleJob[];
+  /** by slot: whether its network learns this generation (`config.train`; absent: all do) */
+  learns?: boolean[];
+}
+
+/** By slot: whether its network learns (`config.train`, focus: the names listed; none listed, or none known: all). */
+export function learningSlots(population: Pick<Population, "config" | "layout">): boolean[] {
+  const names = population.layout.slotNames(population.config);
+  const train = new Set<string>(population.config.train);
+  const any = names.some((name) => train.has(name));
+  return names.map((name) => !any || train.has(name));
 }
 
 export function planGeneration(population: Population, pool?: PoolRivals): GenerationPlan {
@@ -457,12 +476,13 @@ export function planGeneration(population: Population, pool?: PoolRivals): Gener
   const opponents = config.opponent === "pool" ? poolOf(config, pool) : null;
   const pairs = Math.max(1, Math.floor(config.population / 2));
   const against = opponents ? pairOpponents(opponents, pairs, population.generation, config.poolFocus ? population.poolRecord : null, random) : null;
+  const learns = learningSlots(population);
   const noise: Float32Array[][] = [];
   const jobs: BattleJob[] = [];
   for (let pair = 0; pair < pairs; pair += 1) {
-    const eps = slots.map((slot) => {
+    const eps = slots.map((slot, index) => {
       const values = new Float32Array(slot.params.length);
-      for (let i = 0; i < values.length; i += 1) values[i] = gaussian(random);
+      if (learns[index]) for (let i = 0; i < values.length; i += 1) values[i] = gaussian(random);
       return values;
     });
     noise.push(eps);
@@ -479,7 +499,7 @@ export function planGeneration(population: Population, pool?: PoolRivals): Gener
       else jobs.push({ brains, mapSeed, seed, ...(rivals ? { rivals } : {}), ...(config.opponent === "sentinel" ? { rivalScript: "sentinel" as const } : {}) });
     }
   }
-  return { config, rewards, pairs, noise, jobs };
+  return { config, rewards, pairs, noise, jobs, learns };
 }
 
 /**
@@ -506,6 +526,8 @@ export function applyGeneration(population: Population, plan: GenerationPlan, re
   population.steps += 1;
   const t = population.steps;
   slots.forEach((slot, index) => {
+    // focus: a network that doesn't learn this generation stays as it is (its Adam moments too)
+    if (plan.learns && !plan.learns[index]) return;
     const size = slot.params.length;
     // a network that played nothing (a kind never bought): nothing to learn from
     const own = rewardsBySlot[index]!;

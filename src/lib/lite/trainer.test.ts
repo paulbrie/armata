@@ -14,6 +14,7 @@ import {
   evaluate,
   evaluationJobs,
   judgeElite,
+  learningSlots,
   opponentRanks,
   planGeneration,
   poolOf,
@@ -26,6 +27,8 @@ import {
   type LiteConfig,
 } from "./trainer";
 import type { BattleResult } from "./sim";
+import { ARMATA_LAYOUT } from "./armata/trainer";
+import { LiteConfigSchema } from "@/schemas/entities/lite";
 
 const small: LiteConfig = {
   ...DEFAULT_CONFIG,
@@ -353,6 +356,45 @@ describe("lite self-play (#474)", () => {
         expect(population.poolRecord.get(entry)).toEqual({ maps: before + games, wins: entry === "sentinel" ? 0 : before + games });
       }
       if (!played.has(SAVE)) expect(population.poolRecord.get(SAVE)!.maps).toBeCloseTo(9.5, 10);
+    });
+  });
+
+  describe("focus: only the networks listed learn", () => {
+    const armata: LiteConfig = { ...small, population: 6, hidden: 16, sameMap: false, maps: 4 };
+    // every slot's reward differs from battle to battle: each network would learn
+    const results = (count: number, random: () => number) =>
+      Array.from({ length: count }, () => ({ rewards: Array.from({ length: 9 }, () => random()), outcome: "won" }) as unknown as BattleResult);
+    const changed = (config: LiteConfig) => {
+      const population = createPopulation(config, DEFAULT_REWARDS, { seed: 5, layout: ARMATA_LAYOUT });
+      const before = population.slots.map((slot) => Float32Array.from(slot.params));
+      const plan = planGeneration(population);
+      applyGeneration(population, plan, results(plan.jobs.length, seededRandom(6)));
+      return { plan, moved: population.slots.map((slot, index) => slot.params.some((value, i) => value !== before[index]![i])) };
+    };
+
+    it("names Armata's slots by kind, then the commander; none listed (or none known) means all", () => {
+      expect(ARMATA_LAYOUT.slotNames(armata)).toEqual(["infantry", "tank", "helicopter", "transport", "artillery", "airDefense", "supply", "aircraft", "commander"]);
+      const population = createPopulation(armata, DEFAULT_REWARDS, { seed: 5, layout: ARMATA_LAYOUT });
+      expect(learningSlots(population).every(Boolean)).toBe(true);
+      expect(learningSlots({ ...population, config: { ...armata, train: ["helicopter", "commander"] } })).toEqual([false, false, true, false, false, false, false, false, true]);
+    });
+
+    it("plays the others unperturbed and leaves them (and their Adam moments) as they are", () => {
+      const { plan, moved } = changed({ ...armata, train: ["helicopter", "artillery"] });
+      expect(moved).toEqual([false, false, true, false, true, false, false, false, false]);
+      // the frozen play their own weights in every battle; the learning ones a nudge each way
+      const population = createPopulation({ ...armata, train: ["helicopter", "artillery"] }, DEFAULT_REWARDS, { seed: 5, layout: ARMATA_LAYOUT });
+      for (const job of plan.jobs) {
+        expect(job.brains[0]).toEqual(population.slots[0]!.params);
+        expect(job.brains[8]).toEqual(population.slots[8]!.params);
+      }
+      expect(plan.jobs[0]!.brains[2]).not.toEqual(population.slots[2]!.params);
+      expect(changed(armata).moved.every(Boolean)).toBe(true);
+    });
+
+    it("is a setting saves from before it read as all networks learning, and only known names", () => {
+      expect(LiteConfigSchema.parse({ ...armata, train: undefined }).train).toEqual([]);
+      expect(LiteConfigSchema.safeParse({ ...armata, train: ["dragon"] }).success).toBe(false);
     });
   });
 

@@ -90,6 +90,8 @@ export const LiteConfigSchema = z.object({
   pool: z.array(PoolEntrySchema).max(LITE_POOL_MAX).default([]),
   // a pool's battles to the opponents it loses to, the evaluation's cadence and maps, back to the best (saves from before: as then)
   poolFocus: z.boolean().default(DEFAULT_CONFIG.poolFocus),
+  // focus: the networks that learn (a kind's or the commander's; none: all; saves from before: all)
+  train: z.array(z.enum([...ARMATA_KINDS, "commander"])).max(ARMATA_KINDS.length + 1).default([]),
   evalEvery: z.number().int().min(1).max(LITE_EVAL_EVERY_MAX).default(DEFAULT_CONFIG.evalEvery),
   evalMaps: z.number().int().min(1).max(EVAL_SEEDS.length).default(DEFAULT_CONFIG.evalMaps),
   keepBest: z.boolean().default(DEFAULT_CONFIG.keepBest),

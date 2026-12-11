@@ -180,6 +180,14 @@ West's doctrine, the master list of what its commander and units must do and how
   stochastic universal sampling (`pairOpponents`: one draw, each opponent's pairs side by side, so its group ranks more
   than one pair). A save always beaten gets a pair now and then; the training battles against each show as
   `GenerationStats.trained`. Not kept in a save: a tab starts it over (a few generations).
+- **Networks that learn** (2026-12-11, `config.train`, the settings' "Networks that learn": a kind's name, as
+  `SlotLayout.slotNames` gives them, or `commander`; none: all): the networks not listed play as they are, unperturbed
+  (`planGeneration`: zero noise for them, `GenerationPlan.learns`), and `applyGeneration` leaves them and their Adam
+  moments alone, so the ones listed read the battles' results through their own nudges alone (with all nine nudged at
+  once, each one's ranks carry the eight others' noise). Why: West's commander rarely buys helicopters and artillery,
+  and never jets (6 battles of 2026-12-10: 2, 1 and 0 of 105 bought), so those networks barely learnt; and a kind
+  trained alone in the real battles carries over, as a drill on a scenario of its own might not. A kind the commander
+  doesn't buy still has nothing to learn from, listed or not.
 - **The evaluation's cadence and the best networks** (Fable's review, 2026-12-10: one evaluation of 30 maps was ±2.4
   maps of noise, the whole gain over fresh networks ~3): "Judged every" (`evalEvery`) generations, a run's first and
   last too; the generations between carry the last one's numbers with `judged` (its generation). "Judged on"

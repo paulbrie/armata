@@ -42,6 +42,7 @@ export const DEFAULT_CONFIG: LiteConfig = {
   opponent: "scripted",
   pool: [],
   poolFocus: false,
+  train: [],
   evalEvery: 1,
   evalMaps: 3,
   keepBest: false,
