@@ -1,6 +1,7 @@
 import type { AgentMessage, DecisionEntry, LiveState, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
 import type { GamePlace } from "./place";
 import type { WorthPoint } from "./battle";
+import type { PanelFrame } from "./frame";
 
 export type Side = "left" | "right";
 
@@ -23,6 +24,8 @@ export interface CommanderState {
   /** folded down to its pill */
   collapsed: boolean;
   side: Side;
+  /** #918: where it was moved and how big it was made; null: in its corner (`side`), at its own size */
+  frame: PanelFrame | null;
   /** #463: the game the tab shows (a room, a battle), read off its URL; null on the game's other pages */
   place: GamePlace | null;
   /** the agents in that game (all of the viewer's when there's none) */
@@ -60,6 +63,8 @@ export interface StoredPrefs {
   visible: boolean;
   collapsed: boolean;
   side: Side;
+  /** #918 (absent in prefs from before) */
+  frame?: PanelFrame | null;
   agentId: string | null;
   tab: PanelTab;
 }

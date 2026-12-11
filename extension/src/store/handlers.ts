@@ -1,4 +1,5 @@
 import { batch } from "subjecto";
+import { readFrame, type PanelFrame } from "./frame";
 import type { AgentMessage, PublicAgent } from "@/schemas/entities/agent";
 import type { ExtFeedResponse } from "@/schemas/api/extension";
 import { ExtApiError } from "../api";
@@ -25,6 +26,7 @@ export function handlePrefsLoaded(prefs: Partial<StoredPrefs>): void {
     if (prefs.visible !== undefined) state.visible = prefs.visible;
     if (prefs.collapsed !== undefined) state.collapsed = prefs.collapsed;
     if (prefs.side !== undefined) state.side = prefs.side;
+    if (prefs.frame !== undefined) state.frame = readFrame(prefs.frame);
     if (prefs.agentId !== undefined) state.agentId = prefs.agentId;
     if (prefs.tab !== undefined && PANEL_TABS.includes(prefs.tab)) state.tab = prefs.tab;
   });
@@ -202,8 +204,18 @@ export function handleCollapsed(collapsed: boolean): void {
   });
 }
 
+/** Back in a corner: `side`, at its own size (a frame it had is dropped). */
 export function handleSide(side: Side): void {
-  $commander.getValue().side = side;
+  batch(() => {
+    const state = $commander.getValue();
+    state.side = side;
+    state.frame = null;
+  });
+}
+
+/** #918: moved or resized (null: back in its corner). */
+export function handleFrame(frame: PanelFrame | null): void {
+  $commander.getValue().frame = frame;
 }
 
 export function handleTab(tab: PanelTab): void {

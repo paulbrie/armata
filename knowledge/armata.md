@@ -124,6 +124,10 @@ worker inherits the shell's Claude login (`CLAUDE_BIN`, default `claude`).
 A person tells their AI what to do ("in 2v2, focus red-2", "hold the bridge") from the **Commander**
 browser extension: a panel over the game on armata.game.
 
+- **Where it sits** (#918): in a bottom corner (⇄ switches corners), or anywhere: its head drags it, its corner grip
+  resizes it (`extension/src/store/frame.ts`: the frame kept in the prefs, fitted back into a smaller window);
+  double-click on the head or ⇄ puts it back in its corner. Folded, its pill sits where the panel was.
+
 - **The game on screen** (#463): the panel lists only the viewer's AIs in the game its tab shows, read off
   armata.game's URL (`extension/src/store/place.ts`: a room's lobby `/play/room/<code>`, an online battle
   `/play/online/battle/<id>`; looked at every second, the game navigates without reloading) and asked of

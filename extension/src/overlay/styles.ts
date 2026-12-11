@@ -35,6 +35,16 @@ export const PANEL_CSS = `
   font: 11.5px/1.45 var(--hud-font); color: rgb(var(--hud-text)); letter-spacing: 0.02em;
 }
 .root.left { right: auto; left: 16px; }
+/* #918: moved anywhere and resized (its place and size inline); the head drags it, the corner grip resizes it */
+.root.dragging { user-select: none; -webkit-user-select: none; }
+.header { cursor: grab; touch-action: none; }
+.root.dragging .header { cursor: grabbing; }
+.header button, .header select { cursor: pointer; }
+.grip {
+  position: absolute; right: 0; bottom: 0; width: 12px; height: 12px; z-index: 2; cursor: nwse-resize; touch-action: none;
+  background: linear-gradient(135deg, transparent 0 55%, rgb(var(--hud-accent) / 0.55) 55% 62%, transparent 62% 72%, rgb(var(--hud-accent) / 0.55) 72% 79%, transparent 79%);
+}
+.grip:hover { background: linear-gradient(135deg, transparent 0 55%, rgb(var(--hud-accent)) 55% 62%, transparent 62% 72%, rgb(var(--hud-accent)) 72% 79%, transparent 79%); }
 button, input, textarea, select { font: inherit; color: inherit; letter-spacing: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 1px solid rgb(var(--hud-accent)); outline-offset: 2px; }

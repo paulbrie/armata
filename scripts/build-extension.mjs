@@ -29,7 +29,7 @@ const gameOrigins = [...new Set(["https://www.armata.game", "https://armata.game
  * told from a newer one (chrome://extensions shows it). Until 0.2.0 it was package.json's (0.1.0). 0.2.0: the Battle tab.
  * 0.2.1: the tab strip no longer shrinks to its diamonds under a long tab (#909).
  */
-const version = "0.2.1";
+const version = "0.3.0";
 
 const out = join(root, "extension", values.test ? "dist-test" : "dist");
 await rm(out, { recursive: true, force: true });

@@ -11,6 +11,7 @@ import {
   handleCollapsed,
   handleFeedFailed,
   handleFeedLoaded,
+  handleFrame,
   handleGeneralFailed,
   handleGeneralSaved,
   handleGeneralSaving,
@@ -27,6 +28,7 @@ import {
 } from "./handlers";
 import type { PanelTab, StoredPrefs } from "./types";
 import { samePlace, type GamePlace } from "./place";
+import type { PanelFrame } from "./frame";
 
 /** How often the panel asks for what's new while it's shown and the tab visible. */
 export const POLL_MS = 2000;
@@ -60,8 +62,8 @@ function need() {
 }
 
 async function savePrefs(): Promise<void> {
-  const { visible, collapsed, side, agentId, tab } = $commander.getValue();
-  const prefs: StoredPrefs = { visible, collapsed, side, agentId, tab };
+  const { visible, collapsed, side, frame, agentId, tab } = $commander.getValue();
+  const prefs: StoredPrefs = { visible, collapsed, side, frame, agentId, tab };
   await need().storage.set(PREFS_KEY, prefs).catch(() => {});
 }
 
@@ -276,8 +278,16 @@ export async function setCollapsed(collapsed: boolean): Promise<void> {
   await savePrefs();
 }
 
+/** To the other corner; a panel moved anywhere (#918) goes back to its own corner first, at its own size. */
 export async function switchSide(): Promise<void> {
-  handleSide($commander.getValue().side === "right" ? "left" : "right");
+  const { side, frame } = $commander.getValue();
+  handleSide(frame ? side : side === "right" ? "left" : "right");
+  await savePrefs();
+}
+
+/** #918: the panel was moved or resized to `frame` (null: back in its corner); kept across page loads. */
+export async function placePanel(frame: PanelFrame | null): Promise<void> {
+  handleFrame(frame);
   await savePrefs();
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { useDeepSubject } from "subjecto/react";
 import { format, parseISO } from "date-fns";
 import type { AgentMessage, AgentStatus, DecisionEntry, OrderOutcome, PublicAgent } from "@/schemas/entities/agent";
@@ -6,6 +6,7 @@ import { GENERAL_INSTRUCTIONS_MAX_CHARS, MESSAGE_MAX_CHARS } from "@/schemas/ent
 import { $commander } from "../store/subjects";
 import {
   checkSignIn,
+  placePanel,
   saveGeneralInstructions,
   saveToken,
   selectAgent,
@@ -20,6 +21,7 @@ import { PANEL_TABS } from "../store/handlers";
 import { commandEntries, type CommandTag } from "../store/command";
 import { placeLabel } from "../store/place";
 import type { PanelTab } from "../store/types";
+import { fitFrame, movedFrame, resizedFrame, type PanelFrame, type Viewport } from "../store/frame";
 import { onPanelKey } from "./keyboard";
 import { Army } from "./army";
 import { Battle } from "./battle";
@@ -47,10 +49,71 @@ export function Overlay({ root, onReady }: { root: ShadowRoot; onReady?: () => v
   const [visible] = useDeepSubject($commander, "visible");
   const [collapsed] = useDeepSubject($commander, "collapsed");
   const [side] = useDeepSubject($commander, "side");
+  const [frame] = useDeepSubject($commander, "frame");
+  const viewport = useViewport();
+  // #918: the frame while a drag is under way (stored when it ends)
+  const [draft, setDraft] = useState<PanelFrame | null>(null);
   // after the hooks above (and the children's) have subscribed: effects run in that order
   useEffect(() => onReady?.(), [onReady]);
   if (!visible) return null;
-  return <div className={`root ${side}`}>{collapsed ? <Pill /> : <Panel root={root} />}</div>;
+
+  const shown = draft ?? (frame ? fitFrame(frame, viewport) : null);
+  /** #918: a drag on the head moves the panel, one on its corner grip resizes it; kept where it is let go. */
+  const gesture = (kind: "move" | "resize") => (event: ReactPointerEvent<HTMLElement>) => {
+    if (event.button !== 0) return;
+    if (kind === "move" && (event.target as Element).closest("button, select, input, textarea, a")) return;
+    const rect = event.currentTarget.closest(".panel")?.getBoundingClientRect();
+    if (!rect) return;
+    const start: PanelFrame = shown ?? { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+    const handle = event.currentTarget;
+    const from = { x: event.clientX, y: event.clientY };
+    handle.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    let last = start;
+    let moved = false;
+    const onMove = (next: PointerEvent) => {
+      const dx = next.clientX - from.x;
+      const dy = next.clientY - from.y;
+      if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+      moved = true;
+      const now = { width: window.innerWidth, height: window.innerHeight };
+      last = kind === "move" ? movedFrame(start, dx, dy, now) : resizedFrame(start, dx, dy, now);
+      setDraft(last);
+    };
+    const onEnd = () => {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", onEnd);
+      handle.removeEventListener("pointercancel", onEnd);
+      if (moved) void placePanel(last);
+      setDraft(null);
+    };
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", onEnd);
+    handle.addEventListener("pointercancel", onEnd);
+  };
+
+  const place: CSSProperties | undefined = shown ? { left: shown.x, top: shown.y, right: "auto", bottom: "auto" } : undefined;
+  return (
+    <div className={`root ${side}${shown ? " framed" : ""}${draft ? " dragging" : ""}`} style={place}>
+      {collapsed ? (
+        <Pill />
+      ) : (
+        <Panel root={root} frame={shown} onMove={gesture("move")} onResize={gesture("resize")} />
+      )}
+    </div>
+  );
+}
+
+/** The window's size, followed (a moved panel is fitted back in when the window shrinks). */
+function useViewport(): Viewport {
+  const read = () => ({ width: window.innerWidth, height: window.innerHeight });
+  const [viewport, setViewport] = useState<Viewport>(read);
+  useEffect(() => {
+    const onResize = () => setViewport(read());
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  return viewport;
 }
 
 function Pill() {
@@ -70,7 +133,9 @@ function Pill() {
   );
 }
 
-function Panel({ root }: { root: ShadowRoot }) {
+type Gesture = (event: ReactPointerEvent<HTMLElement>) => void;
+
+function Panel({ root, frame, onMove, onResize }: { root: ShadowRoot; frame: PanelFrame | null; onMove: Gesture; onResize: Gesture }) {
   const [auth] = useDeepSubject($commander, "auth");
   const [agents] = useDeepSubject($commander, "agents");
   const [side] = useDeepSubject($commander, "side");
@@ -78,11 +143,29 @@ function Panel({ root }: { root: ShadowRoot }) {
   const [feedError] = useDeepSubject($commander, "feedError");
 
   return (
-    <section className="panel" aria-label="Armata Commander" data-testid="commander-panel">
-      <header className="header">
+    <section
+      className="panel"
+      aria-label="Armata Commander"
+      data-testid="commander-panel"
+      style={frame ? { width: frame.width, height: frame.height, maxHeight: "none" } : undefined}
+    >
+      <header
+        className="header"
+        title={frame ? "Drag to move it · double-click: back in its corner" : "Drag to move it anywhere"}
+        onPointerDown={onMove}
+        onDoubleClick={(event) => {
+          if (frame && !(event.target as Element).closest("button, select")) void placePanel(null);
+        }}
+      >
         <span className="title">Commander</span>
         <AgentPicker />
-        <button type="button" className="icon" title={`Move to the ${side === "right" ? "left" : "right"}`} aria-label="Move the panel to the other side" onClick={() => void switchSide()}>
+        <button
+          type="button"
+          className="icon"
+          title={frame ? "Back in its corner" : `Move to the ${side === "right" ? "left" : "right"}`}
+          aria-label={frame ? "Put the panel back in its corner" : "Move the panel to the other side"}
+          onClick={() => void switchSide()}
+        >
           ⇄
         </button>
         <button type="button" className="icon" title="Fold" aria-label="Fold the panel" aria-expanded onClick={() => void setCollapsed(true)}>
@@ -124,6 +207,8 @@ function Panel({ root }: { root: ShadowRoot }) {
         </>
       )}
       {auth === "signedIn" && <Footer />}
+      {/* #918: drag to resize (the head moves it) */}
+      <div className="grip" aria-hidden title="Drag to resize" onPointerDown={onResize} data-testid="commander-grip" />
     </section>
   );
 }

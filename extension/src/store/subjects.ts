@@ -8,6 +8,7 @@ export const initialCommanderState = (): CommanderState => ({
   visible: true,
   collapsed: false,
   side: "right",
+  frame: null,
   place: null,
   agents: [],
   agentId: null,

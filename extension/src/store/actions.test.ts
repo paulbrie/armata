@@ -7,6 +7,7 @@ import {
   bootCommander,
   chatCursor,
   configureCommander,
+  placePanel,
   refreshFeed,
   resetCommanderActions,
   saveGeneralInstructions,
@@ -16,6 +17,7 @@ import {
   showPanel,
   showTab,
   signOut,
+  switchSide,
   POLL_MS,
   PREFS_KEY,
   type Storage,
@@ -85,6 +87,29 @@ describe("Commander panel actions", () => {
     await shown;
     expect($commander.getValue()).toMatchObject({ visible: true, collapsed: false, side: "left" });
     expect(storage.data[PREFS_KEY]).toMatchObject({ visible: true, collapsed: false });
+  });
+
+  it("keeps where the panel was moved and its size; the corner button puts it back (#918)", async () => {
+    const frame = { x: 40, y: 60, width: 420, height: 500 };
+    const storage = memoryStorage({ [PREFS_KEY]: { side: "right", frame } });
+    configureCommander({ api: fakeServer({}).api, storage });
+    await bootCommander();
+    expect($commander.getValue().frame).toEqual(frame);
+
+    await placePanel({ x: 100, y: 80, width: 360, height: 400 });
+    expect(storage.data[PREFS_KEY]).toMatchObject({ frame: { x: 100, y: 80, width: 360, height: 400 } });
+    // moved anywhere, ⇄ puts it back in its own corner first, then switches corners
+    await switchSide();
+    expect($commander.getValue()).toMatchObject({ frame: null, side: "right" });
+    await switchSide();
+    expect($commander.getValue()).toMatchObject({ frame: null, side: "left" });
+    expect(storage.data[PREFS_KEY]).toMatchObject({ frame: null, side: "left" });
+  });
+
+  it("drops a stored frame that isn't one (#918)", async () => {
+    configureCommander({ api: fakeServer({}).api, storage: memoryStorage({ [PREFS_KEY]: { frame: { x: "a", y: 1, width: 2, height: 3 } } }) });
+    await bootCommander();
+    expect($commander.getValue().frame).toBeNull();
   });
 
   it("refuses a malformed token without calling the server", async () => {
