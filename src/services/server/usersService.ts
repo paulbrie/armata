@@ -343,13 +343,31 @@ export const lookUpUser = withAuditLog(
   "user.look-up",
   async (actor: Actor, id: string, run: RunLookup = claudeLookup): Promise<{ user: AdminUser; done: Promise<void> }> => {
     requireAdmin(actor);
-    const target = await findUserById(id);
-    if (!target) throw new NotFoundError("User not found");
-    if (shownLookup(target.lookup)?.status === "running") return { user: toAdminUser(target), done: Promise.resolve() };
-
-    const startedAt = new Date().toISOString();
+    const now = Date.now();
+    const startedAt = new Date(now).toISOString();
     const running: PersonLookup = { status: "running", startedAt, finishedAt: null, summary: null, confidence: null, links: [], error: null };
-    const [row] = await db.update(users).set({ lookup: running }).where(eq(users.id, target.id)).returning();
+    // #913: one statement claims the lookup, so two clicks at once (two tabs, two admins) start one search; only an
+    // account that asks to join or was declined (an authorised one, an admin's, isn't looked up), and none already
+    // running (unless it was cut short: older than LOOKUP_STALE_MS)
+    const [row] = await db
+      .update(users)
+      .set({ lookup: running })
+      .where(
+        and(
+          eq(users.id, id),
+          sql`${users.status} <> 'approved'`,
+          sql`(${users.lookup} is null or ${users.lookup}->>'status' <> 'running' or (${users.lookup}->>'startedAt')::timestamptz < ${new Date(now - LOOKUP_STALE_MS).toISOString()}::timestamptz)`,
+        ),
+      )
+      .returning();
+    if (!row) {
+      const target = await findUserById(id);
+      if (!target) throw new NotFoundError("User not found");
+      if (target.status === "approved") throw new ConflictError("Only someone who asks to join, or was declined, is looked up");
+      // one is under way: this click joins it
+      return { user: toAdminUser(target), done: Promise.resolve() };
+    }
+    const target = row;
     const subject: LookupSubject = {
       email: target.email,
       name: target.name,

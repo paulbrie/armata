@@ -113,7 +113,8 @@ authorised account's sign-ins keep nothing. On the page, for someone waiting or 
 - **Look them up** (`POST /api/admin/users/:id/lookup`, `lib/people/lookup.ts`): `claude -p` with WebSearch and
   WebFetch only (as the agent worker's commanders, its login in `CLAUDE_CONFIG_DIR`) searches the public web for who
   they probably are: a summary, a confidence and the pages it rests on, in `users.lookup`. It runs in the background
-  of the web process (4 min at most; the page reads the accounts again every 4 s meanwhile); one still `running`
+  of the web process (4 min at most; the page reads the accounts again every 4 s meanwhile). One statement claims it
+  (#913): never an authorised account (409), and two clicks at once start one search. One still `running`
   after a restart shows as failed.
 - **Email them** (`lib/people/alpha-mail.ts`): a `mailto:` on the alpha email, asking what they'd like to do during
   the alpha (the admin's mail client sends it), or its text copied.

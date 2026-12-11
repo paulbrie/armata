@@ -232,6 +232,42 @@ describe("usersService", () => {
       const long = { status: "running", startedAt: "2026-01-01T00:00:00.000Z", finishedAt: null, summary: null, confidence: null, links: [], error: null };
       await db.update(users).set({ lookup: long }).where(eq(users.id, pro.id));
       expect((await listUsersForAdmin(admin)).find((user) => user.id === pro.id)!.lookup).toMatchObject({ status: "failed" });
+      // and it can be started again
+      const again = await lookUpUser(admin, pro.id, async () => ({ summary: "Again.", confidence: "low" as const, links: [] }));
+      expect(again.user.lookup).toMatchObject({ status: "running" });
+      await again.done;
+    });
+
+    it("starts one lookup for two clicks at once (#913)", async () => {
+      const pro = (await findUserByEmail("pro@acme.io"))!;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const run = vi.fn(async () => {
+        await gate;
+        return { summary: "Once.", confidence: "medium" as const, links: [] };
+      });
+      const [first, second] = await Promise.all([lookUpUser(admin, pro.id, run), lookUpUser(admin, pro.id, run)]);
+      expect(first.user.lookup?.status).toBe("running");
+      expect(second.user.lookup?.status).toBe("running");
+      release();
+      await Promise.all([first.done, second.done]);
+      expect(run).toHaveBeenCalledTimes(1);
+      expect((await findUserById(pro.id))!.lookup).toMatchObject({ status: "done", summary: "Once." });
+    });
+
+    it("looks up only someone who asks to join or was declined (#913)", async () => {
+      const run = vi.fn(async () => ({ summary: "x", confidence: "low" as const, links: [] }));
+      const ana = (await findUserByEmail("ana@example.com"))!;
+      await expect(lookUpUser(admin, ana.id, run)).rejects.toBeInstanceOf(ConflictError);
+      await expect(lookUpUser(admin, admin.sub, run)).rejects.toBeInstanceOf(ConflictError);
+      await expect(lookUpUser(admin, "6f1c2b3a-6a4e-4a8e-9d3b-0b2a4c5d6e7f", run)).rejects.toBeInstanceOf(NotFoundError);
+      expect(run).not.toHaveBeenCalled();
+      expect((await findUserById(ana.id))!.lookup).toBeNull();
+      // a declined one may be
+      const declined = await upsertGoogleUser({ sub: "g-no", email: "no@example.com" }, { admin: false });
+      await setUserAccess(admin, declined.user.id, "denied");
+      await (await lookUpUser(admin, declined.user.id, run)).done;
+      expect(run).toHaveBeenCalledTimes(1);
     });
   });
 });
