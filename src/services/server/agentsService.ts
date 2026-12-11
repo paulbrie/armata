@@ -95,24 +95,34 @@ export async function getAgentRow(viewer: Viewer, id: string): Promise<AgentRow>
  * whenever the commander or the network changes. One taken off /networks later stays with the agents that picked it
  * (anyone could have downloaded it meanwhile); deleted, they have none.
  */
-async function checkNetwork(viewer: Viewer, commander: string, networkId: string | null | undefined, liteNetworkId?: string | null): Promise<void> {
-  if (commander === "lite") return checkLiteNetwork(viewer, liteNetworkId);
+async function checkNetwork(
+  viewer: Viewer,
+  commander: string,
+  networkId: string | null | undefined,
+  liteNetworkId?: string | null,
+  held: { networkId: string | null; liteNetworkId: string | null } = { networkId: null, liteNetworkId: null },
+): Promise<void> {
+  if (commander === "lite") return checkLiteNetwork(viewer, liteNetworkId, liteNetworkId === held.liteNetworkId);
   if (commander !== "tnn") return;
   if (!networkId) throw new ValidationError("Pick the network this AI plays", [{ path: "networkId", message: "Pick a network" }]);
+  // #917: the network the agent already holds stays its own, taken off /networks since or not (switched to another
+  // commander and back, it is still there to pick); it only has to exist
+  const mayUse = viewer.role === "admin" || networkId === held.networkId ? undefined : or(eq(tnnNetworks.ownerId, viewer.sub), isNotNull(tnnNetworks.exposedAt));
   const [network] = await db
     .select({ id: tnnNetworks.id })
     .from(tnnNetworks)
-    .where(and(eq(tnnNetworks.id, networkId), viewer.role === "admin" ? undefined : or(eq(tnnNetworks.ownerId, viewer.sub), isNotNull(tnnNetworks.exposedAt))))
+    .where(and(eq(tnnNetworks.id, networkId), mayUse))
     .limit(1);
   if (!network) throw new ValidationError("That network isn't yours nor shared", [{ path: "networkId", message: "Not one of yours nor shared on /networks" }]);
 }
 
-async function checkLiteNetwork(viewer: Viewer, liteNetworkId: string | null | undefined): Promise<void> {
+async function checkLiteNetwork(viewer: Viewer, liteNetworkId: string | null | undefined, held = false): Promise<void> {
   if (!liteNetworkId) throw new ValidationError("Pick the network this AI plays", [{ path: "liteNetworkId", message: "Pick a network" }]);
+  const mayUse = viewer.role === "admin" || held ? undefined : or(eq(liteNetworks.ownerId, viewer.sub), isNotNull(liteNetworks.exposedAt));
   const [save] = await db
     .select({ version: sql<number>`(${liteNetworks.save}->>'version')::int` })
     .from(liteNetworks)
-    .where(and(eq(liteNetworks.id, liteNetworkId), viewer.role === "admin" ? undefined : or(eq(liteNetworks.ownerId, viewer.sub), isNotNull(liteNetworks.exposedAt))))
+    .where(and(eq(liteNetworks.id, liteNetworkId), mayUse))
     .limit(1);
   if (!save) throw new ValidationError("That network isn't yours nor shared", [{ path: "liteNetworkId", message: "Not one of yours nor shared on /networks" }]);
   if (save.version <= TINY_SAVE_VERSION) {
@@ -150,6 +160,7 @@ export const updateAgent = withAuditLog(
         patch.commander ?? current.commander,
         patch.networkId === undefined ? current.networkId : patch.networkId,
         patch.liteNetworkId === undefined ? current.liteNetworkId : patch.liteNetworkId,
+        { networkId: current.networkId, liteNetworkId: current.liteNetworkId },
       );
     }
     // general instructions alone don't restart the agent (the worker restarts one whose updatedAt moved): a

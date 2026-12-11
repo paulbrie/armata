@@ -220,8 +220,13 @@ describe("tnnService", () => {
     expect(await tnn.listExposedNetworks()).toEqual([]);
     await expect(tnn.getExposedNetworkFile(networkId)).rejects.toBeInstanceOf(NotFoundError);
     expect((await agentsService.getAgentRow(bob, theirs.id)).networkId).toBe(networkId);
+    // switched to another commander and back, the agent that holds it picks it again (#917)
+    await agentsService.updateAgent(bob, theirs.id, { commander: "scripted" });
+    expect(await agentsService.updateAgent(bob, theirs.id, { commander: "tnn", networkId })).toMatchObject({ commander: "tnn", networkId });
     // but no other agent picks it now
-    await expect(agentsService.updateAgent(bob, theirs.id, { commander: "tnn", networkId })).rejects.toThrow(/isn't yours nor shared/);
+    await expect(
+      agentsService.createAgent(bob, { name: "Late", credential: "ffffffffffffffffffffffffffffffff", commander: "tnn", networkId }),
+    ).rejects.toThrow(/isn't yours nor shared/);
     await agentsService.deleteAgent(bob, theirs.id);
   });
 

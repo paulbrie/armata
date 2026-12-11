@@ -227,6 +227,9 @@ describe("liteNetworksService (/lite's networks on the server)", () => {
     expect((await agents.getAgentRow(borrower, borrowed.id)).liteNetworkId).toBe(kept.id);
     const credential = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
     await expect(agents.createAgent(borrower, { name: "Late", credential, commander: "lite", liteNetworkId: kept.id })).rejects.toThrow(/isn't yours nor shared/);
+    // #917: switched to another commander and back, the agent picks it again (it never left it)
+    await agents.updateAgent(borrower, borrowed.id, { commander: "scripted" });
+    expect(await agents.updateAgent(borrower, borrowed.id, { commander: "lite", liteNetworkId: kept.id })).toMatchObject({ commander: "lite", liteNetworkId: kept.id });
   });
 
   it("takes a request's save as the page's Import does (a name trimmed, an old save's networks dropped)", () => {
