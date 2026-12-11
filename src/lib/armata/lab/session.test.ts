@@ -83,7 +83,7 @@ describe("armata.game's engine behind a session (2026-12-10)", () => {
     expect(battle.tick()).toBe(10);
     expect(battle.finished()).toBe(true);
     // a step is one tick, on the battle's handle, with no seats nor publications asked
-    expect(log.filter((call) => call.method === "tick").at(-1)).toEqual({ handle: 7, method: "tick", args: [1, false, "", false] });
+    expect(log.filter((call) => call.method === "tick").at(-1)).toEqual({ handle: 7, method: "tick", args: [1, false, "", false, false] });
     // the words as they were written (a word that isn't a float survives)
     expect([...battle.words!("blue")]).toEqual([1, 2, 0xffffffff]);
     expect(battle.publish("blue")).toBe(3);

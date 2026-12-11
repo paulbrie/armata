@@ -218,7 +218,9 @@ class SessionBattle implements EngineBattle {
 
   /** `ticks` more (0: where it is); no seats of the page's, no publications asked */
   private advance(ticks: number): { tick: number; finished: boolean } {
-    const answer = this.method("tick", ticks, false, "", false);
+    // (ticks, the page's own seats, the sides to publish, a pending advance, a publication every tick): armata.game's
+    // build of 2026-12-11 added the last; its worker reads the state the same way (`tick(0, …, false, false)`)
+    const answer = this.method("tick", ticks, false, "", false, false);
     const [tick, finished] = Array.isArray(answer) ? answer : [answer];
     this.now = { tick: Number(tick), finished: finished === true };
     return this.now;

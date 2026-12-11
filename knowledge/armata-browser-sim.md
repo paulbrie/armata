@@ -35,7 +35,9 @@ one method, `call(bytes)`, takes a request and answers bytes. The site's own wor
   method's name (text), its arguments. **An answer**: a status byte (0 done, 1 refused, 2 failed: the reason as text)
   and its values. **Values**, tagged: 0 nothing, 1 a boolean (u8), 2 a number (f64), 3 a u64, 4 text (u32 length +
   UTF-8), 5 a typed array (u32 count + its bytes: words), 6 an object's handle (u32). Little-endian.
-- **`tick(ticks, seats, sides, …)`** replaces `step()`, `tick()` and `finished()`: it plays `ticks` (0: none) and answers
+- **`tick(ticks, seats, sides, pending, everyTick)`** replaces `step()`, `tick()` and `finished()` (the fifth flag since
+  armata.game's build of 2026-12-11: "`tick` takes a flag as argument 5"; its worker passes `false` to read the state,
+  `true` to publish after every tick of a run): it plays `ticks` (0: none) and answers
   `[tick, finished, seated, digest?, …the publications of the sides listed]`. With `seats` false the built-in AI still
   plays inside it (checked on the M5, 2026-12-10: Armata's AI bought, moved and took zones).
 - **`publish(side)`** answers the side's words themselves (tag 5), no pointer into the memory (`publication_ptr` is
