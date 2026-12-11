@@ -22,10 +22,20 @@ import {
   type PublicAgent,
 } from "@/schemas/entities/agent";
 import { DOCTRINE } from "@/lib/armata/commanders/doctrine";
-import type { PublicNetwork } from "@/schemas/entities/tnn";
+import type { ExposedNetwork, PublicNetwork } from "@/schemas/entities/tnn";
 import { $agents, $lab } from "@/store/subjects";
-import { changeAgent, closeDoctrine, connectAgent, loadAgentLiteNetworks, loadAgents, openDoctrine, removeAgent, saveDoctrine } from "@/store/actions/agents";
-import type { LiteNetworkSummary } from "@/schemas/api/lite";
+import {
+  changeAgent,
+  closeDoctrine,
+  connectAgent,
+  loadAgentLiteNetworks,
+  loadAgentSharedNetworks,
+  loadAgents,
+  openDoctrine,
+  removeAgent,
+  saveDoctrine,
+} from "@/store/actions/agents";
+import type { ExposedLiteNetwork, LiteNetworkSummary } from "@/schemas/api/lite";
 import { loadNetworks } from "@/store/actions/lab";
 import { ExtensionCard } from "@/components/agents/extension-card";
 import { DuelCard } from "@/components/agents/duel-card";
@@ -41,6 +51,7 @@ export function AgentsView() {
     void loadAgents();
     void loadNetworks();
     void loadAgentLiteNetworks();
+    void loadAgentSharedNetworks();
   }, []);
 
   return (
@@ -120,8 +131,7 @@ function SetupSteps() {
 function ConnectForm() {
   const [saving] = useDeepSubject($agents, "saving");
   const [formError] = useDeepSubject($agents, "formError");
-  const [networks] = useDeepSubject($lab, "networks");
-  const [liteNetworks] = useDeepSubject($agents, "liteNetworks");
+  const { tnn, lite } = usePlayable();
   const {
     register,
     handleSubmit,
@@ -212,13 +222,10 @@ function ConnectForm() {
                 {...field("networkId")}
                 {...register("networkId", { setValueAs: (value: string) => value || null })}
               >
-                <option value="">{networks.length ? "Pick a network" : "None kept yet: train one in the Lab"}</option>
-                {networks.map((network) => (
-                  <option key={network.id} value={network.id}>
-                    {networkLabel(network)}
-                  </option>
-                ))}
+                <option value="">{tnn.any ? "Pick a network" : "None yet: train one in the Lab"}</option>
+                <TnnOptions />
               </select>
+              <SharedHint />
               {fieldError("networkId")}
             </div>
           )}
@@ -231,13 +238,10 @@ function ConnectForm() {
                 {...field("liteNetworkId")}
                 {...register("liteNetworkId", { setValueAs: (value: string) => value || null })}
               >
-                <option value="">{liteNetworks.length ? "Pick a network" : "None saved yet: save one on Training"}</option>
-                {liteNetworks.map((network) => (
-                  <option key={network.id} value={network.id}>
-                    {liteNetworkLabel(network)}
-                  </option>
-                ))}
+                <option value="">{lite.any ? "Pick a network" : "None yet: save one on Training"}</option>
+                <LiteOptions />
               </select>
+              <SharedHint />
               <p className="text-xs text-muted-foreground">It acts every second, as in training; “Every (s)” is how often a decision is written to the feed.</p>
               {fieldError("liteNetworkId")}
             </div>
@@ -265,15 +269,115 @@ function networkLabel(network: PublicNetwork): string {
 }
 
 /** "T8.10 · gen 104 · 2/3 won" (#767: a save from /training) */
-function liteNetworkLabel(network: LiteNetworkSummary): string {
+function liteNetworkLabel(network: LiteNetworkSummary | ExposedLiteNetwork): string {
   const won = network.wins !== null && network.maps ? ` · ${network.wins}/${network.maps} won` : "";
   return `${network.name} · gen ${network.generation}${won}`;
 }
 
-function AgentCard({ agent }: { agent: PublicAgent }) {
-  const [busyIds] = useDeepSubject($agents, "busyIds");
+/** #910: "… · by Ana Lopes", who trained a network shown on /networks */
+const byLine = (network: ExposedNetwork | ExposedLiteNetwork) => ` · by ${network.trainedBy ?? "a player"}`;
+
+/** "Scout v2 · gen 14 · 2/2 won · by Ana Lopes" (#910: a tiny net shown on /networks) */
+function sharedNetworkLabel(network: ExposedNetwork): string {
+  const exam = network.exam ? ` · ${network.exam.wins}/${network.exam.games} won` : "";
+  return `${network.name}${network.generation != null ? ` · gen ${network.generation}` : ""}${exam}${byLine(network)}`;
+}
+
+/**
+ * The networks an agent may play (#910): its owner's, and those shown on /networks by others (one's own shown there is
+ * listed once, under "Yours"). `any`: one to pick at all; `first`: the one a commander switched to takes.
+ */
+function usePlayable() {
   const [networks] = useDeepSubject($lab, "networks");
   const [liteNetworks] = useDeepSubject($agents, "liteNetworks");
+  const [shared] = useDeepSubject($agents, "shared");
+  const own = new Set([...networks.map((network) => network.id), ...liteNetworks.map((network) => network.id)]);
+  const sharedTnn = shared.tnn.filter((network) => !own.has(network.id));
+  const sharedLite = shared.lite.filter((network) => !own.has(network.id));
+  return {
+    tnn: { own: networks, shared: sharedTnn, any: networks.length + sharedTnn.length > 0, first: networks[0]?.id ?? sharedTnn[0]?.id },
+    lite: { own: liteNetworks, shared: sharedLite, any: liteNetworks.length + sharedLite.length > 0, first: liteNetworks[0]?.id ?? sharedLite[0]?.id },
+  };
+}
+
+/** One picked that isn't listed (taken off /networks since, or an admin's agent on another's): kept as it is. */
+function UnlistedOption({ id, listed }: { id: string | null | undefined; listed: { id: string }[] }) {
+  if (!id || listed.some((network) => network.id === id)) return null;
+  return <option value={id}>Its network (not listed now)</option>;
+}
+
+/** A tiny net's options: yours, then those shown on /networks, with who trained them (#910). */
+function TnnOptions({ current }: { current?: string | null }) {
+  const { tnn } = usePlayable();
+  return (
+    <>
+      <UnlistedOption id={current} listed={[...tnn.own, ...tnn.shared]} />
+      {tnn.own.length > 0 && (
+        <optgroup label="Yours">
+          {tnn.own.map((network) => (
+            <option key={network.id} value={network.id}>
+              {networkLabel(network)}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      {tnn.shared.length > 0 && (
+        <optgroup label="Shared on /networks">
+          {tnn.shared.map((network) => (
+            <option key={network.id} value={network.id}>
+              {sharedNetworkLabel(network)}
+            </option>
+          ))}
+        </optgroup>
+      )}
+    </>
+  );
+}
+
+/** A Training network's options (battlegroups): yours, then those shown on /networks, with who trained them (#910). */
+function LiteOptions({ current }: { current?: string | null }) {
+  const { lite } = usePlayable();
+  return (
+    <>
+      <UnlistedOption id={current} listed={[...lite.own, ...lite.shared]} />
+      {lite.own.length > 0 && (
+        <optgroup label="Yours">
+          {lite.own.map((network) => (
+            <option key={network.id} value={network.id}>
+              {liteNetworkLabel(network)}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      {lite.shared.length > 0 && (
+        <optgroup label="Shared on /networks">
+          {lite.shared.map((network) => (
+            <option key={network.id} value={network.id}>
+              {liteNetworkLabel(network)}
+              {byLine(network)}
+            </option>
+          ))}
+        </optgroup>
+      )}
+    </>
+  );
+}
+
+function SharedHint() {
+  return (
+    <p className="text-xs text-muted-foreground">
+      Yours, or one that its trainer shares on{" "}
+      <Link href="/networks" className="underline">
+        Networks
+      </Link>{" "}
+      (who trained it is beside its name).
+    </p>
+  );
+}
+
+function AgentCard({ agent }: { agent: PublicAgent }) {
+  const [busyIds] = useDeepSubject($agents, "busyIds");
+  const { tnn, lite } = usePlayable();
   const busy = busyIds.includes(agent.id);
   return (
     <li>
@@ -303,19 +407,19 @@ function AgentCard({ agent }: { agent: PublicAgent }) {
               disabled={busy}
               onChange={(event) => {
                 const commander = event.target.value as PublicAgent["commander"];
-                // a tiny net needs its network: the one it had, or the newest kept (a Training network likewise)
-                const networkId = commander === "tnn" ? (agent.networkId ?? networks[0]?.id) : undefined;
-                const liteNetworkId = commander === "lite" ? (agent.liteNetworkId ?? liteNetworks[0]?.id) : undefined;
+                // a tiny net needs its network: the one it had, or the newest kept, else the latest shared (a Training network likewise)
+                const networkId = commander === "tnn" ? (agent.networkId ?? tnn.first) : undefined;
+                const liteNetworkId = commander === "lite" ? (agent.liteNetworkId ?? lite.first) : undefined;
                 void changeAgent(agent.id, networkId ? { commander, networkId } : liteNetworkId ? { commander, liteNetworkId } : { commander });
               }}
             >
               <option value="claude">Claude CLI{agent.model ? ` (${agent.model})` : ""}</option>
               <option value="scripted">Scripted</option>
-              <option value="tnn" disabled={!networks.length && agent.commander !== "tnn"}>
-                Tiny net{networks.length ? "" : " (train one in the Lab)"}
+              <option value="tnn" disabled={!tnn.any && agent.commander !== "tnn"}>
+                Tiny net{tnn.any ? "" : " (train one in the Lab)"}
               </option>
-              <option value="lite" disabled={!liteNetworks.length && agent.commander !== "lite"}>
-                Training network{liteNetworks.length ? "" : " (save one on Training)"}
+              <option value="lite" disabled={!lite.any && agent.commander !== "lite"}>
+                Training network{lite.any ? "" : " (save one on Training)"}
               </option>
             </select>
             {agent.commander === "tnn" && (
@@ -331,11 +435,7 @@ function AgentCard({ agent }: { agent: PublicAgent }) {
                   onChange={(event) => event.target.value && void changeAgent(agent.id, { networkId: event.target.value })}
                 >
                   {!agent.networkId && <option value="">No network: pick one</option>}
-                  {networks.map((network) => (
-                    <option key={network.id} value={network.id}>
-                      {networkLabel(network)}
-                    </option>
-                  ))}
+                  <TnnOptions current={agent.networkId} />
                 </select>
               </>
             )}
@@ -352,13 +452,7 @@ function AgentCard({ agent }: { agent: PublicAgent }) {
                   onChange={(event) => event.target.value && void changeAgent(agent.id, { liteNetworkId: event.target.value })}
                 >
                   {!agent.liteNetworkId && <option value="">No network: pick one</option>}
-                  {/* one picked that isn't listed (another's, an admin's agent): kept as it is */}
-                  {agent.liteNetworkId && !liteNetworks.some((network) => network.id === agent.liteNetworkId) && <option value={agent.liteNetworkId}>A network not of yours</option>}
-                  {liteNetworks.map((network) => (
-                    <option key={network.id} value={network.id}>
-                      {liteNetworkLabel(network)}
-                    </option>
-                  ))}
+                  <LiteOptions current={agent.liteNetworkId} />
                 </select>
               </>
             )}

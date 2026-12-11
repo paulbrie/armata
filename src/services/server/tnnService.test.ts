@@ -24,7 +24,11 @@ describe("tnnService", () => {
   beforeAll(async () => {
     const rows = await db
       .insert(users)
-      .values([{ email: "ana@example.com", status: "approved" }, { email: "bob@example.com", status: "approved" }, { email: "boss@example.com", role: "admin", status: "approved" }])
+      .values([
+        { email: "ana@example.com", name: " Ana Lopes ", status: "approved" },
+        { email: "bob@example.com", status: "approved" },
+        { email: "boss@example.com", role: "admin", status: "approved" },
+      ])
       .returning({ id: users.id });
     ana = { sub: rows[0]!.id, role: "user" };
     bob = { sub: rows[1]!.id, role: "user" };
@@ -176,7 +180,7 @@ describe("tnnService", () => {
     await tnn.deleteNetwork(ana, derived.id);
   });
 
-  it("exposes a network on the public page (#416): its owner's call; anyone lists it and downloads its file", async () => {
+  it("exposes a network on the public page (#416): its owner's call; anyone lists it, with who trained it, downloads its file, and plays it (#910)", async () => {
     expect(await tnn.listExposedNetworks()).toEqual([]);
     await expect(tnn.getExposedNetworkFile(networkId)).rejects.toBeInstanceOf(NotFoundError);
     await expect(tnn.setNetworkExposed(bob, networkId, { exposed: true })).rejects.toBeInstanceOf(NotFoundError);
@@ -197,8 +201,14 @@ describe("tnnService", () => {
       generation: 1,
       exam,
       exposedAt: exposed.exposedAt,
+      trainedBy: "Ana Lopes",
     });
     expect(listed).not.toHaveProperty("weights");
+    expect(JSON.stringify(listed)).not.toContain("ana@example.com");
+
+    // #910: shown, anyone's agent may play it; taken off later, the agent keeps it
+    const theirs = await agentsService.createAgent(bob, { name: "Borrowed", credential: "cccccccccccccccccccccccccccccccc", commander: "tnn", networkId });
+    expect(theirs).toMatchObject({ commander: "tnn", networkId });
 
     const file = await tnn.getExposedNetworkFile(networkId);
     expect(file).toMatchObject({ format: "armata-tnn-network", id: networkId, name: "Scout gen 1", hidden: 6, decideEveryS: 20 });
@@ -209,6 +219,10 @@ describe("tnnService", () => {
     expect((await tnn.setNetworkExposed(admin, networkId, { exposed: false })).exposedAt).toBeNull();
     expect(await tnn.listExposedNetworks()).toEqual([]);
     await expect(tnn.getExposedNetworkFile(networkId)).rejects.toBeInstanceOf(NotFoundError);
+    expect((await agentsService.getAgentRow(bob, theirs.id)).networkId).toBe(networkId);
+    // but no other agent picks it now
+    await expect(agentsService.updateAgent(bob, theirs.id, { commander: "tnn", networkId })).rejects.toThrow(/isn't yours nor shared/);
+    await agentsService.deleteAgent(bob, theirs.id);
   });
 
   it("resumes with more generations, and a new training can start from a kept network", async () => {

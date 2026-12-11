@@ -6,6 +6,7 @@ import {
   closeDoctrine,
   connectAgent,
   loadAgentLiteNetworks,
+  loadAgentSharedNetworks,
   loadAgents,
   openDoctrine,
   removeAgent,
@@ -14,7 +15,8 @@ import {
   stopDuels,
   watchDuels,
 } from "@/store/actions/agents";
-import { liteNetworksApiClient } from "@/services/client/lite-networks-api-client";
+import { exposedLiteApiClient, liteNetworksApiClient } from "@/services/client/lite-networks-api-client";
+import { exposedNetworksApiClient } from "@/services/client/tnn-api-client";
 import { refreshFeed, selectAgent, showDrawerView, startPlay, stopFeed } from "@/store/actions/play";
 import { agentsApiClient } from "@/services/client/agents-api-client";
 import { ApiError } from "@/services/client/base-api-client";
@@ -48,6 +50,19 @@ describe("agents actions", () => {
     vi.spyOn(liteNetworksApiClient, "list").mockRejectedValueOnce(new ApiError("Your session expired", 401, "unauthorized"));
     await loadAgentLiteNetworks();
     expect($agents.getValue().liteNetworks).toEqual([]);
+  });
+
+  it("lists what others show on /networks, with who trained it, for the pickers; a list that can't be read: none of it (#910)", async () => {
+    const group = { id: B1, name: "E.815", generation: 815, hidden: 16, networks: 9, weights: 7500, wins: 36, maps: 40, judged: 815, against: null, exposedAt: "2026-12-11T10:00:00.000Z", trainedBy: "Ana Lopes" };
+    const net = { id: OTHER, name: "H.16", hidden: 6, inputVersion: 6, weightCount: 365, generation: 16, exam: null, exposedAt: "2026-12-10T10:00:00.000Z", trainedBy: null };
+    vi.spyOn(exposedLiteApiClient, "list").mockResolvedValueOnce({ networks: [group] });
+    vi.spyOn(exposedNetworksApiClient, "list").mockRejectedValueOnce(new ApiError("Too many requests", 429, "rate_limited"));
+    await loadAgentSharedNetworks();
+    expect($agents.getValue().shared).toEqual({ lite: [group], tnn: [] });
+    vi.spyOn(exposedLiteApiClient, "list").mockResolvedValueOnce({ networks: [] });
+    vi.spyOn(exposedNetworksApiClient, "list").mockResolvedValueOnce({ networks: [net] });
+    await loadAgentSharedNetworks();
+    expect($agents.getValue().shared).toEqual({ lite: [], tnn: [net] });
   });
 
   it("connects an AI, or keeps the form's error", async () => {

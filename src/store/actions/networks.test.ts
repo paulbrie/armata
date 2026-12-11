@@ -14,6 +14,7 @@ const exam = { games: 8, wins: 8, losses: 0, lead: 109, fitness: 5.59 };
 const exposed = (patch: Partial<ExposedNetwork> = {}): ExposedNetwork => ({
   id: N1,
   name: "H.16",
+  trainedBy: "Ana Lopes",
   hidden: 6,
   inputVersion: 3,
   weightCount: 248,
@@ -39,6 +40,7 @@ const G1 = "44444444-4444-4444-8444-444444444444";
 const group = (patch: Partial<ExposedLiteNetwork> = {}): ExposedLiteNetwork => ({
   id: G1,
   name: "E.Commander.815",
+  trainedBy: null,
   generation: 817,
   hidden: 16,
   networks: 9,

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, inArray, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { agents, battles, liteNetworks, tnnNetworks, users, type AgentRow } from "@/lib/db/schema";
 import { TINY_SAVE_VERSION } from "@/schemas/entities/lite";
@@ -90,8 +90,10 @@ export async function getAgentRow(viewer: Viewer, id: string): Promise<AgentRow>
 }
 
 /**
- * A "tnn" commander plays a network the agent's owner may use (their own; an admin's agent any), a "lite" one a save
- * from /training likewise, of a version that plays Armata (#767): checked whenever the commander or the network changes.
+ * A "tnn" commander plays a network the agent's owner may use (their own, or one its owner shows on /networks, #910; an
+ * admin's agent any), a "lite" one a save from /training likewise, of a version that plays Armata (#767): checked
+ * whenever the commander or the network changes. One taken off /networks later stays with the agents that picked it
+ * (anyone could have downloaded it meanwhile); deleted, they have none.
  */
 async function checkNetwork(viewer: Viewer, commander: string, networkId: string | null | undefined, liteNetworkId?: string | null): Promise<void> {
   if (commander === "lite") return checkLiteNetwork(viewer, liteNetworkId);
@@ -100,9 +102,9 @@ async function checkNetwork(viewer: Viewer, commander: string, networkId: string
   const [network] = await db
     .select({ id: tnnNetworks.id })
     .from(tnnNetworks)
-    .where(and(eq(tnnNetworks.id, networkId), viewer.role === "admin" ? undefined : eq(tnnNetworks.ownerId, viewer.sub)))
+    .where(and(eq(tnnNetworks.id, networkId), viewer.role === "admin" ? undefined : or(eq(tnnNetworks.ownerId, viewer.sub), isNotNull(tnnNetworks.exposedAt))))
     .limit(1);
-  if (!network) throw new ValidationError("That network isn't yours", [{ path: "networkId", message: "Not one of your networks" }]);
+  if (!network) throw new ValidationError("That network isn't yours nor shared", [{ path: "networkId", message: "Not one of yours nor shared on /networks" }]);
 }
 
 async function checkLiteNetwork(viewer: Viewer, liteNetworkId: string | null | undefined): Promise<void> {
@@ -110,9 +112,9 @@ async function checkLiteNetwork(viewer: Viewer, liteNetworkId: string | null | u
   const [save] = await db
     .select({ version: sql<number>`(${liteNetworks.save}->>'version')::int` })
     .from(liteNetworks)
-    .where(and(eq(liteNetworks.id, liteNetworkId), viewer.role === "admin" ? undefined : eq(liteNetworks.ownerId, viewer.sub)))
+    .where(and(eq(liteNetworks.id, liteNetworkId), viewer.role === "admin" ? undefined : or(eq(liteNetworks.ownerId, viewer.sub), isNotNull(liteNetworks.exposedAt))))
     .limit(1);
-  if (!save) throw new ValidationError("That network isn't yours", [{ path: "liteNetworkId", message: "Not one of your networks" }]);
+  if (!save) throw new ValidationError("That network isn't yours nor shared", [{ path: "liteNetworkId", message: "Not one of yours nor shared on /networks" }]);
   if (save.version <= TINY_SAVE_VERSION) {
     throw new ValidationError("That save is of lite's own simulator: it can't play Armata", [{ path: "liteNetworkId", message: "Not a network that plays Armata" }]);
   }

@@ -358,6 +358,11 @@ download it, for Armata's developer to seat it beside the built-in AI.
   orders for `Battle.accept_order`. It is the lab's commander, plus `ready` in preparation (`addReady`, shared
   with `sim/episode.ts`). Played through the bundled module on Armata's engine, H.16 gives the same games as the
   trainer (101, 103, 106: same results, scores and times).
+- #910: what is shown there is for anyone's agents too. `agentsService`'s check takes a network or a Training save of
+  the agent's owner, or one shown on /networks (`exposed_at`; an admin's agent any); one taken off later stays with the
+  agents that picked it (it could be downloaded meanwhile), deleted they have none. Both public lists carry `trainedBy`,
+  the owner's name as Google gave it (`users.name`; null: "a player"), never their email or account; /networks shows it
+  beside each name, and the Agents page's pickers list "Yours" then "Shared on /networks" with it (`$agents.shared`).
 - Every card of the page pops out into a window of its own (#866, `components/layout/pop-out.tsx`, the bridge
   window's helpers): `<PopOut title>` around a card and `<PopOutButton />` in its `CardAction`. Chrome's Document
   Picture-in-Picture (on top) when it is free, one per tab, else a popup, so several can be out at once; the card is a

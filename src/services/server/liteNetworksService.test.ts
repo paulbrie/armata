@@ -153,7 +153,7 @@ describe("liteNetworksService (/lite's networks on the server)", () => {
       .values({ ownerId: viewer.sub, name: "Tiny", generation: 1, hidden: 32, save: { ...save(1), version: TINY_SAVE_VERSION } })
       .returning({ id: liteNetworks.id });
     await expect(agents.createAgent(viewer, { name: "Net", credential, commander: "lite" })).rejects.toThrow(/Pick the network/);
-    await expect(agents.createAgent(viewer, { name: "Net", credential, commander: "lite", liteNetworkId: theirs.id })).rejects.toThrow(/isn't yours/);
+    await expect(agents.createAgent(viewer, { name: "Net", credential, commander: "lite", liteNetworkId: theirs.id })).rejects.toThrow(/isn't yours nor shared/);
     await expect(agents.createAgent(viewer, { name: "Net", credential, commander: "lite", liteNetworkId: old!.id })).rejects.toThrow(/can't play Armata/);
     const agent = await agents.createAgent(viewer, { name: "Net", credential, commander: "lite", liteNetworkId: mine.id });
     expect(agent).toMatchObject({ commander: "lite", liteNetworkId: mine.id, networkId: null });
@@ -166,10 +166,10 @@ describe("liteNetworksService (/lite's networks on the server)", () => {
     expect(await lite.getLiteNetworkForAgent(mine.id)).toBeNull();
   });
 
-  it("shows its owner's saves on /networks to anyone, with their numbers and as a file, never their owner", async () => {
+  it("shows its owner's saves on /networks to anyone, with their numbers, who trained them and as a file; anyone's agent plays them (#910)", async () => {
     const [eve, fay] = await db
       .insert(users)
-      .values([{ email: "eve@example.com", status: "approved" }, { email: "fay@example.com", status: "approved" }])
+      .values([{ email: "eve@example.com", name: "Eve Moreau", status: "approved" }, { email: "fay@example.com", status: "approved" }])
       .returning({ id: users.id });
     const owner = { sub: eve!.id };
     const judged = { ...stats(815, 36), maps: 40, judged: 815, against: { "ai:hard": { wins: 10, maps: 10 }, sentinel: { wins: 6, maps: 10 } } };
@@ -201,9 +201,17 @@ describe("liteNetworksService (/lite's networks on the server)", () => {
         judged: 815,
         against: judged.against,
         exposedAt: expect.any(String),
+        trainedBy: "Eve Moreau",
       },
     ]);
     expect(shown[0]).not.toHaveProperty("ownerId");
+    expect(JSON.stringify(shown)).not.toContain("eve@example.com");
+    // #910: another's agent may play it while it is shown (a save of lite's own simulator still can't)
+    const agents = await import("@/services/server/agentsService");
+    const borrower = { sub: fay!.id, role: "user" as const };
+    const borrowed = await agents.createAgent(borrower, { name: "Borrowed", credential: "dddddddddddddddddddddddddddddddd", commander: "lite", liteNetworkId: kept.id });
+    expect(borrowed).toMatchObject({ commander: "lite", liteNetworkId: kept.id });
+    await expect(agents.updateAgent(borrower, borrowed.id, { liteNetworkId: tiny!.id })).rejects.toThrow(/can't play Armata/);
     // shown again: it keeps its place
     const since = shown[0]!.exposedAt;
     await lite.setExposedLiteNetwork(owner, kept.id, true);
@@ -215,6 +223,10 @@ describe("liteNetworksService (/lite's networks on the server)", () => {
     expect((await lite.setExposedLiteNetwork(owner, kept.id, false)).exposed).toBe(false);
     expect(await lite.listExposedLiteNetworks()).toEqual([]);
     await expect(lite.getExposedLiteSave(kept.id)).rejects.toBeInstanceOf(NotFoundError);
+    // taken off: the agent that picked it keeps it, no other picks it now
+    expect((await agents.getAgentRow(borrower, borrowed.id)).liteNetworkId).toBe(kept.id);
+    const credential = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+    await expect(agents.createAgent(borrower, { name: "Late", credential, commander: "lite", liteNetworkId: kept.id })).rejects.toThrow(/isn't yours nor shared/);
   });
 
   it("takes a request's save as the page's Import does (a name trimmed, an old save's networks dropped)", () => {

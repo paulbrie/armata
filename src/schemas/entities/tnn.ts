@@ -218,7 +218,10 @@ export type ExposeNetworkInput = z.input<typeof ExposeNetworkInputSchema>;
 
 // --- the public /networks page (#416): networks their owners expose, for anyone to download and run ---------
 
-/** A network as the public list shows it: what it is and how it did, not its weights (the file has them). */
+/**
+ * A network as the public list shows it: what it is and how it did, not its weights (the file has them), and who
+ * trained it (#910: their name, as Google gave it; never their email nor their account).
+ */
 export const ExposedNetworkSchema = z.object({
   id: UuidSchema,
   name: z.string(),
@@ -228,6 +231,8 @@ export const ExposedNetworkSchema = z.object({
   generation: z.number().int().nullable(),
   exam: ExamSchema.nullable(),
   exposedAt: IsoDateTimeSchema,
+  /** #910: who trained it (their name; null: none known) */
+  trainedBy: z.string().nullable().default(null),
 });
 export type ExposedNetwork = z.output<typeof ExposedNetworkSchema>;
 

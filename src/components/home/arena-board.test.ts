@@ -11,6 +11,7 @@ const network = (name: string, exam: { wins: number; games: number } | null, exp
   generation: null,
   exam: exam ? { ...exam, losses: exam.games - exam.wins, lead: 0, fitness: 0 } : null,
   exposedAt,
+  trainedBy: null,
 });
 
 describe("rankNetworks (the home page's board, #429)", () => {

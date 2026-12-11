@@ -2,7 +2,8 @@ import { batch } from "subjecto";
 import { $agents, $play } from "@/store/subjects";
 import { ApiError } from "@/services/client/base-api-client";
 import type { AgentFeedResponse } from "@/schemas/api/agents";
-import type { LiteNetworkSummary } from "@/schemas/api/lite";
+import type { ExposedLiteNetwork, LiteNetworkSummary } from "@/schemas/api/lite";
+import type { ExposedNetwork } from "@/schemas/entities/tnn";
 import type { CommanderPayload, PublicAgent } from "@/schemas/entities/agent";
 import type { PublicDuel } from "@/schemas/entities/duel";
 import type { DrawerView } from "@/store/types";
@@ -42,6 +43,11 @@ export function handleAgentsLoaded(list: PublicAgent[]): void {
 /** #767: the person's saves from /training an agent can play. */
 export function handleAgentLiteNetworks(networks: LiteNetworkSummary[]): void {
   $agents.getValue().liteNetworks = networks;
+}
+
+/** #910: the networks shown on /networks, which an agent may play too. */
+export function handleAgentSharedNetworks(lite: ExposedLiteNetwork[], tnn: ExposedNetwork[]): void {
+  $agents.getValue().shared = { lite, tnn };
 }
 
 export function handleAgentsFailed(error: unknown): void {

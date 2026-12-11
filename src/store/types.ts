@@ -51,6 +51,11 @@ export interface AgentsState {
   doctrine: DoctrineEditorState | null;
   /** #767: the person's saves from /training that play Armata (the "lite" commander's picker), newest first */
   liteNetworks: LiteNetworkSummary[];
+  /**
+   * #910: what others show on /networks, which an agent may play too (their own included: the pickers leave those out):
+   * battlegroups (the "lite" commander) and tiny nets ("tnn"), with who trained them
+   */
+  shared: { lite: ExposedLiteNetwork[]; tnn: ExposedNetwork[] };
   /** agent duels: the person's two agents fighting each other in a room the worker hosts */
   duels: DuelsState;
 }

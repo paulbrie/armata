@@ -21,7 +21,8 @@ import { LiteSaveSchema, TINY_SAVE_VERSION, type LiteSave } from "@/schemas/enti
  * from one computer to another. Only their owner lists, loads or deletes them (another's answers 404).
  * #667: an admin may show theirs on the home page, read by anyone (`listHomeLiteNetworks`, `getHomeLiteSave`): #669, its
  * battle picks two of them to fight each other. Its owner may show one on /networks, where anyone can see and download it
- * (`listExposedLiteNetworks`, `getExposedLiteSave`: its networks and settings, never its owner nor its history).
+ * (`listExposedLiteNetworks`, `getExposedLiteSave`: its networks and settings, never its history; #910: who trained it, by
+ * name), and anyone's agent may play it (`agentsService`).
  */
 
 type Viewer = Pick<SessionClaims, "sub">;
@@ -201,15 +202,23 @@ const EXPOSED_COLUMNS = {
   // the generation its numbers are from (a generation between evaluations carries the last one's)
   judged: sql<number | null>`coalesce((${last}->>'judged')::int, (${last}->>'generation')::int)`,
   against: sql<Record<string, { wins: number; maps: number }> | null>`${last}->'against'`,
+  // #910: who trained it, by the name Google gave them (never their email nor their account)
+  trainedBy: users.name,
 };
 
 // only saves of Armata's battles (after version 3: lite's own simulator's play nowhere now)
 const exposedPlayable = () => and(isNotNull(liteNetworks.exposedAt), sql`(${liteNetworks.save}->>'version')::int > ${TINY_SAVE_VERSION}`);
 
-/** The saves their owners show on /networks, latest shown first (anyone may read them: names and numbers, never their owner). */
+/** The saves their owners show on /networks, latest shown first (anyone may read them: names, numbers and who trained them). */
 export async function listExposedLiteNetworks(): Promise<ExposedLiteNetwork[]> {
-  const rows = await db.select(EXPOSED_COLUMNS).from(liteNetworks).where(exposedPlayable()).orderBy(desc(liteNetworks.exposedAt)).limit(EXPOSED_SAVES_MAX);
-  return rows.map((row) => ExposedLiteNetworkSchema.parse({ ...row, exposedAt: row.exposedAt!.toISOString() }));
+  const rows = await db
+    .select(EXPOSED_COLUMNS)
+    .from(liteNetworks)
+    .leftJoin(users, eq(users.id, liteNetworks.ownerId))
+    .where(exposedPlayable())
+    .orderBy(desc(liteNetworks.exposedAt))
+    .limit(EXPOSED_SAVES_MAX);
+  return rows.map((row) => ExposedLiteNetworkSchema.parse({ ...row, exposedAt: row.exposedAt!.toISOString(), trainedBy: row.trainedBy?.trim() || null }));
 }
 
 /** One save shown on /networks, as a file: its networks and the settings they were trained with, no history (one not shown: not found). */

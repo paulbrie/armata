@@ -5,6 +5,7 @@ import {
   handleAgentFormFailed,
   handleAgentFormStarted,
   handleAgentLiteNetworks,
+  handleAgentSharedNetworks,
   handleAgentRemoved,
   handleAgentSaved,
   handleAgentsFailed,
@@ -23,7 +24,8 @@ import {
   handleDuelsLoading,
 } from "@/store/handlers/agents";
 import { agentsApiClient } from "@/services/client/agents-api-client";
-import { liteNetworksApiClient } from "@/services/client/lite-networks-api-client";
+import { exposedLiteApiClient, liteNetworksApiClient } from "@/services/client/lite-networks-api-client";
+import { exposedNetworksApiClient } from "@/services/client/tnn-api-client";
 import { playsOnArmata } from "@/schemas/entities/lite";
 import { savedDoctrine } from "@/lib/armata/commanders/doctrine";
 import type { CreateAgentRequest, CreateDuelRequest, UpdateAgentRequest } from "@/schemas/api/agents";
@@ -52,6 +54,18 @@ export async function loadAgentLiteNetworks(): Promise<void> {
   } catch {
     handleAgentLiteNetworks([]);
   }
+}
+
+/**
+ * #910: the battlegroups and tiny nets people show on /networks, which an agent may play as well as its owner's own
+ * (with who trained them). A list that can't be read: none of it to pick (an agent already on one keeps it).
+ */
+export async function loadAgentSharedNetworks(): Promise<void> {
+  const [lite, tnn] = await Promise.all([
+    exposedLiteApiClient.list().then(({ networks }) => networks, () => []),
+    exposedNetworksApiClient.list().then(({ networks }) => networks, () => []),
+  ]);
+  handleAgentSharedNetworks(lite, tnn);
 }
 
 /** Connects an AI by its credential. Resolves to whether it worked (the form resets on success). */

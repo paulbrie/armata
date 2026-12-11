@@ -399,10 +399,15 @@ export const setNetworkExposed = withAuditLog(
 
 const exposedOnly = isNotNull(tnnNetworks.exposedAt);
 
-/** The networks their owners expose, the latest first: what they are and how they did (not their weights). */
+/** The networks their owners expose, the latest first: what they are, how they did and who trained them (not their weights). */
 export async function listExposedNetworks(): Promise<ExposedNetwork[]> {
-  const rows = await db.select().from(tnnNetworks).where(exposedOnly).orderBy(desc(tnnNetworks.exposedAt), asc(tnnNetworks.name));
-  return rows.map((row) =>
+  const rows = await db
+    .select({ row: tnnNetworks, trainedBy: users.name })
+    .from(tnnNetworks)
+    .leftJoin(users, eq(users.id, tnnNetworks.ownerId))
+    .where(exposedOnly)
+    .orderBy(desc(tnnNetworks.exposedAt), asc(tnnNetworks.name));
+  return rows.map(({ row, trainedBy }) =>
     ExposedNetworkSchema.parse({
       id: row.id,
       name: row.name,
@@ -412,6 +417,7 @@ export async function listExposedNetworks(): Promise<ExposedNetwork[]> {
       generation: row.generation,
       exam: row.exam ? ExamSchema.parse(row.exam) : null,
       exposedAt: row.exposedAt!.toISOString(),
+      trainedBy: trainedBy?.trim() || null,
     }),
   );
 }

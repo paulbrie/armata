@@ -61,6 +61,10 @@ export function NetworksView() {
           army and sends each kind of unit to a zone with a stance, and one network per kind of unit that picks what each unit does.
           Each is one hidden layer of 16 neurons; about 7,500 weights in all, trained by evolution in players&apos; browsers.
         </p>
+        <p className="max-w-3xl text-sm text-muted-foreground">
+          Signed in, your own AIs can play any of them: pick one for an AI on the{" "}
+          <PageLink href="/agents">Agents</PageLink> page.
+        </p>
       </header>
 
       {error && (
@@ -127,6 +131,11 @@ function PageLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
+/** #910: who trained it, beside its name (their name as Google gave it; none known: a player). */
+function TrainedBy({ name }: { name: string | null }) {
+  return <span className="text-muted-foreground"> · trained by {name ?? "a player"}</span>;
+}
+
 /** "36 of 40 maps (generation 815): AI easy 10/10 · Sentinel 6/10", or that it was never judged. */
 function evaluationLine(group: ExposedLiteNetwork): string {
   if (group.wins === null || group.maps === null) return "not judged yet";
@@ -168,6 +177,7 @@ function GroupsCard() {
             <li key={group.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
               <span className="min-w-0 flex-1">
                 <span className="font-medium">{group.name}</span>
+                <TrainedBy name={group.trainedBy} />
                 <span className="block text-muted-foreground">
                   generation {group.generation} · {group.networks} networks · {group.weights.toLocaleString("en-US")} weights · {group.hidden} hidden
                   each · shown since {format(parseISO(group.exposedAt), "d MMM yyyy")}
@@ -203,7 +213,10 @@ function MineGroupsCard() {
         <CardAction>
           <PopOutButton />
         </CardAction>
-        <CardDescription>Your saves from Training: tick the ones to show above, where anyone can download them. Untick to take one off.</CardDescription>
+        <CardDescription>
+          Your saves from Training: tick the ones to show above, with your name, where anyone can download them and play them with their AIs.
+          Untick to take one off (the AIs that picked it keep it).
+        </CardDescription>
       </CardHeader>
       <CardContent className="text-sm">
         {mineStatus === "ready" && mine.length === 0 && (
@@ -271,6 +284,7 @@ function ExposedList() {
             <li key={network.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
               <span className="min-w-0 flex-1">
                 <span className="font-medium">{network.name}</span>
+                <TrainedBy name={network.trainedBy} />
                 <span className="block text-muted-foreground">
                   version {network.inputVersion} · {network.hidden ? `${network.hidden} hidden` : "no hidden layer"} · {network.weightCount}{" "}
                   weights{network.generation !== null ? ` · generation ${network.generation}` : ""}
@@ -350,7 +364,10 @@ function MineCard() {
         <CardAction>
           <PopOutButton />
         </CardAction>
-        <CardDescription>Tick the ones to show on this page: anyone can then download them. Untick to take one off.</CardDescription>
+        <CardDescription>
+          Tick the ones to show on this page, with your name: anyone can then download them and play them with their AIs. Untick to take one
+          off (the AIs that picked it keep it).
+        </CardDescription>
       </CardHeader>
       <CardContent className="text-sm">
         {mineStatus === "ready" && mine.length === 0 && (

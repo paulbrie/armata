@@ -37,8 +37,9 @@ export const SetExposedLiteNetworkRequestSchema = z.object({ exposed: z.boolean(
 const TallySchema = z.object({ wins: z.number().int().min(0), maps: z.number().int().min(0) });
 
 /**
- * A battlegroup on /networks, as anyone sees it (never its owner): a commander's network and one per kind of unit,
- * trained together, with its last evaluation (wins of maps, and against each of East's opponents).
+ * A battlegroup on /networks, as anyone sees it: a commander's network and one per kind of unit, trained together, with
+ * its last evaluation (wins of maps, and against each of East's opponents), and who trained it (#910: their name, as
+ * Google gave it; never their email nor their account).
  */
 export const ExposedLiteNetworkSchema = z.object({
   id: UuidSchema,
@@ -55,6 +56,8 @@ export const ExposedLiteNetworkSchema = z.object({
   judged: z.number().int().min(0).nullable(),
   against: z.record(z.string(), TallySchema).nullable(),
   exposedAt: z.iso.datetime({ offset: true }),
+  /** #910: who trained it (their name; null: none known) */
+  trainedBy: z.string().nullable().default(null),
 });
 export type ExposedLiteNetwork = z.output<typeof ExposedLiteNetworkSchema>;
 export const ExposedLiteNetworksResponseSchema = z.object({ networks: z.array(ExposedLiteNetworkSchema) });
