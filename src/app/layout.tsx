@@ -3,6 +3,7 @@ import { Barlow_Condensed, Geist, Geist_Mono } from "next/font/google";
 import { AppHeader } from "@/components/layout/app-header";
 import { ApiConsole } from "@/components/layout/api-console";
 import { BridgeWindow } from "@/components/lab/bridge-window";
+import { SiteFooter } from "@/components/layout/site-footer";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -30,6 +31,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="flex min-h-full flex-col bg-background text-foreground">
         <AppHeader />
         <main className="flex flex-1 flex-col">{children}</main>
+        <SiteFooter />
         <BridgeWindow />
         <ApiConsole />
       </body>

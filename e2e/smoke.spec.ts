@@ -11,6 +11,17 @@ test("home loads", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Sign in" }).first()).toBeVisible();
 });
 
+test("every page's footer says how to reach me: X and LinkedIn, in a new tab (#584)", async ({ page }) => {
+  for (const path of ["./", "networks"]) {
+    await page.goto(path);
+    const footer = page.getByRole("contentinfo");
+    await expect(footer.getByRole("heading", { name: "Contact me" })).toBeVisible();
+    await expect(footer.getByRole("link", { name: /^X · @aelythe/ })).toHaveAttribute("href", "https://x.com/aelythe");
+    await expect(footer.getByRole("link", { name: /^LinkedIn · paul-brie/ })).toHaveAttribute("href", "https://www.linkedin.com/in/paul-brie");
+    await expect(footer.getByRole("link", { name: /^X/ })).toHaveAttribute("target", "_blank");
+  }
+});
+
 test("the browser extension downloads from home, without signing in (#447)", async ({ page }) => {
   await page.goto("./");
   const link = page.getByRole("link", { name: "Download the extension" });
