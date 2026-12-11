@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { LOOKUP_FIELD_MAX, LOOKUP_SYSTEM, lookUpPerson, lookupArgs, lookupJsonSchema, lookupMessage, parseLookupOutput } from "@/lib/people/lookup";
+import { LOOKUP_FETCH_HOSTS, LOOKUP_FIELD_MAX, LOOKUP_SYSTEM, lookUpPerson, lookupArgs, lookupJsonSchema, lookupMessage, parseLookupOutput } from "@/lib/people/lookup";
 import { alphaInterestMail, alphaInterestMailto } from "@/lib/people/alpha-mail";
 import { signInProfile } from "@/lib/people/profile";
 
@@ -34,7 +34,13 @@ describe("looking up who asks to join (#908)", () => {
   it("gives Claude the web and nothing else", () => {
     const args = lookupArgs();
     expect(args[args.indexOf("--tools") + 1]).toBe("WebSearch,WebFetch");
-    expect(args[args.indexOf("--allowedTools") + 1]).toBe("WebSearch,WebFetch");
+    // #912: any search, but fetches only from fixed public hosts (never a bare WebFetch: that allows any address)
+    const allowed = args[args.indexOf("--allowedTools") + 1]!.split(",");
+    expect(allowed[0]).toBe("WebSearch");
+    expect(allowed).not.toContain("WebFetch");
+    expect(allowed.slice(1)).toEqual(LOOKUP_FETCH_HOSTS.map((host) => `WebFetch(domain:${host})`));
+    for (const host of LOOKUP_FETCH_HOSTS) expect(host).toMatch(/^[a-z0-9.-]+\.[a-z]+$/);
+    expect(LOOKUP_SYSTEM).toContain("WebFetch works only on these sites: www.linkedin.com,");
     expect(args).toContain("--strict-mcp-config");
     expect(args).toContain("--no-session-persistence");
     // the CLI refuses a schema naming draft 2020-12 ("no schema with key or ref")
