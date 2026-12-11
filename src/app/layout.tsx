@@ -4,6 +4,8 @@ import { AppHeader } from "@/components/layout/app-header";
 import { ApiConsole } from "@/components/layout/api-console";
 import { BridgeWindow } from "@/components/lab/bridge-window";
 import { SiteFooter } from "@/components/layout/site-footer";
+import { Analytics } from "@/components/layout/analytics";
+import { env } from "@/lib/env";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -34,6 +36,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <SiteFooter />
         <BridgeWindow />
         <ApiConsole />
+        {/* #922: Google Tag Manager, in production builds only */}
+        {env.NODE_ENV === "production" && <Analytics />}
       </body>
     </html>
   );
