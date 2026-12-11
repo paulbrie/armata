@@ -215,6 +215,14 @@ West's doctrine, the master list of what its commander and units must do and how
 ## Lite's own simulator (the home page's battle, until it plays Armata)
 
 ### The battle (`src/lib/lite/`, pure: no DOM, no Node)
+- **The hero's scoreboard** (#868, `components/home/scoreboard.tsx`, `GET /api/public/scoreboard`,
+  `scoreboardService`): measured numbers only, small against large. The small side is the battlegroup shown on
+  /networks with the best last evaluation against Armata's AI (`against["ai:<level>"]`: its highest level first, then
+  the share won, a tie to fewer weights); its decision (one pass of each of its networks at its hidden size: a pass
+  costs the same whatever the weights) is timed in the visitor's browser when the page is idle. Claude's side: its
+  finished battles where every enemy seat is `active_ai` (the briefing's controller; the AI's level isn't recorded),
+  decided by Claude alone, as totals; its decisions' median `duration_ms` (orders sent included, so the board sets no
+  ratio between the two times). Claude's size: "not published".
 
 - `map.ts`: a 2 km field, made from a seed (#470):
   - The ground is a height map: 25 m squares (81 × 81 points), bilinear between them. Rolling country (two octaves

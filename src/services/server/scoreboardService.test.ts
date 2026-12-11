@@ -1,0 +1,96 @@
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { createTestDb } from "@/test/pglite";
+import type { ExposedLiteNetwork } from "@/schemas/api/lite";
+
+vi.mock("@/lib/db", async () => ({ db: await createTestDb() }));
+
+const { db } = await import("@/lib/db");
+const { users, agents, battles, decisions } = await import("@/lib/db/schema");
+const scoreboard = await import("@/services/server/scoreboardService");
+
+const group = (patch: Partial<ExposedLiteNetwork>): ExposedLiteNetwork => ({
+  id: "11111111-1111-4111-8111-111111111111",
+  name: "A",
+  generation: 100,
+  hidden: 16,
+  networks: 9,
+  weights: 7500,
+  wins: 30,
+  maps: 40,
+  judged: 100,
+  against: null,
+  exposedAt: "2026-12-11T10:00:00.000Z",
+  trainedBy: null,
+  ...patch,
+});
+
+describe("pickChampion (#868)", () => {
+  it("takes the best record against Armata's AI: its highest level first, then the share won, a tie to the smaller", () => {
+    const easy = group({ id: "22222222-2222-4222-8222-222222222222", name: "Easy 10/10", against: { "ai:easy": { wins: 10, maps: 10 } } });
+    const hard = group({ id: "33333333-3333-4333-8333-333333333333", name: "Hard 6/10", against: { "ai:hard": { wins: 6, maps: 10 }, "ai:easy": { wins: 10, maps: 10 } } });
+    const hardSmall = group({ id: "44444444-4444-4444-8444-444444444444", name: "Hard 6/10 small", weights: 3000, against: { "ai:hard": { wins: 6, maps: 10 } } });
+    const sentinel = group({ id: "55555555-5555-4555-8555-555555555555", name: "Sentinel only", against: { sentinel: { wins: 10, maps: 10 } } });
+    expect(scoreboard.pickChampion([])).toBeNull();
+    expect(scoreboard.pickChampion([sentinel, group({ against: null })])).toBeNull();
+    expect(scoreboard.pickChampion([easy, sentinel])).toMatchObject({ name: "Easy 10/10", level: "easy", wins: 10, maps: 10 });
+    expect(scoreboard.pickChampion([easy, hard, sentinel])).toMatchObject({ name: "Hard 6/10", level: "hard", wins: 6, maps: 10 });
+    expect(scoreboard.pickChampion([easy, hard, hardSmall])).toMatchObject({ name: "Hard 6/10 small", weights: 3000 });
+  });
+});
+
+describe("claudeRecord (#868)", () => {
+  const context = (enemies: (string | null)[], allies = 0) => ({
+    players: [
+      { relation: "you", controller: "human" },
+      ...Array.from({ length: allies }, () => ({ relation: "ally", controller: "human" })),
+      ...enemies.map((controller) => ({ relation: "enemy", controller })),
+    ],
+  });
+
+  beforeAll(async () => {
+    const [ana] = await db.insert(users).values({ email: "ana@example.com", status: "approved" }).returning({ id: users.id });
+    const [claude, net] = await db
+      .insert(agents)
+      .values([
+        { ownerId: ana!.id, name: "Claude", credential: "a".repeat(32), commander: "claude" },
+        { ownerId: ana!.id, name: "Net", credential: "b".repeat(32), commander: "tnn" },
+      ])
+      .returning({ id: agents.id });
+    const base = { room: "R", battle: "b", address: "https://battle.test", playerId: "p1", side: "blue", api: 1 };
+    const rows = await db
+      .insert(battles)
+      .values([
+        // against the built-in AI: won, lost, a draw (a team game too)
+        { ...base, agentId: claude!.id, context: context(["active_ai"]), status: "finished", result: "won" },
+        { ...base, agentId: claude!.id, context: context(["active_ai", "active_ai"], 1), status: "finished", result: "lost" },
+        { ...base, agentId: claude!.id, context: context(["active_ai"]), status: "finished", result: "draw" },
+        // left out: a person (or another agent) among the enemies, no result, still running, abandoned
+        { ...base, agentId: claude!.id, context: context(["human"]), status: "finished", result: "won" },
+        { ...base, agentId: claude!.id, context: context(["active_ai", "human"]), status: "finished", result: "won" },
+        { ...base, agentId: claude!.id, context: context(["active_ai"]), status: "finished", result: null },
+        { ...base, agentId: claude!.id, context: context(["active_ai"]), status: "running" },
+        { ...base, agentId: claude!.id, context: context(["active_ai"]), status: "abandoned" },
+        // a battle with no seats known, and one decided by a tiny net, and one switched midway
+        { ...base, agentId: claude!.id, context: {}, status: "finished", result: "won" },
+        { ...base, agentId: net!.id, context: context(["active_ai"]), status: "finished", result: "won" },
+        { ...base, agentId: claude!.id, context: context(["active_ai"]), status: "finished", result: "won" },
+      ])
+      .returning({ id: battles.id });
+    const decision = { tick: 1, battleTimeS: 1, phase: "battle", situation: {}, orders: [], outcomes: [] };
+    await db.insert(decisions).values([
+      ...rows.slice(0, 9).map((row, index) => ({ ...decision, battleId: row.id, commander: "claude" as const, model: "sonnet", durationMs: 1000 * (index + 1) })),
+      { ...decision, battleId: rows[0]!.id, commander: "claude" as const, durationMs: 60_000, error: "The commander failed: timeout" },
+      { ...decision, battleId: rows[9]!.id, commander: "tnn" as const, durationMs: 5 },
+      { ...decision, battleId: rows[10]!.id, commander: "claude" as const, durationMs: 4000 },
+      { ...decision, battleId: rows[10]!.id, commander: "scripted" as const, durationMs: 1 },
+    ]);
+  });
+
+  it("counts Claude's finished battles against the built-in AI alone, and its decisions' median time (failed ones left out)", async () => {
+    expect(await scoreboard.claudeRecord()).toEqual({ games: 3, won: 1, lost: 1, drawn: 1, decisions: 10, medianMs: 4500 });
+  });
+
+  it("serves the board: none evaluated, no champion", async () => {
+    expect(await scoreboard.homeScoreboard()).toMatchObject({ champion: null, claude: { games: 3 } });
+  });
+});

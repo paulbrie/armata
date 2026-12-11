@@ -428,6 +428,13 @@ export const routesTable: readonly RouteRule[] = [
     description: "Every training battle played: the home page's count",
   },
   {
+    route: "/api/public/scoreboard",
+    methods: ["GET"],
+    public: true,
+    rateLimit: { limit: 60, windowMs: 60 * 1000 },
+    description: "The home page's scoreboard (#868): the best battlegroup shown against Armata's AI, Claude's totals against it (no decisions, no names)",
+  },
+  {
     route: "/api/public/lite/networks",
     methods: ["GET"],
     public: true,

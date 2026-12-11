@@ -6,13 +6,15 @@ import { EXTENSION_ZIP_PATH } from "@/lib/extension";
 import { HomeBattle } from "@/components/home/home-battle";
 import { ArenaBoard } from "@/components/home/arena-board";
 import { TrainingBattlesCount } from "@/components/home/training-battles-count";
+import { Scoreboard } from "@/components/home/scoreboard";
 
 /**
  * The home page (#429): this app as an arena for measuring small intelligence against large in Armata's battles,
  * in armata.game's own look: dark navy glass, a cyan accent and red for the enemy, tall condensed capitals with wide
  * tracking, monospace text, panels with corner brackets, a slanted call to action. One layout for every screen
  * (the battle goes under the text on narrow ones). Static; in the browser the hero plays a battle (#584) and the board
- * loads its data. The Commander
+ * loads its data. #868: the hero's right side is a scoreboard, small against large in measured numbers (under the text
+ * on narrow screens). The Commander
  * extension downloads from here (#447).
  */
 
@@ -112,7 +114,7 @@ export function HomeView() {
           aria-hidden
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(60rem_40rem_at_80%_30%,rgba(115,219,255,0.10),transparent_70%)]"
         />
-        <div className="relative mx-auto grid w-full max-w-6xl gap-10 px-5 py-12 sm:px-8 sm:py-16 lg:py-20">
+        <div className="relative mx-auto grid w-full max-w-6xl items-center gap-10 px-5 py-12 sm:px-8 sm:py-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:py-20">
           <div className="flex flex-col gap-6">
             <p className="flex items-center gap-3">
               <span className={`${DISPLAY} text-2xl tracking-[0.3em] text-[#e6f5ff] [text-shadow:0_0_12px_rgba(115,219,255,0.45)]`}>Armata</span>
@@ -167,6 +169,8 @@ export function HomeView() {
               </p>
             </Bracketed>
           </div>
+          {/* #868: the tale of the tape, small against large (under the text on narrow screens) */}
+          <Scoreboard />
         </div>
       </section>
 

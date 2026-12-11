@@ -11,6 +11,7 @@ import type { GenerationProgress } from "@/lib/lite/protocol";
 import type { Impersonator } from "@/schemas/api/auth";
 import type { NetworksImportResponse } from "@/schemas/api/admin-networks";
 import type { BattleSummary } from "@/schemas/api/battles";
+import type { ScoreboardResponse } from "@/schemas/api/scoreboard";
 import type { AgentLogLine, CommanderPayload, DecisionEntry, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
 import type { PublicApiToken } from "@/schemas/entities/api-token";
 import type { PublicDuel } from "@/schemas/entities/duel";
@@ -491,6 +492,8 @@ export interface HomeState {
   trainingBattles: number | null;
 }
 
+  /** #868: the hero's scoreboard (the best battlegroup shown against Armata's AI, Claude's totals; null: not read yet) */
+  scoreboard: { status: "idle" | "loading" | "ready" | "failed"; board: ScoreboardResponse | null };
 /** #733, the home page's battle on screen: who plays, how far it's got (its map and frames stay out: `actions/home.ts`). */
 export interface HomeBattleState {
   /** a new battle: a new id (news of another is dropped) */
