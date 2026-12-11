@@ -203,6 +203,19 @@ export function sessionCaller(module: SessionModule): SessionCall {
   };
 }
 
+/**
+ * A battle's `tick` as armata.game's builds take it, the newest first: no seats of the page's, no publications asked.
+ * - since the build of 2026-12-11 (evening, #926): (ticks, the sides to publish, a pending advance, a publication every
+ *   tick): the page's seats moved to the battle's authority loop; its command line ticks as `tick(n, "", false, false)`;
+ * - the build of 2026-12-11 (night): (ticks, the page's own seats, the sides to publish, a pending advance, a publication
+ *   every tick).
+ * The site's build changes under an open page (its module is loaded live): a refusal for its arguments tries the next.
+ */
+export const TICK_ARGS: readonly ((ticks: number) => WireValue[])[] = [
+  (ticks) => [ticks, "", false, false],
+  (ticks) => [ticks, false, "", false, false],
+];
+
 /** A battle behind the session, as the rest reads one (`EngineBattle`): a step is a tick of one. */
 class SessionBattle implements EngineBattle {
   private now: { tick: number; finished: boolean } | null = null;
@@ -216,11 +229,22 @@ class SessionBattle implements EngineBattle {
     return this.call(this.handle.id, name, args);
   }
 
+  /** which of `TICK_ARGS` this engine takes (found on the first tick it refuses for its arguments) */
+  private tickForm = 0;
+
   /** `ticks` more (0: where it is); no seats of the page's, no publications asked */
   private advance(ticks: number): { tick: number; finished: boolean } {
-    // (ticks, the page's own seats, the sides to publish, a pending advance, a publication every tick): armata.game's
-    // build of 2026-12-11 added the last; its worker reads the state the same way (`tick(0, …, false, false)`)
-    const answer = this.method("tick", ticks, false, "", false, false);
+    let answer: WireValue | WireValue[];
+    for (;;) {
+      try {
+        answer = this.method("tick", ...TICK_ARGS[this.tickForm]!(ticks));
+        break;
+      } catch (error) {
+        // another build's arguments ("`tick` takes text as argument 2, not a flag"): the next form, else the refusal
+        if (!(error instanceof EngineRefused) || !/argument/.test(error.reason) || this.tickForm + 1 >= TICK_ARGS.length) throw error;
+        this.tickForm += 1;
+      }
+    }
     const [tick, finished] = Array.isArray(answer) ? answer : [answer];
     this.now = { tick: Number(tick), finished: finished === true };
     return this.now;

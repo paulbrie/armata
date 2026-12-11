@@ -10,7 +10,7 @@ function readRequest(bytes: Uint8Array): { handle: number; method: string; args:
 }
 
 /** A fake engine behind a session: one battle (handle 7), a tick counter, ten ticks long. */
-function fakeModule(log: { handle: number; method: string; args: WireValue[] }[], options: { crash?: boolean } = {}): SessionModule {
+function fakeModule(log: { handle: number; method: string; args: WireValue[] }[], options: { crash?: boolean; tickArgs?: number } = {}): SessionModule {
   let tick = 0;
   return {
     Session: class {
@@ -23,6 +23,10 @@ function fakeModule(log: { handle: number; method: string; args: WireValue[] }[]
           case "Battle.new":
             return encodeAnswer(0, [new Handle(7)]);
           case "tick":
+            // a build's own arguments: 4 (the 2026-12-11 evening build: text second) or 5 (the night's: a flag second)
+            if ((options.tickArgs ?? 4) === 4 && typeof call.args[1] !== "string") return encodeAnswer(1, ["`tick` takes text as argument 2, not a flag"]);
+            if (options.tickArgs === 3) return encodeAnswer(1, ["`tick` takes text as argument 2, not a flag"]);
+            if (options.tickArgs === 5 && typeof call.args[1] !== "boolean") return encodeAnswer(1, ["`tick` takes a flag as argument 2, not text"]);
             tick += Number(call.args[0]);
             return encodeAnswer(0, [tick, tick >= 10, "[]"]);
           case "publish":
@@ -83,7 +87,7 @@ describe("armata.game's engine behind a session (2026-12-10)", () => {
     expect(battle.tick()).toBe(10);
     expect(battle.finished()).toBe(true);
     // a step is one tick, on the battle's handle, with no seats nor publications asked
-    expect(log.filter((call) => call.method === "tick").at(-1)).toEqual({ handle: 7, method: "tick", args: [1, false, "", false, false] });
+    expect(log.filter((call) => call.method === "tick").at(-1)).toEqual({ handle: 7, method: "tick", args: [1, "", false, false] });
     // the words as they were written (a word that isn't a float survives)
     expect([...battle.words!("blue")]).toEqual([1, 2, 0xffffffff]);
     expect(battle.publish("blue")).toBe(3);
@@ -95,6 +99,36 @@ describe("armata.game's engine behind a session (2026-12-10)", () => {
     const fresh = new engine.Battle("{scenario}", BigInt(42));
     expect(fresh.tick()).toBe(10);
     expect(log.find((call) => call.method === "Battle.new")!.args).toEqual(["{scenario}", 42]);
+  });
+
+  it("ticks with the arguments of the build loaded: the newest first, the previous build's when it refuses them (#926)", () => {
+    const log: { handle: number; method: string; args: WireValue[] }[] = [];
+    const battle = sessionEngine(sessionCaller(fakeModule(log, { tickArgs: 5 })), memory).Battle.resume("{}", "{}", 0);
+    expect(battle.tick()).toBe(0);
+    battle.step();
+    expect(battle.tick()).toBe(1);
+    // refused once for its arguments, then the build's own every time after
+    expect(log.filter((call) => call.method === "tick").map((call) => call.args.length)).toEqual([4, 5, 5]);
+    // a build that takes neither: its refusal, once each form is tried
+    const none = sessionEngine(sessionCaller(fakeModule([], { tickArgs: 3 })), memory).Battle.resume("{}", "{}", 0);
+    expect(() => none.step()).toThrow(/refused tick: `tick` takes text as argument 2/);
+    // a refusal that isn't about its arguments is the engine's to say, not a reason to try another form
+    const ticks: number[] = [];
+    const freed = sessionEngine(
+      sessionCaller({
+        Session: class {
+          call(request: Uint8Array) {
+            const call = readRequest(request);
+            if (call.method !== "tick") return encodeAnswer(0, [new Handle(7)]);
+            ticks.push(call.args.length);
+            return encodeAnswer(1, ["the battle was freed"]);
+          }
+        },
+      }),
+      memory,
+    ).Battle.resume("{}", "{}", 0);
+    expect(() => freed.step()).toThrow(/refused tick: the battle was freed/);
+    expect(ticks).toEqual([4]);
   });
 
   it("acks a refused order with its reason, says what the engine failed, and answers through `aborted` once it has crashed", () => {
