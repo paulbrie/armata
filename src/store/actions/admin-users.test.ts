@@ -116,4 +116,58 @@ describe("admin users actions (#430)", () => {
       vi.useRealTimers();
     }
   });
+
+  const running = { status: "running" as const, startedAt: "2026-12-11T17:00:00.000Z", finishedAt: null, summary: null, confidence: null, links: [], error: null };
+
+  it("stops reading the accounts when the page leaves while a reading is in flight (#916)", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(adminUsersApiClient, "lookUp").mockResolvedValue({ user: user({ lookup: running }) });
+      let answer!: (value: { users: AdminUser[] }) => void;
+      const list = vi
+        .spyOn(adminUsersApiClient, "list")
+        .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+        .mockResolvedValue({ users: [user({ lookup: running })] });
+      await lookUpUser(user().id);
+      await vi.advanceTimersByTimeAsync(LOOKUP_POLL_MS);
+      expect(list).toHaveBeenCalledTimes(1);
+      // the page leaves; then the reading answers, its lookup still running
+      stopWatchingLookups();
+      answer({ users: [user({ lookup: running })] });
+      await vi.advanceTimersByTimeAsync(LOOKUP_POLL_MS * 5);
+      expect(list).toHaveBeenCalledTimes(1);
+    } finally {
+      stopWatchingLookups();
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads the accounts again quietly: the page's error stays, a reading that crossed a change is dropped (#916)", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(adminUsersApiClient, "lookUp").mockResolvedValue({ user: user({ lookup: running }) });
+      await lookUpUser(user().id);
+      $adminUsers.getValue().list = [user({ lookup: running }), other];
+      // Decline failed: its error is still shown after a reading
+      vi.spyOn(adminUsersApiClient, "setAccess").mockRejectedValueOnce(new ApiError("Not allowed", 403, "forbidden"));
+      await setUserAccess(other.id, "denied");
+      const list = vi.spyOn(adminUsersApiClient, "list").mockResolvedValueOnce({ users: [user({ lookup: running, name: "Read again" }), other] });
+      await vi.advanceTimersByTimeAsync(LOOKUP_POLL_MS);
+      expect(list).toHaveBeenCalledTimes(1);
+      expect($adminUsers.getValue()).toMatchObject({ error: "Not allowed", status: "idle", list: [{ name: "Read again" }, { status: "approved" }] });
+
+      // a reading out while Accept is saved: its older copy is dropped, the saved one stays
+      let answer!: (value: { users: AdminUser[] }) => void;
+      list.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      await vi.advanceTimersByTimeAsync(LOOKUP_POLL_MS);
+      vi.spyOn(adminUsersApiClient, "setAccess").mockResolvedValueOnce({ user: user({ lookup: running, status: "approved" }) });
+      await setUserAccess(user().id, "approved");
+      answer({ users: [user({ lookup: running, status: "pending" }), other] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect($adminUsers.getValue().list[0]!.status).toBe("approved");
+    } finally {
+      stopWatchingLookups();
+      vi.useRealTimers();
+    }
+  });
 });

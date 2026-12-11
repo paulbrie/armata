@@ -25,6 +25,18 @@ export function handleAdminUsersLoaded(list: AdminUser[]): void {
   });
 }
 
+/**
+ * #916: the accounts read again while a lookup runs: the list and its count only (an error the page shows, from Accept,
+ * Decline or Delete, stays; the action drops a reading that crossed a change).
+ */
+export function handleAdminUsersRefreshed(list: AdminUser[]): void {
+  batch(() => {
+    const state = $adminUsers.getValue();
+    state.list = list;
+    state.pending = countPending(list);
+  });
+}
+
 export function handleAdminUsersFailed(error: unknown): void {
   batch(() => {
     const state = $adminUsers.getValue();

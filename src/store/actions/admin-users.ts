@@ -6,11 +6,15 @@ import {
   handleAdminUsersFailed,
   handleAdminUsersLoaded,
   handleAdminUsersLoading,
+  handleAdminUsersRefreshed,
   handleAuthorizing,
   handlePendingCount,
 } from "@/store/handlers/admin-users";
 import { adminUsersApiClient } from "@/services/client/admin-users-api-client";
 import type { AccessDecision } from "@/schemas/entities/admin-user";
+
+/** Changes the page made to the accounts (#916): a reading of them that crossed one is dropped, being older. */
+let changes = 0;
 
 /** Loads every account (admins, #430), once at a time. */
 export async function loadAdminUsers(): Promise<void> {
@@ -45,6 +49,8 @@ export async function authorizeEmail(email: string): Promise<boolean> {
   } catch (error) {
     handleAdminUsersFailed(error);
     return false;
+  } finally {
+    changes += 1;
   }
 }
 
@@ -58,6 +64,7 @@ export async function setUserAccess(id: string, status: AccessDecision): Promise
   } catch (error) {
     handleAdminUsersFailed(error);
   } finally {
+    changes += 1;
     handleAdminUserBusy(id, false);
   }
 }
@@ -72,6 +79,7 @@ export async function deleteUser(id: string): Promise<void> {
   } catch (error) {
     handleAdminUsersFailed(error);
   } finally {
+    changes += 1;
     handleAdminUserBusy(id, false);
   }
 }
@@ -96,30 +104,52 @@ export async function viewAs(id: string, options: { navigate: (href: string) => 
 /** How often the page reads the accounts again while a lookup runs (#908), and for how long at most. */
 export const LOOKUP_POLL_MS = 4000;
 const LOOKUP_POLL_MAX_MS = 6 * 60 * 1000;
-let lookupPoll: { timer: ReturnType<typeof setTimeout>; until: number } | null = null;
+/** The poll under way (null: none), and which: stopping one makes it a stale one, whose reading in flight schedules nothing. */
+let lookupPoll: { id: number; timer: ReturnType<typeof setTimeout> | null } | null = null;
+let polls = 0;
 
 const lookupRunning = () => $adminUsers.getValue().list.some((user) => user.lookup?.status === "running");
+
+/**
+ * The accounts read again, quietly (#916): no "loading", the page's error kept, a failure shown nowhere (the next one
+ * tries again); a reading that crossed a change of the page's (or answers while one is in flight) is dropped, being older.
+ */
+async function refreshAdminUsers(): Promise<void> {
+  const before = changes;
+  try {
+    const { users } = await adminUsersApiClient.list();
+    const state = $adminUsers.getValue();
+    if (changes !== before || state.busyIds.length > 0 || state.authorizing) return;
+    handleAdminUsersRefreshed(users);
+  } catch {
+    // quiet: the next reading tries again
+  }
+}
 
 /** Reads the accounts again every few seconds while a lookup runs, then stops (one poll at a time). */
 function watchLookups(): void {
   if (lookupPoll) return;
+  const poll = { id: ++polls, timer: null as ReturnType<typeof setTimeout> | null };
+  lookupPoll = poll;
   const until = Date.now() + LOOKUP_POLL_MAX_MS;
   const tick = () => {
-    lookupPoll = null;
-    if (!lookupRunning() || Date.now() > until) return;
-    lookupPoll = {
-      until,
-      timer: setTimeout(() => {
-        void loadAdminUsers().then(tick);
-      }, LOOKUP_POLL_MS),
-    };
+    // stopped meanwhile (the page left, its reading still in flight): nothing more
+    if (lookupPoll?.id !== poll.id) return;
+    if (!lookupRunning() || Date.now() > until) {
+      lookupPoll = null;
+      return;
+    }
+    poll.timer = setTimeout(() => {
+      poll.timer = null;
+      void refreshAdminUsers().then(tick);
+    }, LOOKUP_POLL_MS);
   };
   tick();
 }
 
-/** Stops reading the accounts again (the page left). */
+/** Stops reading the accounts again (the page left), a reading in flight included. */
 export function stopWatchingLookups(): void {
-  if (lookupPoll) clearTimeout(lookupPoll.timer);
+  if (lookupPoll?.timer) clearTimeout(lookupPoll.timer);
   lookupPoll = null;
 }
 
@@ -136,6 +166,7 @@ export async function lookUpUser(id: string): Promise<void> {
   } catch (error) {
     handleAdminUsersFailed(error);
   } finally {
+    changes += 1;
     handleAdminUserBusy(id, false);
   }
   watchLookups();
