@@ -36,6 +36,8 @@ const UnitEntry = z.looseObject({
 });
 const Soldier = z.looseObject({ name: z.string().nullable().optional(), hp: num, mounts: z.array(Mount).default([]) });
 const Weapon = z.looseObject({
+  // what it's called: `heard_as` since armata.game's 2026-12-11 build (`name` before)
+  heard_as: z.string().nullable().optional(),
   name: z.string().nullable().optional(),
   range_m: num,
   min_range_m: num,
@@ -79,7 +81,7 @@ function weaponOf(id: string, raw: unknown, mount: string | null): ArmoryWeapon 
   const targets = Object.fromEntries(entriesOf(w.targets, Target));
   return {
     id,
-    name: w.name ?? id,
+    name: w.heard_as ?? w.name ?? id,
     mount,
     rangeM: round(w.range_m),
     minRangeM: round(w.min_range_m),

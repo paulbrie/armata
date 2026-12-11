@@ -6,13 +6,14 @@ const briefing = {
     weapons: {
       hmg: { name: "HMG", range_m: 500, penetration: 20, damage: 35, reload_s: 3, magazine: { rounds: 50 }, ammo: "unlimited", trajectory: "direct", targets: { ground: { range_m: 500 }, low_air: { range_m: 300 } } },
       javelin: { name: "Javelin", range_m: 900, min_range_m: 100, penetration: 200, damage: 105, ammo: 3, guidance: "stationary", top_attack: { loft_m: 60 }, stationary: true, targets: { ground: { range_m: 900 } } },
-      rifle: { name: "Rifle", range_m: 300, penetration: 5, damage: 35, ammo: "unlimited", targets: { ground: { range_m: 300 } } },
+      // armata.game's 2026-12-11 build: `heard_as` in place of `name`
+      rifle: { heard_as: "Rifle", range_m: 300, penetration: 5, damage: 35, ammo: "unlimited", targets: { ground: { range_m: 300 } } },
     },
     catalog: [
       {
         soldiers: {
           squad__rifleman: { name: "Rifleman", hp: 67, mounts: [{ name: "Rifle", weapons: ["rifle"] }] },
-          squad__gunner: { name: "Gunner", hp: 67, mounts: [{ name: "AT", weapons: ["javelin", "rifle"] }] },
+          squad__gunner: { name: "Gunner", hp: 67, mounts: [{ name: "AT", weapons: ["javelin", { row: "rifle" }] }] },
         },
         units: {
           vbl: {
@@ -81,9 +82,10 @@ describe("armoryOf", () => {
 
   it("gives a squad its soldiers' hit points together and each weapon once", () => {
     expect(unit("squad")).toMatchObject({ hp: 201, soldiers: 3, armour: null, movement: "foot" });
-    expect(unit("squad").weapons.map((weapon) => [weapon.id, weapon.mount])).toEqual([
-      ["javelin", "Gunner"],
-      ["rifle", "Gunner"],
+    expect(unit("squad").weapons.map((weapon) => [weapon.id, weapon.name, weapon.mount])).toEqual([
+      ["javelin", "Javelin", "Gunner"],
+      // a mount's weapon by its row, named by its heard_as (armata.game's 2026-12-11 build)
+      ["rifle", "Rifle", "Gunner"],
     ]);
     expect(unit("squad").weapons[0]).toMatchObject({ guided: true, topAttack: true, stationary: true, ammo: 3, minRangeM: 100, air: false });
   });
