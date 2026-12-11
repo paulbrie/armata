@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useDeepSubject } from "subjecto/react";
 import { format, parseISO } from "date-fns";
@@ -108,6 +108,25 @@ export function NetworksView() {
   );
 }
 
+/**
+ * A link to another page of the site. In a popped-out card (#866) the router is the opener's: a `<Link>` would take the
+ * page away under it, and the window with it, so there it opens in a new tab instead.
+ */
+function PageLink({ href, children }: { href: string; children: ReactNode }) {
+  const popped = usePopOutWindow();
+  if (popped)
+    return (
+      <a href={withBasePath(href)} target="_blank" rel="noopener" className="underline underline-offset-4">
+        {children}
+      </a>
+    );
+  return (
+    <Link href={href} className="underline underline-offset-4">
+      {children}
+    </Link>
+  );
+}
+
 /** "36 of 40 maps (generation 815): AI easy 10/10 · Sentinel 6/10", or that it was never judged. */
 function evaluationLine(group: ExposedLiteNetwork): string {
   if (group.wins === null || group.maps === null) return "not judged yet";
@@ -130,9 +149,9 @@ function GroupsCard() {
         </CardAction>
         <CardDescription>
           Each file holds the nine networks and the settings they were trained with: Import it in{" "}
-          <Link href="/training" className="underline underline-offset-4">
+          <PageLink href="/training">
             Training
-          </Link>{" "}
+          </PageLink>{" "}
           to watch it fight or train it further. Evaluations are on maps it never trained on.
         </CardDescription>
       </CardHeader>
@@ -190,9 +209,9 @@ function MineGroupsCard() {
         {mineStatus === "ready" && mine.length === 0 && (
           <p className="text-muted-foreground">
             You haven&apos;t saved any yet: train one in{" "}
-            <Link href="/training" className="underline underline-offset-4">
+            <PageLink href="/training">
               Training
-            </Link>{" "}
+            </PageLink>{" "}
             and save it to the server.
           </p>
         )}
@@ -337,9 +356,9 @@ function MineCard() {
         {mineStatus === "ready" && mine.length === 0 && (
           <p className="text-muted-foreground">
             You haven&apos;t kept any yet: train one in the{" "}
-            <Link href="/lab" className="underline underline-offset-4">
+            <PageLink href="/lab">
               Lab
-            </Link>
+            </PageLink>
             .
           </p>
         )}
