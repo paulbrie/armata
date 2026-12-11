@@ -13,10 +13,14 @@ export const documentPip = (): DocumentPip | null =>
     ? (window as unknown as { documentPictureInPicture: DocumentPip }).documentPictureInPicture
     : null;
 
-/** The page's styles (and a viewport) copied into a pop-out window, its own document; stylesheet links made absolute. */
-export function copyStyles(target: Document): void {
-  // a phone opens the window as a tab: laid out at its width, not 980 px
-  if (!target.head.querySelector('meta[name="viewport"]')) {
+/**
+ * The page's styles copied into a pop-out window, its own document; stylesheet links made absolute. A popup gets a
+ * viewport too (a phone opens it as a tab: laid out at its width, not 980 px); a Document Picture-in-Picture window
+ * never does: with one, Chrome on a Mac showed the card magnified, its text about four times its size (#871); the
+ * bridge's window, which never had one, was right.
+ */
+export function copyStyles(target: Document, { viewport = false }: { viewport?: boolean } = {}): void {
+  if (viewport && !target.head.querySelector('meta[name="viewport"]')) {
     const viewport = target.createElement("meta");
     viewport.name = "viewport";
     viewport.content = "width=device-width, initial-scale=1";
@@ -72,9 +76,10 @@ export function PopOut({ title, children }: { title: string; children: ReactNode
     const api = documentPip();
     let opened: Window | null = null;
     if (api && !api.window) opened = await api.requestWindow({ width, height }).catch(() => null);
+    const pip = opened !== null;
     opened ??= window.open("", "", `popup,width=${width},height=${height}`);
     if (!opened) return; // a popup blocker
-    copyStyles(opened.document);
+    copyStyles(opened.document, { viewport: !pip });
     opened.document.title = `Armata · ${title}`;
     setTarget(opened);
   }, [title]);
