@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useDeepSubject } from "subjecto/react";
 import { $home } from "@/store/subjects";
 import { loadScoreboard } from "@/store/actions/scoreboard";
-import { timeBattlegroupDecision, type TimedDecision } from "@/components/home/scoreboard-timing";
+import { timeBattlegroupDecision, timeTinyNetDecision, type TimedDecision } from "@/components/home/scoreboard-timing";
 import { decisionTime, share } from "@/components/home/scoreboard-format";
+import { DEFAULT_CONFIG } from "@/lib/lite/defaults";
 import type { ScoreboardChampion, ScoreboardClaude } from "@/schemas/api/scoreboard";
 
 const DISPLAY = "font-[family-name:var(--font-display)] uppercase";
@@ -18,13 +19,16 @@ const FOCUS = "focus-visible:outline focus-visible:outline-1 focus-visible:outli
  * takes, and how each did against Armata's own AI; each line says where its numbers come from. The battlegroup's
  * decision is timed here, in the visitor's browser (a few hundredths of a second of work, when the page is idle);
  * Claude's from its recorded decisions (orders sent included, so the two aren't set against each other as a ratio).
- * Claude's size isn't published: the board says so.
+ * Claude's size isn't published: the board says so. #927: one tiny net's decision is timed too (the first commander's
+ * shape, 365 weights), and a battlegroup's before any is evaluated, at Training's default size.
  */
 export function Scoreboard({ className = "" }: { className?: string }) {
   const [scoreboard] = useDeepSubject($home, "scoreboard");
   const champion = scoreboard.board?.champion ?? null;
   const claude = scoreboard.board?.claude ?? null;
-  const timed = useTimedDecision(champion?.hidden ?? null);
+  // once the board is read (or can't be): the champion's size, else a battlegroup at Training's default
+  const settled = scoreboard.board !== null || scoreboard.status === "failed";
+  const timed = useTimedDecision(settled ? (champion?.hidden ?? DEFAULT_CONFIG.hidden) : null);
 
   useEffect(() => {
     void loadScoreboard();
@@ -82,12 +86,24 @@ export function Scoreboard({ className = "" }: { className?: string }) {
               <Cell big="?" note="not published by its maker" />
             </Row>
             <Row label="One decision">
+              <Cell big={timed ? <Time ms={timed.battlegroup.ms} /> : "…"} note={timed ? undefined : "timing in your browser…"}>
+                {timed && (
+                  <>
+                    <span className="mt-1 block text-xs leading-snug text-[#a9b0bb]">
+                      {champion ? "the battlegroup" : "a battlegroup"}: all {timed.battlegroup.networks} networks,{" "}
+                      {timed.battlegroup.weights.toLocaleString("en-US")} weights
+                    </span>
+                    <span data-testid="tiny-net-time" className={`${DISPLAY} mt-3 block text-lg leading-none tracking-[0.04em] text-[#f4fbff] tabular-nums`}>
+                      <Time ms={timed.tiny.ms} />
+                    </span>
+                    <span className="mt-1 block text-xs leading-snug text-[#a9b0bb]">
+                      one tiny net: {timed.tiny.weights.toLocaleString("en-US")} weights, the first commander. Both timed in your browser just now
+                    </span>
+                  </>
+                )}
+              </Cell>
               <Cell
-                big={timed ? decisionTime(timed.ms) : champion ? "…" : "—"}
-                note={timed ? `all ${timed.networks} networks, timed in your browser just now` : champion ? "timing in your browser…" : undefined}
-              />
-              <Cell
-                big={claude?.medianMs != null ? decisionTime(claude.medianMs) : "—"}
+                big={claude?.medianMs != null ? <Time ms={claude.medianMs} /> : "—"}
                 note={
                   claude?.medianMs != null
                     ? `median of ${claude.decisions.toLocaleString("en-US")} decisions in its battles, orders sent included`
@@ -117,12 +133,17 @@ export function Scoreboard({ className = "" }: { className?: string }) {
   );
 }
 
-/** The battlegroup's decision timed once its shapes are known, when the page is idle (none: null until then). */
-function useTimedDecision(hidden: number | null): TimedDecision | null {
-  const [timed, setTimed] = useState<{ hidden: number; result: TimedDecision } | null>(null);
+interface TimedDecisions {
+  battlegroup: TimedDecision;
+  tiny: TimedDecision;
+}
+
+/** A battlegroup's decision (at `hidden`) and one tiny net's, timed when the page is idle (none: null until then). */
+function useTimedDecision(hidden: number | null): TimedDecisions | null {
+  const [timed, setTimed] = useState<{ hidden: number; result: TimedDecisions } | null>(null);
   useEffect(() => {
     if (hidden === null || hidden <= 0) return;
-    const run = () => setTimed({ hidden, result: timeBattlegroupDecision(hidden) });
+    const run = () => setTimed({ hidden, result: { battlegroup: timeBattlegroupDecision(hidden), tiny: timeTinyNetDecision() } });
     if (typeof window.requestIdleCallback === "function") {
       const id = window.requestIdleCallback(run, { timeout: 2000 });
       return () => window.cancelIdleCallback(id);
@@ -144,7 +165,19 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Cell({ big, unit, note, children }: { big: string; unit?: string; note?: string; children?: ReactNode }) {
+/** A time as the board writes it, its unit in lower case (the display face's capitals make "µs" read "MS", #927) */
+function Time({ ms }: { ms: number }) {
+  const text = decisionTime(ms);
+  const at = text.lastIndexOf(" ");
+  return (
+    <>
+      {text.slice(0, at + 1)}
+      <span className="normal-case">{text.slice(at + 1)}</span>
+    </>
+  );
+}
+
+function Cell({ big, unit, note, children }: { big: ReactNode; unit?: string; note?: string; children?: ReactNode }) {
   return (
     <td className="px-3 py-3">
       <span className={`${DISPLAY} text-2xl leading-none tracking-[0.04em] text-[#f4fbff] tabular-nums sm:text-3xl`}>{big}</span>
