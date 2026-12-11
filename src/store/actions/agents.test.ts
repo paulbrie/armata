@@ -36,7 +36,7 @@ describe("agents actions", () => {
   });
 
   it("lists the saves from /training an agent can play: those that play Armata; none when they can't be read (#767)", async () => {
-    const summary = { name: "T8.104", generation: 104, hidden: 16, units: 10, wins: 2, maps: 3, createdAt: "2026-12-09T20:00:00.000Z", home: false };
+    const summary = { name: "T8.104", generation: 104, hidden: 16, units: 10, wins: 2, maps: 3, createdAt: "2026-12-09T20:00:00.000Z", home: false, exposed: false };
     vi.spyOn(liteNetworksApiClient, "list").mockResolvedValueOnce({
       networks: [
         { ...summary, id: B1, version: 6 },

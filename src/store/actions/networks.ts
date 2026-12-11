@@ -1,5 +1,10 @@
 import { $auth, $networks } from "@/store/subjects";
 import {
+  handleGroupExposed,
+  handleGroupsLoaded,
+  handleGroupsLoading,
+  handleMineGroupsLoaded,
+  handleMineGroupsLoading,
   handleExposedLoaded,
   handleExposedLoading,
   handleMineCleared,
@@ -11,6 +16,8 @@ import {
 } from "@/store/handlers/networks";
 import { loadCurrentUser } from "@/store/actions/auth";
 import { exposedNetworksApiClient, networksApiClient } from "@/services/client/tnn-api-client";
+import { exposedLiteApiClient, liteNetworksApiClient } from "@/services/client/lite-networks-api-client";
+import { TINY_SAVE_VERSION } from "@/schemas/entities/lite";
 
 /** The networks their owners expose (anyone may see them). */
 export async function loadExposedNetworks(): Promise<void> {
@@ -40,11 +47,55 @@ export async function loadMyNetworks(): Promise<void> {
   }
 }
 
-/** The page opens: who is here (signed in or not, no redirect: the page is public), then both lists. */
+/** The battlegroups their owners show (anyone may see them). */
+export async function loadExposedGroups(): Promise<void> {
+  if ($networks.getValue().groupsStatus === "loading") return;
+  handleGroupsLoading();
+  try {
+    const { networks } = await exposedLiteApiClient.list();
+    handleGroupsLoaded(networks);
+  } catch (error) {
+    handleNetworksFailed(error);
+  }
+}
+
+/** Your saves of Armata's battles (a save of lite's own simulator plays nowhere now), to pick which to show: only when signed in. */
+export async function loadMyGroups(): Promise<void> {
+  if ($auth.getValue().status !== "authenticated") {
+    handleMineCleared();
+    return;
+  }
+  if ($networks.getValue().mineGroupsStatus === "loading") return;
+  handleMineGroupsLoading();
+  try {
+    const { networks } = await liteNetworksApiClient.list();
+    handleMineGroupsLoaded(networks.filter((network) => network.version > TINY_SAVE_VERSION));
+  } catch (error) {
+    handleNetworksFailed(error);
+  }
+}
+
+/** The page opens: who is here (signed in or not, no redirect: the page is public), then the lists. */
 export async function openNetworksPage(): Promise<void> {
-  const exposed = loadExposedNetworks();
+  const shown = Promise.all([loadExposedGroups(), loadExposedNetworks()]);
   if ($auth.getValue().status === "unknown") await loadCurrentUser();
-  await Promise.all([exposed, loadMyNetworks()]);
+  await Promise.all([shown, loadMyGroups(), loadMyNetworks()]);
+}
+
+/** Shows one of your battlegroups on the page, or takes it off; then the public list again. */
+export async function setGroupExposed(id: string, exposed: boolean): Promise<void> {
+  if ($networks.getValue().busyIds.includes(id)) return;
+  handleNetworkBusy(id, true);
+  try {
+    const { network } = await liteNetworksApiClient.setExposed(id, exposed);
+    handleGroupExposed(network);
+  } catch (error) {
+    handleNetworksFailed(error);
+    return;
+  } finally {
+    handleNetworkBusy(id, false);
+  }
+  await loadExposedGroups();
 }
 
 /** Shows one of your networks on the page, or takes it off; then the public list again. */

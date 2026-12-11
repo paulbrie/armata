@@ -5,14 +5,23 @@ import { liteNetworks, users, type LiteNetworkRow } from "@/lib/db/schema";
 import { withAuditLog } from "@/lib/audit";
 import { ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import type { SessionClaims } from "@/schemas/common/auth";
-import { LiteNetworkSummarySchema, type HomeLiteNetwork, type HomeLiteSaveResponse, type LiteNetworkResponse, type LiteNetworkSummary } from "@/schemas/api/lite";
+import {
+  ExposedLiteNetworkSchema,
+  LiteNetworkSummarySchema,
+  type ExposedLiteNetwork,
+  type HomeLiteNetwork,
+  type HomeLiteSaveResponse,
+  type LiteNetworkResponse,
+  type LiteNetworkSummary,
+} from "@/schemas/api/lite";
 import { LiteSaveSchema, TINY_SAVE_VERSION, type LiteSave } from "@/schemas/entities/lite";
 
 /**
  * /lite's networks saved on the server: the save the page's Export writes, kept under a name, so it follows its owner
  * from one computer to another. Only their owner lists, loads or deletes them (another's answers 404).
  * #667: an admin may show theirs on the home page, read by anyone (`listHomeLiteNetworks`, `getHomeLiteSave`): #669, its
- * battle picks two of them to fight each other.
+ * battle picks two of them to fight each other. Its owner may show one on /networks, where anyone can see and download it
+ * (`listExposedLiteNetworks`, `getExposedLiteSave`: its networks and settings, never its owner nor its history).
  */
 
 type Viewer = Pick<SessionClaims, "sub">;
@@ -32,9 +41,17 @@ const SUMMARY_COLUMNS = {
   wins: sql<number | null>`(${liteNetworks.save}->'history'->-1->>'wins')::int`,
   maps: sql<number | null>`(${liteNetworks.save}->'history'->-1->>'maps')::int`,
   version: sql<number>`coalesce((${liteNetworks.save}->>'version')::int, 0)`.mapWith(Number),
+  exposed: sql<boolean>`${liteNetworks.exposedAt} is not null`.mapWith(Boolean),
 };
 
-type SummaryRow = Pick<LiteNetworkRow, "id" | "name" | "generation" | "hidden" | "createdAt"> & { home: boolean; units: number; wins: number | null; maps: number | null; version: number };
+type SummaryRow = Pick<LiteNetworkRow, "id" | "name" | "generation" | "hidden" | "createdAt"> & {
+  home: boolean;
+  units: number;
+  wins: number | null;
+  maps: number | null;
+  version: number;
+  exposed: boolean;
+};
 
 const summaryOf = (row: SummaryRow): LiteNetworkSummary => LiteNetworkSummarySchema.parse({ ...row, createdAt: row.createdAt.toISOString() });
 
@@ -148,4 +165,62 @@ export async function getLiteNetworkForAgent(id: string): Promise<{ name: string
   if (!row) return null;
   const save = LiteSaveSchema.safeParse(row.save);
   return save.success ? { name: row.name, save: { ...save.data, history: [] } } : null;
+}
+
+/** Shows one of the viewer's own saves on /networks (`exposed` true: anyone can see and download it), or takes it off. */
+export const setExposedLiteNetwork = withAuditLog(
+  "lite.network.exposed",
+  async (viewer: Viewer, id: string, exposed: boolean): Promise<LiteNetworkSummary> => {
+    const row = await ownRow(viewer, id);
+    // shown again: it keeps its place (since when it was first shown)
+    if (exposed !== (row.exposedAt !== null)) {
+      await db
+        .update(liteNetworks)
+        .set({ exposedAt: exposed ? new Date() : null })
+        .where(eq(liteNetworks.id, row.id));
+    }
+    return summaryById(row.id);
+  },
+  { describe: ([viewer, id, exposed]) => ({ userId: viewer.sub, liteNetworkId: id, exposed }) },
+);
+
+/** the most saves /networks lists (the latest shown) */
+export const EXPOSED_SAVES_MAX = 50;
+
+const last = sql`${liteNetworks.save}->'history'->-1`;
+const EXPOSED_COLUMNS = {
+  id: liteNetworks.id,
+  name: liteNetworks.name,
+  generation: liteNetworks.generation,
+  hidden: liteNetworks.hidden,
+  exposedAt: liteNetworks.exposedAt,
+  networks: sql<number>`coalesce(jsonb_array_length(${liteNetworks.save}->'slots'), 0)`.mapWith(Number),
+  weights: sql<number>`(select coalesce(sum(jsonb_array_length(slot->'params')), 0) from jsonb_array_elements(${liteNetworks.save}->'slots') slot)`.mapWith(Number),
+  wins: sql<number | null>`(${last}->>'wins')::int`,
+  maps: sql<number | null>`(${last}->>'maps')::int`,
+  // the generation its numbers are from (a generation between evaluations carries the last one's)
+  judged: sql<number | null>`coalesce((${last}->>'judged')::int, (${last}->>'generation')::int)`,
+  against: sql<Record<string, { wins: number; maps: number }> | null>`${last}->'against'`,
+};
+
+// only saves of Armata's battles (after version 3: lite's own simulator's play nowhere now)
+const exposedPlayable = () => and(isNotNull(liteNetworks.exposedAt), sql`(${liteNetworks.save}->>'version')::int > ${TINY_SAVE_VERSION}`);
+
+/** The saves their owners show on /networks, latest shown first (anyone may read them: names and numbers, never their owner). */
+export async function listExposedLiteNetworks(): Promise<ExposedLiteNetwork[]> {
+  const rows = await db.select(EXPOSED_COLUMNS).from(liteNetworks).where(exposedPlayable()).orderBy(desc(liteNetworks.exposedAt)).limit(EXPOSED_SAVES_MAX);
+  return rows.map((row) => ExposedLiteNetworkSchema.parse({ ...row, exposedAt: row.exposedAt!.toISOString() }));
+}
+
+/** One save shown on /networks, as a file: its networks and the settings they were trained with, no history (one not shown: not found). */
+export async function getExposedLiteSave(id: string): Promise<LiteSave> {
+  const [row] = await db
+    .select({ save: liteNetworks.save })
+    .from(liteNetworks)
+    .where(and(eq(liteNetworks.id, id), exposedPlayable()))
+    .limit(1);
+  if (!row) throw new NotFoundError("Not shown on /networks");
+  const save = LiteSaveSchema.safeParse(row.save);
+  if (!save.success) throw new NotFoundError("This save can't be read");
+  return { ...save.data, history: [] };
 }

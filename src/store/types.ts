@@ -1,6 +1,6 @@
 import type { ArmoryUnit } from "@/schemas/api/armory";
 import type { ArmoryFilter } from "@/lib/armata/armory";
-import type { LiteNetworkSummary } from "@/schemas/api/lite";
+import type { ExposedLiteNetwork, LiteNetworkSummary } from "@/schemas/api/lite";
 import type { BattleFrame, BattleScene, BattleKill } from "@/lib/armata/sim/frames";
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { LaneStatus } from "@/lib/armata/lab/pool";
@@ -273,8 +273,14 @@ export interface NetworksPageState {
   /** the signed-in person's own kept networks (empty when signed out) */
   mine: PublicNetwork[];
   mineStatus: LoadStatus;
-  /** networks being exposed or taken off */
+  /** networks being exposed or taken off (battlegroups too) */
   busyIds: string[];
+  /** the battlegroups (/training's saves: a commander's network and one per kind) their owners show */
+  groups: ExposedLiteNetwork[];
+  groupsStatus: LoadStatus;
+  /** the signed-in person's own saves of Armata's battles, to pick which to show (empty when signed out) */
+  mineGroups: LiteNetworkSummary[];
+  mineGroupsStatus: LoadStatus;
 }
 
 /** The admins' web terminal (#428): its shell's state (what it writes goes straight to the page's terminal). */

@@ -120,7 +120,7 @@ export const routesTable: readonly RouteRule[] = [
     description: "A shell on the server in the browser, for super admins (#428, #441: log the Claude Code CLI in once deployed)",
   },
   { route: "/admin/users", methods: ["GET"], roles: ADMIN, description: "Who may sign in: accept or decline requests, authorise emails (#430)" },
-  { route: "/networks", methods: ["GET"], public: true, description: "Tiny nets their owners expose, to download and run (#416); owners pick theirs" },
+  { route: "/networks", methods: ["GET"], public: true, description: "Battlegroups and tiny nets their owners show, to download and run (#416); owners pick theirs" },
   {
     route: "/tnn/armata-tnn.mjs",
     methods: ["GET"],
@@ -379,6 +379,13 @@ export const routesTable: readonly RouteRule[] = [
     description: "Show one of the admin's own /lite saves on the home page's battle, or stop (#667; #669: several, it picks two)",
   },
   {
+    route: "/api/lite/networks/:id/exposed",
+    methods: ["PUT"],
+    roles: SIGNED_IN,
+    resourceValidator: tnnIdShape,
+    description: "Show one of the user's own /training saves on the public /networks page, or take it off (its owner only: liteNetworksService checks)",
+  },
+  {
     route: "/api/networks/:id",
     methods: ["PATCH", "DELETE"],
     roles: SIGNED_IN,
@@ -419,6 +426,20 @@ export const routesTable: readonly RouteRule[] = [
     public: true,
     rateLimit: { limit: 60, windowMs: 60 * 1000 },
     description: "Every training battle played: the home page's count",
+  },
+  {
+    route: "/api/public/lite/networks",
+    methods: ["GET"],
+    public: true,
+    rateLimit: { limit: 60, windowMs: 60 * 1000 },
+    description: "The battlegroups (/training saves) their owners show on /networks: names and numbers, no networks, never their owner",
+  },
+  {
+    route: "/api/public/lite/networks/:id",
+    methods: ["GET"],
+    public: true,
+    rateLimit: { limit: 60, windowMs: 60 * 1000 },
+    description: "A battlegroup shown on /networks as a file: its networks and settings, no history, never its owner (one not shown is not found)",
   },
   {
     route: "/api/public/lite/home",

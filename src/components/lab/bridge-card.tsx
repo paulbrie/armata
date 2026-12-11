@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Check, Copy } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { useDeepSubject } from "subjecto/react";
@@ -69,9 +70,12 @@ export function BridgeCard({ description }: { description?: ReactNode } = {}) {
             {code ? (
               <>
                 <p className="text-muted-foreground">Give the agent this code (once, within 10 minutes):</p>
-                <p className="select-all font-mono text-2xl tracking-widest" data-testid="bridge-code">
-                  {code}
-                </p>
+                <div className="flex items-center gap-2">
+                  <p className="select-all font-mono text-2xl tracking-widest" data-testid="bridge-code">
+                    {code}
+                  </p>
+                  <CopyCode code={code} />
+                </div>
                 <p className="text-xs text-muted-foreground">
                   {codeExpiresAt && `Until ${format(parseISO(codeExpiresAt), "HH:mm")}. `}On the server: <code>npm run bridge -- claim {code}</code>
                 </p>
@@ -152,5 +156,22 @@ export function MessageForm({ id = "bridge-message" }: { id?: string }) {
         </p>
       )}
     </form>
+  );
+}
+
+/** The pairing code to the clipboard ("Copied" until the code changes). */
+function CopyCode({ code }: { code: string }) {
+  const [copied, setCopied] = useState<string | null>(null);
+  const done = copied === code;
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label={done ? "Copied" : "Copy the code"}
+      title={done ? "Copied" : "Copy the code"}
+      onClick={() => void navigator.clipboard.writeText(code).then(() => setCopied(code))}
+    >
+      {done ? <Check aria-hidden /> : <Copy aria-hidden />}
+    </Button>
   );
 }

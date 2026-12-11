@@ -503,6 +503,13 @@ engine is CPU only: it went with #733 (git history has it).
   (`liteNetworksService`, `/api/lite/networks`: list without the networks, save, load whole, delete; its owner only,
   100 at most), so the networks follow their person to another computer. Load puts one in place as Import does
   (a running training paused first).
+- **Battlegroups on /networks** (2026-12-11): a save of Armata's battles (a commander's network and one per kind,
+  trained together: what the page calls a battlegroup) its owner ticks on /networks ("Your battlegroups") is shown to
+  anyone: `lite_networks.exposed_at` (null: private; ticked again, it keeps its place), `PUT
+  /api/lite/networks/:id/exposed {exposed}` (its owner only), `GET /api/public/lite/networks` (names and numbers:
+  networks, weights, its last evaluation with the wins against each opponent; never its owner; the latest 50 shown),
+  `GET /api/public/lite/networks/:id` (the save itself, its history left out: /training's Import reads the file as it
+  is). A save of lite's own simulator (version 3 and before) is neither offered nor listed.
 - "The network" (`network-card.tsx`) draws a kind's network (every unit of the kind plays it: the first on the field
   is shown) or the commander's, at its last decision in the battle on screen, 5 times a second (`liteNetwork(slot)`):
   - links by weight: blue positive, red negative, thicker the larger

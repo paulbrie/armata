@@ -166,6 +166,57 @@ describe("liteNetworksService (/lite's networks on the server)", () => {
     expect(await lite.getLiteNetworkForAgent(mine.id)).toBeNull();
   });
 
+  it("shows its owner's saves on /networks to anyone, with their numbers and as a file, never their owner", async () => {
+    const [eve, fay] = await db
+      .insert(users)
+      .values([{ email: "eve@example.com", status: "approved" }, { email: "fay@example.com", status: "approved" }])
+      .returning({ id: users.id });
+    const owner = { sub: eve!.id };
+    const judged = { ...stats(815, 36), maps: 40, judged: 815, against: { "ai:hard": { wins: 10, maps: 10 }, sentinel: { wins: 6, maps: 10 } } };
+    const kept = await lite.saveLiteNetwork(owner, { name: "E.Commander.815", save: { ...save(817), slots: [{ kind: "reserve", params: [1, 2, 3] }, { kind: "commander", params: [4, 5] }], history: [judged] } });
+    const [tiny] = await db
+      .insert(liteNetworks)
+      .values({ ownerId: owner.sub, name: "Tiny", generation: 1, hidden: 32, save: { ...save(1), version: TINY_SAVE_VERSION } })
+      .returning({ id: liteNetworks.id });
+    expect(kept.exposed).toBe(false);
+    expect(await lite.listExposedLiteNetworks()).toEqual([]);
+    await expect(lite.getExposedLiteSave(kept.id)).rejects.toBeInstanceOf(NotFoundError);
+
+    // its owner only
+    await expect(lite.setExposedLiteNetwork({ sub: fay!.id }, kept.id, true)).rejects.toBeInstanceOf(NotFoundError);
+    expect((await lite.setExposedLiteNetwork(owner, kept.id, true)).exposed).toBe(true);
+    await lite.setExposedLiteNetwork(owner, tiny!.id, true);
+    const shown = await lite.listExposedLiteNetworks();
+    // a save of lite's own simulator plays nowhere now: not listed
+    expect(shown).toEqual([
+      {
+        id: kept.id,
+        name: "E.Commander.815",
+        generation: 817,
+        hidden: 32,
+        networks: 2,
+        weights: 5,
+        wins: 36,
+        maps: 40,
+        judged: 815,
+        against: judged.against,
+        exposedAt: expect.any(String),
+      },
+    ]);
+    expect(shown[0]).not.toHaveProperty("ownerId");
+    // shown again: it keeps its place
+    const since = shown[0]!.exposedAt;
+    await lite.setExposedLiteNetwork(owner, kept.id, true);
+    expect((await lite.listExposedLiteNetworks())[0]!.exposedAt).toBe(since);
+    // as a file: its networks and settings, its history left out
+    expect(await lite.getExposedLiteSave(kept.id)).toMatchObject({ generation: 817, slots: [{ params: [1, 2, 3] }, { params: [4, 5] }], history: [] });
+    await expect(lite.getExposedLiteSave(tiny!.id)).rejects.toBeInstanceOf(NotFoundError);
+
+    expect((await lite.setExposedLiteNetwork(owner, kept.id, false)).exposed).toBe(false);
+    expect(await lite.listExposedLiteNetworks()).toEqual([]);
+    await expect(lite.getExposedLiteSave(kept.id)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
   it("takes a request's save as the page's Import does (a name trimmed, an old save's networks dropped)", () => {
     const parsed = SaveLiteNetworkRequestSchema.parse({ name: "  Kept  ", save: { version: 1, config: { ...DEFAULT_CONFIG } } });
     expect(parsed.name).toBe("Kept");

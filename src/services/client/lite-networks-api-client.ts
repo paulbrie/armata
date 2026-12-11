@@ -1,11 +1,13 @@
 import { BaseApiClient, type Fetcher } from "@/services/client/base-api-client";
 import {
+  ExposedLiteNetworksResponseSchema,
   HomeLiteNetworksResponseSchema,
   HomeLiteSaveResponseSchema,
   LiteNetworkResponseSchema,
   LiteNetworkSummaryResponseSchema,
   LiteNetworksResponseSchema,
   TrainingBattlesResponseSchema,
+  type ExposedLiteNetworksResponse,
   type HomeLiteNetworksResponse,
   type HomeLiteSaveResponse,
   type LiteNetworkResponse,
@@ -43,6 +45,11 @@ export class LiteNetworksApiClient extends BaseApiClient {
   setHome(id: string, home: boolean): Promise<{ network: LiteNetworkSummary }> {
     return this.put(`/${encodeURIComponent(id)}/home`, LiteNetworkSummaryResponseSchema, { home });
   }
+
+  /** show this save on /networks (anyone can download it), or take it off */
+  setExposed(id: string, exposed: boolean): Promise<{ network: LiteNetworkSummary }> {
+    return this.put(`/${encodeURIComponent(id)}/exposed`, LiteNetworkSummaryResponseSchema, { exposed });
+  }
 }
 
 export const liteNetworksApiClient = new LiteNetworksApiClient();
@@ -63,6 +70,22 @@ export class HomeLiteApiClient extends BaseApiClient {
 }
 
 export const homeLiteApiClient = new HomeLiteApiClient();
+
+/** Where anyone downloads a battlegroup shown on /networks (its save: /training's Import reads it). */
+export const exposedLiteFilePath = (id: string) => `/api/public/lite/networks/${encodeURIComponent(id)}`;
+
+/** Anyone: the battlegroups their owners show on /networks (no networks; each one's file at `exposedLiteFilePath`). */
+export class ExposedLiteApiClient extends BaseApiClient {
+  constructor(fetcher?: Fetcher, basePath?: string) {
+    super("/api/public/lite/networks", fetcher, basePath);
+  }
+
+  list(): Promise<ExposedLiteNetworksResponse> {
+    return this.get("", ExposedLiteNetworksResponseSchema);
+  }
+}
+
+export const exposedLiteApiClient = new ExposedLiteApiClient();
 
 /** #733: the home page's battle's maps (public: only its seeds). */
 export class HomeMapsApiClient extends BaseApiClient {

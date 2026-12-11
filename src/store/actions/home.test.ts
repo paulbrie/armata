@@ -251,7 +251,7 @@ describe("the home page's battle with the visitor's own saves (#733)", () => {
     { id: "0b6f3c38-6f4a-4b5e-9a39-2a4f4f1e0b03", name: "Old tiny", generation: 9, version: 3 },
   ];
   const ownApi = () => ({
-    list: vi.fn(async () => ({ networks: own.map((each) => ({ ...each, hidden: 16, units: 10, wins: null, maps: null, createdAt: new Date(0).toISOString(), home: false })) })),
+    list: vi.fn(async () => ({ networks: own.map((each) => ({ ...each, hidden: 16, units: 10, wins: null, maps: null, createdAt: new Date(0).toISOString(), home: false, exposed: false })) })),
     load: vi.fn(async (id: string) => ({ network: {} as never, save: saveOf(own.find((each) => each.id === id)!.generation) })),
   });
 

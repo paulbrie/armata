@@ -18,6 +18,8 @@ export const LiteNetworkSummarySchema = z.object({
   home: z.boolean(),
   /** #733: its save's version (3 and before: lite's own simulator's, which nothing plays now) */
   version: z.number().int(),
+  /** anyone can see and download it on /networks */
+  exposed: z.boolean().default(false),
 });
 export type LiteNetworkSummary = z.output<typeof LiteNetworkSummarySchema>;
 
@@ -28,6 +30,35 @@ export const SaveLiteNetworkRequestSchema = z.object({ name: LiteNetworkNameSche
 export const LiteNetworkSummaryResponseSchema = z.object({ network: LiteNetworkSummarySchema });
 export const LiteNetworkResponseSchema = z.object({ network: LiteNetworkSummarySchema, save: CurrentLiteSaveSchema });
 export type LiteNetworkResponse = z.output<typeof LiteNetworkResponseSchema>;
+
+/** Its owner shows one of their saves on /networks (anyone can download it), or takes it off. */
+export const SetExposedLiteNetworkRequestSchema = z.object({ exposed: z.boolean() });
+
+const TallySchema = z.object({ wins: z.number().int().min(0), maps: z.number().int().min(0) });
+
+/**
+ * A battlegroup on /networks, as anyone sees it (never its owner): a commander's network and one per kind of unit,
+ * trained together, with its last evaluation (wins of maps, and against each of East's opponents).
+ */
+export const ExposedLiteNetworkSchema = z.object({
+  id: UuidSchema,
+  name: z.string(),
+  generation: z.number().int().min(0),
+  hidden: z.number().int(),
+  /** networks in it (a commander's and one per kind) */
+  networks: z.number().int().min(0),
+  /** their weights, all together */
+  weights: z.number().int().min(0),
+  /** its last evaluation: wins of maps (null: never judged), the generation judged, and against each opponent */
+  wins: z.number().int().min(0).nullable(),
+  maps: z.number().int().min(0).nullable(),
+  judged: z.number().int().min(0).nullable(),
+  against: z.record(z.string(), TallySchema).nullable(),
+  exposedAt: z.iso.datetime({ offset: true }),
+});
+export type ExposedLiteNetwork = z.output<typeof ExposedLiteNetworkSchema>;
+export const ExposedLiteNetworksResponseSchema = z.object({ networks: z.array(ExposedLiteNetworkSchema) });
+export type ExposedLiteNetworksResponse = z.output<typeof ExposedLiteNetworksResponseSchema>;
 
 /** #667: an admin shows one of their saves on the home page, or stops showing it (#669: several may be shown). */
 export const SetHomeLiteNetworkRequestSchema = z.object({ home: z.boolean() });

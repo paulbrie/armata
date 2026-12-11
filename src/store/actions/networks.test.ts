@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { $auth, $networks, initialAuthState, initialNetworksPageState } from "@/store/subjects";
-import { openNetworksPage, setNetworkExposed } from "@/store/actions/networks";
+import { openNetworksPage, setGroupExposed, setNetworkExposed } from "@/store/actions/networks";
 import { authApiClient } from "@/services/client/auth-api-client";
 import { exposedNetworksApiClient, networksApiClient } from "@/services/client/tnn-api-client";
 import { ApiError } from "@/services/client/base-api-client";
+import { exposedLiteApiClient, liteNetworksApiClient } from "@/services/client/lite-networks-api-client";
+import type { ExposedLiteNetwork, LiteNetworkSummary } from "@/schemas/api/lite";
 import type { ExposedNetwork, PublicNetwork } from "@/schemas/entities/tnn";
 
 const N1 = "11111111-1111-4111-8111-111111111111";
@@ -33,6 +35,35 @@ const mine = (patch: Partial<PublicNetwork> = {}): PublicNetwork => ({
   createdAt: "2026-12-05T10:00:00.000Z",
   ...patch,
 });
+const G1 = "44444444-4444-4444-8444-444444444444";
+const group = (patch: Partial<ExposedLiteNetwork> = {}): ExposedLiteNetwork => ({
+  id: G1,
+  name: "E.Commander.815",
+  generation: 817,
+  hidden: 16,
+  networks: 9,
+  weights: 7531,
+  wins: 36,
+  maps: 40,
+  judged: 815,
+  against: { "ai:hard": { wins: 10, maps: 10 }, sentinel: { wins: 6, maps: 10 } },
+  exposedAt: "2026-12-11T14:00:00.000Z",
+  ...patch,
+});
+const save = (patch: Partial<LiteNetworkSummary> = {}): LiteNetworkSummary => ({
+  id: G1,
+  name: "E.Commander.815",
+  generation: 817,
+  hidden: 16,
+  units: 10,
+  wins: 36,
+  maps: 40,
+  createdAt: "2026-12-11T13:00:00.000Z",
+  home: false,
+  version: 6,
+  exposed: false,
+  ...patch,
+});
 const user = { id: "33333333-3333-4333-8333-333333333333", email: "ana@example.com", role: "user" as const, createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z" };
 
 describe("networks page actions", () => {
@@ -40,6 +71,9 @@ describe("networks page actions", () => {
     $networks.next(initialNetworksPageState());
     $auth.next(initialAuthState());
     vi.restoreAllMocks();
+    // (the battlegroups: none unless a test says so)
+    vi.spyOn(exposedLiteApiClient, "list").mockResolvedValue({ networks: [] });
+    vi.spyOn(liteNetworksApiClient, "list").mockResolvedValue({ networks: [] });
   });
 
   it("shows the exposed networks to anyone: signed out, no redirect and nothing of yours", async () => {
@@ -76,5 +110,36 @@ describe("networks page actions", () => {
     await setNetworkExposed(N2, true);
     expect($networks.getValue()).toMatchObject({ mine: [{ exposedAt: null }], error: "Network not found", busyIds: [] });
     expect(list).not.toHaveBeenCalled();
+  });
+
+  it("shows the battlegroups to anyone, and (signed in) your saves of Armata's battles to pick from", async () => {
+    vi.spyOn(exposedNetworksApiClient, "list").mockResolvedValue({ networks: [] });
+    vi.spyOn(exposedLiteApiClient, "list").mockResolvedValue({ networks: [group()] });
+    const me = vi.spyOn(authApiClient, "me").mockRejectedValue(new ApiError("Sign in", 401, "unauthorized"));
+    const saves = vi.spyOn(liteNetworksApiClient, "list").mockResolvedValue({ networks: [save(), save({ id: N2, name: "Tiny", version: 3 })] });
+    await openNetworksPage();
+    expect($networks.getValue()).toMatchObject({ groups: [{ name: "E.Commander.815", weights: 7531 }], groupsStatus: "ready", mineGroups: [], mineGroupsStatus: "idle" });
+    expect(saves).not.toHaveBeenCalled();
+
+    me.mockResolvedValue({ user, superAdmin: false, impersonator: null });
+    $auth.next(initialAuthState());
+    vi.spyOn(networksApiClient, "list").mockResolvedValue({ networks: [] });
+    await openNetworksPage();
+    // a save of lite's own simulator plays nowhere now: not offered
+    expect($networks.getValue()).toMatchObject({ mineGroups: [{ id: G1 }], mineGroupsStatus: "ready", error: null });
+    expect($networks.getValue().mineGroups).toHaveLength(1);
+  });
+
+  it("shows one of your battlegroups, then lists it publicly; a refusal keeps it as it was", async () => {
+    $networks.getValue().mineGroups = [save()];
+    const set = vi.spyOn(liteNetworksApiClient, "setExposed").mockResolvedValueOnce({ network: save({ exposed: true }) });
+    vi.spyOn(exposedLiteApiClient, "list").mockResolvedValue({ networks: [group()] });
+    await setGroupExposed(G1, true);
+    expect(set).toHaveBeenCalledWith(G1, true);
+    expect($networks.getValue()).toMatchObject({ mineGroups: [{ exposed: true }], groups: [{ id: G1 }], busyIds: [] });
+
+    set.mockRejectedValueOnce(new ApiError("Saved networks not found", 404, "not_found"));
+    await setGroupExposed(G1, false);
+    expect($networks.getValue()).toMatchObject({ mineGroups: [{ exposed: true }], error: "Saved networks not found", busyIds: [] });
   });
 });

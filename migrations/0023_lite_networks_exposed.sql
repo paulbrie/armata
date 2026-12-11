@@ -1,0 +1,1 @@
+ALTER TABLE "lite_networks" ADD COLUMN "exposed_at" timestamp with time zone;

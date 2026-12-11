@@ -21,7 +21,7 @@ really takes.
 | **Agents** (`/agents`) | Armata AIs commanded by Claude (`claude -p`, a decision every few seconds, with a written doctrine and your instructions mid-battle), by a tiny net, or by networks from Training. They play online on armata.game; **duels** set two of your agents against each other. |
 | **Play** (`/play`) | Watch an agent play: every decision, its rationale, the orders it sent and how the game answered. |
 | **Home page** | A live battle between two trained networks, played on Lite Sim in the visitor's browser, and the count of every training battle played so far. |
-| **Networks** (`/networks`) | Tiny nets their owners chose to publish, with their exam on unseen maps; anyone can download one and run it beside the game. |
+| **Networks** (`/networks`) | Battlegroups (a commander and one network per kind of unit, saved from Training) their owners chose to publish, with their last evaluation on unseen maps; anyone can download one and Import it in Training. Below, the earlier single tiny nets, with a module that runs one beside the game. |
 | **Browser extension** | *Armata Commander*: a chat panel on armata.game to give your AI instructions while it plays (`npm run extension:build`). |
 | **Lab bridge** | A coding agent (Claude Code, say) pairs with your training tab by a one-use code and drives it: start, pause, change settings, watch battles, export networks. Your computer plays; the agent reads the results. |
 

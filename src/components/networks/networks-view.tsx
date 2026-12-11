@@ -9,8 +9,11 @@ import { withBasePath } from "@/lib/base-path";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { $auth, $networks } from "@/store/subjects";
-import { loadExposedNetworks, openNetworksPage, setNetworkExposed } from "@/store/actions/networks";
+import { loadExposedGroups, loadExposedNetworks, openNetworksPage, setGroupExposed, setNetworkExposed } from "@/store/actions/networks";
+import { exposedLiteFilePath } from "@/services/client/lite-networks-api-client";
+import { poolLabel } from "@/components/lite/pool-picker";
 import type { Exam } from "@/lib/armata/tnn/es";
+import type { ExposedLiteNetwork } from "@/schemas/api/lite";
 
 /** Where `npm run lab:build` puts the player module (public/, served to anyone). */
 export const PLAYER_MODULE_PATH = "/tnn/armata-tnn.mjs";
@@ -32,8 +35,9 @@ const examLine = (exam: Exam | null) =>
   exam ? `its exam: ${exam.wins} won, ${exam.losses} lost of ${exam.games} (average lead ${Math.round(exam.lead)})` : "no exam recorded";
 
 /**
- * The public /networks page (#416): tiny nets their owners expose, for Armata's developer (or anyone) to download
- * and run with the player module; signed in, your own kept networks to choose from. One layout for all screens.
+ * The public /networks page (#416): the battlegroups their owners show (/training's saves: a commander's network and
+ * one per kind of unit, trained together) and, below, the single tiny nets of before, for Armata's developer (or anyone)
+ * to download; signed in, your own to choose from. One layout for all screens.
  */
 export function NetworksView() {
   const [authStatus] = useDeepSubject($auth, "status");
@@ -46,14 +50,15 @@ export function NetworksView() {
   return (
     <section className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6">
       <header className="flex flex-col gap-2">
-        <h1 className="text-3xl font-semibold tracking-tight">Tiny nets for Armata</h1>
+        <h1 className="text-3xl font-semibold tracking-tight">Networks for Armata</h1>
         <p className="max-w-3xl text-muted-foreground">
           Small neural networks trained here to command a side in{" "}
           <a href="https://www.armata.game" className="underline underline-offset-4">
             Armata
-          </a>{" "}
-          against its built-in AI. Each one is a few hundred numbers; the module below turns Armata&apos;s own briefing and views into
-          Armata&apos;s own orders, with no server and nothing else to install.
+          </a>
+          , a real-time wargame, against its built-in AI. A battlegroup is nine of them, trained together: a commander that buys the
+          army and sends each kind of unit to a zone with a stance, and one network per kind of unit that picks what each unit does.
+          Each is one hidden layer of 16 neurons; about 7,500 weights in all, trained by evolution in players&apos; browsers.
         </p>
       </header>
 
@@ -63,6 +68,13 @@ export function NetworksView() {
         </p>
       )}
 
+      <GroupsCard />
+      {authStatus === "authenticated" && <MineGroupsCard />}
+
+      <h2 className="mt-4 text-xl font-semibold tracking-tight">Earlier: single tiny nets</h2>
+      <p className="-mt-4 max-w-3xl text-sm text-muted-foreground">
+        One network commanding the whole side, a few hundred weights each (#416), with a module that plays one in Armata&apos;s battle.
+      </p>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <ExposedList />
         <RunCard />
@@ -76,10 +88,122 @@ export function NetworksView() {
           <Link href="/login?next=%2Fnetworks" className="underline underline-offset-4">
             Sign in
           </Link>{" "}
-          to choose which to show here.
+          to choose which of yours to show here.
         </p>
       ) : null}
     </section>
+  );
+}
+
+/** "36 of 40 maps (generation 815): AI easy 10/10 · Sentinel 6/10", or that it was never judged. */
+function evaluationLine(group: ExposedLiteNetwork): string {
+  if (group.wins === null || group.maps === null) return "not judged yet";
+  const each = Object.entries(group.against ?? {})
+    .map(([entry, { wins, maps }]) => `${poolLabel(entry, null)} ${wins}/${maps}`)
+    .join(" · ");
+  return `last evaluation${group.judged !== null ? ` (generation ${group.judged})` : ""}: ${group.wins} of ${group.maps} maps won${each ? `, ${each}` : ""}`;
+}
+
+function GroupsCard() {
+  const [groups] = useDeepSubject($networks, "groups");
+  const [status] = useDeepSubject($networks, "groupsStatus");
+
+  return (
+    <Card data-testid="battlegroups">
+      <CardHeader>
+        <CardTitle>Battlegroups</CardTitle>
+        <CardDescription>
+          Each file holds the nine networks and the settings they were trained with: Import it in{" "}
+          <Link href="/training" className="underline underline-offset-4">
+            Training
+          </Link>{" "}
+          to watch it fight or train it further. Evaluations are on maps it never trained on.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="text-sm">
+        {status === "loading" && groups.length === 0 && <p className="text-muted-foreground">Loading…</p>}
+        {status === "error" && (
+          <Button variant="outline" size="sm" onClick={() => void loadExposedGroups()}>
+            Try again
+          </Button>
+        )}
+        {status === "ready" && groups.length === 0 && <p className="text-muted-foreground">None shown yet.</p>}
+        <ul className="flex flex-col divide-y">
+          {groups.map((group) => (
+            <li key={group.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
+              <span className="min-w-0 flex-1">
+                <span className="font-medium">{group.name}</span>
+                <span className="block text-muted-foreground">
+                  generation {group.generation} · {group.networks} networks · {group.weights.toLocaleString("en-US")} weights · {group.hidden} hidden
+                  each · shown since {format(parseISO(group.exposedAt), "d MMM yyyy")}
+                </span>
+                <span className="block text-muted-foreground">{evaluationLine(group)}</span>
+              </span>
+              <a
+                href={withBasePath(exposedLiteFilePath(group.id))}
+                download={`${group.name}.json`}
+                className={buttonVariants({ variant: "secondary", size: "sm" })}
+                aria-label={`Download ${group.name}`}
+              >
+                <Download aria-hidden />
+                JSON
+              </a>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
+
+function MineGroupsCard() {
+  const [mine] = useDeepSubject($networks, "mineGroups");
+  const [mineStatus] = useDeepSubject($networks, "mineGroupsStatus");
+  const [busyIds] = useDeepSubject($networks, "busyIds");
+
+  return (
+    <Card data-testid="my-battlegroups">
+      <CardHeader>
+        <CardTitle>Your battlegroups</CardTitle>
+        <CardDescription>Your saves from Training: tick the ones to show above, where anyone can download them. Untick to take one off.</CardDescription>
+      </CardHeader>
+      <CardContent className="text-sm">
+        {mineStatus === "ready" && mine.length === 0 && (
+          <p className="text-muted-foreground">
+            You haven&apos;t saved any yet: train one in{" "}
+            <Link href="/training" className="underline underline-offset-4">
+              Training
+            </Link>{" "}
+            and save it to the server.
+          </p>
+        )}
+        <ul className="flex flex-col divide-y">
+          {mine.map((save) => {
+            const id = `show-${save.id}`;
+            return (
+              <li key={save.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                <input
+                  id={id}
+                  type="checkbox"
+                  className="size-4 accent-primary"
+                  checked={save.exposed}
+                  disabled={busyIds.includes(save.id)}
+                  onChange={(event) => void setGroupExposed(save.id, event.target.checked)}
+                />
+                <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
+                  <span className="font-medium">{save.name}</span>{" "}
+                  <span className="text-muted-foreground">
+                    · generation {save.generation}
+                    {save.wins !== null && save.maps !== null ? ` · ${save.wins}/${save.maps} maps won` : ""} · saved{" "}
+                    {format(parseISO(save.createdAt), "d MMM yyyy")}
+                  </span>
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+      </CardContent>
+    </Card>
   );
 }
 
