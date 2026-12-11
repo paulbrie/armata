@@ -357,7 +357,7 @@ function UserRow({ user, isMe }: { user: AdminUser; isMe: boolean }) {
           )}
         </div>
       )}
-      {user.lookup && user.status !== "approved" && <LookupResult lookup={user.lookup} />}
+      {user.lookup && user.status !== "approved" && <LookupResult lookup={user.lookup} name={user.name} />}
     </li>
   );
 }
@@ -411,8 +411,12 @@ function AskingTools({ user, busy }: { user: AdminUser; busy: boolean }) {
 
 const CONFIDENCE = { low: "low confidence", medium: "medium confidence", high: "high confidence" } as const;
 
-/** #908: what the web lookup found: who they probably are, how sure, and the pages it rests on. */
-function LookupResult({ lookup }: { lookup: PersonLookup }) {
+/**
+ * #908: what the web lookup found: who they probably are, how sure, and the pages it rests on. #911: it is Claude's
+ * reading of the web from what they typed into Google (the name is theirs to set, words in it may steer it): unverified,
+ * shown beside that name, as they set it.
+ */
+function LookupResult({ lookup, name }: { lookup: PersonLookup; name: string | null }) {
   if (lookup.status === "running")
     return (
       <p className="basis-full text-xs text-muted-foreground" role="status">
@@ -436,6 +440,12 @@ function LookupResult({ lookup }: { lookup: PersonLookup }) {
           </>
         )}
       </p>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Looked up from the name they set on Google:{" "}
+        <q className="break-all text-foreground" data-testid="user-lookup-name">
+          {name?.trim() || "none"}
+        </q>
+      </p>
       <p className="mt-1 whitespace-pre-line">{lookup.summary}</p>
       {lookup.links.length > 0 && (
         <ul className="mt-1 flex flex-col gap-0.5 text-xs">
@@ -448,6 +458,9 @@ function LookupResult({ lookup }: { lookup: PersonLookup }) {
           ))}
         </ul>
       )}
+      <p className="mt-1 text-xs text-muted-foreground">
+        Written by Claude from search results, unverified: open the pages before you decide.
+      </p>
     </div>
   );
 }
