@@ -97,6 +97,7 @@ export function toPublicNetwork(row: TnnNetworkRow): PublicNetwork {
     generation: row.generation,
     exam: row.exam ? ExamSchema.parse(row.exam) : null,
     exposedAt: row.exposedAt?.toISOString() ?? null,
+    named: row.ownerNamed,
     createdAt: row.createdAt.toISOString(),
   });
 }
@@ -389,7 +390,9 @@ export const setNetworkExposed = withAuditLog(
     const current = await getNetworkRowFor(viewer, id);
     // exposing again keeps its date (the list's order)
     const exposedAt = exposed ? (current.exposedAt ?? new Date()) : null;
-    const [row] = await db.update(tnnNetworks).set({ exposedAt }).where(eq(tnnNetworks.id, id)).returning();
+    // #914: named on /networks only when its owner shows it, told their name goes with it (an admin's tick names no one)
+    const ownerNamed = exposed && (current.ownerId === viewer.sub || current.ownerNamed);
+    const [row] = await db.update(tnnNetworks).set({ exposedAt, ownerNamed }).where(eq(tnnNetworks.id, id)).returning();
     return toPublicNetwork(row);
   },
   { describe: ([viewer, id, input]) => ({ userId: viewer.sub, networkId: id, exposed: input.exposed }) },
@@ -417,7 +420,8 @@ export async function listExposedNetworks(): Promise<ExposedNetwork[]> {
       generation: row.generation,
       exam: row.exam ? ExamSchema.parse(row.exam) : null,
       exposedAt: row.exposedAt!.toISOString(),
-      trainedBy: trainedBy?.trim() || null,
+      // #914: only where its owner showed it after being told so
+      trainedBy: row.ownerNamed ? trainedBy?.trim() || null : null,
     }),
   );
 }

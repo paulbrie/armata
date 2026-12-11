@@ -43,6 +43,7 @@ const SUMMARY_COLUMNS = {
   maps: sql<number | null>`(${liteNetworks.save}->'history'->-1->>'maps')::int`,
   version: sql<number>`coalesce((${liteNetworks.save}->>'version')::int, 0)`.mapWith(Number),
   exposed: sql<boolean>`${liteNetworks.exposedAt} is not null`.mapWith(Boolean),
+  named: liteNetworks.ownerNamed,
 };
 
 type SummaryRow = Pick<LiteNetworkRow, "id" | "name" | "generation" | "hidden" | "createdAt"> & {
@@ -52,6 +53,7 @@ type SummaryRow = Pick<LiteNetworkRow, "id" | "name" | "generation" | "hidden" |
   maps: number | null;
   version: number;
   exposed: boolean;
+  named: boolean;
 };
 
 const summaryOf = (row: SummaryRow): LiteNetworkSummary => LiteNetworkSummarySchema.parse({ ...row, createdAt: row.createdAt.toISOString() });
@@ -173,13 +175,12 @@ export const setExposedLiteNetwork = withAuditLog(
   "lite.network.exposed",
   async (viewer: Viewer, id: string, exposed: boolean): Promise<LiteNetworkSummary> => {
     const row = await ownRow(viewer, id);
-    // shown again: it keeps its place (since when it was first shown)
-    if (exposed !== (row.exposedAt !== null)) {
-      await db
-        .update(liteNetworks)
-        .set({ exposedAt: exposed ? new Date() : null })
-        .where(eq(liteNetworks.id, row.id));
-    }
+    // shown again: it keeps its place (since when it was first shown). #914: its owner shows it, told their name goes
+    // with it: named from now on (one shown before #910 too, ticked again)
+    await db
+      .update(liteNetworks)
+      .set({ exposedAt: exposed ? (row.exposedAt ?? new Date()) : null, ownerNamed: exposed })
+      .where(eq(liteNetworks.id, row.id));
     return summaryById(row.id);
   },
   { describe: ([viewer, id, exposed]) => ({ userId: viewer.sub, liteNetworkId: id, exposed }) },
@@ -202,8 +203,9 @@ const EXPOSED_COLUMNS = {
   // the generation its numbers are from (a generation between evaluations carries the last one's)
   judged: sql<number | null>`coalesce((${last}->>'judged')::int, (${last}->>'generation')::int)`,
   against: sql<Record<string, { wins: number; maps: number }> | null>`${last}->'against'`,
-  // #910: who trained it, by the name Google gave them (never their email nor their account)
-  trainedBy: users.name,
+  // #910: who trained it, by the name Google gave them (never their email nor their account); #914: only where its owner
+  // showed it after being told so
+  trainedBy: sql<string | null>`case when ${liteNetworks.ownerNamed} then ${users.name} end`,
 };
 
 // only saves of Armata's battles (after version 3: lite's own simulator's play nowhere now)

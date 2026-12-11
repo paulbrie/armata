@@ -184,7 +184,7 @@ describe("liteNetworksService (/lite's networks on the server)", () => {
 
     // its owner only
     await expect(lite.setExposedLiteNetwork({ sub: fay!.id }, kept.id, true)).rejects.toBeInstanceOf(NotFoundError);
-    expect((await lite.setExposedLiteNetwork(owner, kept.id, true)).exposed).toBe(true);
+    expect(await lite.setExposedLiteNetwork(owner, kept.id, true)).toMatchObject({ exposed: true, named: true });
     await lite.setExposedLiteNetwork(owner, tiny!.id, true);
     const shown = await lite.listExposedLiteNetworks();
     // a save of lite's own simulator plays nowhere now: not listed
@@ -216,11 +216,18 @@ describe("liteNetworksService (/lite's networks on the server)", () => {
     const since = shown[0]!.exposedAt;
     await lite.setExposedLiteNetwork(owner, kept.id, true);
     expect((await lite.listExposedLiteNetworks())[0]!.exposedAt).toBe(since);
+    // #914: one shown before its owner was told their name goes with it (before #910) names no one, until they tick it
+    // again (its place kept)
+    await db.update(liteNetworks).set({ ownerNamed: false }).where(eq(liteNetworks.id, kept.id));
+    expect((await lite.listExposedLiteNetworks())[0]!.trainedBy).toBeNull();
+    expect((await lite.listLiteNetworks(owner)).find((item) => item.id === kept.id)).toMatchObject({ exposed: true, named: false });
+    expect((await lite.setExposedLiteNetwork(owner, kept.id, true)).named).toBe(true);
+    expect((await lite.listExposedLiteNetworks())[0]).toMatchObject({ exposedAt: since, trainedBy: "Eve Moreau" });
     // as a file: its networks and settings, its history left out
     expect(await lite.getExposedLiteSave(kept.id)).toMatchObject({ generation: 817, slots: [{ params: [1, 2, 3] }, { params: [4, 5] }], history: [] });
     await expect(lite.getExposedLiteSave(tiny!.id)).rejects.toBeInstanceOf(NotFoundError);
 
-    expect((await lite.setExposedLiteNetwork(owner, kept.id, false)).exposed).toBe(false);
+    expect(await lite.setExposedLiteNetwork(owner, kept.id, false)).toMatchObject({ exposed: false, named: false });
     expect(await lite.listExposedLiteNetworks()).toEqual([]);
     await expect(lite.getExposedLiteSave(kept.id)).rejects.toBeInstanceOf(NotFoundError);
     // taken off: the agent that picked it keeps it, no other picks it now

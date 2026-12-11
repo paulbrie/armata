@@ -37,6 +37,7 @@ describe("networksTransferService: every network from one server to another (#44
     generation: 12,
     exam: { games: 8, wins: 5, losses: 3, lead: 0.2, fitness: 1.5 },
     exposedAt: name === "R5.1" ? "2026-12-06T10:00:00.000Z" : null,
+    ownerNamed: name === "R5.1" || name === "T6.50",
     createdAt,
   });
   const fileWith = (networks: ReturnType<typeof network>[]) => ({
@@ -59,12 +60,15 @@ describe("networksTransferService: every network from one server to another (#44
     const [r51] = await db.select().from(tnnNetworks).where(eq(tnnNetworks.name, "R5.1"));
     expect(r51).toMatchObject({ ownerId: ana, hidden: 6, inputVersion: 6, weights: [0.5, -1, 2], generation: 12, trainingId: null });
     expect(r51!.exposedAt?.toISOString()).toBe("2026-12-06T10:00:00.000Z");
+    expect(r51!.ownerNamed).toBe(true);
     const [t650] = await db.select().from(tnnNetworks).where(eq(tnnNetworks.name, "T6.50"));
     expect(t650!.ownerId).toBe(root.sub);
+    // #914: gone to the importer, its owner's consent would name the importer: no one
+    expect(t650!.ownerNamed).toBe(false);
 
     // and back out as the same file, oldest first
     const out = await exportNetworks(root);
-    expect(out.networks).toEqual([file.networks[0], { ...file.networks[1], ownerEmail: "root@example.com" }]);
+    expect(out.networks).toEqual([file.networks[0], { ...file.networks[1], ownerEmail: "root@example.com", ownerNamed: false }]);
   });
 
   it("skips what went to the importer once its owner has an account here (#445)", async () => {
@@ -76,7 +80,7 @@ describe("networksTransferService: every network from one server to another (#44
     expect(copies.map((row) => row.ownerId)).toEqual([root.sub]);
   });
 
-  it("inserts more networks than one statement could bind (#446: 10 parameters a row, 65,535 at most)", async () => {
+  it("inserts more networks than one statement could bind (#446: 11 parameters a row, 65,535 at most)", async () => {
     const many = Array.from({ length: 7_000 }, (_, k) => ({ ...network("ana@example.com", `M${k}`, "2026-12-07T12:00:00.000Z"), weights: [k] }));
     expect(await importNetworks(root, fileWith(many))).toEqual({ imported: 7_000, skipped: 0, toImporter: 0 });
     expect(await importNetworks(root, fileWith(many.slice(0, 10)))).toEqual({ imported: 0, skipped: 10, toImporter: 0 });

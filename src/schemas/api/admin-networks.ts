@@ -17,6 +17,8 @@ export const TransferredNetworkSchema = z.object({
   generation: z.number().int().nullable(),
   exam: ExamSchema.nullable(),
   exposedAt: IsoDateTimeSchema.nullable(),
+  /** #914: /networks names its owner (files from before: no) */
+  ownerNamed: z.boolean().optional(),
   createdAt: IsoDateTimeSchema,
 });
 export type TransferredNetwork = z.output<typeof TransferredNetworkSchema>;

@@ -20,6 +20,8 @@ export const LiteNetworkSummarySchema = z.object({
   version: z.number().int(),
   /** anyone can see and download it on /networks */
   exposed: z.boolean().default(false),
+  /** #914: /networks says its owner trained it (no: shown without their name, from before #910) */
+  named: z.boolean().optional(),
 });
 export type LiteNetworkSummary = z.output<typeof LiteNetworkSummarySchema>;
 

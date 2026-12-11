@@ -48,6 +48,7 @@ export async function exportNetworks(actor: Actor): Promise<NetworksExport> {
       generation: network.generation,
       exam: network.exam ? ExamSchema.parse(network.exam) : null,
       exposedAt: network.exposedAt?.toISOString() ?? null,
+      ownerNamed: network.ownerNamed,
       createdAt: network.createdAt.toISOString(),
     })),
   });
@@ -55,7 +56,7 @@ export async function exportNetworks(actor: Actor): Promise<NetworksExport> {
 
 const keyOf = (ownerId: string, name: string, createdAt: Date) => `${ownerId}\u0000${name}\u0000${createdAt.getTime()}`;
 
-/** Rows per INSERT: 10 parameters each, well under Postgres' 65,535 bind parameters (#446). */
+/** Rows per INSERT: 11 parameters each, well under Postgres' 65,535 bind parameters (#446). */
 const INSERT_CHUNK = 500;
 
 export const importNetworks = withAuditLog(
@@ -97,6 +98,8 @@ export const importNetworks = withAuditLog(
         generation: network.generation,
         exam: network.exam,
         exposedAt: network.exposedAt ? new Date(network.exposedAt) : null,
+        // #914: its owner's consent, carried with them (gone to the importer: it would name the importer, so no one)
+        ownerNamed: network.ownerNamed === true && owners.has(network.ownerEmail),
         createdAt,
       });
     }

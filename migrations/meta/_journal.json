@@ -176,6 +176,13 @@
       "when": 1797009330211,
       "tag": "0024_users_profile",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797010267375,
+      "tag": "0025_networks_owner_named",
+      "breakpoints": true
     }
   ]
 }

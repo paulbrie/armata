@@ -205,6 +205,8 @@ export const PublicNetworkSchema = z.object({
   exam: ExamSchema.nullable(),
   /** since when it is on the public /networks page (null: private) */
   exposedAt: IsoDateTimeSchema.nullable(),
+  /** #914: /networks says its owner trained it (no: shown without their name, from before #910 or by an admin) */
+  named: z.boolean().optional(),
   createdAt: IsoDateTimeSchema,
 });
 export type PublicNetwork = z.output<typeof PublicNetworkSchema>;

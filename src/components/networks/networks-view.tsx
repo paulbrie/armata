@@ -131,6 +131,21 @@ function PageLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
+/**
+ * #914: one of yours shown without your name (shown before #910 said ticking shows it, or by an admin): it says so, and
+ * names you only when you ask.
+ */
+function ShowMyName({ name, busy, onShow }: { name: string; busy: boolean; onShow: () => void }) {
+  return (
+    <span className="flex items-center gap-2 text-xs text-muted-foreground">
+      shown without your name
+      <Button variant="outline" size="sm" disabled={busy} onClick={onShow} aria-label={`Show your name beside ${name}`}>
+        Show my name
+      </Button>
+    </span>
+  );
+}
+
 /** #910: who trained it, beside its name (their name as Google gave it; none known: a player). */
 function TrainedBy({ name }: { name: string | null }) {
   return <span className="text-muted-foreground"> · trained by {name ?? "a player"}</span>;
@@ -249,6 +264,9 @@ function MineGroupsCard() {
                     {format(parseISO(save.createdAt), "d MMM yyyy")}
                   </span>
                 </label>
+                {save.exposed && !save.named && (
+                  <ShowMyName name={save.name} busy={busyIds.includes(save.id)} onShow={() => void setGroupExposed(save.id, true)} />
+                )}
               </li>
             );
           })}
@@ -401,6 +419,9 @@ function MineCard() {
                     {network.exposedAt ? ` · shown since ${format(parseISO(network.exposedAt), "d MMM yyyy")}` : ""}
                   </span>
                 </label>
+                {network.exposedAt !== null && !network.named && (
+                  <ShowMyName name={network.name} busy={busy} onShow={() => void setNetworkExposed(network.id, true)} />
+                )}
               </li>
             );
           })}

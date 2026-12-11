@@ -327,6 +327,8 @@ export const tnnNetworks = pgTable(
     exam: jsonb("exam"),
     // since when its owner exposes it on the public /networks page (null: private)
     exposedAt: timestamp("exposed_at", { withTimezone: true }),
+    // #914: /networks names who trained it (its owner ticked it themselves, told so; those shown before #910 weren't)
+    ownerNamed: boolean("owner_named").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -460,6 +462,8 @@ export const liteNetworks = pgTable(
     homeAt: timestamp("home_at", { withTimezone: true }),
     // since when anyone can see and download it on /networks (its owner's choice; null: private)
     exposedAt: timestamp("exposed_at", { withTimezone: true }),
+    // #914: /networks names who trained it (its owner ticked it themselves, told so; those shown before #910 weren't)
+    ownerNamed: boolean("owner_named").notNull().default(false),
   },
   (table) => [index("lite_networks_owner_idx").on(table.ownerId, table.createdAt), check("lite_networks_name_length", sql`char_length(${table.name}) between 1 and 80`)],
 );

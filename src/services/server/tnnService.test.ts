@@ -9,7 +9,8 @@ import { outputsOf, OUTPUTS } from "@/lib/armata/tnn/policy";
 vi.mock("@/lib/db", async () => ({ db: await createTestDb() }));
 
 const { db } = await import("@/lib/db");
-const { users } = await import("@/lib/db/schema");
+const { tnnNetworks, users } = await import("@/lib/db/schema");
+const { eq } = await import("drizzle-orm");
 const tnn = await import("@/services/server/tnnService");
 const agentsService = await import("@/services/server/agentsService");
 
@@ -187,6 +188,7 @@ describe("tnnService", () => {
 
     const exposed = await tnn.setNetworkExposed(ana, networkId, { exposed: true });
     expect(exposed.exposedAt).not.toBeNull();
+    expect(exposed.named).toBe(true);
     // exposing again keeps its date
     expect((await tnn.setNetworkExposed(ana, networkId, { exposed: true })).exposedAt).toBe(exposed.exposedAt);
 
@@ -214,6 +216,16 @@ describe("tnnService", () => {
     expect(file).toMatchObject({ format: "armata-tnn-network", id: networkId, name: "Scout gen 1", hidden: 6, decideEveryS: 20 });
     expect(file.weights).toHaveLength(weightCount(shapeOf(6)));
     expect(file.outputs.map((output) => output.id)).toEqual(OUTPUTS.map((output) => output.id));
+
+    // #914: one shown before its owner was told their name goes with it (before #910) names no one, until they tick it again
+    await db.update(tnnNetworks).set({ ownerNamed: false }).where(eq(tnnNetworks.id, networkId));
+    expect((await tnn.listExposedNetworks())[0]!.trainedBy).toBeNull();
+    expect((await tnn.setNetworkExposed(ana, networkId, { exposed: true })).named).toBe(true);
+    expect((await tnn.listExposedNetworks())[0]!.trainedBy).toBe("Ana Lopes");
+    // an admin's tick names no one either
+    await tnn.setNetworkExposed(admin, networkId, { exposed: false });
+    expect((await tnn.setNetworkExposed(admin, networkId, { exposed: true })).named).toBe(false);
+    expect((await tnn.listExposedNetworks())[0]!.trainedBy).toBeNull();
 
     // an admin may take it off too; then it is gone for everyone
     expect((await tnn.setNetworkExposed(admin, networkId, { exposed: false })).exposedAt).toBeNull();
