@@ -6,7 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { format, formatDistanceToNow, parseISO } from "date-fns";
 import { useDeepSubject } from "subjecto/react";
-import { Check, Copy, Download, Eye, Loader2, Mail, RefreshCw, Search, Trash2, Upload, UserMinus, UserPlus, X } from "lucide-react";
+import { Boxes, Check, Copy, Download, Eye, Loader2, Mail, RefreshCw, Search, Trash2, Upload, UserMinus, UserPlus, X } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -19,6 +19,7 @@ import {
   loadAdminUsers,
   lookUpUser,
   setUserAccess,
+  setUserSeesAllNetworks,
   stopWatchingLookups,
   viewAs,
   watchLookupsIfRunning,
@@ -323,6 +324,20 @@ function UserRow({ user, isMe }: { user: AdminUser; isMe: boolean }) {
                 Decline
               </Button>
             </>
+          )}
+          {user.status === "approved" && user.role !== "admin" && (
+            <Button
+              variant={user.seesAllNetworks ? "secondary" : "outline"}
+              size="sm"
+              disabled={busy}
+              aria-pressed={user.seesAllNetworks}
+              onClick={() => void setUserSeesAllNetworks(user.id, !user.seesAllNetworks)}
+              aria-label={`${user.seesAllNetworks ? "Stop letting" : "Let"} ${user.email}'s AIs play any player's network`}
+              title="Their AIs may play any player's network (tiny nets and Training networks), not only theirs and those shown on /networks. Owners' names aren't shown to them."
+            >
+              <Boxes aria-hidden />
+              {user.seesAllNetworks ? "Sees every network ✓" : "Sees every network"}
+            </Button>
           )}
           {user.status === "approved" && superAdmin && (
             <Button

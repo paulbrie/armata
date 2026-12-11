@@ -6,6 +6,7 @@ import {
   AuthorizeEmailRequestSchema,
   LookUpUserResponseSchema,
   PendingUsersResponseSchema,
+  SetSeesAllNetworksRequestSchema,
   SetUserAccessRequestSchema,
   type AdminUserResponse,
   type AdminUsersResponse,
@@ -34,6 +35,11 @@ export class AdminUsersApiClient extends BaseApiClient {
 
   setAccess(id: string, input: SetUserAccessRequest): Promise<AdminUserResponse> {
     return this.patch(`/${encodeURIComponent(id)}`, AdminUserResponseSchema, SetUserAccessRequestSchema.parse(input));
+  }
+
+  /** #925: its agents may play any user's network (or only its own and the shared ones) */
+  setSeesAllNetworks(id: string, seesAllNetworks: boolean): Promise<AdminUserResponse> {
+    return this.patch(`/${encodeURIComponent(id)}`, AdminUserResponseSchema, SetSeesAllNetworksRequestSchema.parse({ seesAllNetworks }));
   }
 
   /** #908: starts a web lookup of who the account is (it comes back running) */

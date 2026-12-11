@@ -17,6 +17,13 @@ export type AuthorizeEmailRequest = z.input<typeof AuthorizeEmailRequestSchema>;
 export const SetUserAccessRequestSchema = z.object({ status: AccessDecisionSchema });
 export type SetUserAccessRequest = z.input<typeof SetUserAccessRequestSchema>;
 
+/** PATCH /api/admin/users/:id (#925): its agents may play any user's network, or only its own and the shared ones */
+export const SetSeesAllNetworksRequestSchema = z.object({ seesAllNetworks: z.boolean() });
+export type SetSeesAllNetworksRequest = z.input<typeof SetSeesAllNetworksRequestSchema>;
+
+/** What PATCH /api/admin/users/:id takes: one change at a time */
+export const UpdateAdminUserRequestSchema = z.union([SetUserAccessRequestSchema, SetSeesAllNetworksRequestSchema]);
+
 /** POST, PATCH: the account as it is now */
 export const AdminUserResponseSchema = z.object({ user: AdminUserSchema });
 export type AdminUserResponse = z.output<typeof AdminUserResponseSchema>;

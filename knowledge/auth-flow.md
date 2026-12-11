@@ -119,6 +119,11 @@ authorised account's sign-ins keep nothing. On the page, for someone waiting or 
 - **Email them** (`lib/people/alpha-mail.ts`): a `mailto:` on the alpha email, asking what they'd like to do during
   the alpha (the admin's mail client sends it), or its text copied.
 
+Sees every network (#925): an admin's switch on an authorised account's row (`users.sees_all_networks`, PATCH
+`/api/admin/users/:id` `{ seesAllNetworks }`). Its agents may then play any user's network, tiny nets and Training
+saves alike, as an admin's may (`agentsService.checkNetwork`); its Agents page lists them under "Other players'"
+(`GET /api/agents/networks`: names and numbers, never the owner). Switched off, an agent keeps the network it holds.
+
 Taking access away works at once: every session lookup joins the account and requires `approved` (the proxy and
 `requireSession()`), extension tokens and lab bridge tokens join on `status = approved` too, and the agent worker
 (`listRunnableAgents`) and the trainer (`claimNextTraining`) skip its AIs and trainings.

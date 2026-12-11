@@ -1,6 +1,7 @@
 import type { ArmoryUnit } from "@/schemas/api/armory";
 import type { ArmoryFilter } from "@/lib/armata/armory";
 import type { ExposedLiteNetwork, LiteNetworkSummary } from "@/schemas/api/lite";
+import type { OtherLiteNetwork, OtherTnnNetwork } from "@/schemas/api/agents";
 import type { BattleFrame, BattleScene, BattleKill } from "@/lib/armata/sim/frames";
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
 import type { LaneStatus } from "@/lib/armata/lab/pool";
@@ -57,6 +58,8 @@ export interface AgentsState {
    * battlegroups (the "lite" commander) and tiny nets ("tnn"), with who trained them
    */
   shared: { lite: ExposedLiteNetwork[]; tnn: ExposedNetwork[] };
+  /** #925: every other player's, for an admin or an account let see them all (empty for others) */
+  others: { lite: OtherLiteNetwork[]; tnn: OtherTnnNetwork[] };
   /** agent duels: the person's two agents fighting each other in a room the worker hosts */
   duels: DuelsState;
 }

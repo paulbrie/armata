@@ -183,6 +183,13 @@
       "when": 1797010267375,
       "tag": "0025_networks_owner_named",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797018695659,
+      "tag": "0026_users_sees_all_networks",
+      "breakpoints": true
     }
   ]
 }

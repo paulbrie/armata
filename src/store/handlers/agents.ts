@@ -1,7 +1,7 @@
 import { batch } from "subjecto";
 import { $agents, $play } from "@/store/subjects";
 import { ApiError } from "@/services/client/base-api-client";
-import type { AgentFeedResponse } from "@/schemas/api/agents";
+import type { AgentFeedResponse, OtherLiteNetwork, OtherTnnNetwork } from "@/schemas/api/agents";
 import type { ExposedLiteNetwork, LiteNetworkSummary } from "@/schemas/api/lite";
 import type { ExposedNetwork } from "@/schemas/entities/tnn";
 import type { CommanderPayload, PublicAgent } from "@/schemas/entities/agent";
@@ -45,9 +45,17 @@ export function handleAgentLiteNetworks(networks: LiteNetworkSummary[]): void {
   $agents.getValue().liteNetworks = networks;
 }
 
-/** #910: the networks shown on /networks, which an agent may play too. */
-export function handleAgentSharedNetworks(lite: ExposedLiteNetwork[], tnn: ExposedNetwork[]): void {
-  $agents.getValue().shared = { lite, tnn };
+/** #910: the networks shown on /networks, which an agent may play too; #925: and every other player's, for some. */
+export function handleAgentSharedNetworks(
+  lite: ExposedLiteNetwork[],
+  tnn: ExposedNetwork[],
+  others: { lite: OtherLiteNetwork[]; tnn: OtherTnnNetwork[] } = { lite: [], tnn: [] },
+): void {
+  batch(() => {
+    const state = $agents.getValue();
+    state.shared = { lite, tnn };
+    state.others = others;
+  });
 }
 
 export function handleAgentsFailed(error: unknown): void {

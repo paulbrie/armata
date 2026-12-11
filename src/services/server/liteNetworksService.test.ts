@@ -9,7 +9,7 @@ import { SaveLiteNetworkRequestSchema } from "@/schemas/api/lite";
 vi.mock("@/lib/db", async () => ({ db: await createTestDb() }));
 
 const { db } = await import("@/lib/db");
-const { users, liteNetworks } = await import("@/lib/db/schema");
+const { users, liteNetworks, tnnNetworks } = await import("@/lib/db/schema");
 const lite = await import("@/services/server/liteNetworksService");
 
 const stats = (generation: number, wins: number) => ({
@@ -237,6 +237,60 @@ describe("liteNetworksService (/lite's networks on the server)", () => {
     // #917: switched to another commander and back, the agent picks it again (it never left it)
     await agents.updateAgent(borrower, borrowed.id, { commander: "scripted" });
     expect(await agents.updateAgent(borrower, borrowed.id, { commander: "lite", liteNetworkId: kept.id })).toMatchObject({ commander: "lite", liteNetworkId: kept.id });
+  });
+
+  it("lets an account an admin switched on play any player's network, shown or not (#925)", async () => {
+    const agents = await import("@/services/server/agentsService");
+    const usersService = await import("@/services/server/usersService");
+    const [owner, david, other, boss] = await db
+      .insert(users)
+      .values([
+        { email: "own925@example.com", status: "approved", name: "Owner Name" },
+        { email: "david925@example.com", status: "approved" },
+        { email: "other925@example.com", status: "approved" },
+        { email: "boss925@example.com", status: "approved", role: "admin" },
+      ])
+      .returning({ id: users.id });
+    const ownerSave = await lite.saveLiteNetwork({ sub: owner!.id }, { name: "Owner's", save: save(812) });
+    const [oldSave] = await db
+      .insert(liteNetworks)
+      .values({ ownerId: owner!.id, name: "Old tiny", generation: 1, hidden: 32, save: { ...save(1), version: TINY_SAVE_VERSION } })
+      .returning({ id: liteNetworks.id });
+    const [net] = await db
+      .insert(tnnNetworks)
+      .values({ ownerId: owner!.id, name: "Owner's tiny net", hidden: 6, inputVersion: 1, weights: [0.1, 0.2] })
+      .returning({ id: tnnNetworks.id });
+    const viewer = { sub: david!.id, role: "user" as const };
+    const credential = "92592592592592592592592592592592";
+
+    // off: none listed, none accepted
+    expect(await agents.listOtherNetworks(viewer)).toEqual({ tnn: [], lite: [] });
+    await expect(agents.createAgent(viewer, { name: "D", credential, commander: "lite", liteNetworkId: ownerSave.id })).rejects.toThrow(/isn't yours nor shared/);
+
+    // only an admin switches it
+    await expect(usersService.setSeesAllNetworks({ sub: other!.id, role: "user" }, david!.id, true)).rejects.toBeInstanceOf(ForbiddenError);
+    expect(await usersService.setSeesAllNetworks({ sub: boss!.id, role: "admin" }, david!.id, true)).toMatchObject({ seesAllNetworks: true });
+
+    const listed = await agents.listOtherNetworks(viewer);
+    expect(listed.lite.find((network) => network.id === ownerSave.id)).toEqual({ id: ownerSave.id, name: "Owner's", hidden: 32, generation: 812, wins: 2, maps: 3 });
+    // a save of lite's own simulator can't play Armata: not listed; and never who owns them
+    expect(listed.lite.some((network) => network.id === oldSave!.id)).toBe(false);
+    expect(listed.tnn.find((network) => network.id === net!.id)).toMatchObject({ name: "Owner's tiny net" });
+    expect(JSON.stringify(listed)).not.toContain("Owner Name");
+    // the owner's own aren't "other players'" to them
+    expect((await agents.listOtherNetworks({ sub: owner!.id, role: "user" })).lite).toEqual([]);
+
+    const agent = await agents.createAgent(viewer, { name: "D", credential, commander: "lite", liteNetworkId: ownerSave.id });
+    expect(agent).toMatchObject({ liteNetworkId: ownerSave.id });
+    expect(await agents.updateAgent(viewer, agent.id, { commander: "tnn", networkId: net!.id })).toMatchObject({ networkId: net!.id });
+
+    // off again: what it holds stays, nothing new is picked
+    await usersService.setSeesAllNetworks({ sub: boss!.id, role: "admin" }, david!.id, false);
+    expect(await agents.listOtherNetworks(viewer)).toEqual({ tnn: [], lite: [] });
+    expect(await agents.updateAgent(viewer, agent.id, { commander: "tnn", networkId: net!.id })).toMatchObject({ networkId: net!.id });
+    await expect(agents.updateAgent(viewer, agent.id, { commander: "lite", liteNetworkId: ownerSave.id })).resolves.toMatchObject({ liteNetworkId: ownerSave.id });
+    const second = await lite.saveLiteNetwork({ sub: owner!.id }, { name: "Owner's second", save: save(900) });
+    await expect(agents.updateAgent(viewer, agent.id, { commander: "lite", liteNetworkId: second.id })).rejects.toThrow(/isn't yours nor shared/);
   });
 
   it("takes a request's save as the page's Import does (a name trimmed, an old save's networks dropped)", () => {

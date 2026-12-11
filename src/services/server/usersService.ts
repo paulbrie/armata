@@ -213,6 +213,7 @@ export function toAdminUser(row: UserRow): AdminUser {
     createdAt: row.createdAt.toISOString(),
     profile: SignInProfileSchema.nullable().catch(null).parse(row.profile ?? null),
     lookup: shownLookup(row.lookup),
+    seesAllNetworks: row.seesAllNetworks,
   });
 }
 
@@ -299,6 +300,29 @@ export const setUserAccess = withAuditLog(
   },
   { describe: ([actor, id, status], user) => ({ by: actor.sub, userId: id, status, email: user?.email }) },
 );
+
+/**
+ * #925: lets an account's agents play any user's network (tiny nets and Training saves alike), not only its own and
+ * those shown on /networks; or takes that away (a network already picked stays, as one taken off /networks does).
+ */
+export const setSeesAllNetworks = withAuditLog(
+  "user.sees-all-networks",
+  async (actor: Actor, id: string, on: boolean): Promise<AdminUser> => {
+    requireAdmin(actor);
+    const target = await findUserById(id);
+    if (!target) throw new NotFoundError("User not found");
+    if (target.seesAllNetworks === on) return toAdminUser(target);
+    const [row] = await db.update(users).set({ seesAllNetworks: on }).where(eq(users.id, target.id)).returning();
+    return toAdminUser(row);
+  },
+  { describe: ([actor, id, on], user) => ({ by: actor.sub, userId: id, on, email: user?.email }) },
+);
+
+/** #925: whether this account may pick any user's network (its admin role aside). */
+export async function seesAllNetworks(userId: string): Promise<boolean> {
+  const [row] = await db.select({ on: users.seesAllNetworks }).from(users).where(eq(users.id, userId)).limit(1);
+  return row?.on ?? false;
+}
 
 /**
  * Deletes an account that isn't authorised (a request nobody wants to keep; it may ask again by signing in), with

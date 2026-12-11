@@ -45,6 +45,7 @@ export const initialAgentsState = (): AgentsState => ({
   doctrine: null,
   liteNetworks: [],
   shared: { lite: [], tnn: [] },
+  others: { lite: [], tnn: [] },
   duels: { list: [], status: "idle", error: null, saving: false, formError: null },
 });
 

@@ -10,6 +10,7 @@ import {
   CreateDuelRequestSchema,
   DuelResponseSchema,
   DuelsResponseSchema,
+  OtherNetworksResponseSchema,
   SetAgentDoctrineRequestSchema,
   UpdateAgentRequestSchema,
   type AgentDoctrineResponse,
@@ -18,6 +19,7 @@ import {
   type AgentResponse,
   type DecisionPayloadResponse,
   type AgentsResponse,
+  type OtherNetworksResponse,
   type CreateAgentRequest,
   type CreateDuelRequest,
   type DuelResponse,
@@ -33,6 +35,11 @@ export class AgentsApiClient extends BaseApiClient {
 
   list(): Promise<AgentsResponse> {
     return this.get("", AgentsResponseSchema);
+  }
+
+  /** #925: other players' networks the viewer's agents may play beyond those shown on /networks */
+  otherNetworks(): Promise<OtherNetworksResponse> {
+    return this.get("/networks", OtherNetworksResponseSchema);
   }
 
   create(input: CreateAgentRequest): Promise<AgentResponse> {

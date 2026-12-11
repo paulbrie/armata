@@ -69,6 +69,20 @@ export async function setUserAccess(id: string, status: AccessDecision): Promise
   }
 }
 
+/** #925: lets an account's agents play any user's network, or only its own and those shown on /networks. */
+export async function setUserSeesAllNetworks(id: string, on: boolean): Promise<void> {
+  if ($adminUsers.getValue().busyIds.includes(id)) return;
+  handleAdminUserBusy(id, true);
+  try {
+    const { user } = await adminUsersApiClient.setSeesAllNetworks(id, on);
+    handleAdminUserSaved(user);
+  } catch (error) {
+    handleAdminUsersFailed(error);
+  } finally {
+    handleAdminUserBusy(id, false);
+  }
+}
+
 /** Deletes an account that isn't authorised, with everything it owns. */
 export async function deleteUser(id: string): Promise<void> {
   if ($adminUsers.getValue().busyIds.includes(id)) return;

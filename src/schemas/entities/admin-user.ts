@@ -63,6 +63,8 @@ export const AdminUserSchema = z.object({
   profile: SignInProfileSchema.nullable(),
   /** #908: the last web lookup an admin asked for */
   lookup: PersonLookupSchema.nullable(),
+  /** #925: its agents may play any user's network (an admin's switch; admins always may) */
+  seesAllNetworks: z.boolean(),
 });
 
 export type AdminUser = z.output<typeof AdminUserSchema>;

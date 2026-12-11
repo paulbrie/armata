@@ -61,11 +61,13 @@ export async function loadAgentLiteNetworks(): Promise<void> {
  * (with who trained them). A list that can't be read: none of it to pick (an agent already on one keeps it).
  */
 export async function loadAgentSharedNetworks(): Promise<void> {
-  const [lite, tnn] = await Promise.all([
+  const [lite, tnn, others] = await Promise.all([
     exposedLiteApiClient.list().then(({ networks }) => networks, () => []),
     exposedNetworksApiClient.list().then(({ networks }) => networks, () => []),
+    // #925: every other player's, for an admin or an account let see them all (none for others)
+    agentsApiClient.otherNetworks().catch(() => ({ lite: [], tnn: [] })),
   ]);
-  handleAgentSharedNetworks(lite, tnn);
+  handleAgentSharedNetworks(lite, tnn, others);
 }
 
 /** Connects an AI by its credential. Resolves to whether it worked (the form resets on success). */

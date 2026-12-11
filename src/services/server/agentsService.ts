@@ -8,6 +8,8 @@ import { withAuditLog } from "@/lib/audit";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import type { SessionClaims } from "@/schemas/common/auth";
 import { savedDoctrine } from "@/lib/armata/commanders/doctrine";
+import { seesAllNetworks } from "@/services/server/usersService";
+import type { OtherNetworksResponse } from "@/schemas/api/agents";
 import {
   CreateAgentInputSchema,
   PublicAgentSchema,
@@ -102,12 +104,12 @@ async function checkNetwork(
   liteNetworkId?: string | null,
   held: { networkId: string | null; liteNetworkId: string | null } = { networkId: null, liteNetworkId: null },
 ): Promise<void> {
-  if (commander === "lite") return checkLiteNetwork(viewer, liteNetworkId, liteNetworkId === held.liteNetworkId);
+  if (commander === "lite") return checkLiteNetwork(viewer, liteNetworkId, liteNetworkId === held.liteNetworkId || (await mayPickAny(viewer)));
   if (commander !== "tnn") return;
   if (!networkId) throw new ValidationError("Pick the network this AI plays", [{ path: "networkId", message: "Pick a network" }]);
   // #917: the network the agent already holds stays its own, taken off /networks since or not (switched to another
-  // commander and back, it is still there to pick); it only has to exist
-  const mayUse = viewer.role === "admin" || networkId === held.networkId ? undefined : or(eq(tnnNetworks.ownerId, viewer.sub), isNotNull(tnnNetworks.exposedAt));
+  // commander and back, it is still there to pick); it only has to exist. #925: so does any, for whom may pick any
+  const mayUse = networkId === held.networkId || (await mayPickAny(viewer)) ? undefined : or(eq(tnnNetworks.ownerId, viewer.sub), isNotNull(tnnNetworks.exposedAt));
   const [network] = await db
     .select({ id: tnnNetworks.id })
     .from(tnnNetworks)
@@ -116,9 +118,10 @@ async function checkNetwork(
   if (!network) throw new ValidationError("That network isn't yours nor shared", [{ path: "networkId", message: "Not one of yours nor shared on /networks" }]);
 }
 
-async function checkLiteNetwork(viewer: Viewer, liteNetworkId: string | null | undefined, held = false): Promise<void> {
+/** `any`: it may play this one whoever owns it, shown or not (the agent's own already, or #925: whom may pick any). */
+async function checkLiteNetwork(viewer: Viewer, liteNetworkId: string | null | undefined, any = false): Promise<void> {
   if (!liteNetworkId) throw new ValidationError("Pick the network this AI plays", [{ path: "liteNetworkId", message: "Pick a network" }]);
-  const mayUse = viewer.role === "admin" || held ? undefined : or(eq(liteNetworks.ownerId, viewer.sub), isNotNull(liteNetworks.exposedAt));
+  const mayUse = any ? undefined : or(eq(liteNetworks.ownerId, viewer.sub), isNotNull(liteNetworks.exposedAt));
   const [save] = await db
     .select({ version: sql<number>`(${liteNetworks.save}->>'version')::int` })
     .from(liteNetworks)
@@ -128,6 +131,46 @@ async function checkLiteNetwork(viewer: Viewer, liteNetworkId: string | null | u
   if (save.version <= TINY_SAVE_VERSION) {
     throw new ValidationError("That save is of lite's own simulator: it can't play Armata", [{ path: "liteNetworkId", message: "Not a network that plays Armata" }]);
   }
+}
+
+/** #925: an admin, or an account an admin let see every network: its agents may play any user's network. */
+async function mayPickAny(viewer: Viewer): Promise<boolean> {
+  return viewer.role === "admin" || (await seesAllNetworks(viewer.sub));
+}
+
+/** At most this many of each kind in the picker's "Other players'" (the latest first). */
+export const OTHER_NETWORKS_MAX = 200;
+
+/**
+ * #925: the networks of other players this person's agents may play beyond those shown on /networks: every one, for
+ * an admin or an account an admin let see them all (a tiny net, or a Training save that plays Armata); none for
+ * anyone else. Names and numbers only: never who owns them.
+ */
+export async function listOtherNetworks(viewer: Viewer): Promise<OtherNetworksResponse> {
+  if (!(await mayPickAny(viewer))) return { tnn: [], lite: [] };
+  const last = sql`${liteNetworks.save}->'history'->-1`;
+  const [tnn, lite] = await Promise.all([
+    db
+      .select({ id: tnnNetworks.id, name: tnnNetworks.name, hidden: tnnNetworks.hidden, generation: tnnNetworks.generation })
+      .from(tnnNetworks)
+      .where(sql`${tnnNetworks.ownerId} <> ${viewer.sub}`)
+      .orderBy(sql`${tnnNetworks.createdAt} desc`)
+      .limit(OTHER_NETWORKS_MAX),
+    db
+      .select({
+        id: liteNetworks.id,
+        name: liteNetworks.name,
+        hidden: liteNetworks.hidden,
+        generation: liteNetworks.generation,
+        wins: sql<number | null>`(${last}->>'wins')::int`,
+        maps: sql<number | null>`(${last}->>'maps')::int`,
+      })
+      .from(liteNetworks)
+      .where(and(sql`${liteNetworks.ownerId} <> ${viewer.sub}`, sql`(${liteNetworks.save}->>'version')::int > ${TINY_SAVE_VERSION}`))
+      .orderBy(sql`${liteNetworks.createdAt} desc`)
+      .limit(OTHER_NETWORKS_MAX),
+  ]);
+  return { tnn, lite };
 }
 
 export const createAgent = withAuditLog(

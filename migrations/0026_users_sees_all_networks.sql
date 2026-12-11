@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "sees_all_networks" boolean DEFAULT false NOT NULL;

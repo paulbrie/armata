@@ -65,6 +65,17 @@ describe("agents actions", () => {
     expect($agents.getValue().shared).toEqual({ lite: [], tnn: [net] });
   });
 
+  it("lists every other player's networks for whom an admin let see them, none when refused (#925)", async () => {
+    const others = { tnn: [{ id: OTHER, name: "H.16", hidden: 6, generation: 16 }], lite: [{ id: B1, name: "E.815", hidden: 16, generation: 815, wins: 36, maps: 40 }] };
+    vi.spyOn(exposedLiteApiClient, "list").mockResolvedValue({ networks: [] });
+    vi.spyOn(exposedNetworksApiClient, "list").mockResolvedValue({ networks: [] });
+    vi.spyOn(agentsApiClient, "otherNetworks").mockResolvedValueOnce(others).mockRejectedValueOnce(new ApiError("Your session expired", 401, "unauthorized"));
+    await loadAgentSharedNetworks();
+    expect($agents.getValue().others).toEqual(others);
+    await loadAgentSharedNetworks();
+    expect($agents.getValue().others).toEqual({ lite: [], tnn: [] });
+  });
+
   it("connects an AI, or keeps the form's error", async () => {
     vi.spyOn(agentsApiClient, "create").mockResolvedValueOnce({ agent: agent() });
     await expect(connectAgent({ name: "Claude", credential: "0123456789abcdef0123456789abcdef" })).resolves.toBe(true);

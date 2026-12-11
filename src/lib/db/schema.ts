@@ -43,6 +43,8 @@ export const users = pgTable(
     profile: jsonb("profile"),
     // #908: the last web lookup of who they are, an admin's "Look them up" (PersonLookupSchema)
     lookup: jsonb("lookup"),
+    // #925: an admin let this account's agents play any user's network (not only its own and those shown on /networks)
+    seesAllNetworks: boolean("sees_all_networks").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()

@@ -27,6 +27,7 @@ const user = (patch: Partial<AdminUser> = {}): AdminUser => ({
   createdAt: "2026-12-07T16:00:00.000Z",
   profile: null,
   lookup: null,
+  seesAllNetworks: false,
   ...patch,
 });
 const other = user({ id: "22222222-2222-4222-8222-222222222222", email: "ana@example.com", status: "approved", accessRequestedAt: null });

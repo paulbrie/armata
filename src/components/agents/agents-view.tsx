@@ -291,14 +291,37 @@ function usePlayable() {
   const [networks] = useDeepSubject($lab, "networks");
   const [liteNetworks] = useDeepSubject($agents, "liteNetworks");
   const [shared] = useDeepSubject($agents, "shared");
+  const [others] = useDeepSubject($agents, "others");
   const own = new Set([...networks.map((network) => network.id), ...liteNetworks.map((network) => network.id)]);
   const sharedTnn = shared.tnn.filter((network) => !own.has(network.id));
   const sharedLite = shared.lite.filter((network) => !own.has(network.id));
+  // #925: every other player's (an admin, or an account let see them all), each listed once
+  const listed = new Set([...own, ...sharedTnn.map((network) => network.id), ...sharedLite.map((network) => network.id)]);
+  const otherTnn = others.tnn.filter((network) => !listed.has(network.id));
+  const otherLite = others.lite.filter((network) => !listed.has(network.id));
   return {
-    tnn: { own: networks, shared: sharedTnn, any: networks.length + sharedTnn.length > 0, first: networks[0]?.id ?? sharedTnn[0]?.id },
-    lite: { own: liteNetworks, shared: sharedLite, any: liteNetworks.length + sharedLite.length > 0, first: liteNetworks[0]?.id ?? sharedLite[0]?.id },
+    tnn: {
+      own: networks,
+      shared: sharedTnn,
+      others: otherTnn,
+      any: networks.length + sharedTnn.length + otherTnn.length > 0,
+      first: networks[0]?.id ?? sharedTnn[0]?.id ?? otherTnn[0]?.id,
+    },
+    lite: {
+      own: liteNetworks,
+      shared: sharedLite,
+      others: otherLite,
+      any: liteNetworks.length + sharedLite.length + otherLite.length > 0,
+      first: liteNetworks[0]?.id ?? sharedLite[0]?.id ?? otherLite[0]?.id,
+    },
   };
 }
+
+/** #925: "Scout v2 · gen 14", another player's network (never who owns it) */
+const otherNetworkLabel = (network: { name: string; generation: number | null; wins?: number | null; maps?: number | null }) =>
+  `${network.name}${network.generation != null ? ` · gen ${network.generation}` : ""}${network.wins != null && network.maps ? ` · ${network.wins}/${network.maps} won` : ""}`;
+
+const OTHERS_LABEL = "Other players' (you see every network)";
 
 /** One picked that isn't listed (taken off /networks since, or an admin's agent on another's): kept as it is. */
 function UnlistedOption({ id, listed }: { id: string | null | undefined; listed: { id: string }[] }) {
@@ -311,7 +334,7 @@ function TnnOptions({ current }: { current?: string | null }) {
   const { tnn } = usePlayable();
   return (
     <>
-      <UnlistedOption id={current} listed={[...tnn.own, ...tnn.shared]} />
+      <UnlistedOption id={current} listed={[...tnn.own, ...tnn.shared, ...tnn.others]} />
       {tnn.own.length > 0 && (
         <optgroup label="Yours">
           {tnn.own.map((network) => (
@@ -330,6 +353,15 @@ function TnnOptions({ current }: { current?: string | null }) {
           ))}
         </optgroup>
       )}
+      {tnn.others.length > 0 && (
+        <optgroup label={OTHERS_LABEL}>
+          {tnn.others.map((network) => (
+            <option key={network.id} value={network.id}>
+              {otherNetworkLabel(network)}
+            </option>
+          ))}
+        </optgroup>
+      )}
     </>
   );
 }
@@ -339,7 +371,7 @@ function LiteOptions({ current }: { current?: string | null }) {
   const { lite } = usePlayable();
   return (
     <>
-      <UnlistedOption id={current} listed={[...lite.own, ...lite.shared]} />
+      <UnlistedOption id={current} listed={[...lite.own, ...lite.shared, ...lite.others]} />
       {lite.own.length > 0 && (
         <optgroup label="Yours">
           {lite.own.map((network) => (
@@ -355,6 +387,15 @@ function LiteOptions({ current }: { current?: string | null }) {
             <option key={network.id} value={network.id}>
               {liteNetworkLabel(network)}
               {byLine(network)}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      {lite.others.length > 0 && (
+        <optgroup label={OTHERS_LABEL}>
+          {lite.others.map((network) => (
+            <option key={network.id} value={network.id}>
+              {otherNetworkLabel(network)}
             </option>
           ))}
         </optgroup>

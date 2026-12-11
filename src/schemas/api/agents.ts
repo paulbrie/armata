@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { IsoDateTimeSchema } from "@/schemas/common/primitives";
+import { IsoDateTimeSchema, UuidSchema } from "@/schemas/common/primitives";
 import {
   AgentLogLineSchema,
   CommanderPayloadSchema,
@@ -75,3 +75,27 @@ export type CreateDuelRequest = z.input<typeof CreateDuelRequestSchema>;
 
 export const DuelResponseSchema = z.object({ duel: PublicDuelSchema });
 export type DuelResponse = z.output<typeof DuelResponseSchema>;
+
+/**
+ * GET /api/agents/networks (#925): other players' networks this person's agents may play beyond those shown on
+ * /networks: every one, for an admin or an account an admin let see them all; none for anyone else. Never the owner.
+ */
+export const OtherTnnNetworkSchema = z.object({
+  id: UuidSchema,
+  name: z.string(),
+  hidden: z.number().int(),
+  generation: z.number().int().nullable(),
+});
+export const OtherLiteNetworkSchema = z.object({
+  id: UuidSchema,
+  name: z.string(),
+  hidden: z.number().int(),
+  generation: z.number().int().min(0),
+  /** its last evaluation: maps won of maps played (null: never judged) */
+  wins: z.number().int().min(0).nullable(),
+  maps: z.number().int().min(0).nullable(),
+});
+export type OtherTnnNetwork = z.output<typeof OtherTnnNetworkSchema>;
+export type OtherLiteNetwork = z.output<typeof OtherLiteNetworkSchema>;
+export const OtherNetworksResponseSchema = z.object({ tnn: z.array(OtherTnnNetworkSchema), lite: z.array(OtherLiteNetworkSchema) });
+export type OtherNetworksResponse = z.output<typeof OtherNetworksResponseSchema>;

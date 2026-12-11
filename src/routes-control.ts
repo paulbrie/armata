@@ -202,6 +202,12 @@ export const routesTable: readonly RouteRule[] = [
     description: "The user's agent duels (two of their AIs fighting each other in a room the agent worker hosts); ask for one",
   },
   {
+    route: "/api/agents/networks",
+    methods: ["GET"],
+    roles: SIGNED_IN,
+    description: "Other players' networks the viewer's agents may play beyond those shown on /networks (#925: every one for an admin or an account let see them all; none for others)",
+  },
+  {
     route: "/api/agents/:id",
     methods: ["PATCH", "DELETE"],
     roles: SIGNED_IN,
@@ -481,7 +487,7 @@ export const routesTable: readonly RouteRule[] = [
     methods: ["PATCH", "DELETE"],
     roles: ADMIN,
     resourceValidator: userIdShape,
-    description: "Let an account in or keep it out; delete one that isn't authorised (usersService: not yourself, not a super admin)",
+    description: "Let an account in or keep it out, or let its agents play any user's network (#925); delete one that isn't authorised (usersService: not yourself, not a super admin)",
   },
   {
     route: "/api/admin/users/:id/lookup",
