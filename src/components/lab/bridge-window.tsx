@@ -7,6 +7,7 @@ import { ChevronDown, ChevronUp, GripHorizontal, PictureInPicture2 } from "lucid
 import { useDeepSubject, useDeepSubjectSelector } from "subjecto/react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { copyStyles, documentPip } from "@/components/layout/pop-out";
 import { MessageForm } from "@/components/lab/bridge-card";
 import { $lab, $labBridge } from "@/store/subjects";
 import { foldBridgeWindow, moveBridgeWindow, readBridgeWindow, resumeBridge } from "@/store/actions/lab-bridge";
@@ -21,19 +22,6 @@ const STEP = 16;
 const BIG_STEP = 80;
 
 const WHO = { agent: "Agent", tab: "This tab", you: "You" } as const;
-
-type DocumentPip = { requestWindow(options: { width: number; height: number }): Promise<Window> };
-const documentPip = (): DocumentPip | null =>
-  typeof window !== "undefined" && "documentPictureInPicture" in window
-    ? (window as unknown as { documentPictureInPicture: DocumentPip }).documentPictureInPicture
-    : null;
-
-/** The page's styles, copied into the pop-out window (its own document). */
-function copyStyles(target: Document): void {
-  for (const node of document.head.querySelectorAll('style, link[rel="stylesheet"]')) target.head.appendChild(node.cloneNode(true));
-  target.documentElement.className = document.documentElement.className;
-  target.body.className = "bg-background text-foreground";
-}
 
 const clamp = (value: number, max: number) => Math.max(MARGIN, Math.min(value, Math.max(MARGIN, max - MARGIN)));
 

@@ -358,6 +358,11 @@ download it, for Armata's developer to seat it beside the built-in AI.
   orders for `Battle.accept_order`. It is the lab's commander, plus `ready` in preparation (`addReady`, shared
   with `sim/episode.ts`). Played through the bundled module on Armata's engine, H.16 gives the same games as the
   trainer (101, 103, 106: same results, scores and times).
+- Every card of the page pops out into a window of its own (#866, `components/layout/pop-out.tsx`, the bridge
+  window's helpers): `<PopOut title>` around a card and `<PopOutButton />` in its `CardAction`. Chrome's Document
+  Picture-in-Picture (on top) when it is free, one per tab, else a popup, so several can be out at once; the card is a
+  portal there (same state and store), the page keeps a line with "Back in the page", closing the window brings it
+  back. Inside, what needs the focused document (the clipboard) takes `usePopOutWindow()`'s window.
 
 ## Experiments by script (#416)
 

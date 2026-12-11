@@ -7,7 +7,8 @@ import { format, parseISO } from "date-fns";
 import { Check, Copy, Download } from "lucide-react";
 import { withBasePath } from "@/lib/base-path";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PopOut, PopOutButton, usePopOutWindow } from "@/components/layout/pop-out";
 import { $auth, $networks } from "@/store/subjects";
 import { loadExposedGroups, loadExposedNetworks, openNetworksPage, setGroupExposed, setNetworkExposed } from "@/store/actions/networks";
 import { exposedLiteFilePath } from "@/services/client/lite-networks-api-client";
@@ -68,20 +69,32 @@ export function NetworksView() {
         </p>
       )}
 
-      <GroupsCard />
-      {authStatus === "authenticated" && <MineGroupsCard />}
+      <PopOut title="Battlegroups">
+        <GroupsCard />
+      </PopOut>
+      {authStatus === "authenticated" && (
+        <PopOut title="Your battlegroups">
+          <MineGroupsCard />
+        </PopOut>
+      )}
 
       <h2 className="mt-4 text-xl font-semibold tracking-tight">Earlier: single tiny nets</h2>
       <p className="-mt-4 max-w-3xl text-sm text-muted-foreground">
         One network commanding the whole side, a few hundred weights each (#416), with a module that plays one in Armata&apos;s battle.
       </p>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <ExposedList />
-        <RunCard />
+        <PopOut title="Networks">
+          <ExposedList />
+        </PopOut>
+        <PopOut title="Run one">
+          <RunCard />
+        </PopOut>
       </div>
 
       {authStatus === "authenticated" ? (
-        <MineCard />
+        <PopOut title="Your networks">
+          <MineCard />
+        </PopOut>
       ) : authStatus === "anonymous" ? (
         <p className="text-sm text-muted-foreground">
           Trained some yourself?{" "}
@@ -112,6 +125,9 @@ function GroupsCard() {
     <Card data-testid="battlegroups">
       <CardHeader>
         <CardTitle>Battlegroups</CardTitle>
+        <CardAction>
+          <PopOutButton />
+        </CardAction>
         <CardDescription>
           Each file holds the nine networks and the settings they were trained with: Import it in{" "}
           <Link href="/training" className="underline underline-offset-4">
@@ -165,6 +181,9 @@ function MineGroupsCard() {
     <Card data-testid="my-battlegroups">
       <CardHeader>
         <CardTitle>Your battlegroups</CardTitle>
+        <CardAction>
+          <PopOutButton />
+        </CardAction>
         <CardDescription>Your saves from Training: tick the ones to show above, where anyone can download them. Untick to take one off.</CardDescription>
       </CardHeader>
       <CardContent className="text-sm">
@@ -215,6 +234,9 @@ function ExposedList() {
     <Card data-testid="exposed-networks">
       <CardHeader>
         <CardTitle>Networks</CardTitle>
+        <CardAction>
+          <PopOutButton />
+        </CardAction>
         <CardDescription>Each file holds the weights and says what the network reads and does.</CardDescription>
       </CardHeader>
       <CardContent className="text-sm">
@@ -255,11 +277,16 @@ function ExposedList() {
 
 function RunCard() {
   const [copied, setCopied] = useState(false);
+  // popped out, the clipboard is that window's (the page's isn't focused)
+  const popped = usePopOutWindow();
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>Run one</CardTitle>
+        <CardAction>
+          <PopOutButton />
+        </CardAction>
         <CardDescription>In the worker that runs Armata&apos;s battle (a browser or Node), beside the built-in AI.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
@@ -278,7 +305,7 @@ function RunCard() {
             size="icon"
             className="absolute top-1 right-1"
             aria-label={copied ? "Copied" : "Copy the example"}
-            onClick={() => void navigator.clipboard.writeText(SNIPPET).then(() => setCopied(true))}
+            onClick={() => void (popped ?? window).navigator.clipboard.writeText(SNIPPET).then(() => setCopied(true))}
           >
             {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
           </Button>
@@ -301,6 +328,9 @@ function MineCard() {
     <Card data-testid="my-networks">
       <CardHeader>
         <CardTitle>Yours</CardTitle>
+        <CardAction>
+          <PopOutButton />
+        </CardAction>
         <CardDescription>Tick the ones to show on this page: anyone can then download them. Untick to take one off.</CardDescription>
       </CardHeader>
       <CardContent className="text-sm">
