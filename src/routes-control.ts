@@ -142,6 +142,13 @@ export const routesTable: readonly RouteRule[] = [
     description: "Armata's unit icons, the battle replay's units overlay (public/, fetched from the site by npm run armata:fetch)",
   },
   {
+    route: "/status/training.txt",
+    methods: ["GET"],
+    public: true,
+    rateLimit: { limit: 120, windowMs: 60 * 1000 },
+    description: "Training experiments' progress, as plain text for the owner (and their Claude app) to check (#945; public/status/, written on the box, not in git: none on Railway)",
+  },
+  {
     route: "/extension/armata-commander.zip",
     methods: ["GET"],
     public: true,
