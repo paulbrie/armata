@@ -237,6 +237,12 @@ describe("liteNetworksService (/lite's networks on the server)", () => {
     // #917: switched to another commander and back, the agent picks it again (it never left it)
     await agents.updateAgent(borrower, borrowed.id, { commander: "scripted" });
     expect(await agents.updateAgent(borrower, borrowed.id, { commander: "lite", liteNetworkId: kept.id })).toMatchObject({ commander: "lite", liteNetworkId: kept.id });
+    // #928: nor is it slipped in under another commander, to be "the one it holds" once switched
+    await expect(agents.createAgent(borrower, { name: "Sly", credential, commander: "claude", liteNetworkId: kept.id })).rejects.toThrow(/isn't yours nor shared/);
+    const sly = await agents.createAgent(borrower, { name: "Sly", credential, commander: "claude" });
+    await expect(agents.updateAgent(borrower, sly.id, { liteNetworkId: kept.id })).rejects.toThrow(/isn't yours nor shared/);
+    await expect(agents.updateAgent(borrower, sly.id, { commander: "tnn", liteNetworkId: kept.id })).rejects.toThrow(/isn't yours nor shared/);
+    await expect(agents.updateAgent(borrower, sly.id, { commander: "lite" })).rejects.toThrow(/Pick the network/);
   });
 
   it("lets an account an admin switched on play any player's network, shown or not (#925)", async () => {

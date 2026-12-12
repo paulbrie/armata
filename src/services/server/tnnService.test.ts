@@ -239,6 +239,13 @@ describe("tnnService", () => {
     await expect(
       agentsService.createAgent(bob, { name: "Late", credential: "ffffffffffffffffffffffffffffffff", commander: "tnn", networkId }),
     ).rejects.toThrow(/isn't yours nor shared/);
+    // #928: nor is it slipped in under another commander, to be "the one it holds" once switched
+    const sly = { name: "Sly", credential: "ffffffffffffffffffffffffffffffff" };
+    await expect(agentsService.createAgent(bob, { ...sly, commander: "claude", networkId })).rejects.toThrow(/isn't yours nor shared/);
+    const slyAgent = await agentsService.createAgent(bob, { ...sly, commander: "scripted" });
+    await expect(agentsService.updateAgent(bob, slyAgent.id, { networkId })).rejects.toThrow(/isn't yours nor shared/);
+    await expect(agentsService.updateAgent(bob, slyAgent.id, { commander: "tnn" })).rejects.toThrow(/Pick the network/);
+    await agentsService.deleteAgent(bob, slyAgent.id);
     await agentsService.deleteAgent(bob, theirs.id);
   });
 

@@ -96,6 +96,8 @@ export async function getAgentRow(viewer: Viewer, id: string): Promise<AgentRow>
  * admin's agent any), a "lite" one a save from /training likewise, of a version that plays Armata (#767): checked
  * whenever the commander or the network changes. One taken off /networks later stays with the agents that picked it
  * (anyone could have downloaded it meanwhile); deleted, they have none.
+ * #928: a network given under any commander is checked as well (a Claude agent's too): the one an agent holds is
+ * exempt (#917), so it must have been one it may use when it was given.
  */
 async function checkNetwork(
   viewer: Viewer,
@@ -104,12 +106,20 @@ async function checkNetwork(
   liteNetworkId?: string | null,
   held: { networkId: string | null; liteNetworkId: string | null } = { networkId: null, liteNetworkId: null },
 ): Promise<void> {
+  // #928: a tiny net given beside a Training save (or under Claude) is checked as one picked
+  if (commander !== "tnn" && networkId && networkId !== held.networkId) await checkTnnNetwork(viewer, networkId, false);
   if (commander === "lite") return checkLiteNetwork(viewer, liteNetworkId, liteNetworkId === held.liteNetworkId || (await mayPickAny(viewer)));
+  // and a Training save given beside a tiny net (or under Claude): whose it is (it plays Armata or not, checked once picked)
+  if (liteNetworkId && liteNetworkId !== held.liteNetworkId) await checkLiteNetwork(viewer, liteNetworkId, await mayPickAny(viewer), false);
   if (commander !== "tnn") return;
   if (!networkId) throw new ValidationError("Pick the network this AI plays", [{ path: "networkId", message: "Pick a network" }]);
-  // #917: the network the agent already holds stays its own, taken off /networks since or not (switched to another
-  // commander and back, it is still there to pick); it only has to exist. #925: so does any, for whom may pick any
-  const mayUse = networkId === held.networkId || (await mayPickAny(viewer)) ? undefined : or(eq(tnnNetworks.ownerId, viewer.sub), isNotNull(tnnNetworks.exposedAt));
+  await checkTnnNetwork(viewer, networkId, networkId === held.networkId);
+}
+
+/** `held`: the agent's own already (#917: taken off /networks since or not, it only has to exist). */
+async function checkTnnNetwork(viewer: Viewer, networkId: string, held: boolean): Promise<void> {
+  // #925: any network, for whom may pick any
+  const mayUse = held || (await mayPickAny(viewer)) ? undefined : or(eq(tnnNetworks.ownerId, viewer.sub), isNotNull(tnnNetworks.exposedAt));
   const [network] = await db
     .select({ id: tnnNetworks.id })
     .from(tnnNetworks)
@@ -118,8 +128,11 @@ async function checkNetwork(
   if (!network) throw new ValidationError("That network isn't yours nor shared", [{ path: "networkId", message: "Not one of yours nor shared on /networks" }]);
 }
 
-/** `any`: it may play this one whoever owns it, shown or not (the agent's own already, or #925: whom may pick any). */
-async function checkLiteNetwork(viewer: Viewer, liteNetworkId: string | null | undefined, any = false): Promise<void> {
+/**
+ * `any`: it may play this one whoever owns it, shown or not (the agent's own already, or #925: whom may pick any);
+ * `plays`: it must play Armata (it is the commander's; not when only given beside another commander, #928).
+ */
+async function checkLiteNetwork(viewer: Viewer, liteNetworkId: string | null | undefined, any = false, plays = true): Promise<void> {
   if (!liteNetworkId) throw new ValidationError("Pick the network this AI plays", [{ path: "liteNetworkId", message: "Pick a network" }]);
   const mayUse = any ? undefined : or(eq(liteNetworks.ownerId, viewer.sub), isNotNull(liteNetworks.exposedAt));
   const [save] = await db
@@ -128,7 +141,7 @@ async function checkLiteNetwork(viewer: Viewer, liteNetworkId: string | null | u
     .where(and(eq(liteNetworks.id, liteNetworkId), mayUse))
     .limit(1);
   if (!save) throw new ValidationError("That network isn't yours nor shared", [{ path: "liteNetworkId", message: "Not one of yours nor shared on /networks" }]);
-  if (save.version <= TINY_SAVE_VERSION) {
+  if (plays && save.version <= TINY_SAVE_VERSION) {
     throw new ValidationError("That save is of lite's own simulator: it can't play Armata", [{ path: "liteNetworkId", message: "Not a network that plays Armata" }]);
   }
 }
