@@ -144,9 +144,12 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
   let evaluationChanges = 0;
   /** the best evaluation's numbers: after going back to its networks, the generations between show them */
   let eliteStats: { generation: number; stats: EvaluationStats } | null = null;
-  /** what of the settings an evaluation is played with: a change judges the next generation afresh */
+  /**
+   * what of the settings an evaluation is played with: a change judges the next generation afresh (#947: the armies
+   * too, they say which map each seed is and are part of `evaluationKey`)
+   */
   const judgedWith = (config: LiteConfig) =>
-    JSON.stringify([config.evalMaps, config.sameMap, config.mapSeed, config.opponent, config.pool, config.difficulty, config.duration, config.funding, config.mapSize, config.zones, config.drill]);
+    JSON.stringify([config.evalMaps, config.sameMap, config.mapSeed, config.opponent, config.pool, config.difficulty, config.duration, config.funding, config.mapSize, config.zones, config.drill, config.armies]);
   /** what an evaluation was: a different one (maps, opponents, East's settings) starts the best over */
   const evaluationKey = (config: LiteConfig, jobs: readonly BattleJob[]) =>
     JSON.stringify([

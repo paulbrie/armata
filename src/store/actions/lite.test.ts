@@ -605,6 +605,10 @@ describe("lite actions (#733: Armata's battles)", () => {
     expect($lite.getValue().watch.mapSeed).toBe(1);
     expect($lite.getValue().watch.frames).toBe(0);
     expect($lite.getValue().watch.orders).toEqual([]);
+    // #947: another army list: another battle on screen, in its army
+    const shown = $lite.getValue().watch.battle;
+    expect(updateLiteConfig({ armies: ["europe"] })).toBeNull();
+    expect($lite.getValue().watch.battle).toBe(shown + 1);
   });
 
   it("moves on to the next map with the latest networks when the replay ends, unless another battle is on screen by then", async () => {

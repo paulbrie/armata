@@ -641,7 +641,9 @@ export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { bl
     const battleChanged =
       (["duration", "opponent", "difficulty", "maps", "sameMap", "mapSeed", "funding", "mapSize", "zones"] as const).some((key) => next[key] !== config[key]) ||
       next.pool.join() !== config.pool.join() ||
-      JSON.stringify(next.drill) !== JSON.stringify(config.drill);
+      JSON.stringify(next.drill) !== JSON.stringify(config.drill) ||
+      // #947: another army list, another army (and its map) on screen
+      next.armies.join() !== config.armies.join();
     if (battleChanged) newLiteWatchBattle(false);
     return null;
   }
