@@ -358,6 +358,11 @@ download it, for Armata's developer to seat it beside the built-in AI.
   orders for `Battle.accept_order`. It is the lab's commander, plus `ready` in preparation (`addReady`, shared
   with `sim/episode.ts`). Played through the bundled module on Armata's engine, H.16 gives the same games as the
   trainer (101, 103, 106: same results, scores and times).
+- #932: the page shows the files it is built from ("Inside armata-tnn.mjs", `networks/module-explorer.tsx`): the build
+  writes `public/tnn/armata-tnn.sources.json` beside the module from esbuild's metafile (our files whole, with what
+  each imports; zod by name and size), so the list is exactly what that build bundled. Read in import order from
+  `player.ts` (`tnn/module-sources.ts`), each with its header comment's first paragraph: a file bundled into the
+  module keeps a header comment that says what it is for (one right above a declaration is that declaration's).
 - #910: what is shown there is for anyone's agents too. `agentsService`'s check takes a network or a Training save of
   the agent's owner, or one shown on /networks (`exposed_at`; an admin's agent any); one taken off later stays with the
   agents that picked it (it could be downloaded meanwhile), deleted they have none. Both public lists carry `trainedBy`,

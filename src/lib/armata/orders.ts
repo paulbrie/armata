@@ -3,6 +3,12 @@ import type { OrderOutcome } from "@/schemas/entities/agent";
 import type { BattleContext, Situation } from "@/lib/armata/situation";
 import type { SendResult } from "@/lib/armata/battle";
 
+/**
+ * A commander's orders on their way to the battle and back: `toWireOrders` gives them the form the battle server
+ * takes (what the player module hands to `accept_order`), and the rest names them for people (the feed beside the
+ * game: "M1A2 #12 attack-move to (840, 1210)") and pairs each with the server's acknowledgement.
+ */
+
 /** The orders whose wire form carries a `gesture` token (docs, "API reference → Orders"). */
 const GESTURED = new Set(["move", "attack_move", "patrol", "occupy_building", "board", "unload", "collect"]);
 

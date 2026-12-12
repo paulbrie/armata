@@ -3,6 +3,7 @@ import { $networks } from "@/store/subjects";
 import { agentsErrorMessage } from "@/store/handlers/agents";
 import type { ExposedNetwork, PublicNetwork } from "@/schemas/entities/tnn";
 import type { ExposedLiteNetwork, LiteNetworkSummary } from "@/schemas/api/lite";
+import type { ModuleSources } from "@/schemas/api/module-sources";
 
 // $networks: the public /networks page (#416). No I/O here.
 
@@ -52,6 +53,7 @@ export function handleNetworksFailed(error: unknown): void {
     if (state.mineStatus === "loading") state.mineStatus = "error";
     if (state.groupsStatus === "loading") state.groupsStatus = "error";
     if (state.mineGroupsStatus === "loading") state.mineGroupsStatus = "error";
+    if (state.moduleStatus === "loading") state.moduleStatus = "error";
     state.error = agentsErrorMessage(error);
   });
 }
@@ -111,4 +113,26 @@ export function handleGroupExposed(network: LiteNetworkSummary): void {
     if (index >= 0) state.mineGroups[index] = network;
     state.error = null;
   });
+}
+
+// —— the player module's source files (#932) ——
+
+export function handleModuleLoading(): void {
+  batch(() => {
+    const state = $networks.getValue();
+    state.moduleStatus = "loading";
+    state.error = null;
+  });
+}
+
+export function handleModuleLoaded(sources: ModuleSources): void {
+  batch(() => {
+    const state = $networks.getValue();
+    state.moduleSources = sources;
+    state.moduleStatus = "ready";
+  });
+}
+
+export function handleModuleFile(path: string): void {
+  $networks.getValue().moduleFile = path;
 }

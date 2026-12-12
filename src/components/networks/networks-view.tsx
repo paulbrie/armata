@@ -13,6 +13,7 @@ import { $auth, $networks } from "@/store/subjects";
 import { loadExposedGroups, loadExposedNetworks, openNetworksPage, setGroupExposed, setNetworkExposed } from "@/store/actions/networks";
 import { exposedLiteFilePath } from "@/services/client/lite-networks-api-client";
 import { poolLabel } from "@/components/lite/pool-picker";
+import { ModuleExplorerCard } from "@/components/networks/module-explorer";
 import type { Exam } from "@/lib/armata/tnn/es";
 import type { ExposedLiteNetwork } from "@/schemas/api/lite";
 
@@ -94,6 +95,9 @@ export function NetworksView() {
           <RunCard />
         </PopOut>
       </div>
+      <PopOut title="Inside armata-tnn.mjs">
+        <ModuleExplorerCard />
+      </PopOut>
 
       {authStatus === "authenticated" ? (
         <PopOut title="Your networks">
@@ -363,7 +367,7 @@ function RunCard() {
         </div>
         <p className="text-muted-foreground">
           It plays as the games it trained on: the same inputs, the same orders, and <code>ready</code> in the preparation phase. A network
-          of another version than the module knows is refused.
+          of another version than the module knows is refused. Its source, file by file, is below.
         </p>
       </CardContent>
     </Card>

@@ -1,6 +1,7 @@
 import type { ArmoryUnit } from "@/schemas/api/armory";
 import type { ArmoryFilter } from "@/lib/armata/armory";
 import type { ExposedLiteNetwork, LiteNetworkSummary } from "@/schemas/api/lite";
+import type { ModuleSources } from "@/schemas/api/module-sources";
 import type { OtherLiteNetwork, OtherTnnNetwork } from "@/schemas/api/agents";
 import type { BattleFrame, BattleScene, BattleKill } from "@/lib/armata/sim/frames";
 import type { EpisodeResult } from "@/lib/armata/sim/episode";
@@ -290,6 +291,11 @@ export interface NetworksPageState {
   /** the signed-in person's own saves of Armata's battles, to pick which to show (empty when signed out) */
   mineGroups: LiteNetworkSummary[];
   mineGroupsStatus: LoadStatus;
+  /** #932: the files the player module is built from, read when someone opens them */
+  moduleSources: ModuleSources | null;
+  moduleStatus: LoadStatus;
+  /** the one shown (its path; none picked: the entry) */
+  moduleFile: string | null;
 }
 
 /** The admins' web terminal (#428): its shell's state (what it writes goes straight to the page's terminal). */

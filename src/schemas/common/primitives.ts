@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+/** Small shapes every schema shares: an email, an id, a date and time. */
+
 /** Trimmed and lower-cased before validation, so lookups and the unique index agree. */
 export const EmailSchema = z
   .string({ error: "Email is required" })

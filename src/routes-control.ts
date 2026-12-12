@@ -130,6 +130,12 @@ export const routesTable: readonly RouteRule[] = [
     description: "The module that plays an exposed network on Armata's own data (public/, built by npm run lab:build)",
   },
   {
+    route: "/tnn/armata-tnn.sources.json",
+    methods: ["GET"],
+    public: true,
+    description: "The files that module is built from, as /networks shows them (#932; public/, written by npm run lab:build)",
+  },
+  {
     route: "/armata-icons/units/:file",
     methods: ["GET"],
     public: true,

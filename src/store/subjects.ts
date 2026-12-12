@@ -157,6 +157,9 @@ export const initialNetworksPageState = (): NetworksPageState => ({
   groupsStatus: "idle",
   mineGroups: [],
   mineGroupsStatus: "idle",
+  moduleSources: null,
+  moduleStatus: "idle",
+  moduleFile: null,
 });
 
 export const $networks = new DeepSubject<NetworksPageState>(initialNetworksPageState(), { name: "networks" });

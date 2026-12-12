@@ -13,9 +13,12 @@ import {
   handleNetworkBusy,
   handleNetworkExposed,
   handleNetworksFailed,
+  handleModuleFile,
+  handleModuleLoaded,
+  handleModuleLoading,
 } from "@/store/handlers/networks";
 import { loadCurrentUser } from "@/store/actions/auth";
-import { exposedNetworksApiClient, networksApiClient } from "@/services/client/tnn-api-client";
+import { exposedNetworksApiClient, moduleSourcesApiClient, networksApiClient } from "@/services/client/tnn-api-client";
 import { exposedLiteApiClient, liteNetworksApiClient } from "@/services/client/lite-networks-api-client";
 import { TINY_SAVE_VERSION } from "@/schemas/entities/lite";
 
@@ -112,4 +115,21 @@ export async function setNetworkExposed(id: string, exposed: boolean): Promise<v
     handleNetworkBusy(id, false);
   }
   await loadExposedNetworks();
+}
+
+/** #932: the files the player module is built from (once: they change only with a deploy). */
+export async function loadModuleSources(): Promise<void> {
+  const { moduleStatus } = $networks.getValue();
+  if (moduleStatus === "loading" || moduleStatus === "ready") return;
+  handleModuleLoading();
+  try {
+    handleModuleLoaded(await moduleSourcesApiClient.playerModule());
+  } catch (error) {
+    handleNetworksFailed(error);
+  }
+}
+
+/** Shows one of the module's files (by its path). */
+export function showModuleFile(path: string): void {
+  handleModuleFile(path);
 }

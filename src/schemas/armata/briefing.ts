@@ -1,16 +1,16 @@
 import { z } from "zod";
 
 /**
+ * The part of a battle's briefing (`GET /battles/:id/briefing`, developer docs "The briefing") the agent
+ * reads: who plays, the shop, the objectives and entries, the pace of the match. Unknown keys are dropped.
+ */
+
+/**
  * A mount's weapon: its id in `rules.weapons`. armata.game's briefing gave the id (`"hmg"`); since 2026-12-10 an
  * object, its `row` the id and a round's `name` beside (`{ "name": "M829A4 APFSDS", "row": "advanced_tank_ap" }`):
  * either is read as the id.
  */
 export const WeaponRefSchema = z.union([z.string(), z.looseObject({ row: z.string() }).transform((weapon) => weapon.row)]);
-
-/**
- * The part of a battle's briefing (`GET /battles/:id/briefing`, developer docs "The briefing") the agent
- * reads: who plays, the shop, the objectives and entries, the pace of the match. Unknown keys are dropped.
- */
 
 const Point = z.tuple([z.number(), z.number()]);
 

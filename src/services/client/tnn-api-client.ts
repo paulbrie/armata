@@ -30,6 +30,7 @@ import {
   type TrainingsResponse,
 } from "@/schemas/api/tnn";
 import { OkResponseSchema, type OkResponse } from "@/schemas/api/common";
+import { ModuleSourcesSchema, type ModuleSources } from "@/schemas/api/module-sources";
 
 /** The lab's trainings: start, watch, stop, resume, keep a network, delete. */
 export class TrainingsApiClient extends BaseApiClient {
@@ -120,7 +121,22 @@ export class ExposedNetworksApiClient extends BaseApiClient {
   }
 }
 
+/** Where `npm run lab:build` puts the player module's source files, beside the module (public/, anyone). */
+export const MODULE_SOURCES_PATH = "/tnn/armata-tnn.sources.json";
+
+/** #932: the files the player module (/networks) is built from, a static file of the build's. */
+export class ModuleSourcesApiClient extends BaseApiClient {
+  constructor(fetcher?: Fetcher, basePath?: string) {
+    super(MODULE_SOURCES_PATH, fetcher, basePath);
+  }
+
+  playerModule(): Promise<ModuleSources> {
+    return this.get("", ModuleSourcesSchema);
+  }
+}
+
 export const exposedNetworksApiClient = new ExposedNetworksApiClient();
+export const moduleSourcesApiClient = new ModuleSourcesApiClient();
 export const trainingsApiClient = new TrainingsApiClient();
 export const networksApiClient = new NetworksApiClient();
 export const labMapsApiClient = new LabMapsApiClient();

@@ -1,3 +1,9 @@
+/**
+ * The fixed lists of words the app and its database share about Armata: who commands an agent, where an agent or a
+ * battle stands, a training's states, the built-in AI's levels. The database's columns and the Zod schemas both read
+ * them, so a new word is added here once.
+ */
+
 // Imported by src/lib/db/schema.ts with a relative path (drizzle-kit doesn't resolve the "@/" alias), so no imports.
 
 /** Who decides an agent's orders: Claude Code's CLI (`claude -p`), the scripted baseline, a trained tiny net (the Lab's), or networks saved from /training (#767: a commander and one per kind of unit). */

@@ -4,6 +4,12 @@ import type { SendResult } from "@/lib/armata/battle";
 import type { Commander as CommanderKind } from "@/schemas/entities/agent";
 import type { BattleContext, Situation } from "@/lib/armata/situation";
 
+/**
+ * The commander's contract: what it is given at each decision (`DecisionInput`: the battle's context, the situation
+ * now, its memory, a person's instructions) and what it answers (orders, with its plan and reasons). Claude, the
+ * scripted baseline and the tiny nets all play behind it, so the runner and the trainer never know which one plays.
+ */
+
 /** What a commander remembers between decisions: its plan, and how its last orders fared. */
 export interface CommanderMemory {
   plan: string | null;

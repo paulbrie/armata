@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { $auth, $networks, initialAuthState, initialNetworksPageState } from "@/store/subjects";
-import { openNetworksPage, setGroupExposed, setNetworkExposed } from "@/store/actions/networks";
+import { loadModuleSources, openNetworksPage, setGroupExposed, setNetworkExposed, showModuleFile } from "@/store/actions/networks";
 import { authApiClient } from "@/services/client/auth-api-client";
-import { exposedNetworksApiClient, networksApiClient } from "@/services/client/tnn-api-client";
+import { exposedNetworksApiClient, moduleSourcesApiClient, networksApiClient } from "@/services/client/tnn-api-client";
 import { ApiError } from "@/services/client/base-api-client";
 import { exposedLiteApiClient, liteNetworksApiClient } from "@/services/client/lite-networks-api-client";
 import type { ExposedLiteNetwork, LiteNetworkSummary } from "@/schemas/api/lite";
@@ -143,5 +143,18 @@ describe("networks page actions", () => {
     set.mockRejectedValueOnce(new ApiError("Saved networks not found", 404, "not_found"));
     await setGroupExposed(G1, false);
     expect($networks.getValue()).toMatchObject({ mineGroups: [{ exposed: true }], error: "Saved networks not found", busyIds: [] });
+  });
+
+  it("reads the player module's source files once, when asked, and shows the one picked (#932)", async () => {
+    const sources = { module: "armata-tnn.mjs", entry: "src/a.ts", bytes: 10, files: [{ path: "src/a.ts", imports: [], source: "" }], libraries: [] };
+    const read = vi.spyOn(moduleSourcesApiClient, "playerModule").mockRejectedValueOnce(new ApiError("Not found", 404, "not_found")).mockResolvedValue(sources);
+    await loadModuleSources();
+    expect($networks.getValue()).toMatchObject({ moduleStatus: "error", moduleSources: null, error: "Not found" });
+    await loadModuleSources();
+    await loadModuleSources();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect($networks.getValue()).toMatchObject({ moduleStatus: "ready", moduleSources: sources, error: null, moduleFile: null });
+    showModuleFile("src/a.ts");
+    expect($networks.getValue().moduleFile).toBe("src/a.ts");
   });
 });

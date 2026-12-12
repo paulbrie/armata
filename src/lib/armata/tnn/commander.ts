@@ -7,6 +7,13 @@ import { planFromOutputs } from "@/lib/armata/tnn/policy5";
 import { PlaybookCommander } from "@/lib/armata/playbook/playbook";
 import type { EsState } from "@/lib/armata/tnn/es";
 
+/**
+ * A tiny net as a commander: its weights checked against the shape of their version (net.ts, features.ts), then at
+ * each decision the situation's numbers (features.ts) through the network (net.ts) into outputs, and the outputs into
+ * orders (policy.ts; from version 5, the playbook's knobs: policy5.ts). Also how an older version's weights are
+ * widened to train on as the current one.
+ */
+
 /** A trained network as the commander plays it: its weights and the shape they fit. */
 export interface TnnNetwork {
   name: string;
