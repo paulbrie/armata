@@ -384,11 +384,15 @@ function heard(message: FromLead) {
       if ($lite.getValue().training === "running" && deps.now() - tab.savedAt >= SAVE_EVERY_MS) saveLite();
       break;
     }
-    case "best":
-      // kept at once: a reload, a crash or a closed tab no longer loses them
+    case "best": {
+      // a better one kept at once (a reload, a crash or a closed tab no longer loses it); a tie (the lead takes the
+      // newer networks: at a plateau, every evaluation) waits for the next save, or the page would save at each one
+      const before = tab.best;
+      const better = !before || before.key !== message.best.key || message.best.wins / Math.max(1, message.best.maps) > before.wins / Math.max(1, before.maps);
       setBest(message.best);
-      saveLite();
+      if (better) saveLite();
       break;
+    }
     case "paused": {
       tab.networks = message.slots;
       flush();
