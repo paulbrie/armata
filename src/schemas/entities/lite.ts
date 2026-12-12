@@ -93,6 +93,8 @@ export const LiteConfigSchema = z.object({
   poolFocus: z.boolean().default(DEFAULT_CONFIG.poolFocus),
   // focus: the networks that learn (a kind's or the commander's; none: all; saves from before: all)
   train: z.array(z.enum([...ARMATA_KINDS, "commander"])).max(ARMATA_KINDS.length + 1).default([]),
+  // #930, a drill: the least of a kind West's commander keeps (saves from before: none)
+  drill: z.partialRecord(z.enum(ARMATA_KINDS), z.number().int().min(0).max(LITE_MAX_UNITS)).default({}),
   evalEvery: z.number().int().min(1).max(LITE_EVAL_EVERY_MAX).default(DEFAULT_CONFIG.evalEvery),
   evalMaps: z.number().int().min(1).max(EVAL_SEEDS.length).default(DEFAULT_CONFIG.evalMaps),
   keepBest: z.boolean().default(DEFAULT_CONFIG.keepBest),

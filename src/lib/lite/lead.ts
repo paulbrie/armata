@@ -146,7 +146,7 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
   let eliteStats: { generation: number; stats: EvaluationStats } | null = null;
   /** what of the settings an evaluation is played with: a change judges the next generation afresh */
   const judgedWith = (config: LiteConfig) =>
-    JSON.stringify([config.evalMaps, config.sameMap, config.mapSeed, config.opponent, config.pool, config.difficulty, config.duration, config.funding, config.mapSize, config.zones]);
+    JSON.stringify([config.evalMaps, config.sameMap, config.mapSeed, config.opponent, config.pool, config.difficulty, config.duration, config.funding, config.mapSize, config.zones, config.drill]);
   /** what an evaluation was: a different one (maps, opponents, East's settings) starts the best over */
   const evaluationKey = (config: LiteConfig, jobs: readonly BattleJob[]) =>
     JSON.stringify([
@@ -156,6 +156,8 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
       config.funding,
       config.mapSize,
       config.zones,
+      // #930: a drill's army is another evaluation (saves before it: none, as `{}`)
+      ...(Object.keys(config.drill ?? {}).length ? [config.drill] : []),
     ]);
 
   function mapFor(ref: MapRef): Promise<WasmMapSource> {

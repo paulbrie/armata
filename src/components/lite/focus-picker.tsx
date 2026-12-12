@@ -1,9 +1,11 @@
 "use client";
 
+import { useId } from "react";
 import { useDeepSubject } from "subjecto/react";
+import { NumberField } from "@/components/lite/number-field";
 import { $lite } from "@/store/subjects";
 import { updateLiteConfig } from "@/store/actions/lite";
-import { ARMATA_KINDS } from "@/lib/lite/armata/kinds";
+import { ARMATA_KINDS, type ArmataKind } from "@/lib/lite/armata/kinds";
 import type { LiteConfig } from "@/lib/lite/trainer";
 
 /**
@@ -13,13 +15,9 @@ import type { LiteConfig } from "@/lib/lite/trainer";
 
 type TrainName = LiteConfig["train"][number];
 
-const NAMES: { name: TrainName; label: string }[] = [
-  { name: "commander", label: "Commander" },
-  ...ARMATA_KINDS.map((name) => ({
-    name,
-    label: { infantry: "Infantry", tank: "Tanks", helicopter: "Helicopters", transport: "IFVs", artillery: "Artillery", airDefense: "Air defence", supply: "Supply", aircraft: "Jets" }[name],
-  })),
-];
+const KIND_LABELS: Record<ArmataKind, string> = { infantry: "Infantry", tank: "Tanks", helicopter: "Helicopters", transport: "IFVs", artillery: "Artillery", airDefense: "Air defence", supply: "Supply", aircraft: "Jets" };
+
+const NAMES: { name: TrainName; label: string }[] = [{ name: "commander", label: "Commander" }, ...ARMATA_KINDS.map((name) => ({ name, label: KIND_LABELS[name] }))];
 
 export function FocusPicker() {
   // (the settings as a whole: a nested path goes stale when they are replaced)
@@ -49,6 +47,42 @@ export function FocusPicker() {
             All learn
           </button>
         )}
+      </div>
+    </fieldset>
+  );
+}
+
+/**
+ * #930, a drill (`config.drill`): the least of each kind West's commander keeps, bought before its own choice, in
+ * training and evaluation alike; so a kind it never buys has battles to learn from with the commander frozen.
+ */
+export function DrillPicker() {
+  const [config] = useDeepSubject($lite, "config");
+  const id = useId();
+  const set = (kind: ArmataKind, count: number) => {
+    const next = { ...config.drill };
+    if (count > 0) next[kind] = count;
+    else delete next[kind];
+    updateLiteConfig({ drill: next });
+  };
+  const drilled = Object.values(config.drill).filter((count) => (count ?? 0) > 0).length;
+  return (
+    <fieldset className="flex min-w-0 basis-full flex-col gap-1.5">
+      <legend
+        className="text-sm"
+        title="West's commander keeps at least this many of a kind (those lost bought again), bought before its own choice and saved for while it can't pay; in training and evaluation alike. For a kind it never buys: tick it alone under Networks that learn"
+      >
+        Drill: West always fields at least {drilled === 0 ? "(none: the commander buys as it chooses)" : ""}
+      </legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        {ARMATA_KINDS.map((kind) => (
+          <label key={kind} htmlFor={`${id}-${kind}`} className="flex items-center gap-1.5 text-sm">
+            <span className="w-14">
+              <NumberField id={`${id}-${kind}`} value={config.drill[kind] ?? 0} step={1} min={0} max={24} onCommit={(value) => set(kind, Math.round(value))} />
+            </span>
+            {KIND_LABELS[kind]}
+          </label>
+        ))}
       </div>
     </fieldset>
   );

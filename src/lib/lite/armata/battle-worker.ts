@@ -101,7 +101,7 @@ function liteBattle(config: LiteConfig, rewards: RewardWeights, job: BattleJob, 
   });
   return {
     game,
-    options: { blue: { context, player: source.player, brains: job.brains }, red, hidden: config.hidden, rewards, duration: config.duration, cover, splitZones: config.zones === "split" },
+    options: { blue: { context, player: source.player, brains: job.brains, drill: config.drill }, red, hidden: config.hidden, rewards, duration: config.duration, cover, splitZones: config.zones === "split" },
   };
 }
 
@@ -128,7 +128,7 @@ async function battle(config: LiteConfig, rewards: RewardWeights, job: BattleJob
   return {
     game,
     options: {
-      blue: { context: blue.context, player: blue.player, brains: job.brains },
+      blue: { context: blue.context, player: blue.player, brains: job.brains, drill: config.drill },
       red,
       hidden: config.hidden,
       rewards,

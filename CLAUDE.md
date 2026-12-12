@@ -19,6 +19,7 @@ version: `node_modules/next/dist/docs/` (see AGENTS.md; APIs differ from older N
 | `npm run armata:fetch [-- --sample] [-- --sim]` | download Armata's stream decoder into `vendor/armata-client/` (and its simulation into `vendor/armata-sim/`; gitignored) |
 | `npm run trainer` | the tiny nets' trainer: plays queued trainings (the Lab) on Armata's simulation |
 | `npm run lite:duel -- --west save:<name> --east script[:phalanx]` | #772: Training's networks against our scripted East (a doctrine: the Sentinel, #931 the Phalanx; `--east-doctrine '<json>'` changes its numbers, `--losses`, `--trace`) or Armata's AI, on this machine's engine (Node threads, `--workers 3`: run it memory-capped; `knowledge/lite.md`) |
+| `npm run lite:train -- --from save.json --out run.json [--set '<json>'] [--pool <uuid>=<save.json>]` | #930: a Training run headless, the tab's lead with Armata's engine in Node threads (`--workers 3`, in a memory-capped scope on the box; `knowledge/lite.md`) |
 | `npm run agent [-- --agent <id>]` | the agent worker: plays enabled Armata AIs with their commander, records decisions |
 | `npm run agent:host -- --agent <id>` · `npm run agent:try` | host a room vs the built-in AI · one decision on a fixture (`-- --say "…"`: with an instruction) |
 | `npm run agent:doctor [-- --no-claude]` | where agents don't play (production: the web terminal): worker running, decoder, Claude CLI + one decision (its login), lobby, each agent's latest battle and errors (#449) |

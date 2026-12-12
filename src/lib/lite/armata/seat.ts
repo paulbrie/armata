@@ -92,6 +92,11 @@ export interface SeatOptions {
    * each kind's outputs from the same inputs, so everything else (orders, purchases, notes) is the seat's as ever
    */
   script?: SeatScript;
+  /**
+   * #930, a drill: the least of a kind the commander keeps, on the field and on the way (those lost bought again). A
+   * kind short of it is bought before the commander's own choice, saved for while it can't pay
+   */
+  drill?: Partial<Record<UnitKind, number>>;
 }
 
 /** #772, a side played by rules: what a network would say, from what it would see. Deterministic. */
@@ -770,8 +775,14 @@ export class LiteSeat {
     const resell = this.resellNow(look, situation);
     if (resell) orders.push(resell);
     const forced = wallet.credits >= SPEND_ANYWAY;
+    // #930: a drill's kind short of its count first (saved for while it can't pay)
+    const drilled = KINDS.find((kind, k) => (this.options.drill?.[kind] ?? 0) > have[k]! && offered(kind));
     // the kind its army wants most, saved for while it can't pay (not the cheapest bought whenever its price comes in)
-    const purchase = purchaseOf(this.commanderOutput, canBuy, have, this.threatWorth(situation), forced, offered);
+    const purchase = drilled
+      ? canBuy(drilled)
+        ? { kind: drilled, counters: null }
+        : null
+      : purchaseOf(this.commanderOutput, canBuy, have, this.threatWorth(situation), forced, offered);
     if (this.options.explain && this.startS !== null) {
       const resoldId = resell?.kind === "refund" ? resell.units[0] : undefined;
       const note = explainDecision({

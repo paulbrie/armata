@@ -31,7 +31,7 @@ import { appliesTo, type UnitRewardKey } from "@/lib/lite/armata/kind-rewards";
 import { DEFAULT_CONFIG, DEFAULT_REWARDS, EVAL_SEEDS } from "@/lib/lite/defaults";
 import { LITE_DURATION_MAX, LITE_EVAL_EVERY_MAX } from "@/schemas/entities/lite";
 import { PoolPicker, PoolWins } from "@/components/lite/pool-picker";
-import { FocusPicker } from "@/components/lite/focus-picker";
+import { DrillPicker, FocusPicker } from "@/components/lite/focus-picker";
 import { BridgeCard } from "@/components/lab/bridge-card";
 import { $lite } from "@/store/subjects";
 import { loadCurrentUser } from "@/store/actions/auth";
@@ -869,6 +869,7 @@ function SettingsCard() {
           />
           {config.opponent === "pool" && <PoolPicker />}
           <FocusPicker />
+          <DrillPicker />
           <Segmented
             label="Armata's AI"
             value={config.difficulty}

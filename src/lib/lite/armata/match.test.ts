@@ -137,6 +137,26 @@ describe("lite on Armata (#733)", () => {
     expect(result.rewards[KINDS.length]).toBeGreaterThanOrEqual(DEFAULT_REWARDS.teamKill);
   });
 
+  it("keeps a drill's count of a kind its network never buys (#930), bought first, and then buys as it chooses", async () => {
+    // (credits for the drill's tanks and more: the fake pays no income)
+    const game = Object.assign(new FakeArmata(), { credits: 4000 });
+    const result = await playArmataMatch({
+      game,
+      blue: { context: fakeContext(), player: "blue-1", brains: brains("infantry", 2), drill: { tank: 2 } },
+      red: null,
+      hidden: HIDDEN,
+      rewards: DEFAULT_REWARDS,
+      duration: 120,
+    });
+    const purchases = game.sent.flatMap((step) => step.orders.map((each) => each.order)).filter((order) => order.kind === "confirm_purchase");
+    expect(purchases.slice(0, 2).map((order) => kindOfKey(fakeContext().units, String(order.variant)))).toEqual(["tank", "tank"]);
+    expect(result.bought.tank).toBeGreaterThanOrEqual(2);
+    expect(result.bought.infantry).toBeGreaterThan(0);
+    // without one: no tank
+    const free = await playArmataMatch({ game: Object.assign(new FakeArmata(), { credits: 4000 }), blue: { context: fakeContext(), player: "blue-1", brains: brains("infantry", 2) }, red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 120 });
+    expect(free.bought.tank).toBe(0);
+  });
+
   it("buys from the match's own shop when it narrows it: a squad with its carrier, another tank than its own", async () => {
     const game = new FakeArmata();
     game.offered = [

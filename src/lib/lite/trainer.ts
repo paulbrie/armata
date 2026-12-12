@@ -47,6 +47,12 @@ export interface LiteConfig {
    * they are, unperturbed, so the ones that learn read their own nudges alone. None: all of them
    */
   train: (ArmataKind | "commander")[];
+  /**
+   * #930, a drill: West's commander keeps at least this many of a kind (those lost bought again), bought before its
+   * own choice and saved for while it can't pay, in training and evaluation alike; so a kind it never buys has battles
+   * to learn from with the commander frozen. None: it buys as it chooses
+   */
+  drill: Partial<Record<ArmataKind, number>>;
   /** generations between evaluations (a run's last is judged too); in between, a generation shows the last one's */
   evalEvery: number;
   /** the evaluation's maps: the first of `EVAL_SEEDS` */

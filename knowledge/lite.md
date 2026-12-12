@@ -227,6 +227,18 @@ West's doctrine, the master list of what its commander and units must do and how
   them" by "Best so far" (`backToLiteBest`, the bridge's `lite best`) puts its weights in place of the networks, the
   generations and chart going on. A reset or a new hidden size drops it; the page sends "against" before `init`, or
   the lead would start the best over.
+- **Drill** (#930, `config.drill`, "Drill: West always fields at least"): the least of a kind West's commander keeps
+  (on the field and on the way; those lost bought again), bought before its own choice and saved for while it can't
+  pay (`SeatOptions.drill`, West's seat only: a pool's saves play as they are). It applies to the evaluation too (part
+  of its key: a drill changed starts the best over), or a frozen commander's evaluation would never field the kind. Why:
+  with the commander frozen, a kind it never buys has no battles to learn from (E.Commander.816 bought no artillery in
+  46 battles, 2026-12-12); letting the commander learn so its noise buys some made it worse twice in 15 generations.
+- **Headless runs** (#930, `npm run lite:train`, `scripts/lite-train.ts`): the tab's lead as it is, with Armata's
+  engine in Node worker threads in place of the page's battle workers, on the maps the server makes for the tab
+  (`getLabMap`); a pool's saves from files (`--pool <uuid>=<save.json>`). The save goes to `--out` after every
+  generation and at once on a new best, in the file Import reads. On the shared box: at most 3 threads in a capped
+  scope (`systemd-run --user --scope -p MemoryMax=5G -p MemorySwapMax=0`), ~8–12 min a generation of 36 battles and 10
+  evaluation ones. armata.game's live engine must match the box's simulation (`npm run armata:fetch -- --sim`).
 - **Training battles counted** (2026-12-10, the home page's hero): each training tab adds its generations' battles
   (the population, plus the evaluation's maps when that generation was judged) and reports them every
   `REPORT_BATTLES_EVERY_MS` (a minute), when it pauses or closes, and as the page goes (`pagehide`: a closed or

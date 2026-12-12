@@ -640,7 +640,8 @@ export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { bl
     if (next.pool.join() !== config.pool.join() || next.opponent !== config.opponent) void loadPool();
     const battleChanged =
       (["duration", "opponent", "difficulty", "maps", "sameMap", "mapSeed", "funding", "mapSize", "zones"] as const).some((key) => next[key] !== config[key]) ||
-      next.pool.join() !== config.pool.join();
+      next.pool.join() !== config.pool.join() ||
+      JSON.stringify(next.drill) !== JSON.stringify(config.drill);
     if (battleChanged) newLiteWatchBattle(false);
     return null;
   }
