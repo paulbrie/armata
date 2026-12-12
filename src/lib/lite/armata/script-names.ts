@@ -1,4 +1,4 @@
 /** #772, #931: the sides played by a script of ours (`script.ts`: each a doctrine), by name: a pool's entries, a job's `rivalScript`. */
-export const LITE_SCRIPTS = ["sentinel", "phalanx"] as const;
+export const LITE_SCRIPTS = ["sentinel", "phalanx", "battery"] as const;
 export type LiteScript = (typeof LITE_SCRIPTS)[number];
 export const isLiteScript = (entry: string): entry is LiteScript => (LITE_SCRIPTS as readonly string[]).includes(entry);

@@ -1,4 +1,5 @@
 import type { NetShape } from "../brain";
+import { AIM_OUTPUTS } from "./artillery";
 
 /**
  * #733, a unit's network on Armata's battle: what it sees (`UNIT_FEATURES`, from Armata's view of its side, in its
@@ -56,7 +57,9 @@ export const UNIT_FEATURES = [
   "supply distance",
 ] as const;
 
-export const UNIT_OUTPUTS = ["go", "engage", "hold", "back", "smoke", "ride", "cover", "repair"] as const;
+// #945, at the end (kept networks read them as 0: the nearest target, as before): what a howitzer's "engage" weighs in
+// the enemies in its reach (`artillery.ts`: near, in a group, soft, standing still)
+export const UNIT_OUTPUTS = ["go", "engage", "hold", "back", "smoke", "ride", "cover", "repair", ...AIM_OUTPUTS] as const;
 export type UnitIntent = "go" | "engage" | "hold" | "back";
 export const INTENTS: readonly UnitIntent[] = ["go", "engage", "hold", "back"];
 
@@ -84,6 +87,8 @@ export const SMOKE_OUT = 4;
 export const RIDE_OUT = 5;
 export const COVER_OUT = 6;
 export const REPAIR_OUT = 7;
+/** #945: the first of the four "aim" outputs (`AIM_OUTPUTS`) */
+export const AIM_OUT = 8;
 /** a friend this hurt (strength below), or this short of ammunition (share below), needs a supply truck */
 export const HURT_BELOW = 0.7;
 export const SHORT_BELOW = 0.3;

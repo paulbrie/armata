@@ -52,12 +52,13 @@ export function fakeBriefing(you = 0) {
               cost: 350,
               roster: { factions: ["us"], category: "sup" },
               body: { hull: { hp: 150 } },
+              mounts: [{ weapons: ["howitzer"] }],
               capabilities: { deploy: {} },
             },
           },
         },
       ],
-      weapons: { rifle: { range_m: 400 } },
+      weapons: { rifle: { range_m: 400 }, howitzer: { range_m: 1300, min_range_m: 150, trajectory: "indirect" } },
     },
   };
 }

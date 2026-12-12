@@ -63,6 +63,8 @@ export interface Doctrine {
   repairBelow: number;
   /** artillery sets up this near its zone (km) */
   artilleryKm: number;
+  /** #945: what its howitzers' fire weighs in a target (their "aim" outputs: near, in a group, soft, standing still) */
+  aim: { near: number; group: number; soft: number; still: number };
   /** air defence stops this near its zone (km) */
   airDefenceKm: number;
 }
@@ -76,6 +78,7 @@ export const SENTINEL: Doctrine = {
   engageKm: 0.75,
   repairBelow: 0.45,
   artilleryKm: 0.9,
+  aim: { near: 0.2, group: 1, soft: 1, still: 0.6 },
   airDefenceKm: 0.25,
 };
 
@@ -91,6 +94,16 @@ export const PHALANX: Doctrine = {
   mix: { ...SENTINEL.mix, infantry: 1, tank: 0.6 },
   oneZone: true,
   engageKm: 1,
+};
+
+/**
+ * #945, the Battery: the Phalanx with artillery, about two howitzers a battle (its buying score 0.65), firing at what's
+ * in their reach as its `aim` weighs it (groups, soft, standing still, before near). On 64 held-out maps (301–364),
+ * against the Phalanx without artillery (which as US wins 7), it wins 22 as US, and holds the US Phalanx to 10 as East.
+ */
+export const BATTERY: Doctrine = {
+  ...PHALANX,
+  mix: { ...PHALANX.mix, artillery: 0.65 },
 };
 
 /** The Sentinel's army (its buying scores), as before #931. */
@@ -113,10 +126,12 @@ export function doctrineWith(base: Doctrine, patch: DoctrinePatch): Doctrine {
     mix: { ...base.mix, ...patch.mix },
     stance: { ...base.stance, ...patch.stance },
     airDefence: { ...base.airDefence, ...patch.airDefence },
+    aim: { ...base.aim, ...patch.aim },
   };
 }
 
-export type DoctrinePatch = Partial<Omit<Doctrine, "mix" | "stance" | "airDefence">> & {
+export type DoctrinePatch = Partial<Omit<Doctrine, "mix" | "stance" | "airDefence" | "aim">> & {
+  aim?: Partial<Doctrine["aim"]>;
   mix?: Partial<Doctrine["mix"]>;
   stance?: Partial<Doctrine["stance"]>;
   airDefence?: Partial<Doctrine["airDefence"]>;
@@ -236,8 +251,14 @@ export class DoctrineScript implements SeatScript {
         else go();
         return;
       case "artillery":
-        // sets up within reach of its zone, or once a target is in reach
-        if (inRange || goalKm < doctrine.artilleryKm) hold();
+        // #945: fires at what's on the ground in its reach (its target as `aim` weighs them), else sets up within reach of
+        // its zone
+        set("aim near", doctrine.aim.near);
+        set("aim group", doctrine.aim.group);
+        set("aim soft", doctrine.aim.soft);
+        set("aim still", doctrine.aim.still);
+        if (seen && !flies && inRange) engage();
+        else if (goalKm < doctrine.artilleryKm) hold();
         else go();
         return;
       case "supply": {
@@ -274,6 +295,7 @@ function rank(zones: ZoneInput[]): ZoneInput[] {
 export const SCRIPTS: Record<LiteScript, { title: string; doctrine: Doctrine }> = {
   sentinel: { title: "Sentinel", doctrine: SENTINEL },
   phalanx: { title: "Phalanx", doctrine: PHALANX },
+  battery: { title: "Battery", doctrine: BATTERY },
 };
 export type ScriptName = LiteScript;
 

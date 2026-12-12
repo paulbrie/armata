@@ -8,7 +8,7 @@ import { FakeArmata, fakeContext } from "./fake-armata.test-helper";
 import { place, sideFrame, strengthOf, turn } from "./frame";
 import { kindOfInfo, kindOfKey, threatOf, variantsOf } from "./kinds";
 import { playArmataMatch } from "./match";
-import { ARMATA_UNIT_NET, COVER_OUT, intentOf } from "./unit-net";
+import { AIM_OUT, ARMATA_UNIT_NET, COVER_OUT, intentOf } from "./unit-net";
 
 const HIDDEN = 4;
 
@@ -392,6 +392,29 @@ describe("lite on Armata (#733)", () => {
     const orders = game.sent.flatMap((step) => step.orders.map((each) => each.order));
     expect(orders.some((order) => order.kind === "attack")).toBe(false);
     expect(orders.some((order) => order.kind === "attack_move")).toBe(true);
+  });
+
+  it("fires a howitzer when its network says engage, at the enemy its aim outputs weigh highest (#945)", async () => {
+    // howitzers coming in at (1000, 1490); a lone BMP-3 390 m north of them, two together 713 m north-east (all in
+    // reach and identified from where they arrive: the fake takes no attack order, so they stay there)
+    const red = (): { kind: string; at: [number, number]; hp: number }[] => [
+      { kind: "eastern_bmp_ifv_family_bmp_3", at: [1000, 1100], hp: 20_000 },
+      { kind: "eastern_bmp_ifv_family_bmp_3", at: [1400, 900], hp: 20_000 },
+      { kind: "eastern_bmp_ifv_family_bmp_3", at: [1420, 910], hp: 20_000 },
+    ];
+    const attacks = async (unitNet: Float32Array) => {
+      const nets = brains("artillery", 2);
+      nets[KINDS.indexOf("artillery")] = unitNet;
+      const game = new FakeArmata(red());
+      await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: nets }, red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 120 });
+      return game.sent.flatMap((step) => step.orders.map((each) => each.order)).flatMap((order) => (order.kind === "attack" ? [(order.target as { id: number }).id] : []));
+    };
+    // engage, weighing groups: the two together (the nearer of them)
+    expect(new Set(await attacks(biased(ARMATA_UNIT_NET, { 1: 1, [AIM_OUT + 1]: 1 })))).toEqual(new Set([2]));
+    // engage, its aim outputs at 0 (a network from before #945): the nearest
+    expect(new Set(await attacks(biased(ARMATA_UNIT_NET, { 1: 1 })))).toEqual(new Set([1]));
+    // hold: it sets up and fires at nothing (Armata's howitzers fire only at a target they're given)
+    expect(await attacks(biased(ARMATA_UNIT_NET, { 2: 1 }))).toEqual([]);
   });
 
   it("keeps a garrison of two at a threatened zone of ours when its kind is sent elsewhere", async () => {

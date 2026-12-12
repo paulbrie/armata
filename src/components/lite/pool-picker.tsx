@@ -8,7 +8,7 @@ import { LITE_POOL_MAX } from "@/schemas/entities/lite";
 
 /**
  * A pool's opponents (the Opponent setting's "Pool"): Armata's AI at each level, our scripts (the Sentinel, #931 the
- * Phalanx), and the networks kept on
+ * Phalanx, #945 the Battery), and the networks kept on
  * the server, frozen. Each pair of a generation plays one of them in turn, and the evaluation plays them all.
  */
 
@@ -18,6 +18,7 @@ const FIXED = [
   { entry: "ai:hard", label: "Armata's AI, hard" },
   { entry: "sentinel", label: "The Sentinel (our rules)" },
   { entry: "phalanx", label: "The Phalanx (our rules: massed infantry)" },
+  { entry: "battery", label: "The Battery (our rules: the Phalanx with artillery)" },
 ] as const;
 
 export function PoolPicker() {
@@ -70,6 +71,7 @@ export function PoolPicker() {
 export function poolLabel(entry: string, saves: readonly { id: string; name: string }[] | null): string {
   if (entry === "sentinel") return "Sentinel";
   if (entry === "phalanx") return "Phalanx";
+  if (entry === "battery") return "Battery";
   if (entry.startsWith("ai:")) return `AI ${entry.slice(3)}`;
   const id = entry.slice("save:".length);
   return saves?.find((save) => save.id === id)?.name ?? `${id.slice(0, 8)}…`;

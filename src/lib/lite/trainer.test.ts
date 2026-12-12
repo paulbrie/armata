@@ -284,6 +284,7 @@ describe("lite self-play (#474)", () => {
       expect(evaluationPool(scripted, kept())).toEqual(["phalanx", "sentinel"]);
       expect(poolJob("phalanx", { brains: [], mapSeed: 101, seed: 101 })).toMatchObject({ rivals: null, rivalScript: "phalanx", opponent: "phalanx" });
       expect(PoolEntrySchema.safeParse("phalanx").success).toBe(true);
+      expect(PoolEntrySchema.safeParse("battery").success).toBe(true);
       expect(PoolEntrySchema.safeParse("phalanx2").success).toBe(false);
     });
 

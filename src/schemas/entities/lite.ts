@@ -72,7 +72,7 @@ export const LITE_EVAL_EVERY_MAX = 50;
 /** The most opponents a pool holds. */
 export const LITE_POOL_MAX = 16;
 
-/** A pool's opponent: `ai:easy|medium|hard`, a script's name (`sentinel`, `phalanx`), or `save:<uuid>` (networks kept on the server). */
+/** A pool's opponent: `ai:easy|medium|hard`, a script's name (`sentinel`, `phalanx`, `battery`), or `save:<uuid>` (networks kept on the server). */
 export const PoolEntrySchema = z.string().regex(new RegExp(`^(ai:(easy|medium|hard)|${LITE_SCRIPTS.join("|")}|save:[0-9a-f-]{36})$`), `ai:<level>, ${LITE_SCRIPTS.join(", ")} or save:<id>`);
 
 export const LiteConfigSchema = z.object({

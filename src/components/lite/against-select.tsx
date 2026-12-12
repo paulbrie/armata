@@ -13,7 +13,11 @@ import type { LiteScript } from "@/lib/lite/armata/script-names";
 const valueOf = (against: LiteAgainst) => (against.choice === "save" ? `save:${against.saveId}` : against.choice === "script" ? `script:${against.script}` : against.choice);
 
 /** #931: our scripts as East plays them on screen. */
-const SCRIPT_LABELS: Record<LiteScript, string> = { sentinel: "the Sentinel (our rules)", phalanx: "the Phalanx (our rules: massed infantry)" };
+const SCRIPT_LABELS: Record<LiteScript, string> = {
+  sentinel: "the Sentinel (our rules)",
+  phalanx: "the Phalanx (our rules: massed infantry)",
+  battery: "the Battery (our rules: the Phalanx with artillery)",
+};
 
 /** Who red is in the battle on screen: East's rules, these networks, or networks kept on the server. */
 export function againstLabel(against: LiteAgainst, opponent: string): string {
@@ -39,7 +43,7 @@ export function evaluationLabel(opponent: string, pool: readonly string[] = []):
   if (opponent === "sentinel") return "the Sentinel (our rules)";
   if (opponent !== "pool") return "Armata's AI";
   const fixed = pool.filter((entry) => !entry.startsWith("save:"));
-  if (fixed.length) return fixed.map((entry) => (entry === "sentinel" ? "the Sentinel" : entry === "phalanx" ? "the Phalanx" : `Armata's AI ${entry.slice(3)}`)).join(", ");
+  if (fixed.length) return fixed.map((entry) => (entry === "sentinel" ? "the Sentinel" : entry === "phalanx" ? "the Phalanx" : entry === "battery" ? "the Battery" : `Armata's AI ${entry.slice(3)}`)).join(", ");
   return pool.length ? "the pool's saves" : "Armata's AI";
 }
 
@@ -74,6 +78,7 @@ export function AgainstSelect() {
         <option value="rules">Armata&apos;s AI</option>
         <option value="script:sentinel">The Sentinel (our rules)</option>
         <option value="script:phalanx">The Phalanx (our rules: massed infantry)</option>
+        <option value="script:battery">The Battery (our rules: the Phalanx with artillery)</option>
         <option value="mirror">These networks (mirror)</option>
         {(listed.length > 0 || missing) && (
           <optgroup label="Saved on the server">

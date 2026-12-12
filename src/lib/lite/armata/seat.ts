@@ -25,6 +25,7 @@ import {
 } from "./commander-net";
 import { explainDecision, type CommanderNote } from "./explain";
 import { weightsByKind } from "./kind-rewards";
+import { aimTarget } from "./artillery";
 import { inTreeLine, nearestBuilding, nearestTreeLine, NO_COVER, type CoverMap } from "./cover";
 import { backFrom, distanceM, place, sideFrame, strengthOf, turn, type SideFrame } from "./frame";
 import { AIRBORNE, ARMATA_KINDS as KINDS, kindOfKey, squadCarrierOf, threatOf, THREATS, variantsOf, type ArmataKind as UnitKind, type Threat } from "./kinds";
@@ -39,6 +40,7 @@ import {
   intentOf,
   NEAR_ENEMY_M,
   REPAIR_OUT,
+  AIM_OUT,
   RIDE_OUT,
   SEAT_M,
   SERVICE_M,
@@ -268,6 +270,8 @@ export class LiteSeat {
   private lastLookS: number | null = null;
   /** East's units identified (the fog's: what our units saw), their class and when last seen: its army as we know it */
   private enemySeen = new Map<number, { threat: Threat; lastS: number; at: readonly number[] }>();
+  /** #945: where each enemy identified stood at the last look (a howitzer's "aim still") */
+  private enemyBefore = new Map<number, readonly number[]>();
   /** counter purchases on their way: the next unit of the kind to take the field is the counter */
   private readonly counterQueue: { kind: UnitKind; counters: Threat; timeS: number }[] = [];
   /** whether the purchase of its last decision was a counter (at most one purchase a decision: its ack says) */
@@ -694,9 +698,11 @@ export class LiteSeat {
         // near a friend in contact: supporting it
         if (!unit.hold && inContact.some((friend) => friend.id !== unit.id && distanceM(friend.position, unit.position) <= SUPPORT_M)) add(memory.kind, this.kindWeights[memory.kind].support * dt);
       }
-      if (memory.kind === "artillery" && unit.state === "idle" && dt > 0) {
+      // #945: standing and firing at a target in reach (a howitzer firing is "idle" too: standing alone isn't paid)
+      if (memory.kind === "artillery" && unit.state === "idle" && dt > 0 && memory.key?.startsWith("attack:")) {
         const reach = this.context.units[unit.kind]?.rangeM ?? 0;
-        if (situation.enemies.some((enemy) => distanceM(enemy.at, unit.position) <= reach)) add("artillery", this.kindWeights["artillery"].steady * dt);
+        const aimed = Number(memory.key.slice("attack:".length));
+        if (situation.enemies.some((enemy) => enemy.id === aimed && distanceM(enemy.at, unit.position) <= reach)) add("artillery", this.kindWeights["artillery"].steady * dt);
       }
     }
     // (the units gone are forgotten above, once they've been missing GONE_LOOKS looks)
@@ -1110,6 +1116,9 @@ export class LiteSeat {
         memory.deployed = false;
         wish("undeploy", unit.id, { kind: "set_deployment", units: [unit.id], deployed: false }, RANK.go, () => (memory.deployed = true));
       }
+      // #945: a howitzer's "engage" fires at the enemy in its reach its network's "aim" outputs weigh highest (Armata's
+      // howitzers fire only at a target they're given)
+      const aimAt = intent === "engage" && memory.kind === "artillery" ? this.artilleryTargetOf(unit, memory, situation, out) : null;
       switch (intent) {
         case "go":
           this.send(wishes, memory, look.timeS, `go:${stance > ATTACK_MOVE_ABOVE ? "a" : "m"}:${pointKey(goal)}`, unit.id, { kind: stance > ATTACK_MOVE_ABOVE ? "attack_move" : "move", units: [unit.id], goal }, RANK.go, unit, goal);
@@ -1121,7 +1130,9 @@ export class LiteSeat {
             const at: Point = friend ? [Math.round(friend.position[0]), Math.round(friend.position[1])] : goal;
             if (friend) decision.intent = "serve";
             this.send(wishes, memory, look.timeS, `serve:${pointKey(at)}`, unit.id, { kind: "move", units: [unit.id], goal: at }, RANK.go, unit, at);
-          } else if (nearest && (distanceM(nearest.at, goal) <= (memory.kind === "aircraft" ? AIR_LEASH_M : LEASH_M) || distanceM(nearest.at, unit.position) <= (info?.rangeM ?? 0))) {
+          } else if (aimAt !== null) {
+            this.send(wishes, memory, look.timeS, `attack:${aimAt}`, unit.id, { kind: "attack", units: [unit.id], target: { kind: "identified", id: aimAt } }, RANK.engage);
+          } else if (memory.kind !== "artillery" && nearest && (distanceM(nearest.at, goal) <= (memory.kind === "aircraft" ? AIR_LEASH_M : LEASH_M) || distanceM(nearest.at, unit.position) <= (info?.rangeM ?? 0))) {
             this.send(wishes, memory, look.timeS, `attack:${nearest.id}`, unit.id, { kind: "attack", units: [unit.id], target: { kind: "identified", id: nearest.id } }, RANK.engage);
           } else {
             // on a leash (#733: units chasing East's fast scouts across the map left the zones empty, and East took all
@@ -1147,11 +1158,22 @@ export class LiteSeat {
       }
     }
 
+    this.enemyBefore = new Map(situation.enemies.map((enemy) => [enemy.id, enemy.at]));
     // the most urgent first, within the game's orders a second; those left wait for the next look
     wishes.sort((a, b) => a.rank - b.rank);
     const sent = wishes.slice(0, Math.max(0, budget));
     for (const each of wishes.slice(sent.length)) each.undo?.();
     return sent.map((each) => each.order);
+  }
+
+  /** #945: the enemy a howitzer fires at, as its "aim" outputs weigh them (`aimTarget`), staying on the one it was given. */
+  private artilleryTargetOf(unit: OwnUnit, memory: UnitMemory, situation: Situation, out: ArrayLike<number>): number | null {
+    const info = this.context.units[unit.kind];
+    if (!info?.rangeM) return null;
+    const enemies = situation.enemies.map((enemy) => ({ id: enemy.id, at: enemy.at, threat: threatOf(this.context.units, enemy.kind) }));
+    const kept = memory.key?.startsWith("attack:") ? Number(memory.key.slice("attack:".length)) : null;
+    const weights = [out[AIM_OUT]!, out[AIM_OUT + 1]!, out[AIM_OUT + 2]!, out[AIM_OUT + 3]!] as const;
+    return aimTarget(unit.position, { rangeM: info.rangeM, minRangeM: info.minRangeM ?? 0 }, enemies, this.enemyBefore, weights, kept);
   }
 
   /** A unit's order, unless it was told the same already (and isn't idle short of where it was sent). */

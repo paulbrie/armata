@@ -408,7 +408,7 @@ export interface LiteState {
  */
 export interface LiteAgainst {
   choice: "training" | "rules" | "mirror" | "save" | "script";
-  /** the script East plays when `choice` is "script" (#931: the Sentinel or the Phalanx) */
+  /** the script East plays when `choice` is "script" (#931: the Sentinel or the Phalanx; #945 the Battery) */
   script: LiteScript;
   saveId: string | null;
   name: string | null;

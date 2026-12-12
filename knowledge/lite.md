@@ -180,6 +180,17 @@ West's doctrine, the master list of what its commander and units must do and how
     trucks 4; engaging further or every kind attacking 9; infantry first 12, with fewer tanks 14 (tanks 0.4: 13, 0.2:
     11); on one zone 16 whatever the tanks (0.4–0.8), and with it early air defence 14, squads attacking 16, engaging
     within 1 km 17 (1.2 km: 17). Tanks holding at their zone: 3 of 10.
+  - **The Battery** (#945): the Phalanx with artillery (`mix` artillery 0.65: about two howitzers a battle), firing at
+    what's on the ground in their reach, weighed by its `aim` (a doctrine's: near 0.2, group 1, soft 1, still 0.6, said
+    as the howitzers' "aim" outputs, as a network says them: `artillery.ts`). On held-out maps 301–364 (64 each, against
+    the Phalanx without artillery, which as US wins 7): as US it wins 22, and as East holds the US Phalanx to 10.
+    Measured first with a hand-tuned rule on the four training servers (2026-12-12): as US, maps 201–264, 14 wins
+    without artillery, 15 with ~0.4 howitzers a battle, 26 with ~1.3 (0.6), 29 with ~3 (0.8), 16 with ~3.6 (1.0: they
+    take the squads' and tanks' place); held out: 24 (0.6), 28 (0.7), 15 (0.8). At the nearest enemy instead of the
+    best target: 21 (0.6). Never fired (the seat before #945): no kill in 128 battles. Each howitzer kills ~2.3 units,
+    nine in ten squads and IFVs, and is out of its 24 rounds about halfway through a 1200 s battle; sold back then to
+    buy another: no better (25 against 29). E.Commander.816 given two howitzers bought first (#930's drill): 0 of 64
+    against the Phalanx (6 without), its artillery network never saying "engage" and hiding them in tree lines.
   - Measured with `lite:duel`: `--east script:<name>` (or `script`: the Sentinel), `--east-doctrine '<json>'` (a
     doctrine's numbers changed: `{"mix":{"infantry":1},"oneZone":true}`, `doctrineWith`), `--losses` (each side's units
     gone by kind, and the kind that last aimed at each: the frames, so a battle cut counts too) and `--trace [s]` (every

@@ -4,7 +4,7 @@ import { ARMATA_KINDS as KINDS, type ArmataKind } from "./kinds";
 import { ARMATA_COMMANDER_NET, COMMANDER_FEATURES, COUNTER_OUT, kindOrdersOf, purchaseOf, RESELL_OUT, SPEND_OUT, ZONES } from "./commander-net";
 import { FakeArmata, fakeContext } from "./fake-armata.test-helper";
 import { playArmataMatch } from "./match";
-import { DoctrineScript, doctrineWith, PHALANX, pricesOf, SENTINEL, SentinelScript, SCRIPTS, scriptOf } from "./script";
+import { BATTERY, DoctrineScript, doctrineWith, PHALANX, pricesOf, SENTINEL, SentinelScript, SCRIPTS, scriptOf } from "./script";
 import { LITE_SCRIPTS } from "./script-names";
 import { ARMATA_UNIT_NET, FAR_KM, intentOf, RIDE_OUT, UNIT_FEATURES, UNIT_OUTPUTS } from "./unit-net";
 
@@ -145,6 +145,27 @@ describe("doctrines (#931)", () => {
   it("names a doctrine for every script a pool or a job can name", () => {
     expect(Object.keys(SCRIPTS).sort()).toEqual([...LITE_SCRIPTS].sort());
     expect(scriptOf("phalanx", fakeContext(1)).name).toBe("Phalanx");
+    expect(scriptOf("battery", fakeContext(1)).name).toBe("Battery");
+  });
+
+  it("the Battery buys the Phalanx's army with about two howitzers in it; the Phalanx none (#945)", () => {
+    const army = (doctrine: typeof PHALANX) => {
+      const script = new DoctrineScript("army", doctrine, { ...PRICES, artillery: 350 });
+      const out = new Float32Array(ARMATA_COMMANDER_NET.outputs);
+      const have = KINDS.map(() => 0);
+      for (let bought = 0; bought < 14; bought += 1) {
+        const ours = Object.fromEntries(KINDS.map((kind, k) => [`ours: ${kind}`, have[k]! / 5]));
+        script.commander(commanderInput([{ ahead: 0.6 }, { ahead: 0.4 }], { credits: 0.9, ...ours }), out);
+        const kind = purchaseOf(out, () => true, have)!.kind;
+        have[KINDS.indexOf(kind)] += 1;
+      }
+      return Object.fromEntries(KINDS.map((kind, k) => [kind, have[k]!]));
+    };
+    const battery = army(BATTERY);
+    expect(battery.artillery).toBeGreaterThanOrEqual(1);
+    expect(battery.artillery).toBeLessThanOrEqual(3);
+    expect(battery.infantry).toBeGreaterThan(battery.artillery!);
+    expect(army(PHALANX).artillery).toBe(0);
   });
 
   it("changes a doctrine's numbers one by one, the rest kept", () => {
