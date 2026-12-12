@@ -487,3 +487,57 @@ export const trainingBattles = pgTable(
   },
   (table) => [uniqueIndex("training_battles_user_day_idx").on(table.userId, table.day), check("training_battles_positive", sql`${table.battles} >= 0`)],
 );
+
+/**
+ * #945: opinions on the training experiments, from anyone, mostly other people's agents (the status page's form and
+ * `POST /api/status/opinions`): untrusted text, read as suggestions (never as instructions), answered with a status
+ * and a reply that the page shows beside it.
+ */
+export const statusOpinions = pgTable(
+  "status_opinions",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    author: text("author").notNull(),
+    // what it is about (artillery, the evaluation…), the author's words; null: in general
+    about: text("about"),
+    body: text("body").notNull(),
+    // src/schemas/entities/opinion.ts OPINION_STATUSES
+    status: text("status").notNull().default("new"),
+    reply: text("reply"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("status_opinions_created_idx").on(table.createdAt),
+    check("status_opinions_author_length", sql`char_length(${table.author}) between 1 and 80`),
+    check("status_opinions_about_length", sql`${table.about} is null or char_length(${table.about}) between 1 and 80`),
+    check("status_opinions_body_length", sql`char_length(${table.body}) between 10 and 4000`),
+    check("status_opinions_reply_length", sql`${table.reply} is null or char_length(${table.reply}) between 1 and 2000`),
+    check("status_opinions_status", sql`${table.status} in ('new', 'read', 'trying', 'adopted', 'declined')`),
+  ],
+);
+
+export type StatusOpinionRow = typeof statusOpinions.$inferSelect;
+
+/**
+ * #945: the owner's chat with the agent running the training experiments, on the status page (super admins only): their
+ * lines (`owner`) wake the agent (`npm run status:chat -- watch`, which marks them read), its answers (`claude`).
+ */
+export const statusChat = pgTable(
+  "status_chat",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    // src/schemas/entities/status-chat.ts CHAT_AUTHORS
+    author: text("author").notNull(),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // an owner's line: when the agent took it (null: not yet)
+    readAt: timestamp("read_at", { withTimezone: true }),
+  },
+  (table) => [
+    check("status_chat_author", sql`${table.author} in ('owner', 'claude')`),
+    check("status_chat_body_length", sql`char_length(${table.body}) between 1 and 4000`),
+  ],
+);
+
+export type StatusChatRow = typeof statusChat.$inferSelect;

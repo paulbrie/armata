@@ -60,6 +60,13 @@ export class UnavailableError extends AppError {
   }
 }
 
+/** Too many of something in a while (a service's own limit, beside the proxy's per-route one): 429. */
+export class RateLimitedError extends AppError {
+  constructor(message = "Too many requests, try again later") {
+    super(message, 429, "rate_limited");
+  }
+}
+
 /**
  * A browser-facing sign-in redirect (OAuth) that failed: the callback sends the user to `/login?error=<code>`
  * (codes and their messages: SIGN_IN_ERRORS in src/schemas/api/google-auth.ts).

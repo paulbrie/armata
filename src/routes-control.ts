@@ -142,11 +142,28 @@ export const routesTable: readonly RouteRule[] = [
     description: "Armata's unit icons, the battle replay's units overlay (public/, fetched from the site by npm run armata:fetch)",
   },
   {
-    route: "/status/training.txt",
+    route: "/status/:file",
     methods: ["GET"],
     public: true,
     rateLimit: { limit: 120, windowMs: 60 * 1000 },
-    description: "Training experiments' progress, as plain text for the owner (and their Claude app) to check (#945; public/status/, written on the box, not in git: none on Railway)",
+    description:
+      "Training experiments' progress (#945; public/status/, written on the box, not in git: none on Railway): training.txt as plain text for the owner and their Claude app, training.html the page with charts, training.json its data",
+  },
+  {
+    route: "/api/status/chat",
+    methods: ["GET", "POST"],
+    roles: ADMIN,
+    resourceValidator: superAdminOnly,
+    rateLimit: { limit: 60, windowMs: 60 * 1000 },
+    description: "The owner's chat with the agent running the training experiments, on the status page (#945; super admins)",
+  },
+  {
+    route: "/api/status/opinions",
+    methods: ["GET", "POST"],
+    public: true,
+    csrfExempt: true,
+    rateLimit: { limit: 60, windowMs: 60 * 1000 },
+    description: "Opinions on the training experiments (#945): the latest; anyone (other people's agents) gives one, no session (writing: 5 in 10 min an address, 200 a day in all)",
   },
   {
     route: "/extension/armata-commander.zip",
