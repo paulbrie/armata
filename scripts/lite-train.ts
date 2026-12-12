@@ -10,7 +10,8 @@
  * `--set`: settings and rewards over the save's (as the bridge's `lite set`). `--pool`: the files of the pool's
  * `save:<uuid>` entries (the tab loads them from the server; here they're files). Each game thread holds ~300–600 MB:
  * on a shared server, run it in a memory-capped scope (`systemd-run --user --scope -p MemoryMax=5G`) with few workers.
- * SIGINT / SIGTERM: pauses once the generation under way is in, writes the save, and exits.
+ * SIGINT / SIGTERM: pauses once the generation under way is in, writes the save, and exits. A game thread that dies
+ * stops the run at once (the generation under way lost), writes the save and exits 1 (#946).
  */
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -59,6 +60,7 @@ async function cli() {
   const { createLead } = await import("@/lib/lite/lead");
   const { ARMATA_LAYOUT } = await import("@/lib/lite/armata/trainer");
   const { getLabMap } = await import("@/services/server/labMapsService");
+  const { threadPort } = await import("@/lib/lite/armata/thread-port");
   const { engineFiles } = await import("./tnn-node-sim");
 
   const read = async (path: string) => LiteSaveSchema.parse(JSON.parse(await readFile(path, "utf8")));
@@ -143,7 +145,8 @@ async function cli() {
           for (const key of Object.keys(bought)) delete bought[key];
           battlesWith = {};
           battles = 0;
-          void write();
+          // once the networks that follow it are in (#946: the save had the generation before's)
+          queueMicrotask(() => void write());
           break;
         }
         case "networks":
@@ -174,31 +177,30 @@ async function cli() {
   );
 
   const files = await engineFiles();
+  let quitting = false;
   const workers: Worker[] = [];
   const ports: PortLike[] = [];
   for (let index = 0; index < threads; index += 1) {
     const { port1, port2 } = new MessageChannel();
     const worker = new Worker(fileURLToPath(import.meta.url), { workerData: { files, port: port2 }, transferList: [port2] });
+    // #946: a thread that dies fails its battle (and any it's handed after): the lead stops, the save is written, exit 1
+    const thread = threadPort(
+      (message) => port1.postMessage(message),
+      () => port1.close(),
+    );
     worker.on("error", (error) => {
       console.error(`a game thread failed: ${error.stack ?? error.message}`);
-      lead.receive({ type: "pause" });
+      thread.died(error.message);
+    });
+    worker.on("exit", (code) => {
+      if (!quitting) thread.died(`it exited (code ${code})`);
     });
     workers.push(worker);
-    let handler: ((event: MessageEvent) => void) | null = null;
     port1.on("message", (data: FromArmataWorker) => {
       tally(data);
-      handler?.({ data } as MessageEvent);
+      thread.receive(data);
     });
-    ports.push({
-      postMessage: (message) => port1.postMessage(message),
-      get onmessage() {
-        return handler;
-      },
-      set onmessage(next) {
-        handler = next;
-      },
-      close: () => port1.close(),
-    });
+    ports.push(thread.port);
   }
 
   let stops = 0;
@@ -224,6 +226,7 @@ async function cli() {
 
   const code = await finished;
   await writing;
+  quitting = true;
   await Promise.all(workers.map((worker) => worker.terminate()));
   process.exit(code);
 }
