@@ -247,6 +247,7 @@ export const initialLiteState = (): LiteState => ({
   runUntil: null,
   selected: 0,
   savedAt: null,
+  best: null,
   progress: null,
   serverSaves: null,
   serverBusy: null,

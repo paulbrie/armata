@@ -31,8 +31,8 @@ function fakeResult(job: BattleJob): ArmataBattleResult {
 
 const fakeMap = (map: MapRef): WasmMapSource => ({ key: mapKeyOf(map), side: "blue", player: "blue-1", scenario: "{}", replay: "[]", tick: 0, briefing: {} });
 
-/** A battle worker's port, played here a moment later (`stall`: it never answers). It keeps the maps it was sent. */
-function helperPort(options: { stall?: boolean; fail?: string } = {}) {
+/** A battle worker's port, played here a moment later (`stall`: it never answers; `lose`: every battle lost). It keeps the maps it was sent. */
+function helperPort(options: { stall?: boolean; fail?: string; lose?: boolean } = {}) {
   const port: PortLike & { played: number; closed: boolean; maps: Set<string>; mapsSent: number } = {
     played: 0,
     closed: false,
@@ -54,7 +54,7 @@ function helperPort(options: { stall?: boolean; fail?: string } = {}) {
           ? { type: "error", id: play.id, message: options.fail }
           : !port.maps.has(play.mapKey)
             ? { type: "error", id: play.id, message: `no map ${play.mapKey}` }
-            : { type: "played", id: play.id, results: play.jobs.map(fakeResult) };
+            : { type: "played", id: play.id, results: play.jobs.map((job) => ({ ...fakeResult(job), ...(options.lose ? { outcome: "lost" } : {}) })) };
         port.onmessage?.({ data } as MessageEvent);
       }, 0);
     },
@@ -121,6 +121,28 @@ describe("lite lead (#733: Armata's battles)", () => {
     it.receive({ type: "run", generations: 5 });
     await until(() => of("paused").length === 1);
     expect(of("generation").map((message) => message.stats.judged)).toEqual([undefined, 1, undefined, 3, undefined]);
+  });
+
+  it("says when an evaluation beats the best, with its networks, and keeps the best it's started with", async () => {
+    const { lead: it, until, of } = lead();
+    it.receive({ type: "init", epoch: 1, config, rewards: DEFAULT_REWARDS, slots: null, keep: false, generation: 0, seed: 4 });
+    it.receive({ type: "helpers", ports: [helperPort(), helperPort()] });
+    it.receive({ type: "run", generations: 1 });
+    await until(() => of("paused").length === 1);
+    const best = of("best")[0]!.best;
+    expect(best).toMatchObject({ generation: 1, wins: 3, maps: 3 });
+    expect(best.slots).toEqual(of("paused")[0]!.slots);
+
+    // the page starts it again (a reload) from other networks and the best it kept: they lose every map now
+    it.receive({ type: "init", epoch: 2, config: { ...config, keepBest: true }, rewards: DEFAULT_REWARDS, slots: null, keep: false, generation: 1, seed: 9, best });
+    it.receive({ type: "helpers", ports: [helperPort({ lose: true }), helperPort({ lose: true })] });
+    it.receive({ type: "run", generations: 1 });
+    await until(() => of("paused").length === 2);
+    const stats = of("generation").at(-1)!.stats;
+    expect(stats).toMatchObject({ generation: 2, wins: 0, best: { generation: 1, wins: 3, maps: 3 }, reverted: 1 });
+    expect(of("best")).toHaveLength(1);
+    // back to the best kept: their weights
+    expect(of("paused")[1]!.slots).toEqual(best.slots);
   });
 
   it("judges the next generation afresh when the evaluation changes", async () => {

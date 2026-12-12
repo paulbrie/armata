@@ -244,6 +244,8 @@ const describeLite = (command: LiteCommand): string => {
       return "Copy the lite networks and settings to the agent";
     case "import":
       return "Put back lite networks and settings the agent kept";
+    case "best":
+      return "Put back the best lite networks kept";
     case "watch":
       return command.map !== undefined ? `Show a lite battle on map ${command.map} with the latest networks` : "Send the lite battle on screen to the agent";
     case "saves":

@@ -24,6 +24,7 @@
 //   npm run bridge -- events [--wait 25] [--follow] [--after N]
 //   --wait: until the result's event (an exam's, a watch's) or the reloaded page answers; --timeout <s> (default 3600)
 //   npm run bridge -- lite state [--history 20] | train [generations] [--wait] | pause | reset   (#469: the tab's /training page)
+//   npm run bridge -- lite best   (the best networks the tab kept, back in place of its networks)
 //   npm run bridge -- lite set '{"config":{"population":32,"difficulty":"medium","maps":8},"rewards":{"kill":20},"cores":6,"runFor":50}'
 //     (train --wait: until the run's end, a `lite` event; generations 0: until paused)
 //   npm run bridge -- lite export save.json | import save.json   (#474: the page's Export / Import, over the bridge)
@@ -295,7 +296,7 @@ switch (verb) {
     else if (action === "train") {
       await command({ type: "lite", do: "train", generations: number(value) });
       if (options.wait) await waitForEvent((event) => event.kind === "lite", number(options.timeout) ?? 3600);
-    } else if (action === "pause" || action === "reset") await command({ type: "lite", do: action });
+    } else if (action === "pause" || action === "reset" || action === "best") await command({ type: "lite", do: action });
     else if (action === "export" && value) {
       // #474: the networks, settings and chart, into a file (as the page's Export)
       const { data } = await call("POST", "/command", { type: "lite", do: "export" });
@@ -349,7 +350,7 @@ switch (verb) {
         console.log(`battle ${data?.battle} on map ${data?.mapSeed} (${data?.west ? `West: the save “${data.west.name}”, generation ${data.west.generation}` : `generation ${data?.generation}'s networks`}): ${data?.frames} frames${data?.over ? ", over" : ", under way"} → ${value}`);
       } else print(data);
     } else {
-      console.error("lite state | train [generations] [--wait] | pause | reset | set '<json>' | export <file> | import <file> | watch [file] [--map N] [--every 10] [--wait] | saves | sides [--west training|<save>] [--east training|rules|mirror|<save>]");
+      console.error("lite state | train [generations] [--wait] | pause | reset | best | set '<json>' | export <file> | import <file> | watch [file] [--map N] [--every 10] [--wait] | saves | sides [--west training|<save>] [--east training|rules|mirror|<save>]");
       process.exit(1);
     }
     break;

@@ -8,6 +8,7 @@ import {
   createMatch,
   createPopulation,
   createSlots,
+  eliteFromSaved,
   applyGeneration,
   DEFAULT_CONFIG,
   evalMapsOf,
@@ -22,6 +23,7 @@ import {
   REVERT_DROP,
   rivalsFrom,
   runGeneration,
+  savedBestOf,
   saveSlots,
   summarizeEvaluation,
   type LiteConfig,
@@ -441,6 +443,25 @@ describe("lite self-play (#474)", () => {
       // another evaluation: the best starts over
       population.generation = 21;
       expect(judgeElite(population, elite, "other", 1, 40)).toMatchObject({ reverted: false, elite: { generation: 21, wins: 1 } });
+    });
+
+    it("keeps the best networks as a save does, and takes them back only where they fit", () => {
+      const population = createPopulation({ ...small, keepBest: true }, DEFAULT_REWARDS, { seed: 1 });
+      population.generation = 7;
+      const { elite } = judgeElite(population, null, "k", 9, 10);
+      const saved = savedBestOf(elite, population);
+      expect(saved).toEqual({ key: "k", generation: 7, wins: 9, maps: 10, slots: saveSlots(population.slots) });
+      // read back: the same weights, fresh Adam moments; judged as the best still
+      const back = eliteFromSaved(population, structuredClone(saved))!;
+      expect(back.slots.map((slot) => [...slot.params])).toEqual(population.slots.map((slot) => [...slot.params]));
+      expect(back.slots.every((slot) => slot.m.every((value) => value === 0) && slot.v.every((value) => value === 0))).toBe(true);
+      population.slots[0]!.params[0]! += 1;
+      expect(judgeElite(population, back, "k", 1, 10)).toMatchObject({ reverted: true, elite: { generation: 7 } });
+      expect(population.slots[0]!.params[0]).toBe(saved.slots[0]!.params[0]);
+      // networks of another shape, or none kept: nothing
+      const other = createPopulation({ ...small, hidden: 16 }, DEFAULT_REWARDS, { seed: 1 });
+      expect(eliteFromSaved(other, saved)).toBeNull();
+      expect(eliteFromSaved(population, undefined)).toBeNull();
     });
   });
 

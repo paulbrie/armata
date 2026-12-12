@@ -197,6 +197,14 @@ West's doctrine, the master list of what its commander and units must do and how
   "Go back to the best networks on a drop" (`keepBest`), an evaluation `REVERT_DROP` (15 %) of its maps below the
   best goes back to them (`reverted`, the networks sent to the page at once). A best is a lucky evaluation as often as
   a good network: the margin keeps noise from reverting every time.
+- **The best networks kept** (2026-12-11: the M5's 36 of 40 at generation 815 lived in the lead alone and went with
+  a reload; the save kept generation 817's, two updates on, which won 29): the lead says each new best (`best`, its
+  weights; `savedBestOf`) and the page keeps it in the save at once (`LiteSave.best`: this browser's copy, Export, the
+  server's saves), with the evaluation's `key`. Picked up (reload, Import, Load), the lead starts with it
+  (`eliteFromSaved`, fresh Adam moments): a later evaluation must beat it, and `keepBest` goes back to it. "Back to
+  them" by "Best so far" (`backToLiteBest`, the bridge's `lite best`) puts its weights in place of the networks, the
+  generations and chart going on. A reset or a new hidden size drops it; the page sends "against" before `init`, or
+  the lead would start the best over.
 - **Training battles counted** (2026-12-10, the home page's hero): each training tab adds its generations' battles
   (the population, plus the evaluation's maps when that generation was judged) and reports them every
   `REPORT_BATTLES_EVERY_MS` (a minute), when it pauses or closes, and as the page goes (`pagehide`: a closed or

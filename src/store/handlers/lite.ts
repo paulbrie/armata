@@ -89,6 +89,11 @@ export function handleLiteSaved(at: number): void {
   $lite.getValue().savedAt = at;
 }
 
+/** The best networks kept changed (an evaluation beat them, or a save's came back): their numbers, or none. */
+export function handleLiteBest(best: LiteState["best"]): void {
+  $lite.getValue().best = best;
+}
+
 export function handleLiteNotice(notice: string | null): void {
   $lite.getValue().notice = notice;
 }

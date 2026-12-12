@@ -36,6 +36,7 @@ import { BridgeCard } from "@/components/lab/bridge-card";
 import { $lite } from "@/store/subjects";
 import { loadCurrentUser } from "@/store/actions/auth";
 import {
+  backToLiteBest,
   closeLite,
   exportLite,
   importLite,
@@ -324,6 +325,7 @@ function TrainingCard({ sim }: { sim: LiteSim }) {
   const [generation] = useDeepSubject($lite, "generation");
   const [history] = useDeepSubject($lite, "history");
   const [savedAt] = useDeepSubject($lite, "savedAt");
+  const [kept] = useDeepSubject($lite, "best");
   // (the settings as a whole: a nested path goes stale when they are replaced)
   const [config] = useDeepSubject($lite, "config");
   const opponent = config.opponent;
@@ -335,6 +337,8 @@ function TrainingCard({ sim }: { sim: LiteSim }) {
   const coresId = useId();
   const file = useRef<HTMLInputElement>(null);
   const last = history.at(-1) ?? null;
+  // the best the lead judged, or (just picked up, nothing judged yet) the one the save kept
+  const best = last?.best ?? kept;
   return (
     <Card>
       <CardHeader>
@@ -426,12 +430,22 @@ function TrainingCard({ sim }: { sim: LiteSim }) {
               {last.judged !== undefined && <span className="text-muted-foreground"> · judged at generation {last.judged}</span>}
               {last.against && <PoolWins against={last.against} />}
             </dd>
-            {last.best && (
+            {best && (
               <>
                 <dt className="text-muted-foreground">Best so far</dt>
                 <dd>
-                  {last.best.wins}/{last.best.maps} maps, generation {last.best.generation}
+                  {best.wins}/{best.maps} maps, generation {best.generation}
                   {last.reverted !== undefined && <span className="text-muted-foreground"> · back to its networks after a drop</span>}
+                  {kept && kept.generation === best.generation && (
+                    <button
+                      type="button"
+                      className="ml-2 text-xs text-muted-foreground underline"
+                      title="Its networks are kept with these (in this browser, Export and the server's saves): put them back in place of these; the training goes on from them"
+                      onClick={() => void backToLiteBest()}
+                    >
+                      Back to them
+                    </button>
+                  )}
                 </dd>
               </>
             )}

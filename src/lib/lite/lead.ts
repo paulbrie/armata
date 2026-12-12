@@ -7,10 +7,12 @@ import {
   againstOf,
   applyGeneration,
   createPopulation,
+  eliteFromSaved,
   evaluationJobs,
   judgeElite,
   planGeneration,
   rivalsFrom,
+  savedBestOf,
   saveSlots,
   summarizeEvaluation,
   type BattleJob,
@@ -289,7 +291,10 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
           // the evaluation changed while it played: shown this once, the next generation judged afresh
           lastEvaluation = changes === evaluationChanges ? { generation: current.generation, stats: evaluated } : null;
           const verdict = judgeElite(current, elite, evaluationKey(plan.config, judged), evaluated.wins, evaluated.maps);
-          if (verdict.elite !== elite) eliteStats = { generation: current.generation, stats: evaluated };
+          if (verdict.elite !== elite) {
+            eliteStats = { generation: current.generation, stats: evaluated };
+            post({ type: "best", best: savedBestOf(verdict.elite, current) });
+          }
           if (verdict.reverted) {
             evaluated = { ...evaluated, reverted: verdict.elite.generation };
             // the networks now are the best's: so are the numbers the generations between show
@@ -340,9 +345,9 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
           epoch = message.epoch;
           const kept = message.keep ? networks() : (message.slots ?? undefined);
           population = createPopulation(message.config, message.rewards, { seed: message.seed, saved: kept, generation: message.generation, layout: ARMATA_LAYOUT });
-          // new networks: judged afresh, the best so far theirs to set
+          // new networks: judged afresh; the best so far the save's (it was kept), else theirs to set
           lastEvaluation = null;
-          elite = null;
+          elite = eliteFromSaved(population, message.best);
           eliteStats = null;
           // a generation under way for the networks before is dropped: its batch with them
           if (batch) {

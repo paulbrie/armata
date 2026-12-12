@@ -1,6 +1,7 @@
 import { $lite } from "@/store/subjects";
 import {
   handleLiteAgainst,
+  handleLiteBest,
   handleLiteWest,
   handleLiteCores,
   handleLiteFailed,
@@ -37,7 +38,7 @@ import { seededRandom } from "@/lib/lite/map";
 import type { FromLead, PortLike, ToLead } from "@/lib/lite/protocol";
 import type { LiteOrderEntry } from "@/store/types";
 import type { RewardWeights } from "@/lib/lite/sim";
-import { createSlots, poolJob, poolOf, rivalsFrom, saveSlots, type GenerationStats, type LiteConfig, type SavedSlot, type SlotKind } from "@/lib/lite/trainer";
+import { createSlots, poolJob, poolOf, rivalsFrom, saveSlots, type GenerationStats, type LiteConfig, type SavedBest, type SavedSlot, type SlotKind } from "@/lib/lite/trainer";
 import type { Side } from "@/lib/lite/units";
 import { ARMATA_KINDS as KINDS, type ArmataKind as UnitKind } from "@/lib/lite/armata/kinds";
 
@@ -170,6 +171,8 @@ interface LiteTab {
   battles: BattleWorker[];
   /** the networks as the lead last sent them (or as the page gave them to it) */
   networks: SavedSlot[];
+  /** the best networks so far (the lead says so as an evaluation beats them; kept in the save at once) */
+  best: SavedBest | null;
   /** generations heard and not yet in $lite */
   heard: GenerationStats[];
   flushTimer: ReturnType<typeof setTimeout> | null;
@@ -200,6 +203,7 @@ const tab: LiteTab = ((globalThis as typeof globalThis & { __armataLiteTab2?: Li
   lead: null,
   battles: [],
   networks: [],
+  best: null,
   heard: [],
   flushTimer: null,
   savedAt: 0,
@@ -220,6 +224,7 @@ const tab: LiteTab = ((globalThis as typeof globalThis & { __armataLiteTab2?: Li
 tab.pool ??= new Map();
 tab.unreported ??= 0;
 tab.reportedAt ??= 0;
+tab.best ??= null;
 
 /** How often a training tab reports its battles to the home page's count (and when it pauses or closes). */
 export const REPORT_BATTLES_EVERY_MS = 60_000;
@@ -254,7 +259,13 @@ const fits = (config: LiteConfig, slots: SavedSlot[]) => {
 
 function snapshot(): LiteSave {
   const { config, rewards, generation, history } = $lite.getValue();
-  return { version: LITE_SAVE_VERSION, config, rewards, generation, slots: tab.networks, history };
+  return { version: LITE_SAVE_VERSION, config, rewards, generation, slots: tab.networks, history, ...(tab.best ? { best: tab.best } : {}) };
+}
+
+/** The best networks kept (null: none, or none that fit). */
+function setBest(best: SavedBest | null) {
+  tab.best = best;
+  handleLiteBest(best ? { generation: best.generation, wins: best.wins, maps: best.maps } : null);
 }
 
 function safeJson(text: string): unknown {
@@ -277,8 +288,9 @@ function initLead(slots: SavedSlot[] | null, keep = false) {
   tab.epoch += 1;
   // generations heard of the networks before, not yet shown: gone with them
   tab.heard = [];
-  toLead({ type: "init", epoch: tab.epoch, config: plain(config), rewards: plain(rewards), slots, keep, generation, seed: deps.seed() });
+  // who red is first: a new one starts the best over, which would drop the best the networks come with
   sendAgainst();
+  toLead({ type: "init", epoch: tab.epoch, config: plain(config), rewards: plain(rewards), slots, keep, generation, seed: deps.seed(), best: tab.best });
   void loadPool();
 }
 
@@ -372,6 +384,11 @@ function heard(message: FromLead) {
       if ($lite.getValue().training === "running" && deps.now() - tab.savedAt >= SAVE_EVERY_MS) saveLite();
       break;
     }
+    case "best":
+      // kept at once: a reload, a crash or a closed tab no longer loses them
+      setBest(message.best);
+      saveLite();
+      break;
     case "paused": {
       tab.networks = message.slots;
       flush();
@@ -444,11 +461,14 @@ export function openLite(sim: LiteSim = "armata"): void {
     const save = onSim(parsed.data);
     handleLiteRestored(save, from ?? (save.generation > 0 ? `Picked up at generation ${save.generation}, as this browser kept it.` : null));
     tab.networks = fitted(save.config, save.slots);
+    // (Armata Sim's best, judged on Armata, isn't Lite Sim's)
+    setBest(from === null ? keptBest(save) : null);
   } else {
     handleLiteReset("");
     handleLiteNotice(parsed ? "This browser's copy couldn't be read: fresh networks." : null);
     handleLiteSettings({ ...$lite.getValue().config, sim }, $lite.getValue().rewards);
     tab.networks = fitted($lite.getValue().config);
+    setBest(null);
   }
   const kept = Number(
     (() => {
@@ -583,6 +603,7 @@ export function setLiteCores(count: number): string | null {
 export function resetLiteTraining(): void {
   handleLiteReset("Fresh networks: generation 0.");
   tab.networks = fitted($lite.getValue().config);
+  setBest(null);
   initLead(tab.networks);
   saveLite();
   newLiteWatchBattle(false);
@@ -621,10 +642,12 @@ export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { bl
   if (next.hidden !== config.hidden) {
     handleLiteReset(`A hidden layer of ${next.hidden}: fresh networks.`);
     tab.networks = fitted(next);
+    setBest(null);
     initLead(tab.networks);
   } else {
     // the lead reshapes its own (the latest) and sends them; meanwhile the page's copy, reshaped the same way
     tab.networks = fitted(next, tab.networks);
+    if (tab.best && !fits(next, tab.best.slots)) setBest(null);
     initLead(null, true);
   }
   saveLite();
@@ -718,9 +741,32 @@ function restoreLite(loaded: LiteSave, notice: string) {
   const save = onSim(loaded);
   handleLiteRestored(save, notice);
   tab.networks = fitted(save.config, save.slots);
+  setBest(keptBest(save));
   initLead(tab.networks);
   saveLite();
   newLiteWatchBattle(false);
+}
+
+/** A save's best networks, when they fit its settings (else none: the next evaluation is the best). */
+const keptBest = (save: LiteSave): SavedBest | null => (save.best && fits(save.config, save.best.slots) ? save.best : null);
+
+/**
+ * The best networks kept back in place of these (a training under way goes on from them); null, or why not. The
+ * generations and the chart go on: the next evaluation judges them again.
+ */
+export function backToLiteBest(): string | null {
+  const best = tab.best;
+  const problem = !tab.open ? "/training isn't open" : !best ? "No best networks kept yet: an evaluation finds them" : !fits($lite.getValue().config, best.slots) ? "The best networks kept don't fit these settings" : null;
+  if (problem || !best) {
+    handleLiteNotice(problem);
+    return problem;
+  }
+  tab.networks = best.slots.map((slot) => ({ kind: slot.kind, params: slot.params.slice() }));
+  initLead(tab.networks);
+  handleLiteNotice(`Back to generation ${best.generation}'s networks (${best.wins}/${best.maps} maps).`);
+  saveLite();
+  newLiteWatchBattle(false);
+  return null;
 }
 
 // —— saved on the server (#474): the same save, kept under a name, for any computer of this person ——
@@ -890,6 +936,8 @@ export function liteBridgeState(history = 5) {
     generation: state.generation,
     runFor: state.runFor,
     runUntil: state.runUntil,
+    // the best networks kept (back to them: `best`)
+    best: state.best,
     cores: state.cores,
     coresMax: state.coresMax,
     engine: state.config.sim,
@@ -913,6 +961,8 @@ export type LiteBridgeCommand =
   /** #474: the save Export writes (networks, settings, chart), and one put back as Import does */
   | { do: "export" }
   | { do: "import"; save: unknown }
+  /** the best networks kept, back in place of these */
+  | { do: "best" }
   | { do: "set"; config?: Record<string, unknown>; rewards?: Record<string, unknown>; cores?: number; runFor?: number }
   /** #733: the battle on screen, every `every` seconds of it (`map`: a new battle on that map first, with the latest networks) */
   | { do: "watch"; map?: number; every?: number }
@@ -947,6 +997,11 @@ export function liteCommand(command: LiteBridgeCommand): unknown {
       const parsed = LiteSaveSchema.safeParse(command.save);
       if (!parsed.success) throw new Error(`Not a lite save (${parsed.error.issues[0]?.path.join(".") || "its shape"})`);
       restoreLite(parsed.data, `The agent put back generation ${parsed.data.generation}'s networks and settings.`);
+      return liteBridgeState(0);
+    }
+    case "best": {
+      const problem = backToLiteBest();
+      if (problem) throw new Error(problem);
       return liteBridgeState(0);
     }
     case "saves":

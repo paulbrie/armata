@@ -2,7 +2,7 @@ import { z } from "zod";
 import { HIDDEN_SIZES } from "@/lib/lite/brain";
 import { DEFAULT_CONFIG, DEFAULT_REWARDS, EVAL_SEEDS } from "@/lib/lite/defaults";
 import type { RewardWeights } from "@/lib/lite/sim";
-import type { GenerationStats, LiteConfig, SavedSlot } from "@/lib/lite/trainer";
+import type { GenerationStats, LiteConfig, SavedBest, SavedSlot } from "@/lib/lite/trainer";
 import { KINDS, MAX_SEATS, MAX_WEAPONS, type Abilities, type AbilityOverrides, type Roster } from "@/lib/lite/units";
 import { ARMATA_KINDS } from "@/lib/lite/armata/kinds";
 import { UNIT_REWARD_KEYS } from "@/lib/lite/armata/kind-rewards";
@@ -175,6 +175,18 @@ export const GenerationStatsSchema = z.object({
   ms: stat,
 }) satisfies z.ZodType<GenerationStats>;
 
+/**
+ * The best networks so far, kept as they're found (a reload no longer loses them): their evaluation's numbers, what it
+ * was (`key`: its maps and opponents; another one starts the best over) and their weights.
+ */
+export const SavedBestSchema = z.object({
+  key: z.string().max(50_000),
+  generation: z.number().int().min(0),
+  wins: z.number().int().min(0),
+  maps: z.number().int().min(0),
+  slots: z.array(SavedSlotSchema).max(LITE_MAX_UNITS + 1),
+}) satisfies z.ZodType<SavedBest>;
+
 const saveOf = <V extends number>(version: V) =>
   z.object({
     version: z.literal(version),
@@ -198,6 +210,8 @@ export const CurrentLiteSaveSchema = z.object({
   // the units' and the commander's
   slots: z.array(SavedSlotSchema).max(LITE_MAX_UNITS + 1),
   history: z.array(GenerationStatsSchema).max(LITE_HISTORY),
+  // the best networks so far (saves from before them: none)
+  best: SavedBestSchema.optional(),
 });
 
 /** A save from before the armies: its settings kept but the battle length, its rewards at the defaults, its networks (and their chart) gone. */

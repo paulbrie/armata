@@ -1,5 +1,5 @@
 import type { RewardWeights } from "./sim";
-import type { GenerationStats, LiteConfig, SavedSlot } from "./trainer";
+import type { GenerationStats, LiteConfig, SavedBest, SavedSlot } from "./trainer";
 
 /**
  * #469, what the /lite page and its workers say to each other. Nothing of the training runs on the page's thread:
@@ -20,8 +20,9 @@ export type ToLead =
   /**
    * (re)start from these networks (`slots`), or from its own reshaped to `config` (`keep`), or fresh (neither).
    * `epoch` counts the starts: everything the lead says after carries it, so the page drops news of networks gone.
+   * `best`: the best networks so far, as the save kept them (an evaluation must beat them; none: the next one is best).
    */
-  | { type: "init"; epoch: number; config: LiteConfig; rewards: RewardWeights; slots: SavedSlot[] | null; keep: boolean; generation: number; seed: number }
+  | { type: "init"; epoch: number; config: LiteConfig; rewards: RewardWeights; slots: SavedSlot[] | null; keep: boolean; generation: number; seed: number; best?: SavedBest | null }
   /** the battle workers' ports (all of them: those before are dropped, their battles under way handed to these) */
   | { type: "helpers"; ports: PortLike[] }
   /** play `generations` more, then pause by itself (null: until paused) */
@@ -65,5 +66,7 @@ export type FromLead = { epoch: number } & (
   | { type: "networks"; slots: SavedSlot[]; generation: number; request?: number }
   /** it stopped (`finished`: it played the generations it was asked for), with the networks as they are */
   | { type: "paused"; finished: boolean; generation: number; slots: SavedSlot[] }
+  /** an evaluation beat the best so far: these networks are the best now (the page keeps them at once) */
+  | { type: "best"; best: SavedBest }
   | { type: "error"; message: string }
 );

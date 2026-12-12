@@ -380,6 +380,8 @@ export interface LiteState {
   selected: number;
   /** when the networks were last kept in this browser (ms since the epoch) */
   savedAt: number | null;
+  /** the best networks kept (their evaluation; the networks are the tab's): "Back to the best" puts them back */
+  best: { generation: number; wins: number; maps: number } | null;
   /** #733: the generation under way (its phase, battles done, each core's battle); null: not training */
   progress: GenerationProgress | null;
   /** the networks this person saved on the server (null: not read yet), and what's under way with them */

@@ -715,5 +715,41 @@ export function judgeElite(population: Population, elite: Elite | null, key: str
   return { elite, reverted: true };
 }
 
+/**
+ * The best networks as a save keeps them (`LiteSave.best`): their evaluation and weights, not their Adam moments. Kept
+ * the moment they're found, so a reload or a crash doesn't lose them (they lived in the lead alone, and went with it).
+ */
+export interface SavedBest {
+  key: string;
+  generation: number;
+  wins: number;
+  maps: number;
+  slots: SavedSlot[];
+}
+
+export const savedBestOf = (elite: Elite, population: Pick<Population, "slots">): SavedBest => ({
+  key: elite.key,
+  generation: elite.generation,
+  wins: elite.wins,
+  maps: elite.maps,
+  slots: elite.slots.map((slot, index) => ({ kind: population.slots[index]!.kind, params: Array.from(slot.params) })),
+});
+
+/** The best a save kept, as the lead holds it (fresh Adam moments, as networks read back have); null: not these networks' shape. */
+export function eliteFromSaved(population: Pick<Population, "slots">, best: SavedBest | null | undefined): Elite | null {
+  if (!best) return null;
+  const fits =
+    best.slots.length === population.slots.length &&
+    best.slots.every((slot, index) => slot.kind === population.slots[index]!.kind && slot.params.length === population.slots[index]!.params.length);
+  if (!fits) return null;
+  return {
+    key: best.key,
+    generation: best.generation,
+    wins: best.wins,
+    maps: best.maps,
+    slots: best.slots.map((slot) => ({ params: Float32Array.from(slot.params), m: new Float32Array(slot.params.length), v: new Float32Array(slot.params.length) })),
+  };
+}
+
 export const saveSlots = (slots: Slot[]): SavedSlot[] => slots.map((slot) => ({ kind: slot.kind, params: Array.from(slot.params) }));
 

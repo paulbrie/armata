@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { $lite, initialLiteState } from "@/store/subjects";
 import {
+  backToLiteBest,
   closeLite,
   exportLite,
   importLite,
@@ -179,7 +180,7 @@ class FakeBattle implements BattleWorker {
           ? { type: "error", id: play.id, message: this.fail }
           : !this.maps.has(play.mapKey)
             ? { type: "error", id: play.id, message: `no map ${play.mapKey}` }
-            : { type: "played", id: play.id, results: play.jobs.map(fakeResult) },
+            : { type: "played", id: play.id, results: play.jobs.map((job) => ({ ...fakeResult(job), ...(losing ? { outcome: "lost" as const } : {}) })) },
       );
     };
   }
@@ -221,6 +222,8 @@ class FakeLead implements LeadWorker {
 
 /** #770: the battle shown is cut at the battle's length (not ended by Armata) */
 let watchCut = false;
+/** the training's battles all lost */
+let losing = false;
 let battles: FakeBattle[];
 let leads: FakeLead[];
 let stored: Map<string, string>;
@@ -270,6 +273,7 @@ function fakes(seedFrom = 1, extra: Partial<LiteDeps> = {}) {
 
 beforeEach(() => {
   watchCut = false;
+  losing = false;
   reported = [];
   $lite.next(initialLiteState());
   battles = [];
@@ -448,6 +452,55 @@ describe("lite actions (#733: Armata's battles)", () => {
     expect($lite.getValue().notice).toMatch(/generation 1/);
     await exportLite();
     expect(downloads[1]!.text).toBe(downloads[0]!.text);
+  });
+
+  it("keeps the best networks in this browser as they're found, picks them up with the rest, and goes back to them", async () => {
+    openLite();
+    quick();
+    setLiteRunFor(1);
+    startLiteTraining();
+    await until(() => $lite.getValue().training === "paused");
+    await settle();
+    // every map won at generation 1: the best, kept with the networks
+    const first = saved();
+    expect(first.best).toMatchObject({ generation: 1, wins: 3, maps: 3 });
+    expect(first.best!.slots).toEqual(first.slots);
+    expect($lite.getValue().best).toEqual({ generation: 1, wins: 3, maps: 3 });
+
+    // every map lost at generation 2: the networks moved on, the best is still generation 1's
+    losing = true;
+    startLiteTraining();
+    await until(() => $lite.getValue().training === "paused");
+    await settle();
+    expect(saved().generation).toBe(2);
+    expect(saved().slots).not.toEqual(first.slots);
+    expect(saved().best!.generation).toBe(1);
+
+    // a reload: the best comes back with the rest, and the lead holds it (a losing evaluation doesn't beat it)
+    closeLite();
+    $lite.next(initialLiteState());
+    openLite();
+    expect($lite.getValue().best).toEqual({ generation: 1, wins: 3, maps: 3 });
+    quick();
+    setLiteRunFor(1);
+    startLiteTraining();
+    await until(() => $lite.getValue().training === "paused");
+    expect($lite.getValue().history.at(-1)!.best).toEqual({ generation: 1, wins: 3, maps: 3 });
+
+    // back to them: their weights in place of these, the generations go on
+    expect(backToLiteBest()).toBeNull();
+    expect($lite.getValue().notice).toMatch(/generation 1's networks \(3\/3 maps\)/);
+    await settle();
+    await exportLite();
+    const back = LiteSaveSchema.parse(JSON.parse(downloads.at(-1)!.text));
+    expect(back.slots).toEqual(first.slots);
+    expect(back.generation).toBe(3);
+    // over the bridge too; none kept after a reset
+    expect(liteCommand({ do: "best" })).toMatchObject({ best: { generation: 1 } });
+    resetLiteTraining();
+    expect($lite.getValue().best).toBeNull();
+    expect(saved().best).toBeUndefined();
+    expect(backToLiteBest()).toMatch(/No best networks/);
   });
 
   it("keeps the networks for settings of the same shape, and starts afresh for a new hidden size", async () => {
