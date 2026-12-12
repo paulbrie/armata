@@ -50,6 +50,9 @@ describe("ArmataSim (the command line)", () => {
     // the built-in AI's level is part of the battle: easy is what a battle made without one gets
     expect(mapKey({ map: { seed: "12" }, difficulty: "easy" })).toBe("seed-12-small-mixed");
     expect(mapKey({ map: { seed: "12" }, difficulty: "hard" })).toBe("seed-12-small-mixed-hard");
+    // #945: the sides' armies, when not Armata's own (blue US, red Eastern)
+    expect(mapKey({ map: { seed: "12" }, factions: { blue: "us", red: "eastern" } })).toBe("seed-12-small-mixed");
+    expect(mapKey({ map: { seed: "12" }, difficulty: "hard", factions: { blue: "europe" } })).toBe("seed-12-small-mixed-hard-blue-europe");
   });
 
   it("says why a command failed", () => {

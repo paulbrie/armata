@@ -59,4 +59,5 @@ export const DEFAULT_CONFIG: LiteConfig = {
   sim: "armata",
   mapSize: "small",
   zones: "one",
+  armies: ["us"],
 };

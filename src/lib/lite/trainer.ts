@@ -1,3 +1,4 @@
+import type { Army } from "@/schemas/entities/tnn";
 import { createBrainRunner, initParams, paramCount, upgradeParams, UNIT_NET, type NetShape } from "./brain";
 import { commandsNow, COMMANDER_NET, createCommanderRunner, scriptedPurchase } from "./commander";
 import { EVAL_SEEDS } from "./defaults";
@@ -87,6 +88,11 @@ export interface LiteConfig {
   mapSize: "small" | "medium" | "large";
   /** #733: each kind's units all to its highest-scored zone ("one"), or split across the zones by its zone scores */
   zones: "one" | "split";
+  /**
+   * #945, on Armata: the armies West plays (its faction), a map's by its seed (`armyOf`: the evaluation's maps spread
+   * over them too); East keeps its own (Armata's AI and our scripts: Eastern)
+   */
+  armies: Army[];
 }
 
 export { DEFAULT_CONFIG, EVAL_SEEDS } from "./defaults";

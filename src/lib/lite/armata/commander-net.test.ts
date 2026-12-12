@@ -1,3 +1,5 @@
+import { COMMANDER_FEATURES } from "./commander-net";
+import { UNIT_FEATURES } from "./unit-net";
 import { describe, expect, it } from "vitest";
 import { ARMATA_KINDS as KINDS, type ArmataKind } from "./kinds";
 import { ARMATA_COMMANDER_NET, BUY_BASE, COUNTER_OUT, purchaseOf, SPEND_OUT } from "./commander-net";
@@ -39,5 +41,10 @@ describe("the commander's purchases (the army's mix)", () => {
 
   it("without the kinds offered, buys among those it can pay now (as the Sentinel's script asks)", () => {
     expect(purchaseOf(out, onlyTrucks, none)).toEqual({ kind: "supply", counters: null });
+  });
+
+  it("ends its inputs with the army it plays, the units' too (#945: kept networks read them as 0)", () => {
+    expect(COMMANDER_FEATURES.slice(-3)).toEqual(["army: us", "army: europe", "army: eastern"]);
+    expect(UNIT_FEATURES.slice(-3)).toEqual(["army: us", "army: europe", "army: eastern"]);
   });
 });

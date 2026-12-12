@@ -1,3 +1,4 @@
+import { ARMIES } from "@/schemas/entities/tnn";
 import type { CommanderOrder, Point } from "@/schemas/armata/orders";
 import type { OwnUnit, PlainView } from "@/schemas/armata/view";
 import { buildSituation, type BattleContext, type Situation } from "@/lib/armata/situation";
@@ -971,6 +972,8 @@ export class LiteSeat {
         : 0;
       put(armour / 5);
     }
+    // #945: the army it plays
+    for (const army of ARMIES) put(this.context.me.faction === army ? 1 : 0);
   }
 
   /** The nearest friend (not aboard) that's hurt or short of ammunition: a supply truck's work. */
@@ -1301,6 +1304,8 @@ export class LiteSeat {
     put(this.ammo.get(unit.id) ?? 1);
     towards(this.hurtFriend(unit, own)?.position ?? null);
     towards(this.nearestTruck(unit, own, FAR_KM * 1000)?.position ?? null);
+    // #945: the army it plays
+    for (const army of ARMIES) put(this.context.me.faction === army ? 1 : 0);
     return nearest ? { id: nearest.id, at: nearest.at } : null;
   }
 }

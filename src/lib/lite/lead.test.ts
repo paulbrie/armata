@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import type { ArmataBattleResult } from "./armata/match";
-import { mapKeyOf, mapQueryOf, type MapRef, type ToArmataWorker } from "./armata/protocol";
+import { armyOf, mapKeyOf, mapOfJob, mapQueryOf, type MapRef, type ToArmataWorker } from "./armata/protocol";
 import { ARMATA_KINDS } from "./armata/kinds";
 import { ARMATA_LAYOUT } from "./armata/trainer";
 import { createLead } from "./lead";
@@ -271,6 +271,28 @@ describe("lite lead's map size (#733)", () => {
     expect(mapQueryOf({ seed: 7, difficulty: "easy", duel: false })).toBe("");
     expect(mapQueryOf({ seed: 7, difficulty: "medium", duel: false, size: "large" })).toBe("?difficulty=medium&size=large");
     expect(mapQueryOf({ seed: 7, difficulty: "hard", duel: true, size: "medium" })).toBe("?duel=1&size=medium");
+  });
+
+  it("plays each map in one of the settings' armies, by its seed: the same map, the same army (#945)", async () => {
+    const all = { ...config, armies: ["us", "europe", "eastern"] as const };
+    expect([0, 1, 2, 3, 4, 5].map((seed) => armyOf({ armies: [...all.armies] }, seed))).toEqual(["us", "europe", "eastern", "us", "europe", "eastern"]);
+    expect(armyOf({ armies: ["us"] }, 5)).toBe("us");
+    // US (Armata's own) is left out of the map's key and query: the caches' maps until then
+    expect(mapOfJob({ ...config, armies: ["us", "europe"] }, { mapSeed: 4 })).not.toHaveProperty("army");
+    expect(mapOfJob({ ...config, armies: ["us", "europe"] }, { mapSeed: 5 })).toMatchObject({ army: "europe" });
+    expect(mapKeyOf({ seed: 5, difficulty: "hard", duel: false, army: "europe" })).toBe("5:hard:europe");
+    expect(mapQueryOf({ seed: 5, difficulty: "hard", duel: true, army: "eastern" })).toBe("?duel=1&army=eastern");
+    // a training over the armies asks for each map in its army
+    const { lead: it, loads, until, of } = lead();
+    it.receive({ type: "init", epoch: 1, config: { ...all, armies: [...all.armies] }, rewards: DEFAULT_REWARDS, slots: null, keep: false, generation: 0, seed: 4 });
+    it.receive({ type: "helpers", ports: [helperPort(), helperPort()] });
+    it.receive({ type: "run", generations: 1 });
+    await until(() => of("paused").length === 1);
+    for (const key of loads) {
+      const seed = Number(key.split(":")[0]);
+      const army = armyOf({ armies: [...all.armies] }, seed);
+      expect(key.endsWith(army === "us" ? ":easy" : `:${army}`)).toBe(true);
+    }
   });
 });
 

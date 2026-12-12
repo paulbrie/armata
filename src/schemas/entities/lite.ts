@@ -6,6 +6,7 @@ import type { GenerationStats, LiteConfig, SavedBest, SavedSlot } from "@/lib/li
 import { KINDS, MAX_SEATS, MAX_WEAPONS, type Abilities, type AbilityOverrides, type Roster } from "@/lib/lite/units";
 import { ARMATA_KINDS } from "@/lib/lite/armata/kinds";
 import { LITE_SCRIPTS } from "@/lib/lite/armata/script-names";
+import { ARMIES, ArmySchema } from "./tnn";
 import { UNIT_REWARD_KEYS } from "@/lib/lite/armata/kind-rewards";
 
 /**
@@ -118,6 +119,8 @@ export const LiteConfigSchema = z.object({
   mapSize: z.enum(["small", "medium", "large"]).default(DEFAULT_CONFIG.mapSize),
   // #733: a kind's units to one zone, or split across them (saves from before: one)
   zones: z.enum(["one", "split"]).default(DEFAULT_CONFIG.zones),
+  // #945: the armies West plays (saves from before: US, the only one then)
+  armies: z.array(ArmySchema).min(1).max(ARMIES.length).default(DEFAULT_CONFIG.armies),
 }) satisfies z.ZodType<LiteConfig>;
 
 const weight = z.number().min(-1000).max(1000);

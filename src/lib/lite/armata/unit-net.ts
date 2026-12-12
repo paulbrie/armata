@@ -1,3 +1,4 @@
+import { ARMIES } from "@/schemas/entities/tnn";
 import type { NetShape } from "../brain";
 import { AIM_OUTPUTS } from "./artillery";
 
@@ -55,6 +56,8 @@ export const UNIT_FEATURES = [
   "supply across",
   "supply ahead",
   "supply distance",
+  // #945: the army it plays (1 for its own): a T-90 is not an Abrams; at the end
+  ...ARMIES.map((army) => `army: ${army}` as const),
 ] as const;
 
 // #945, at the end (kept networks read them as 0: the nearest target, as before): what a howitzer's "engage" weighs in

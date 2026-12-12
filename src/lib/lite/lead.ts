@@ -158,6 +158,8 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
       config.zones,
       // #930: a drill's army is another evaluation (saves before it: none, as `{}`)
       ...(Object.keys(config.drill ?? {}).length ? [config.drill] : []),
+      // #945: other armies than US alone are another evaluation (saves before them: US)
+      ...(config.armies && (config.armies.length !== 1 || config.armies[0] !== "us") ? [config.armies] : []),
     ]);
 
   function mapFor(ref: MapRef): Promise<WasmMapSource> {

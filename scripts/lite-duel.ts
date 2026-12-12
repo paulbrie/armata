@@ -6,6 +6,7 @@
  *   npm run lite:duel -- --west save:<name|id> --east script [--maps 101,102,103] [--duration 1800] [--workers 3]
  *   npm run lite:duel -- --west file:<save.json> --east ai --difficulty hard
  *   npm run lite:duel -- --west script --east ai --difficulty hard
+ *   npm run lite:duel -- --west script:battery --east script:phalanx --army europe   (#945: West's army; East's: Eastern)
  *   npm run lite:duel -- --west file:<save.json> --east script:phalanx --funding equal --maps 101,102 --losses --trace 60
  *   npm run lite:duel -- --west save:<name> --east script --east-doctrine '{"mix":{"infantry":1},"oneZone":true}'
  *
@@ -73,15 +74,17 @@ interface MapSource {
 
 const maps = new Map<string, Promise<MapSource>>();
 
-function mapSource(seed: string, duel: boolean, difficulty: string): Promise<MapSource> {
-  const key = `${seed}-${duel ? "duel" : difficulty}`;
+function mapSource(seed: string, duel: boolean, difficulty: string, army: string): Promise<MapSource> {
+  const key = `${seed}-${duel ? "duel" : difficulty}-${army}`;
   let map = maps.get(key);
   if (!map) {
     map = (async () => {
       const { ArmataSim, CliBackend, mapsDirFor } = await import("@/lib/armata/sim/cli");
       const { z } = await import("zod");
       const cli = new CliBackend(ArmataSim.fromBinary(SIM_BIN), { mapsDir: mapsDirFor(TNN_DIR, SIM_BIN), workDir: join(TNN_DIR, "lab") });
-      const prepared = await cli.prepare({ map: { seed }, ...(duel ? {} : { difficulty: difficulty as never }) }, { side: "blue", duel });
+      // #945: West's army (US: Armata's own, left out)
+      const factions = army !== "us" ? { factions: { blue: army } } : {};
+      const prepared = await cli.prepare({ map: { seed }, ...(duel ? {} : { difficulty: difficulty as never }), ...factions }, { side: "blue", duel });
       const state = z
         .object({ battle: z.object({ scenario: z.string() }), replay: z.string(), tick: z.number().int() })
         .parse(JSON.parse(await readFile(prepared.state, "utf8")));
@@ -223,7 +226,7 @@ const lossesOf = (losses: Record<string, Record<string, number>>) =>
 async function cli() {
   const named = options(process.argv.slice(2));
   if (!named.west || !named.east) {
-    console.log("npm run lite:duel -- --west <script|save:<name|id>|file:<path>> --east <script|ai|save:…|file:…> [--maps 101,102,103] [--duration s] [--difficulty hard] [--funding armata|equal] [--workers 3]");
+    console.log("npm run lite:duel -- --west <script|save:<name|id>|file:<path>> --east <script|ai|save:…|file:…> [--maps 101,102,103] [--duration s] [--difficulty hard] [--funding armata|equal] [--army us|europe|eastern] [--workers 3]");
     return;
   }
   const west = await sideOf(named.west, named["west-doctrine"] ? JSON.parse(named["west-doctrine"]) : undefined);
@@ -232,13 +235,16 @@ async function cli() {
   const seeds = (named.maps ?? "101,102,103").split(",");
   const duel = east.kind !== "ai";
   const difficulty = named.difficulty ?? "hard";
+  // #945: the army West plays (us, europe, eastern); East keeps its own (Eastern)
+  const army = named.army ?? "us";
+  if (!["us", "europe", "eastern"].includes(army)) throw new Error(`--army is us, europe or eastern, not “${army}”`);
   // the battle's length: as asked, else as the save trained, else Armata's own 1800 s
   const duration = Number(named.duration ?? (west.kind === "save" ? west.duration : east.kind === "save" ? east.duration : 1800));
   const funding = named.funding === "equal" ? "equal" : "armata";
   const sims = await pool(Number(named.workers ?? 3));
   const started = Date.now();
   try {
-    const sources = await Promise.all(seeds.map((seed) => mapSource(seed, duel, difficulty)));
+    const sources = await Promise.all(seeds.map((seed) => mapSource(seed, duel, difficulty, army)));
     const traceS = named.trace === undefined ? 0 : Number(named.trace || 120);
     const results = await Promise.all(seeds.map((seed, i) => sims.play({ seed, west, east, duration, funding, traceS }, sources[i]!)));
     let won = 0;

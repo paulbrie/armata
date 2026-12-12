@@ -244,6 +244,14 @@ West's doctrine, the master list of what its commander and units must do and how
   of its key: a drill changed starts the best over), or a frozen commander's evaluation would never field the kind. Why:
   with the commander frozen, a kind it never buys has no battles to learn from (E.Commander.816 bought no artillery in
   46 battles, 2026-12-12); letting the commander learn so its noise buys some made it worse twice in 15 generations.
+- **Armies** (#945, `config.armies`): the armies West plays (US, Europe, Eastern: its faction, each with a machine of
+  every kind, `VARIANTS`), a map's by its seed (`armyOf`: training's and the evaluation's maps spread over them); East
+  keeps its own (Eastern: Armata's AI, our scripts, a pool's saves). The map is made for it (`getLabMap`'s `army`, the
+  maps route's `?army=`, the engine's `factions` setting; US, Armata's own, is left out of the map's key and query, so
+  the caches' maps stay theirs). The networks are told which army they play: three inputs at the end of the commander's
+  and each unit's (`army: us|europe|eastern`; kept networks read them as 0). A new army list is another evaluation.
+  Measured (scripted, held-out maps 301–364, against the Phalanx as Eastern): the Phalanx won 7 of 64 as US and 12 as
+  Europe; the Battery 22 as US and 31 as Europe. `lite:duel --army europe` plays West in that army.
 - **Headless runs** (#930, `npm run lite:train`, `scripts/lite-train.ts`): the tab's lead as it is, with Armata's
   engine in Node worker threads in place of the page's battle workers, on the maps the server makes for the tab
   (`getLabMap`); a pool's saves from files (`--pool <uuid>=<save.json>`). The save goes to `--out` after every

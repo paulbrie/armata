@@ -23,6 +23,10 @@ export const AiDifficultySchema = z.enum(AI_DIFFICULTIES, { error: "Pick easy, m
 export const MAP_SIZES = ["small", "medium", "large"] as const;
 export const MapSizeSchema = z.enum(MAP_SIZES, { error: "Pick small, medium or large" });
 export type MapSize = z.output<typeof MapSizeSchema>;
+/** #945, the armies our side can play in Armata (its faction: each has a machine of every kind, `VARIANTS`) */
+export const ARMIES = ["us", "europe", "eastern"] as const;
+export const ArmySchema = z.enum(ARMIES, { error: "Pick us, europe or eastern" });
+export type Army = z.output<typeof ArmySchema>;
 export type AiDifficulty = z.output<typeof AiDifficultySchema>;
 /** What the Lab's form offers: the game's own default (the trainings before #413 played easy, as they still do). */
 export const NEW_TRAINING_DIFFICULTY: AiDifficulty = "medium";

@@ -170,7 +170,7 @@ async function cli() {
       }
     },
     () => Date.now(),
-    (map) => getLabMap(String(map.seed), { difficulty: map.difficulty, duel: map.duel, size: map.size }) as Promise<WasmMapSource>,
+    (map) => getLabMap(String(map.seed), { difficulty: map.difficulty, duel: map.duel, size: map.size, army: map.army }) as Promise<WasmMapSource>,
   );
 
   const files = await engineFiles();

@@ -82,15 +82,19 @@ export async function catalogueBriefing(): Promise<unknown> {
 
 /**
  * `difficulty`: the built-in AI's level, part of the battle (absent: easy, a battle's own). `duel` (#416): no built-in
- * AI, both sides played in the tab: blue's seat, and red's as `rival`.
+ * AI, both sides played in the tab: blue's seat, and red's as `rival`. `army` (#945): blue's faction (absent: US,
+ * Armata's default); red keeps its own (Eastern).
  */
 export async function getLabMap(
   seed: string,
-  { side = "blue", difficulty, duel = false, size }: { side?: string; difficulty?: string; duel?: boolean; size?: string } = {},
+  { side = "blue", difficulty, duel = false, size, army }: { side?: string; difficulty?: string; duel?: boolean; size?: string; army?: string } = {},
 ): Promise<WasmMapSource> {
   try {
-    // #733: a size (small: Armata's default, the caches' maps until then: left out)
-    const map = await cliBackend().prepare({ map: { seed, ...(size && size !== "small" ? { size } : {}) }, difficulty }, { side, duel });
+    // #733: a size (small: Armata's default, the caches' maps until then: left out); #945: an army (US: left out)
+    const map = await cliBackend().prepare(
+      { map: { seed, ...(size && size !== "small" ? { size } : {}) }, difficulty, ...(army && army !== "us" ? { factions: { blue: army } } : {}) },
+      { side, duel },
+    );
     const state = StateFileSchema.parse(JSON.parse(await readFile(map.state, "utf8")));
     return {
       key: map.key,

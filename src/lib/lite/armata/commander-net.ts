@@ -1,3 +1,4 @@
+import { ARMIES } from "@/schemas/entities/tnn";
 import type { NetShape } from "../brain";
 import { ARMATA_KINDS, COUNTERS, THREATS, type ArmataKind, type Threat } from "./kinds";
 
@@ -60,6 +61,8 @@ export const COMMANDER_FEATURES = [
   // fog's, at the place each was last seen; / 5), so tanks can be sent against tanks and IFVs kept from them (the
   // Sentinel's T-90s fought at the middle while ours sat on a quiet zone); at the end
   ...Array.from({ length: ZONES }, (_, zone) => `zone ${zone + 1} East's armour near` as const),
+  // #945: the army it plays (1 for its own, 0 for the others): each has its own machines, ranges and prices; at the end
+  ...ARMIES.map((army) => `army: ${army}` as const),
 ] as const;
 
 /** an enemy out of sight this long is forgotten from East's army as seen (destroyed or gone: the fog can't tell) */

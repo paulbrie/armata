@@ -28,7 +28,7 @@ import type { BattleKill, BattleScene } from "@/lib/armata/sim/frames";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import { forward, paramCount } from "@/lib/lite/brain";
 import { ARMATA_COMMANDER_NET, COMMAND_EVERY_S, COMMANDER_FEATURES, COMMANDER_OUTPUT_NAMES, purchaseOf, SPEND_OUT, type KindOrder } from "@/lib/lite/armata/commander-net";
-import { mapKeyOf, type FromArmataWorker, type MapRef, type ToArmataWorker } from "@/lib/lite/armata/protocol";
+import { armyOf, mapKeyOf, type FromArmataWorker, type MapRef, type ToArmataWorker } from "@/lib/lite/armata/protocol";
 import { ARMATA_LAYOUT } from "@/lib/lite/armata/trainer";
 import { ARMATA_UNIT_NET, UNIT_FEATURES, UNIT_OUTPUTS } from "@/lib/lite/armata/unit-net";
 import type { WatchFrame, WatchSide } from "@/lib/lite/armata/watch";
@@ -1223,7 +1223,9 @@ export function newLiteWatchBattle(nextMap = true, seed?: number): void {
   publishWatch(true);
   const watcher = tab.watcher;
   if (!watcher) return;
-  const ref: MapRef = { seed: mapSeed, difficulty: pooled?.difficulty ?? plainConfig.difficulty, duel: rivals !== null || !!rivalScript, size: plainConfig.mapSize };
+  // #945: West's army on this map, as training plays it
+  const army = armyOf(plainConfig, mapSeed);
+  const ref: MapRef = { seed: mapSeed, difficulty: pooled?.difficulty ?? plainConfig.difficulty, duel: rivals !== null || !!rivalScript, size: plainConfig.mapSize, ...(army !== "us" ? { army } : {}) };
   deps.loadMap(ref).then(
     (map) => {
       if (tab.watch?.id !== id) return;

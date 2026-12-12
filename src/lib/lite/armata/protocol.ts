@@ -4,6 +4,7 @@ import type { RewardWeights } from "../sim";
 import type { BattleJob, LiteConfig } from "../trainer";
 import type { ArmataBattleResult } from "./match";
 import type { WatchFrame } from "./watch";
+import type { Army } from "@/schemas/entities/tnn";
 
 /**
  * #733, what /lite says to its Armata battle workers (public/lab/lite-worker.js, built from `battle-worker.ts` by
@@ -18,9 +19,12 @@ export interface MapRef {
   duel: boolean;
   /** #733: absent, small */
   size?: LiteConfig["mapSize"];
+  /** #945: the army West plays; absent, US */
+  army?: Army;
 }
 
-export const mapKeyOf = (map: MapRef) => `${map.duel ? `${map.seed}:duel` : `${map.seed}:${map.difficulty}`}${map.size && map.size !== "small" ? `:${map.size}` : ""}`;
+export const mapKeyOf = (map: MapRef) =>
+  `${map.duel ? `${map.seed}:duel` : `${map.seed}:${map.difficulty}`}${map.size && map.size !== "small" ? `:${map.size}` : ""}${map.army && map.army !== "us" ? `:${map.army}` : ""}`;
 
 /** A map's query on `/api/lab/maps/:seed` (a duel's, or the AI's level unless easy; its size unless small). */
 export function mapQueryOf(map: MapRef): string {
@@ -28,18 +32,29 @@ export function mapQueryOf(map: MapRef): string {
   if (map.duel) params.set("duel", "1");
   else if (map.difficulty !== "easy") params.set("difficulty", map.difficulty);
   if (map.size && map.size !== "small") params.set("size", map.size);
+  if (map.army && map.army !== "us") params.set("army", map.army);
   const query = params.toString();
   return query ? `?${query}` : "";
 }
 
-/** The map a battle job plays: a duel's when red is networks or a script of ours (#772), of the settings' size. */
-export const mapOfJob = (config: Pick<LiteConfig, "difficulty" | "mapSize">, job: Pick<BattleJob, "mapSeed" | "rivals" | "rivalScript" | "difficulty">): MapRef => ({
-  seed: job.mapSeed,
-  // (a pool's Armata AI at its own level: the level is the map's)
-  difficulty: job.difficulty ?? config.difficulty,
-  duel: !!job.rivals || !!job.rivalScript,
-  size: config.mapSize,
-});
+/** #945: the army West plays on a map, of the settings' (by its seed: the same map, the same army). */
+export const armyOf = (config: Pick<LiteConfig, "armies">, mapSeed: number): Army => {
+  const armies = config.armies?.length ? config.armies : (["us"] as const);
+  return armies[Math.abs(Math.trunc(mapSeed)) % armies.length]!;
+};
+
+/** The map a battle job plays: a duel's when red is networks or a script of ours (#772), of the settings' size and armies. */
+export const mapOfJob = (config: Pick<LiteConfig, "difficulty" | "mapSize" | "armies">, job: Pick<BattleJob, "mapSeed" | "rivals" | "rivalScript" | "difficulty">): MapRef => {
+  const army = armyOf(config, job.mapSeed);
+  return {
+    seed: job.mapSeed,
+    // (a pool's Armata AI at its own level: the level is the map's)
+    difficulty: job.difficulty ?? config.difficulty,
+    duel: !!job.rivals || !!job.rivalScript,
+    size: config.mapSize,
+    ...(army !== "us" ? { army } : {}),
+  };
+};
 
 /** The maps a worker keeps at most (a few MB each, parsed again for every battle). */
 export const MAPS_PER_WORKER = 12;
