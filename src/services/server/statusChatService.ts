@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gt, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { statusChat, type StatusChatRow } from "@/lib/db/schema";
 import { withAuditLog } from "@/lib/audit";
@@ -57,13 +57,17 @@ export async function latestLines(limit: number): Promise<ChatLine[]> {
   return (await db.select().from(statusChat).orderBy(desc(statusChat.id)).limit(limit)).reverse().map(toChatLine);
 }
 
-/** For the agent on the box: the owner's lines it hasn't taken, oldest first, now marked read. */
+/**
+ * For the agent on the box: the owner's lines it hasn't taken, oldest first, marked read in the same statement (two
+ * watchers never both take one).
+ */
 export async function takeOwnerLines(): Promise<ChatLine[]> {
-  const rows = await db.select().from(statusChat).where(and(eq(statusChat.author, "owner"), isNull(statusChat.readAt))).orderBy(asc(statusChat.id));
-  if (!rows.length) return [];
-  const readAt = new Date();
-  await db.update(statusChat).set({ readAt }).where(inArray(statusChat.id, rows.map((row) => row.id)));
-  return rows.map((row) => toChatLine({ ...row, readAt }));
+  const rows = await db
+    .update(statusChat)
+    .set({ readAt: new Date() })
+    .where(and(eq(statusChat.author, "owner"), isNull(statusChat.readAt)))
+    .returning();
+  return rows.sort((a, b) => a.id - b.id).map(toChatLine);
 }
 
 /** For the agent on the box: its answer. */
