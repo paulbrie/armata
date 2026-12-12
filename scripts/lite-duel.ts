@@ -10,6 +10,10 @@
  *   npm run lite:duel -- --west file:<save.json> --east script:phalanx --funding equal --maps 101,102 --losses --trace 60
  *   npm run lite:duel -- --west save:<name> --east script --east-doctrine '{"mix":{"infantry":1},"oneZone":true}'
  *
+ * #945: `--record <file>` (West a script): what West's script saw and said, as a network's inputs and outputs, one JSON
+ * line a battle (its commander's every decision, a unit's one in `--record-rate`, 0.1), to clone it into the networks
+ * (`npm run lite:clone`).
+ *
  * #931: `--west-doctrine` / `--east-doctrine '<json>'` change a script's doctrine (`doctrineWith`: a kind's mix or
  * stance one by one); `--losses` prints each side's units gone, by kind and by the kind that last aimed at each;
  * `--trace [s]`, every s of fighting (120), the zones' holders (W, E, ·), the score and each side's units by kind.
@@ -18,7 +22,7 @@
  * (a save exported from the page), `ai` (East: Armata's built-in AI at `--difficulty`). Both sides ours: a duel's map
  * (no built-in AI, no income bonus). Each game thread holds ~300–600 MB: keep `--workers` small on a shared server.
  */
-import { readFile } from "node:fs/promises";
+import { appendFile, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
@@ -38,6 +42,14 @@ interface DuelJob {
   east: SideSpec;
   duration: number;
   funding: "armata" | "equal";
+  /** #945: record West's script (a unit's decisions: this share of them; the commander's: all) */
+  record?: number;
+}
+
+/** #945: what a script saw and said (each row: the inputs, then the outputs), the commander's and by kind */
+export interface DuelSamples {
+  commander: number[][];
+  units: Record<string, number[][]>;
 }
 
 export interface DuelResult {
@@ -57,6 +69,7 @@ export interface DuelResult {
   /** every `traceS` of fighting: the time, the score, the zones' holders, each side's units by kind */
   trace: string[];
   ms: number;
+  samples?: DuelSamples;
 }
 
 interface MapSource {
@@ -226,7 +239,7 @@ const lossesOf = (losses: Record<string, Record<string, number>>) =>
 async function cli() {
   const named = options(process.argv.slice(2));
   if (!named.west || !named.east) {
-    console.log("npm run lite:duel -- --west <script|save:<name|id>|file:<path>> --east <script|ai|save:…|file:…> [--maps 101,102,103] [--duration s] [--difficulty hard] [--funding armata|equal] [--army us|europe|eastern] [--workers 3]");
+    console.log("npm run lite:duel -- --west <script|save:<name|id>|file:<path>> --east <script|ai|save:…|file:…> [--maps 101,102,103] [--duration s] [--difficulty hard] [--funding armata|equal] [--army us|europe|eastern] [--workers 3] [--record <file> [--record-rate 0.1]]");
     return;
   }
   const west = await sideOf(named.west, named["west-doctrine"] ? JSON.parse(named["west-doctrine"]) : undefined);
@@ -246,7 +259,21 @@ async function cli() {
   try {
     const sources = await Promise.all(seeds.map((seed) => mapSource(seed, duel, difficulty, army)));
     const traceS = named.trace === undefined ? 0 : Number(named.trace || 120);
-    const results = await Promise.all(seeds.map((seed, i) => sims.play({ seed, west, east, duration, funding, traceS }, sources[i]!)));
+    const recordTo = named.record;
+    if (recordTo && west.kind !== "script") throw new Error("--record records a script: West must be one");
+    const record = recordTo ? Number(named["record-rate"] ?? 0.1) : undefined;
+    const results = await Promise.all(
+      seeds.map(async (seed, i) => {
+        const result = await sims.play({ seed, west, east, duration, funding, traceS, ...(record ? { record } : {}) }, sources[i]!);
+        if (recordTo && result.samples) {
+          const round = (rows: number[][]) => rows.map((row) => row.map((v) => Math.round(v * 1e4) / 1e4));
+          const samples = { commander: round(result.samples.commander), units: Object.fromEntries(Object.entries(result.samples.units).map(([kind, rows]) => [kind, round(rows)])) };
+          await appendFile(recordTo, JSON.stringify({ seed, army, east: named.east, outcome: result.outcome, ...samples }) + "\n");
+          delete result.samples;
+        }
+        return result;
+      }),
+    );
     let won = 0;
     for (const r of results) {
       if (r.outcome === "won") won += 1;
@@ -310,6 +337,28 @@ async function workerMain(files: { glue: string; wasm: string }) {
                   : scriptOf((side as { name: string }).name as keyof typeof SCRIPTS, info.context),
             };
       const blue = seatOf(job.west, blueInfo);
+      // #945: West's script recorded (`--record`): every commander decision, a unit's in `job.record`, by a random of
+      // the battle's own (the script plays as ever)
+      let samples: DuelSamples | undefined;
+      if (job.record && blue.script) {
+        const inner = blue.script;
+        const sampled = { commander: [] as number[][], units: {} as Record<string, number[][]> };
+        let state = [...job.seed].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261) >>> 0;
+        const random = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296);
+        const rate = job.record;
+        blue.script = {
+          name: inner.name,
+          commander(input, out) {
+            inner.commander(input, out);
+            sampled.commander.push([...input, ...out]);
+          },
+          unit(kind, input, out) {
+            inner.unit(kind, input, out);
+            if (random() < rate) (sampled.units[kind] ??= []).push([...input, ...out]);
+          },
+        };
+        samples = sampled;
+      }
       let red = null;
       if (job.east.kind !== "ai") {
         const redInfo = await backend.prepare(settings, { side: blueInfo.context.enemySide });
@@ -386,6 +435,7 @@ async function workerMain(files: { glue: string; wasm: string }) {
             losses,
             trace,
             ms: Math.round(performance.now() - started),
+            ...(samples ? { samples } : {}),
           } satisfies DuelResult,
         });
       } finally {
