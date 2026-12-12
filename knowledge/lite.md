@@ -163,6 +163,28 @@ West's doctrine, the master list of what its commander and units must do and how
     plays a save kept on the server (or `file:<export.json>`) against it, or either against Armata's AI (`--east ai
     --difficulty hard`), in Node worker threads on Armata's engine (as `tnn-node-sim.ts`; ~300–700 MB a thread: run it
     in a memory-capped scope, a few threads).
+- **Doctrines** (#931, `script.ts`): a script's rules are a `Doctrine`, numbers only: the army it buys towards (`mix`,
+  buying scores), each kind's `stance`, the kinds with the `spearhead` (the others to the next zone) or all on one zone
+  (`oneZone`), air defence (`early`, one per `perAir` of what flies identified, `max`), how near a tank or IFV engages
+  (`engageKm`), when a hurt unit goes to a supply truck (`repairBelow`), where artillery and air defence stop. A way of
+  fighting is a doctrine, not code; each is deterministic. `SCRIPTS` names them (`script-names.ts`: `LITE_SCRIPTS`, a
+  pool's entries, a job's `rivalScript`, "East plays" → `script:<name>`, the bridge's `lite sides --east script:<name>`).
+  - **The Sentinel** (#772): as above.
+  - **The Phalanx** (#931): the Sentinel's rules, infantry first (`mix` infantry 1, tank 0.6: squads in their BMP-3s,
+    tanks behind), the whole army on one zone at a time (`oneZone`), its tanks and IFVs engaging within a kilometre
+    (`engageKm` 1). Made to beat E.Commander.816 (Training's latest, 2026-12-11, which beat the Sentinel on 12 of maps
+    101–121 and 12 of 122–141): the Phalanx wins 17 of 20 on each. E spreads its army over the zones (split zones); one
+    massed group takes them one by one and its squads hold them. It still loses when E's first Apaches catch its early
+    BMP-3s and E takes the three zones first (map 120: holding all three ends Armata's battle). What was tried against
+    E (maps 101–121, the scripted East's wins of 20): the Sentinel 8; air defence bought early 9; repairs at supply
+    trucks 4; engaging further or every kind attacking 9; infantry first 12, with fewer tanks 14 (tanks 0.4: 13, 0.2:
+    11); on one zone 16 whatever the tanks (0.4–0.8), and with it early air defence 14, squads attacking 16, engaging
+    within 1 km 17 (1.2 km: 17). Tanks holding at their zone: 3 of 10.
+  - Measured with `lite:duel`: `--east script:<name>` (or `script`: the Sentinel), `--east-doctrine '<json>'` (a
+    doctrine's numbers changed: `{"mix":{"infantry":1},"oneZone":true}`, `doctrineWith`), `--losses` (each side's units
+    gone by kind, and the kind that last aimed at each: the frames, so a battle cut counts too) and `--trace [s]` (every
+    s of fighting: the zones' holders, the score, each side's units by kind). Against a save as Training judged it:
+    its settings' length is the duel's, and `--funding equal` as its `funding` says.
 - **A pool of opponents** (Opponent → "Pool", `config.pool`): so the networks learn to answer more than one way of
   fighting, not the one opponent they train against (D.Commander, trained on Armata's AI, bought air defence first
   whoever it met, and lost to the Sentinel, which never flies). Its entries: `ai:easy|medium|hard` (Armata's AI at

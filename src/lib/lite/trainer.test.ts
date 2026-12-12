@@ -14,10 +14,12 @@ import {
   evalMapsOf,
   evaluate,
   evaluationJobs,
+  evaluationPool,
   judgeElite,
   learningSlots,
   opponentRanks,
   planGeneration,
+  poolJob,
   poolOf,
   poolWeight,
   REVERT_DROP,
@@ -30,7 +32,7 @@ import {
 } from "./trainer";
 import type { BattleResult } from "./sim";
 import { ARMATA_LAYOUT } from "./armata/trainer";
-import { LiteConfigSchema } from "@/schemas/entities/lite";
+import { LiteConfigSchema, PoolEntrySchema } from "@/schemas/entities/lite";
 
 const small: LiteConfig = {
   ...DEFAULT_CONFIG,
@@ -274,6 +276,15 @@ describe("lite self-play (#474)", () => {
       expect(poolOf(pooled)).toEqual(["ai:hard", "sentinel"]);
       expect(poolOf(pooled, kept())).toEqual(["ai:hard", "sentinel", SAVE]);
       expect(poolOf({ ...pooled, pool: [SAVE] })).toEqual([`ai:${pooled.difficulty}`]);
+    });
+
+    it("plays each of our scripts by its name (#931: the Phalanx beside the Sentinel), as a fixed opponent of the evaluation", () => {
+      const scripted: LiteConfig = { ...pooled, pool: ["phalanx", "sentinel", SAVE] };
+      expect(poolOf(scripted, kept())).toEqual(["phalanx", "sentinel", SAVE]);
+      expect(evaluationPool(scripted, kept())).toEqual(["phalanx", "sentinel"]);
+      expect(poolJob("phalanx", { brains: [], mapSeed: 101, seed: 101 })).toMatchObject({ rivals: null, rivalScript: "phalanx", opponent: "phalanx" });
+      expect(PoolEntrySchema.safeParse("phalanx").success).toBe(true);
+      expect(PoolEntrySchema.safeParse("phalanx2").success).toBe(false);
     });
 
     it("gives each pair one opponent in turn (both its variations the same), shifted a step each generation", () => {

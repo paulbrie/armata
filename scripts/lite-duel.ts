@@ -6,8 +6,14 @@
  *   npm run lite:duel -- --west save:<name|id> --east script [--maps 101,102,103] [--duration 1800] [--workers 3]
  *   npm run lite:duel -- --west file:<save.json> --east ai --difficulty hard
  *   npm run lite:duel -- --west script --east ai --difficulty hard
+ *   npm run lite:duel -- --west file:<save.json> --east script:phalanx --funding equal --maps 101,102 --losses --trace 60
+ *   npm run lite:duel -- --west save:<name> --east script --east-doctrine '{"mix":{"infantry":1},"oneZone":true}'
  *
- * A side: `script` (the Sentinel), `save:<name or id>` (a save kept on the server, `lite_networks`), `file:<path>`
+ * #931: `--west-doctrine` / `--east-doctrine '<json>'` change a script's doctrine (`doctrineWith`: a kind's mix or
+ * stance one by one); `--losses` prints each side's units gone, by kind and by the kind that last aimed at each;
+ * `--trace [s]`, every s of fighting (120), the zones' holders (W, E, ·), the score and each side's units by kind.
+ *
+ * A side: `script` (the Sentinel) or `script:<name>` (#931: one of `SCRIPTS`, the Phalanx), `save:<name or id>` (a save kept on the server, `lite_networks`), `file:<path>`
  * (a save exported from the page), `ai` (East: Armata's built-in AI at `--difficulty`). Both sides ours: a duel's map
  * (no built-in AI, no income bonus). Each game thread holds ~300–600 MB: keep `--workers` small on a shared server.
  */
@@ -21,10 +27,12 @@ const SIM_BIN = join(ROOT, "vendor/armata-sim/armata");
 const TNN_DIR = join(ROOT, ".tnn");
 
 /** A side as the threads get it: a save's networks (its settings with them), or the script. */
-type SideSpec = { kind: "script"; name: "sentinel" } | { kind: "save"; name: string; hidden: number; brains: number[][]; duration: number; split: boolean; rewards: unknown } | { kind: "ai" };
+type SideSpec = { kind: "script"; name: string; patch?: unknown } | { kind: "save"; name: string; hidden: number; brains: number[][]; duration: number; split: boolean; rewards: unknown } | { kind: "ai" };
 
 interface DuelJob {
   seed: string;
+  /** a line every this many seconds of fighting (0: none) */
+  traceS: number;
   west: SideSpec;
   east: SideSpec;
   duration: number;
@@ -43,6 +51,10 @@ export interface DuelResult {
   time: number;
   bought: { west: Record<string, number>; east: Record<string, number> | null };
   refused: { west: number; east: number };
+  /** each side's units gone, by kind, and by the kind that last aimed at each (the battle's frames) */
+  losses: { west: Record<string, Record<string, number>>; east: Record<string, Record<string, number>> };
+  /** every `traceS` of fighting: the time, the score, the zones' holders, each side's units by kind */
+  trace: string[];
   ms: number;
 }
 
@@ -90,8 +102,14 @@ function mapSource(seed: string, duel: boolean, difficulty: string): Promise<Map
 }
 
 /** A side from the command line: `script`, `ai`, `save:<name|id>`, `file:<path>`. */
-async function sideOf(spec: string): Promise<SideSpec> {
-  if (spec === "script" || spec === "sentinel") return { kind: "script", name: "sentinel" };
+async function sideOf(spec: string, patch?: unknown): Promise<SideSpec> {
+  if (spec === "script" || spec === "sentinel") return { kind: "script", name: "sentinel", ...(patch ? { patch } : {}) };
+  if (spec.startsWith("script:")) {
+    const { SCRIPTS } = await import("@/lib/lite/armata/script");
+    const name = spec.slice(7);
+    if (!(name in SCRIPTS)) throw new Error(`no script “${name}”: ${Object.keys(SCRIPTS).join(", ")}`);
+    return { kind: "script", name, ...(patch ? { patch } : {}) };
+  }
   if (spec === "ai") return { kind: "ai" };
   const { LiteSaveSchema, playsOnArmata } = await import("@/schemas/entities/lite");
   let name: string;
@@ -197,14 +215,19 @@ const counts = (bought: Record<string, number> | null) =>
         .join(", ")
     : "(Armata's AI)";
 
+const lossesOf = (losses: Record<string, Record<string, number>>) =>
+  Object.entries(losses)
+    .map(([kind, by]) => `${Object.values(by).reduce((sum, n) => sum + n, 0)} ${kind} (${Object.entries(by).map(([killer, n]) => `${n} by ${killer}`).join(", ")})`)
+    .join("; ");
+
 async function cli() {
   const named = options(process.argv.slice(2));
   if (!named.west || !named.east) {
     console.log("npm run lite:duel -- --west <script|save:<name|id>|file:<path>> --east <script|ai|save:…|file:…> [--maps 101,102,103] [--duration s] [--difficulty hard] [--funding armata|equal] [--workers 3]");
     return;
   }
-  const west = await sideOf(named.west);
-  const east = await sideOf(named.east);
+  const west = await sideOf(named.west, named["west-doctrine"] ? JSON.parse(named["west-doctrine"]) : undefined);
+  const east = await sideOf(named.east, named["east-doctrine"] ? JSON.parse(named["east-doctrine"]) : undefined);
   if (west.kind === "ai") throw new Error("Armata's AI plays East only");
   const seeds = (named.maps ?? "101,102,103").split(",");
   const duel = east.kind !== "ai";
@@ -216,7 +239,8 @@ async function cli() {
   const started = Date.now();
   try {
     const sources = await Promise.all(seeds.map((seed) => mapSource(seed, duel, difficulty)));
-    const results = await Promise.all(seeds.map((seed, i) => sims.play({ seed, west, east, duration, funding }, sources[i]!)));
+    const traceS = named.trace === undefined ? 0 : Number(named.trace || 120);
+    const results = await Promise.all(seeds.map((seed, i) => sims.play({ seed, west, east, duration, funding, traceS }, sources[i]!)));
     let won = 0;
     for (const r of results) {
       if (r.outcome === "won") won += 1;
@@ -224,6 +248,8 @@ async function cli() {
         `${r.seed}: West ${r.outcome} ${r.score.west}–${r.score.east}${r.decided ? "" : ` (cut at ${Math.round(r.time)} s)`}, zones ${r.zones.west}–${r.zones.east}, units ${r.alive.west}/${r.start.west} vs ${r.alive.east}/${r.start.east}, ${(r.ms / 1000).toFixed(0)} s`,
       );
       console.log(`    West bought ${counts(r.bought.west)}; East ${counts(r.bought.east)}; refused ${r.refused.west} / ${r.refused.east}`);
+      for (const line of r.trace) console.log(`    ${line}`);
+      if (named.losses !== undefined) for (const side of ["west", "east"] as const) if (Object.keys(r.losses[side]).length) console.log(`    ${side === "west" ? "West" : "East"} lost ${lossesOf(r.losses[side])}`);
     }
     console.log(`West won ${won} of ${results.length}; East ${results.filter((r) => r.outcome === "lost").length} (${((Date.now() - started) / 1000).toFixed(0)} s on ${sims.size} threads, ${duration} s battles${duel ? ", a duel" : `, Armata's AI ${difficulty}`})`);
   } finally {
@@ -243,7 +269,8 @@ async function workerMain(files: { glue: string; wasm: string }) {
   const { playArmataMatch } = await import("@/lib/lite/armata/match");
   const { coverOf } = await import("@/lib/lite/armata/cover");
   const { fundedSource } = await import("@/lib/lite/armata/funding");
-  const { scriptOf } = await import("@/lib/lite/armata/script");
+  const { doctrineWith, DoctrineScript, pricesOf, SCRIPTS, scriptOf } = await import("@/lib/lite/armata/script");
+  const { kindOfKey } = await import("@/lib/lite/armata/kinds");
   const { DEFAULT_REWARDS } = await import("@/lib/lite/defaults");
 
   const wasmBytes = await readFile(files.wasm);
@@ -266,7 +293,16 @@ async function workerMain(files: { glue: string; wasm: string }) {
       const seatOf = (side: SideSpec, info: { context: typeof blueInfo.context; player: string }) =>
         side.kind === "save"
           ? { context: info.context, player: info.player, brains: side.brains.map((params) => Float32Array.from(params)), splitZones: side.split }
-          : { context: info.context, player: info.player, brains: [], splitZones: false, script: scriptOf("sentinel", info.context) };
+          : {
+              context: info.context,
+              player: info.player,
+              brains: [],
+              splitZones: false,
+              script:
+                side.kind === "script" && side.patch
+                  ? new DoctrineScript(`${side.name}*`, doctrineWith(SCRIPTS[side.name as keyof typeof SCRIPTS].doctrine, side.patch as never), pricesOf(info.context))
+                  : scriptOf((side as { name: string }).name as keyof typeof SCRIPTS, info.context),
+            };
       const blue = seatOf(job.west, blueInfo);
       let red = null;
       if (job.east.kind !== "ai") {
@@ -278,6 +314,11 @@ async function workerMain(files: { glue: string; wasm: string }) {
         const save = job.west.kind === "save" ? job.west : job.east.kind === "save" ? job.east : null;
         let eastBought: Record<string, number> | null = null;
         let eastRefused = 0;
+        const losses = { west: {} as Record<string, Record<string, number>>, east: {} as Record<string, Record<string, number>> };
+        const present = new Map<number, { side: string; kind: string }>();
+        const aimed = new Map<number, { kind: string; timeS: number }>();
+        const trace: string[] = [];
+        let nextTraceS = job.traceS;
         const result = await playArmataMatch({
           game: game as never,
           blue,
@@ -288,6 +329,34 @@ async function workerMain(files: { glue: string; wasm: string }) {
           duration: job.duration,
           cover: coverOf(source.scenario),
           onLook: (look) => {
+            if (job.traceS > 0 && look.fightingS >= nextTraceS) {
+              nextTraceS += job.traceS;
+              const me = blueInfo.context.me.side;
+              const army = (mine: boolean) => {
+                const by: Record<string, number> = {};
+                for (const unit of look.frame.units) if ((unit.side === me) === mine) by[kindOfKey(blueInfo.context.units, unit.kind)] = (by[kindOfKey(blueInfo.context.units, unit.kind)] ?? 0) + 1;
+                return Object.entries(by).map(([kind, n]) => `${n}${kind.slice(0, 3)}`).join(" ");
+              };
+              const zones = Object.keys(look.frame.holders).sort().map((id) => (look.frame.holders[id] === null ? "·" : look.frame.holders[id] === me ? "W" : "E")).join("");
+              const score = `${Math.round(look.frame.scores[me] ?? 0)}–${Math.round(Object.entries(look.frame.scores).find(([side]) => side !== me)?.[1] ?? 0)}`;
+              trace.push(`${String(Math.round(look.fightingS)).padStart(4)} s ${zones} ${score.padEnd(9)} W: ${army(true)} | E: ${army(false)}`);
+            }
+            // the units gone since the last look, each put down to the last kind that aimed at it within 10 s
+            // (the match report's kills come only when Armata ends the match: a battle cut has none)
+            const here = new Set<number>();
+            for (const unit of look.frame.units) {
+              here.add(unit.id);
+              if (!present.has(unit.id)) present.set(unit.id, { side: unit.side, kind: kindOfKey(blueInfo.context.units, unit.kind) });
+              for (const target of unit.targets ?? []) if (target.kind === "unit") aimed.set(target.id, { kind: kindOfKey(blueInfo.context.units, unit.kind), timeS: look.timeS });
+            }
+            for (const [id, unit] of present) {
+              if (here.has(id)) continue;
+              present.delete(id);
+              const aim = aimed.get(id);
+              const killer = aim && look.timeS - aim.timeS <= 10 ? aim.kind : "none (resold?)";
+              const by = (losses[unit.side === blueInfo.context.me.side ? "west" : "east"][unit.kind] ??= {});
+              by[killer] = (by[killer] ?? 0) + 1;
+            }
             if (look.seats.red) {
               eastBought = { ...look.seats.red.bought };
               eastRefused = look.seats.red.refused;
@@ -308,6 +377,8 @@ async function workerMain(files: { glue: string; wasm: string }) {
             time: result.time,
             bought: { west: result.bought, east: eastBought },
             refused: { west: result.refused, east: eastRefused },
+            losses,
+            trace,
             ms: Math.round(performance.now() - started),
           } satisfies DuelResult,
         });

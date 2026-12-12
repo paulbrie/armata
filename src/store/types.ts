@@ -9,6 +9,7 @@ import type { LaneStatus } from "@/lib/armata/lab/pool";
 import type { PublicUser } from "@/schemas/entities/user";
 import type { ArmataKind as UnitKind } from "@/lib/lite/armata/kinds";
 import type { CommanderNote } from "@/lib/lite/armata/explain";
+import type { LiteScript } from "@/lib/lite/armata/script-names";
 import type { GenerationProgress } from "@/lib/lite/protocol";
 import type { Impersonator } from "@/schemas/api/auth";
 import type { NetworksImportResponse } from "@/schemas/api/admin-networks";
@@ -403,10 +404,12 @@ export interface LiteState {
 
 /**
  * Red in the battle shown (the evaluation is as in training whatever it is): the training's opponent, East's rules, blue's networks as they are now (mirror), a save kept on the
- * server (`saveId`, its `name`), or #772 the Sentinel (our fixed rules, `armata/script.ts`).
+ * server (`saveId`, its `name`), or #772 a script of ours (`script`: the Sentinel, #931 the Phalanx; fixed rules, `armata/script.ts`).
  */
 export interface LiteAgainst {
   choice: "training" | "rules" | "mirror" | "save" | "script";
+  /** the script East plays when `choice` is "script" (#931: the Sentinel or the Phalanx) */
+  script: LiteScript;
   saveId: string | null;
   name: string | null;
   /** a save being read */

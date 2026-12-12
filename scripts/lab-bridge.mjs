@@ -29,7 +29,7 @@
 //     (train --wait: until the run's end, a `lite` event; generations 0: until paused)
 //   npm run bridge -- lite export save.json | import save.json   (#474: the page's Export / Import, over the bridge)
 //   npm run bridge -- lite watch battle.json [--map 101] [--every 10] [--wait]   (#733: the battle on screen, to study)
-//   npm run bridge -- lite saves | sides --west <save name|id|training> --east <save name|id|rules|mirror|training>
+//   npm run bridge -- lite saves | sides --west <save name|id|training> --east <save name|id|rules|mirror|training|script:sentinel|script:phalanx>
 //     (#733: who fights on each side of the battle on screen, as the battle card's "West plays" / "East plays")
 //   npm run bridge -- cmd '{"type":"state"}' | forget
 //
@@ -317,7 +317,8 @@ switch (verb) {
           process.exit(1);
         }
       }
-      const named = (side) => typeof options[side] === "string" && !options[side].startsWith("save:") && !FIXED[side].includes(options[side]);
+      // (#931: East's "script:<name>", one of our scripts: script:sentinel, script:phalanx)
+      const named = (side) => typeof options[side] === "string" && !options[side].startsWith("save:") && !(side === "east" && options[side].startsWith("script")) && !FIXED[side].includes(options[side]);
       const data = named("west") || named("east") ? (await call("POST", "/command", { type: "lite", do: "saves" })).data : { saves: [] };
       const choice = (side) => {
         const value = options[side];
@@ -350,7 +351,7 @@ switch (verb) {
         console.log(`battle ${data?.battle} on map ${data?.mapSeed} (${data?.west ? `West: the save “${data.west.name}”, generation ${data.west.generation}` : `generation ${data?.generation}'s networks`}): ${data?.frames} frames${data?.over ? ", over" : ", under way"} → ${value}`);
       } else print(data);
     } else {
-      console.error("lite state | train [generations] [--wait] | pause | reset | best | set '<json>' | export <file> | import <file> | watch [file] [--map N] [--every 10] [--wait] | saves | sides [--west training|<save>] [--east training|rules|mirror|<save>]");
+      console.error("lite state | train [generations] [--wait] | pause | reset | best | set '<json>' | export <file> | import <file> | watch [file] [--map N] [--every 10] [--wait] | saves | sides [--west training|<save>] [--east training|rules|mirror|script:sentinel|script:phalanx|<save>]");
       process.exit(1);
     }
     break;

@@ -7,9 +7,13 @@ import { Label } from "@/components/ui/label";
 import { $lite } from "@/store/subjects";
 import { refreshLiteServerSaves, setLiteAgainst, setLiteWest } from "@/store/actions/lite";
 import type { LiteAgainst, LiteWest } from "@/store/types";
+import type { LiteScript } from "@/lib/lite/armata/script-names";
 
-/** The choice as the select's value: "training", "rules", "mirror", "script", or `save:<id>`. */
-const valueOf = (against: LiteAgainst) => (against.choice === "save" ? `save:${against.saveId}` : against.choice);
+/** The choice as the select's value: "training", "rules", "mirror", `script:<name>`, or `save:<id>`. */
+const valueOf = (against: LiteAgainst) => (against.choice === "save" ? `save:${against.saveId}` : against.choice === "script" ? `script:${against.script}` : against.choice);
+
+/** #931: our scripts as East plays them on screen. */
+const SCRIPT_LABELS: Record<LiteScript, string> = { sentinel: "the Sentinel (our rules)", phalanx: "the Phalanx (our rules: massed infantry)" };
 
 /** Who red is in the battle on screen: East's rules, these networks, or networks kept on the server. */
 export function againstLabel(against: LiteAgainst, opponent: string): string {
@@ -19,7 +23,7 @@ export function againstLabel(against: LiteAgainst, opponent: string): string {
     case "mirror":
       return "these networks (mirror)";
     case "script":
-      return "the Sentinel (our rules)";
+      return SCRIPT_LABELS[against.script];
     case "save":
       return `“${against.name ?? "a save"}”`;
     default:
@@ -35,7 +39,7 @@ export function evaluationLabel(opponent: string, pool: readonly string[] = []):
   if (opponent === "sentinel") return "the Sentinel (our rules)";
   if (opponent !== "pool") return "Armata's AI";
   const fixed = pool.filter((entry) => !entry.startsWith("save:"));
-  if (fixed.length) return fixed.map((entry) => (entry === "sentinel" ? "the Sentinel" : `Armata's AI ${entry.slice(3)}`)).join(", ");
+  if (fixed.length) return fixed.map((entry) => (entry === "sentinel" ? "the Sentinel" : entry === "phalanx" ? "the Phalanx" : `Armata's AI ${entry.slice(3)}`)).join(", ");
   return pool.length ? "the pool's saves" : "Armata's AI";
 }
 
@@ -68,7 +72,8 @@ export function AgainstSelect() {
           As in training{opponent === "self" ? " (self-play)" : opponent === "sentinel" ? " (the Sentinel)" : opponent === "pool" ? " (the pool, each in turn)" : " (Armata's AI)"}
         </option>
         <option value="rules">Armata&apos;s AI</option>
-        <option value="script">The Sentinel (our rules)</option>
+        <option value="script:sentinel">The Sentinel (our rules)</option>
+        <option value="script:phalanx">The Phalanx (our rules: massed infantry)</option>
         <option value="mirror">These networks (mirror)</option>
         {(listed.length > 0 || missing) && (
           <optgroup label="Saved on the server">

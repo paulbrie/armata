@@ -254,7 +254,7 @@ export const initialLiteState = (): LiteState => ({
   progress: null,
   serverSaves: null,
   serverBusy: null,
-  against: { choice: "training", saveId: null, name: null, busy: false },
+  against: { choice: "training", script: "sentinel", saveId: null, name: null, busy: false },
   west: { saveId: null, name: null, generation: null, busy: false },
   notice: null,
   error: null,

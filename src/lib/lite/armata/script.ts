@@ -2,6 +2,7 @@ import type { BattleContext } from "@/lib/armata/situation";
 import { ARMATA_KINDS as KINDS, squadCarrierOf, variantsOf, type ArmataKind } from "./kinds";
 import { BUY_BASE, COMMANDER_FEATURES, COUNTER_OUT, purchaseOf, RESELL_OUT, SPEND_OUT, ZONES } from "./commander-net";
 import { FAR_KM, UNIT_FEATURES, UNIT_OUTPUTS } from "./unit-net";
+import type { LiteScript } from "./script-names";
 import type { SeatScript } from "./seat";
 
 /**
@@ -41,35 +42,61 @@ const zoneIn = (input: ArrayLike<number>, zone: number) => {
 
 type ZoneInput = ReturnType<typeof zoneIn> & { zone: number };
 
-/** The army it buys towards (a buying score per kind, −1…1: `armyShares` makes them shares). */
-export const SENTINEL_MIX: Record<ArmataKind, number> = {
-  tank: 1,
-  infantry: 0.55,
-  transport: 0.35,
-  airDefense: -0.2,
-  supply: -0.3,
-  artillery: -1,
-  helicopter: -1,
-  aircraft: -1,
+/**
+ * #931, a scripted side's doctrine: every rule's number, so another way of fighting is another doctrine, not other
+ * code. The Sentinel is one (`SENTINEL`); a doctrine played is deterministic all the same (no dice anywhere).
+ */
+export interface Doctrine {
+  /** the army it buys towards: a buying score per kind, −1…1 (`armyShares` makes them shares) */
+  mix: Record<ArmataKind, number>;
+  /** each kind's stance (−1 survival … +1 attack) */
+  stance: Record<ArmataKind, number>;
+  /** the kinds that go with the spearhead (the others: to the next zone, with the infantry) */
+  spearhead: readonly ArmataKind[];
+  /** all to the spearhead's zone (none to a second zone) */
+  oneZone: boolean;
+  /** air defence: bought before anything flies is identified, one per this much of what flies (credits / 1,000), at most */
+  airDefence: { early: number; perAir: number; max: number };
+  /** a tank or IFV engages an enemy on the ground this near (km), or in reach */
+  engageKm: number;
+  /** hurt this much (strength below), a unit goes to a supply truck near it */
+  repairBelow: number;
+  /** artillery sets up this near its zone (km) */
+  artilleryKm: number;
+  /** air defence stops this near its zone (km) */
+  airDefenceKm: number;
+}
+
+export const SENTINEL: Doctrine = {
+  mix: { tank: 1, infantry: 0.55, transport: 0.35, airDefense: -0.2, supply: -0.3, artillery: -1, helicopter: -1, aircraft: -1 },
+  stance: { tank: 1, infantry: 0.5, transport: 0.5, airDefense: 0, supply: -1, artillery: 0, helicopter: 0.5, aircraft: 1 },
+  spearhead: ["tank", "airDefense", "supply", "helicopter", "artillery", "aircraft"],
+  oneZone: false,
+  airDefence: { early: 0, perAir: 0.35, max: 4 },
+  engageKm: 0.75,
+  repairBelow: 0.45,
+  artilleryKm: 0.9,
+  airDefenceKm: 0.25,
 };
 
-/** each kind's stance (−1 survival … +1 attack) */
-const STANCE: Record<ArmataKind, number> = {
-  tank: 1,
-  infantry: 0.5,
-  transport: 0.5,
-  airDefense: 0,
-  supply: -1,
-  artillery: 0,
-  helicopter: 0.5,
-  aircraft: 1,
+/**
+ * #931, the Phalanx: the Sentinel's rules with the infantry first (squads in their IFVs, tanks behind them), the whole
+ * army on one zone at a time, and its tanks and IFVs engaging what's within a kilometre. Against E.Commander.816
+ * (Training's latest commander, 2026-12-11), which beat the Sentinel on 12 of maps 101–121, it wins 17 of 20 there and
+ * 17 of 20 on maps 122–141. E spreads its army across the zones; one massed group takes them one by one, and more
+ * squads hold what it took.
+ */
+export const PHALANX: Doctrine = {
+  ...SENTINEL,
+  mix: { ...SENTINEL.mix, infantry: 1, tank: 0.6 },
+  oneZone: true,
+  engageKm: 1,
 };
 
-/** air defence it buys to counter what flies, at most */
-export const AIR_DEFENCE_MAX = 4;
-
-/** the kinds that go with the spearhead (the others: with the infantry) */
-const SPEARHEAD: ReadonlySet<ArmataKind> = new Set(["tank", "airDefense", "supply", "helicopter", "artillery", "aircraft"]);
+/** The Sentinel's army (its buying scores), as before #931. */
+export const SENTINEL_MIX = SENTINEL.mix;
+/** air defence the Sentinel buys to counter what flies, at most */
+export const AIR_DEFENCE_MAX = SENTINEL.airDefence.max;
 
 /** What each kind costs this side (its faction's machine, a squad with its carrier; Infinity: not sold). */
 export function pricesOf(context: Pick<BattleContext, "units" | "me">): Record<ArmataKind, number> {
@@ -78,34 +105,70 @@ export function pricesOf(context: Pick<BattleContext, "units" | "me">): Record<A
   return Object.fromEntries(KINDS.map((kind) => [kind, cost(variants[kind]) + (kind === "infantry" ? cost(squadCarrierOf(context.me.faction)) : 0)])) as Record<ArmataKind, number>;
 }
 
-export class SentinelScript implements SeatScript {
-  readonly name = "Sentinel";
+/** A doctrine with some of its numbers changed (a kind's mix or stance one by one). */
+export function doctrineWith(base: Doctrine, patch: DoctrinePatch): Doctrine {
+  return {
+    ...base,
+    ...patch,
+    mix: { ...base.mix, ...patch.mix },
+    stance: { ...base.stance, ...patch.stance },
+    airDefence: { ...base.airDefence, ...patch.airDefence },
+  };
+}
+
+export type DoctrinePatch = Partial<Omit<Doctrine, "mix" | "stance" | "airDefence">> & {
+  mix?: Partial<Doctrine["mix"]>;
+  stance?: Partial<Doctrine["stance"]>;
+  airDefence?: Partial<Doctrine["airDefence"]>;
+};
+
+/**
+ * A side played by a doctrine:
+ * - The army: what its mix wants most, saving for it, nothing resold; air defence first (`airDefence.early`), then
+ *   against what flies once identified (one per `perAir` of its worth, `max` at most).
+ * - The zones: one spearhead (`spearhead`'s kinds) on the zone that needs it most (one of its own being taken, else
+ *   the nearest not its own with the fewest enemies near, kept until taken), the others on the next (`oneZone`: there too).
+ * - The units: engage what's in reach, fight their way to their zone otherwise; hurt vehicles go to a supply truck,
+ *   artillery sets up within reach of its zone, squads ride.
+ *
+ * State: only the spearhead's zone, kept from one word to the next (deterministic: the same battle, the same words).
+ */
+export class DoctrineScript implements SeatScript {
   /** the spearhead's zone (null: not chosen yet) */
   private spearhead: number | null = null;
+  private readonly spearKinds: ReadonlySet<ArmataKind>;
 
-  constructor(private readonly prices: Record<ArmataKind, number>) {}
+  constructor(
+    readonly name: string,
+    private readonly doctrine: Doctrine,
+    private readonly prices: Record<ArmataKind, number>,
+  ) {
+    this.spearKinds = new Set(doctrine.spearhead);
+  }
 
   commander(input: Float32Array, out: Float32Array): void {
+    const { mix, stance, airDefence } = this.doctrine;
     out.fill(0);
     const zones = Array.from({ length: ZONES }, (_, zone) => ({ zone, ...zoneIn(input, zone) })).filter((each) => each.exists);
     const spear = this.chooseSpearhead(zones);
     // the infantry's zone: the next most wanted, not the spearhead's (one zone only: the same)
-    const second = rank(zones.filter((each) => each.zone !== spear))[0]?.zone ?? spear;
+    const second = this.doctrine.oneZone ? spear : (rank(zones.filter((each) => each.zone !== spear))[0]?.zone ?? spear);
     KINDS.forEach((kind) => {
-      const zone = SPEARHEAD.has(kind) ? spear : second;
+      const zone = this.spearKinds.has(kind) ? spear : second;
       const base = k(kind) * (ZONES + 1);
       for (let z = 0; z < ZONES; z += 1) out[base + z] = z === zone ? 1 : -1;
-      out[base + ZONES] = STANCE[kind];
+      out[base + ZONES] = stance[kind];
       // a kind it can't buy isn't in its mix
-      out[BUY_BASE + k(kind)] = Number.isFinite(this.prices[kind]) ? SENTINEL_MIX[kind] : -1;
+      out[BUY_BASE + k(kind)] = Number.isFinite(this.prices[kind]) ? mix[kind] : -1;
     });
     out[COUNTER_OUT] = -1;
     out[RESELL_OUT] = -1;
-    // what it buys next: air defence against what flies (about one per aircraft or helicopter identified, at most
-    // AIR_DEFENCE_MAX: jets keep coming, and air defence takes no zone), else the kind its mix is shortest of
+    // what it buys next: air defence (its early ones; then about one per `perAir` of what flies identified, at most
+    // `max`: jets keep coming, and air defence takes no zone), else the kind its mix is shortest of
     const air = input[at("theirs: helicopter worth")]! + input[at("theirs: aircraft worth")]!;
-    const airDefence = input[at("ours: airDefense")]! * 5;
-    const wantAir = air > 0 && Number.isFinite(this.prices.airDefense) && airDefence < Math.min(AIR_DEFENCE_MAX, Math.ceil(air / 0.35));
+    const ours = input[at("ours: airDefense")]! * 5;
+    const airWanted = Math.min(airDefence.max, Math.max(airDefence.early, air > 0 ? Math.ceil(air / airDefence.perAir) : 0));
+    const wantAir = Number.isFinite(this.prices.airDefense) && ours < airWanted;
     out[SPEND_OUT] = 1;
     const have = KINDS.map((kind) => Math.round(input[at(`ours: ${kind}`)]! * 5));
     const wanted = wantAir ? "airDefense" : purchaseOf(out, (kind) => Number.isFinite(this.prices[kind]), have)?.kind;
@@ -113,7 +176,7 @@ export class SentinelScript implements SeatScript {
     // afford it. The others keep their mix's order, halved: should the seat buy something else after all (the wanted
     // kind not offered to it, or dearer than priced; credits past `SPEND_ANYWAY`), it's the mix's next, not
     // whatever is cheapest (artillery, jets)
-    for (const kind of KINDS) out[BUY_BASE + k(kind)] = kind === wanted ? 1 : Number.isFinite(this.prices[kind]) ? SENTINEL_MIX[kind] * 0.5 - 0.5 : -1;
+    for (const kind of KINDS) out[BUY_BASE + k(kind)] = kind === wanted ? 1 : Number.isFinite(this.prices[kind]) ? mix[kind] * 0.5 - 0.5 : -1;
     const credits = input[at("credits")]! * 1000;
     out[SPEND_OUT] = wanted && credits >= this.prices[wanted] ? 1 : -1;
   }
@@ -130,6 +193,7 @@ export class SentinelScript implements SeatScript {
   }
 
   unit(kind: ArmataKind, input: Float32Array, out: Float32Array): void {
+    const doctrine = this.doctrine;
     out.fill(0);
     const get = (name: (typeof UNIT_FEATURES)[number]) => input[unitAt(name)]!;
     const set = (name: (typeof UNIT_OUTPUTS)[number], value: number) => (out[outAt(name)] = value);
@@ -145,13 +209,13 @@ export class SentinelScript implements SeatScript {
     const hold = () => set("hold", 1);
     // smoke when hit and hurt; a hurt vehicle to a supply truck near it
     if (hit && strength < 0.6 && get("smoke ready") > 0) set("smoke", 1);
-    if (strength < 0.45 && get("supply distance") < 1.2 && kind !== "supply" && kind !== "aircraft") set("repair", 1);
+    if (strength < doctrine.repairBelow && get("supply distance") < 1.2 && kind !== "supply" && kind !== "aircraft") set("repair", 1);
     switch (kind) {
       case "tank":
       case "transport":
         // a carrier with its squad aboard drives on (the seat lets it off at its zone, or with an enemy near)
         if (get("carrying") > 0) go();
-        else if (seen && !flies && (inRange || enemyKm < 0.75)) engage();
+        else if (seen && !flies && (inRange || enemyKm < doctrine.engageKm)) engage();
         else if (goalKm < 0.06) hold();
         else go();
         return;
@@ -168,12 +232,12 @@ export class SentinelScript implements SeatScript {
         return;
       case "airDefense":
         if (seen && flies && inRange) engage();
-        else if (goalKm < 0.25) hold();
+        else if (goalKm < doctrine.airDefenceKm) hold();
         else go();
         return;
       case "artillery":
         // sets up within reach of its zone, or once a target is in reach
-        if (inRange || goalKm < 0.9) hold();
+        if (inRange || goalKm < doctrine.artilleryKm) hold();
         else go();
         return;
       case "supply": {
@@ -193,14 +257,25 @@ export class SentinelScript implements SeatScript {
   }
 }
 
+/** #772, the Sentinel: armour first, one spearhead, air defence only once something flies. */
+export class SentinelScript extends DoctrineScript {
+  constructor(prices: Record<ArmataKind, number>) {
+    super("Sentinel", SENTINEL, prices);
+  }
+}
+
 /** The zones by how much they want the spearhead: not ours first, the fewest enemies near, the nearest. */
 function rank(zones: ZoneInput[]): ZoneInput[] {
   const want = (each: ZoneInput) => (each.owner > 0 ? 10 : 0) + each.enemiesNear * 0.5 + each.ahead;
   return [...zones].sort((a, b) => want(a) - want(b) || a.zone - b.zone);
 }
 
-/** The scripts by name (a fresh one per seat: each keeps its own state). */
-export const SCRIPTS = { sentinel: (context: Pick<BattleContext, "units" | "me">) => new SentinelScript(pricesOf(context)) } as const;
-export type ScriptName = keyof typeof SCRIPTS;
+/** The scripts by name: each one's doctrine (a fresh script per seat: each keeps its own state). */
+export const SCRIPTS: Record<LiteScript, { title: string; doctrine: Doctrine }> = {
+  sentinel: { title: "Sentinel", doctrine: SENTINEL },
+  phalanx: { title: "Phalanx", doctrine: PHALANX },
+};
+export type ScriptName = LiteScript;
 
-export const scriptOf = (name: ScriptName, context: Pick<BattleContext, "units" | "me">): SeatScript => SCRIPTS[name](context);
+export const scriptOf = (name: ScriptName, context: Pick<BattleContext, "units" | "me">): SeatScript =>
+  new DoctrineScript(SCRIPTS[name].title, SCRIPTS[name].doctrine, pricesOf(context));

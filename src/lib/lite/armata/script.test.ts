@@ -4,7 +4,8 @@ import { ARMATA_KINDS as KINDS, type ArmataKind } from "./kinds";
 import { ARMATA_COMMANDER_NET, COMMANDER_FEATURES, COUNTER_OUT, kindOrdersOf, purchaseOf, RESELL_OUT, SPEND_OUT, ZONES } from "./commander-net";
 import { FakeArmata, fakeContext } from "./fake-armata.test-helper";
 import { playArmataMatch } from "./match";
-import { pricesOf, SentinelScript, scriptOf } from "./script";
+import { DoctrineScript, doctrineWith, PHALANX, pricesOf, SENTINEL, SentinelScript, SCRIPTS, scriptOf } from "./script";
+import { LITE_SCRIPTS } from "./script-names";
 import { ARMATA_UNIT_NET, FAR_KM, intentOf, RIDE_OUT, UNIT_FEATURES, UNIT_OUTPUTS } from "./unit-net";
 
 const PRICES = Object.fromEntries(KINDS.map((kind) => [kind, Infinity])) as Record<ArmataKind, number>;
@@ -137,5 +138,40 @@ describe("the Sentinel, a scripted side (#772)", () => {
     expect(redOrders.some((each) => each.order.kind === "confirm_purchase" && each.order.variant === "eastern_rifle_squad")).toBe(true);
     expect(orders.some((each) => each.side !== "red" && each.order.kind === "confirm_purchase" && each.order.variant === "us_m1_abrams_sep_v3_trophy")).toBe(true);
     expect(await play()).toEqual(orders);
+  });
+});
+
+describe("doctrines (#931)", () => {
+  it("names a doctrine for every script a pool or a job can name", () => {
+    expect(Object.keys(SCRIPTS).sort()).toEqual([...LITE_SCRIPTS].sort());
+    expect(scriptOf("phalanx", fakeContext(1)).name).toBe("Phalanx");
+  });
+
+  it("changes a doctrine's numbers one by one, the rest kept", () => {
+    const changed = doctrineWith(SENTINEL, { mix: { infantry: 1 }, airDefence: { early: 2 }, oneZone: true });
+    expect(changed.mix).toEqual({ ...SENTINEL.mix, infantry: 1 });
+    expect(changed.airDefence).toEqual({ ...SENTINEL.airDefence, early: 2 });
+    expect(changed.oneZone).toBe(true);
+    expect(changed.stance).toEqual(SENTINEL.stance);
+  });
+
+  it("the Phalanx buys squads first and sends every kind to its spearhead's zone", () => {
+    const script = new DoctrineScript("Phalanx", PHALANX, PRICES);
+    const out = new Float32Array(ARMATA_COMMANDER_NET.outputs);
+    script.commander(commanderInput([{ ahead: 0.6 }, { ahead: 0.4 }, { ahead: 0.7 }], { credits: 0.5 }), out);
+    expect(purchaseOf(out, () => true, KINDS.map(() => 0))).toEqual({ kind: "infantry", counters: null });
+    for (const kind of KINDS) expect(zoneOf(out, kind)).toBe(1);
+    // the Sentinel splits them: its infantry on the next zone
+    new SentinelScript(PRICES).commander(commanderInput([{ ahead: 0.6 }, { ahead: 0.4 }, { ahead: 0.7 }], { credits: 0.5 }), out);
+    expect(zoneOf(out, "infantry")).toBe(0);
+  });
+
+  it("buys its early air defence before anything flies is seen", () => {
+    const script = new DoctrineScript("early", doctrineWith(SENTINEL, { airDefence: { early: 1 } }), PRICES);
+    const out = new Float32Array(ARMATA_COMMANDER_NET.outputs);
+    script.commander(commanderInput([{ ahead: 0.6 }, { ahead: 0.4 }], { credits: 0.5 }), out);
+    expect(purchaseOf(out, () => true, KINDS.map(() => 0))?.kind).toBe("airDefense");
+    script.commander(commanderInput([{ ahead: 0.6 }, { ahead: 0.4 }], { credits: 0.5, "ours: airDefense": 0.2 }), out);
+    expect(purchaseOf(out, () => true, KINDS.map(() => 0))?.kind).toBe("tank");
   });
 });

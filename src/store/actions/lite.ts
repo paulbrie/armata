@@ -39,6 +39,7 @@ import type { FromLead, PortLike, ToLead } from "@/lib/lite/protocol";
 import type { LiteOrderEntry } from "@/store/types";
 import type { RewardWeights } from "@/lib/lite/sim";
 import { createSlots, poolJob, poolOf, rivalsFrom, saveSlots, type GenerationStats, type LiteConfig, type SavedBest, type SavedSlot, type SlotKind } from "@/lib/lite/trainer";
+import { isLiteScript } from "@/lib/lite/armata/script-names";
 import type { Side } from "@/lib/lite/units";
 import { ARMATA_KINDS as KINDS, type ArmataKind as UnitKind } from "@/lib/lite/armata/kinds";
 
@@ -857,13 +858,20 @@ export async function setLiteServerSaveHome(id: string, home: boolean): Promise<
 
 /**
  * Who red is in the battle shown (the evaluation stays as in training, `sendAgainst`): "training" (the training's
- * opponent), "rules", "mirror" (blue's networks as they are now), or `save:<id>`
+ * opponent), "rules", "mirror" (blue's networks as they are now), `script:<name>` (#931: one of our scripts; "script": the
+ * Sentinel), or `save:<id>`
  * (networks saved on the server, fitted to these settings: the n-th of each kind, a fresh one where none fits).
  */
 export async function setLiteAgainst(choice: string): Promise<void> {
-  if (choice === "training" || choice === "rules" || choice === "mirror" || choice === "script") {
+  // #931: "script:<name>", one of our scripts ("script": the Sentinel)
+  const script = choice === "script" ? "sentinel" : choice.startsWith("script:") ? choice.slice("script:".length) : null;
+  if (script !== null && !isLiteScript(script)) {
+    handleLiteNotice(`Not an opponent: ${choice}`);
+    return;
+  }
+  if (choice === "training" || choice === "rules" || choice === "mirror" || script !== null) {
     tab.against = null;
-    handleLiteAgainst({ choice, saveId: null, name: null, busy: false });
+    handleLiteAgainst(script !== null ? { choice: "script", script, saveId: null, name: null, busy: false } : { choice: choice as "training" | "rules" | "mirror", saveId: null, name: null, busy: false });
     handleLiteNotice(null);
     newLiteWatchBattle(false);
     return;
@@ -1024,7 +1032,8 @@ export function liteCommand(command: LiteBridgeCommand): unknown {
         if (command.east !== undefined) {
           await setLiteAgainst(command.east);
           const { against, notice } = $lite.getValue();
-          if ((against.choice === "save" ? `save:${against.saveId}` : against.choice) !== command.east) {
+          const now = against.choice === "save" ? `save:${against.saveId}` : against.choice === "script" ? `script:${against.script}` : against.choice;
+          if (now !== (command.east === "script" ? "script:sentinel" : command.east)) {
             throw new Error(`East not changed: ${notice ?? command.east}${command.west !== undefined ? ` (West was: ${command.west})` : ""}`);
           }
         }
@@ -1192,8 +1201,8 @@ export function newLiteWatchBattle(nextMap = true, seed?: number): void {
           return poolJob(opponents[next % opponents.length]!, { brains, mapSeed, seed: mapSeed }, rivalsByEntry);
         })()
       : null;
-  // #772: the Sentinel's rules (chosen, or the training's opponent)
-  const rivalScript = pooled ? pooled.rivalScript : choice === "script" || (choice === "training" && plainConfig.opponent === "sentinel") ? ("sentinel" as const) : undefined;
+  // #772: a script's rules (chosen, #931 the Sentinel or the Phalanx; or the training's opponent, the Sentinel)
+  const rivalScript = pooled ? pooled.rivalScript : choice === "script" ? $lite.getValue().against.script : choice === "training" && plainConfig.opponent === "sentinel" ? ("sentinel" as const) : undefined;
   const rivals = pooled
     ? (pooled.rivals ?? null)
     : choice === "rules" || rivalScript

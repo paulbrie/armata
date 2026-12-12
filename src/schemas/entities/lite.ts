@@ -5,6 +5,7 @@ import type { RewardWeights } from "@/lib/lite/sim";
 import type { GenerationStats, LiteConfig, SavedBest, SavedSlot } from "@/lib/lite/trainer";
 import { KINDS, MAX_SEATS, MAX_WEAPONS, type Abilities, type AbilityOverrides, type Roster } from "@/lib/lite/units";
 import { ARMATA_KINDS } from "@/lib/lite/armata/kinds";
+import { LITE_SCRIPTS } from "@/lib/lite/armata/script-names";
 import { UNIT_REWARD_KEYS } from "@/lib/lite/armata/kind-rewards";
 
 /**
@@ -71,8 +72,8 @@ export const LITE_EVAL_EVERY_MAX = 50;
 /** The most opponents a pool holds. */
 export const LITE_POOL_MAX = 16;
 
-/** A pool's opponent: `ai:easy|medium|hard`, `sentinel`, or `save:<uuid>` (networks kept on the server). */
-export const PoolEntrySchema = z.string().regex(/^(ai:(easy|medium|hard)|sentinel|save:[0-9a-f-]{36})$/, "ai:<level>, sentinel or save:<id>");
+/** A pool's opponent: `ai:easy|medium|hard`, a script's name (`sentinel`, `phalanx`), or `save:<uuid>` (networks kept on the server). */
+export const PoolEntrySchema = z.string().regex(new RegExp(`^(ai:(easy|medium|hard)|${LITE_SCRIPTS.join("|")}|save:[0-9a-f-]{36})$`), `ai:<level>, ${LITE_SCRIPTS.join(", ")} or save:<id>`);
 
 export const LiteConfigSchema = z.object({
   population: z.number().int().min(2).max(200).multipleOf(2),

@@ -6,6 +6,7 @@ import { scriptedAction } from "./scripted";
 import { buy, createWorld, result, step, type Action, type BattleResult, type RewardWeights } from "./sim";
 import { armyWith, KINDS, rosterKinds, type AbilityOverrides, type Roster, type UnitKind } from "./units";
 import type { ArmataKind } from "./armata/kinds";
+import { isLiteScript, type LiteScript } from "./armata/script-names";
 
 /**
  * #469, the lite trainer: evolution strategies, one network per blue unit and one for its commander (the last slot).
@@ -356,8 +357,8 @@ export interface BattleJob {
   rivals?: Float32Array[] | null;
   /** #733: red's kinds split across the zones (a save of its own setting: the home page's East); absent: the settings' */
   rivalSplit?: boolean;
-  /** #772: red played by a script of ours (`armata/script.ts`, a duel's map) rather than networks or Armata's AI */
-  rivalScript?: "sentinel";
+  /** #772: red played by a script of ours (`armata/script.ts`, a duel's map) rather than networks or Armata's AI; #931: by name */
+  rivalScript?: LiteScript;
   /** Armata's AI's level for this battle (a pool's `ai:<level>`); absent: the settings' */
   difficulty?: LiteConfig["difficulty"];
   /** the pool's opponent it plays (its entry): a generation's networks are ranked against the same opponent */
@@ -371,11 +372,11 @@ export const POOL_LEVELS = ["easy", "medium", "hard"] as const;
 
 /** The pool's opponents that can play now (a save not loaded yet waits); none: Armata's AI at the settings' level. */
 export function poolOf(config: Pick<LiteConfig, "pool" | "difficulty">, rivals?: PoolRivals): string[] {
-  const ready = config.pool.filter((entry) => (entry.startsWith("save:") ? !!rivals?.has(entry) : entry === "sentinel" || POOL_LEVELS.some((level) => entry === `ai:${level}`)));
+  const ready = config.pool.filter((entry) => (entry.startsWith("save:") ? !!rivals?.has(entry) : isLiteScript(entry) || POOL_LEVELS.some((level) => entry === `ai:${level}`)));
   return ready.length ? ready : [`ai:${config.difficulty}`];
 }
 
-/** A pool's evaluation: its fixed opponents (Armata's AI, the Sentinel), the yardstick; only saves: them. */
+/** A pool's evaluation: its fixed opponents (Armata's AI, our scripts), the yardstick; only saves: them. */
 export function evaluationPool(config: Pick<LiteConfig, "pool" | "difficulty">, rivals?: PoolRivals): string[] {
   const all = poolOf(config, rivals);
   const fixed = all.filter((entry) => !entry.startsWith("save:"));
@@ -418,7 +419,7 @@ export function pairOpponents(opponents: readonly string[], pairs: number, gener
 
 /** A battle against one opponent of the pool. */
 export function poolJob(entry: string, base: Pick<BattleJob, "brains" | "mapSeed" | "seed">, rivals?: PoolRivals): BattleJob {
-  if (entry === "sentinel") return { ...base, rivals: null, rivalScript: "sentinel", opponent: entry };
+  if (isLiteScript(entry)) return { ...base, rivals: null, rivalScript: entry, opponent: entry };
   if (entry.startsWith("save:")) return { ...base, rivals: rivals?.get(entry) ?? null, opponent: entry };
   const level = POOL_LEVELS.find((each) => entry === `ai:${each}`);
   return { ...base, rivals: null, ...(level ? { difficulty: level } : {}), opponent: entry };

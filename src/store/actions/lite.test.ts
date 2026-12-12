@@ -880,7 +880,7 @@ describe("lite networks saved on the server (#474)", () => {
 
     await setLiteAgainst(`save:${id}`);
     expect(api.load).toHaveBeenCalledWith(id);
-    expect($lite.getValue().against).toEqual({ choice: "save", saveId: id, name: "Rival", busy: false });
+    expect($lite.getValue().against).toEqual({ choice: "save", script: "sentinel", saveId: id, name: "Rival", busy: false });
     expect($lite.getValue().notice).toMatch(/East plays “Rival” \(generation \d+\) in the battle shown/);
     // the battle shown: East by the save's networks (a network per kind, the commander), on a duel's map
     await until(() => watcher().watches.at(-1)?.job.rivals?.length === KINDS.length + 1);
@@ -910,6 +910,14 @@ describe("lite networks saved on the server (#474)", () => {
     await until(() => watcher().watches.at(-1)?.job.rivalScript === "sentinel");
     expect(watcher().watches.at(-1)!.job.rivals).toBeNull();
     expect(mapsLoaded.at(-1)).toMatchObject({ duel: true });
+
+    // #931: the Phalanx, by name
+    await setLiteAgainst("script:phalanx");
+    expect($lite.getValue().against).toMatchObject({ choice: "script", script: "phalanx", busy: false });
+    await until(() => watcher().watches.at(-1)?.job.rivalScript === "phalanx");
+    await setLiteAgainst("script:nobody");
+    expect($lite.getValue().notice).toMatch(/Not an opponent/);
+    expect($lite.getValue().against).toMatchObject({ choice: "script", script: "phalanx" });
 
     await setLiteAgainst("training");
     expect(against()).toEqual([]);
