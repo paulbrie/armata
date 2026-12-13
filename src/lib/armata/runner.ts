@@ -286,6 +286,7 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
   let annotatedAt = -Infinity;
   let annotating = false;
   let annotationRefused: string | null = null;
+  let refusedInARow = 0;
   const showWatchers = async (decision: CommanderDecision): Promise<void> => {
     if (play.annotate === false || annotating || Date.now() - annotatedAt < ANNOTATE_EVERY_MS) return;
     annotating = true;
@@ -299,6 +300,9 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
       // taken: up; refused or lost: asked for again next time (a refusal logged once, until it changes)
       const refused = "refused" in reply ? reply.refused : null;
       if (!refused) watchers.posted(change);
+      // refused again and again (the battle over, a server without notes): asked less and less often, a minute apart at most
+      refusedInARow = refused ? refusedInARow + 1 : 0;
+      if (refused) annotatedAt = Date.now() + Math.min(60_000, ANNOTATE_EVERY_MS * 2 ** refusedInARow) - ANNOTATE_EVERY_MS;
       if (refused && refused !== annotationRefused) log.warn({ refused }, "the watchers' notes were refused");
       annotationRefused = refused;
     } catch (failure) {
