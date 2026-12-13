@@ -58,17 +58,19 @@ export function processRunner(bin: string): SimRunner {
   if (!existsSync(path)) throw new SimMissingError(path);
   let prefix: string[] | null = null;
   const prefixed = (args: string[]) => {
-    if (!prefix) {
-      let help = "";
-      try {
-        help = execFileSync(path, ["--help"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-      } catch (error) {
-        // a build that answers --help with a non-zero status still prints it
-        help = String((error as { stdout?: unknown }).stdout ?? "");
-      }
-      prefix = simPrefix(help);
+    if (prefix) return [...prefix, ...args];
+    let help = "";
+    try {
+      help = execFileSync(path, ["--help"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 10_000 });
+    } catch (error) {
+      // a build that answers --help with a non-zero status (or on stderr) still prints it
+      const failed = error as { stdout?: unknown; stderr?: unknown };
+      help = `${String(failed.stdout ?? "")}\n${String(failed.stderr ?? "")}`;
     }
-    return [...prefix, ...args];
+    // kept only when the help was had: a probe that failed (no memory, a timeout) is asked again next time
+    const found = simPrefix(help);
+    if (help.trim()) prefix = found;
+    return [...found, ...args];
   };
   return (args, stdin, signal) =>
     new Promise((resolvePromise, reject) => {
