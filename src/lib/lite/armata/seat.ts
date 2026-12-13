@@ -409,6 +409,13 @@ export class LiteSeat {
   }
 
   /** a unit's kind (lite's) as this side knows it; null: not one of its own */
+  /** #945: why a unit played by a deterministic expert chose what it did (null: a network's or a script's unit) */
+  reasonOf(unitId: number): string | null {
+    const kind = this.kindOf(unitId);
+    if (!kind) return null;
+    return this.options.experts?.find((expert) => expert.kinds.includes(kind))?.reason(unitId) ?? null;
+  }
+
   kindOf(unitId: number): UnitKind | null {
     return this.units.get(unitId)?.kind ?? null;
   }

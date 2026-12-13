@@ -42,4 +42,16 @@ describe("a Training network's battle for watchers (#945)", () => {
     expect(notes).toHaveLength(ANNOTATIONS_MAX);
     expect(notes.every((note) => note.unit !== undefined && note.text === "hold")).toBe(true);
   });
+
+  it("over a unit an expert plays, the expert's reason (an engagement keeps its target's name)", () => {
+    const seat: AnnotatedSeat = {
+      ...seatOf([
+        { id: 1, intent: "back", kind: "helicopter" },
+        { id: 2, intent: "engage", kind: "helicopter", order: "attack:7" },
+      ]),
+      reasonOf: (id) => (id === 1 ? "missile incoming: pulling back" : "enemy 1.2 km: closing to firing range"),
+    };
+    const view = { own: [own(1), own(2)], identified: [{ id: 7, kind: "eastern_t_90", position: [0, 0, 0] as [number, number, number] }] };
+    expect(liteAnnotations(seat, view, context, null).map((note) => note.text)).toEqual(["engage T-90M #7", "missile incoming: pulling back"]);
+  });
 });

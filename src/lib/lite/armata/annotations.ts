@@ -17,6 +17,8 @@ export interface AnnotatedSeat {
   readonly decisions: ReadonlyMap<number, { intent: UnitChoice }>;
   kindOf(unitId: number): ArmataKind | null;
   orderOf(unitId: number): string | null;
+  /** #945: a unit played by a deterministic expert (the Apache's), why it chose what it did, in words */
+  reasonOf?(unitId: number): string | null;
   readonly kindOrders: readonly KindOrder[];
 }
 
@@ -66,7 +68,9 @@ export function liteAnnotations(seat: AnnotatedSeat, view: AnnotatedView, contex
                   : intent === "hold"
                     ? "hold"
                     : `go: ${zoneWord(zone)}`;
-    notes.push({ id: `unit-${unit.id}`, text, unit: unit.id, ...(intent === "engage" && enemy ? { to: { unit: enemy.id } } : {}) });
+    // an expert's unit says why (an engagement keeps its target's name)
+    const why = seat.reasonOf?.(unit.id) ?? null;
+    notes.push({ id: `unit-${unit.id}`, text: why && !(intent === "engage" && enemy) ? why : text, unit: unit.id, ...(intent === "engage" && enemy ? { to: { unit: enemy.id } } : {}) });
   }
   return notes;
 }
