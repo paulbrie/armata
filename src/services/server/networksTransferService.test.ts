@@ -115,6 +115,10 @@ describe("networksTransferService: every network from one server to another (#44
       ["Battery clone", "root@example.com", "2026-12-12T23:10:00.000Z"],
       ["G.1", "ana@example.com", "2026-12-13T01:45:00.000Z"],
     ]);
+    // a save that can't be read stays behind, so it can't stop an import
+    await db.insert(liteNetworks).values({ ownerId: ana, name: "Unreadable", generation: 0, hidden: 16, save: { generation: "x" } });
+    expect((await exportNetworks(root)).liteNetworks?.map((n) => n.name)).not.toContain("Unreadable");
+    await db.delete(liteNetworks).where(eq(liteNetworks.name, "Unreadable"));
     // a file from before #945 (no Training's networks) still imports
     expect(await importNetworks(root, fileWith([]))).toEqual({ imported: 0, skipped: 0, toImporter: 0, full: 0 });
   });

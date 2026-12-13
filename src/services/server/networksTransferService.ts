@@ -60,7 +60,9 @@ export async function exportNetworks(actor: Actor): Promise<NetworksExport> {
       ownerNamed: network.ownerNamed,
       createdAt: network.createdAt.toISOString(),
     })),
-    liteNetworks: lite.map(({ network, ownerEmail }) => ({
+    // a save that can't be read (as the home page's or an agent's answer "This save can't be read") stays behind: on
+    // import it would stop the file there
+    liteNetworks: lite.filter(({ network }) => LiteSaveSchema.safeParse(network.save).success).map(({ network, ownerEmail }) => ({
       ownerEmail,
       name: network.name,
       save: network.save,
