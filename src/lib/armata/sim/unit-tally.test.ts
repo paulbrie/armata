@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BattleKill, FrameUnit } from "./frames";
-import { tallyBattle } from "./unit-tally";
+import { BattleTallier, tallyBattle } from "./unit-tally";
 
 const unit = (side: string, id: number, health: number, targets: FrameUnit["targets"] = []): FrameUnit => ({ side, id, kind: side === "blue" ? "abrams" : "t90", x: 0, y: 0, health, targets });
 const at = (side: string, id: number) => [{ kind: "unit" as const, side, id, x: 0, y: 0 }];
@@ -32,5 +32,37 @@ describe("each unit's kills and damage, and the units lost (#945)", () => {
     expect(tally.lost).toEqual([]);
     // gone for good without a kill: withdrawn
     expect(tallyBattle(frames.slice(0, 2), []).lost).toMatchObject([{ side: "red", id: 9, how: "gone", killer: null }]);
+  });
+});
+
+describe("a battle tallied frame by frame (#945)", () => {
+  it("credits a squad's killer once, at its last disappearance, not when it boarded its carrier", () => {
+    const frames = [
+      { timeS: 0, units: [unit("red", 9, 100), unit("blue", 1, 100)] },
+      // boards a carrier: gone a while, nobody hurt it
+      { timeS: 1, units: [unit("blue", 1, 100)] },
+      { timeS: 2, units: [unit("red", 9, 100), unit("blue", 1, 100, at("red", 9))] },
+      { timeS: 3, units: [unit("blue", 1, 100)] },
+    ];
+    const kills: BattleKill[] = [{ tick: 30, timeS: 3, victim: { side: "red", id: 9, kind: "t90" }, killer: { side: "blue", id: 1, kind: "abrams" } }];
+    expect(tallyBattle(frames, kills).units.get("blue:1")).toMatchObject({ kills: 1, damage: 100 });
+    // asked again: the same (a tally doesn't change what the frames counted)
+    const tallier = new BattleTallier();
+    for (const frame of frames) tallier.add(frame);
+    tallier.tally(kills);
+    expect(tallier.tally(kills).units.get("blue:1")).toMatchObject({ kills: 1, damage: 100 });
+  });
+
+  it("is the same added a frame at a time as all at once", () => {
+    const frames = [
+      { timeS: 0, units: [unit("blue", 1, 100, at("red", 9)), unit("red", 9, 100)] },
+      { timeS: 1, units: [unit("blue", 1, 100, at("red", 9)), unit("red", 9, 50)] },
+    ];
+    const tallier = new BattleTallier();
+    tallier.add(frames[0]!);
+    expect(tallier.tally([]).units.get("blue:1")!.damage).toBe(0);
+    tallier.add(frames[1]!);
+    expect(tallier.tally([])).toEqual(tallyBattle(frames, []));
+    expect(tallier.count).toBe(2);
   });
 });

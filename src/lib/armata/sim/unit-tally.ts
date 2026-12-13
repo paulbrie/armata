@@ -7,7 +7,8 @@ import type { BattleKill, FrameUnit } from "./frames";
  * `targets`, as the kills are credited, `KillWatch`); a unit destroyed gives its last life to them the same way (or to
  * its killer, when the report names one). Life lost with nobody aiming (artillery on an area, mines) is no one's.
  * The units lost: those on the field once and gone since (one back, a squad off its carrier, isn't), with who destroyed
- * them (or withdrawn, none). Pure.
+ * them (or withdrawn, none). `BattleTallier` follows a battle frame by frame (a replay stepping on doesn't count it all
+ * again); a unit's last life is credited once it is gone for good, at its last disappearance. Pure.
  */
 
 export interface UnitTally {
@@ -37,75 +38,100 @@ export interface BattleTally {
 
 const keyOf = (side: string, id: number) => `${side}:${id}`;
 
-/** The tally over `frames` (in time order: those played up to the moment shown) and the battle's `kills` until then. */
-export function tallyBattle(frames: readonly { timeS: number; units: readonly FrameUnit[] }[], kills: readonly BattleKill[]): BattleTally {
-  const units = new Map<string, UnitTally>();
-  const tallyOf = (unit: Pick<FrameUnit, "side" | "id" | "kind">) => {
+type Shooter = Pick<FrameUnit, "side" | "id" | "kind">;
+
+/** A battle's tally, frame by frame: `add` each frame in time order, `tally` with the kills up to then. */
+export class BattleTallier {
+  /** the frames added */
+  count = 0;
+  private readonly units = new Map<string, { side: string; id: number; kind: string; damage: number }>();
+  /** units gone, by key: when last seen, their life then, who aimed at them (a squad back off its carrier: no longer) */
+  private readonly gone = new Map<string, { side: string; id: number; kind: string; goneS: number; health: number; shooters: Shooter[] }>();
+  private before: { timeS: number; units: readonly FrameUnit[] } | null = null;
+  private aimedBefore = new Map<string, FrameUnit[]>();
+
+  private unitOf(unit: Shooter) {
     const key = keyOf(unit.side, unit.id);
-    let tally = units.get(key);
-    if (!tally) units.set(key, (tally = { side: unit.side, id: unit.id, kind: unit.kind, kills: 0, damage: 0 }));
+    let tally = this.units.get(key);
+    if (!tally) this.units.set(key, (tally = { side: unit.side, id: unit.id, kind: unit.kind, damage: 0 }));
     return tally;
-  };
-  const killOf = new Map<string, BattleKill>();
-  for (const kill of kills) {
-    if (kill.victim.id !== null) killOf.set(keyOf(kill.victim.side, kill.victim.id), kill);
-    if (kill.killer?.id != null && kill.killer.side !== kill.victim.side) tallyOf({ side: kill.killer.side, id: kill.killer.id, kind: kill.killer.kind }).kills += 1;
   }
-  // who aims at a unit, in a frame: the enemy units with it among their targets
-  const aimersIn = (frame: { units: readonly FrameUnit[] }) => {
-    const aimers = new Map<string, FrameUnit[]>();
-    for (const unit of frame.units)
-      for (const target of unit.targets ?? []) {
-        if (target.kind !== "unit" || target.side === unit.side) continue;
-        const key = keyOf(target.side, target.id);
-        const list = aimers.get(key) ?? [];
-        if (!list.includes(unit)) list.push(unit);
-        aimers.set(key, list);
-      }
-    return aimers;
-  };
-  const credit = (shooters: readonly Pick<FrameUnit, "side" | "id" | "kind">[], points: number) => {
+
+  private credit(shooters: readonly Shooter[], points: number) {
     if (!shooters.length || points <= 0) return;
-    for (const shooter of shooters) tallyOf(shooter).damage += points / shooters.length;
-  };
-  // (by key: a squad gone aboard a carrier is back when it gets off, and no longer lost)
-  const lost = new Map<string, LostUnit>();
-  let before: { timeS: number; units: readonly FrameUnit[] } | null = null;
-  let aimedBefore = new Map<string, FrameUnit[]>();
-  for (const frame of frames) {
+    for (const shooter of shooters) this.unitOf(shooter).damage += points / shooters.length;
+  }
+
+  add(frame: { timeS: number; units: readonly FrameUnit[] }): void {
+    this.count += 1;
     for (const unit of frame.units) {
-      tallyOf(unit);
-      lost.delete(keyOf(unit.side, unit.id));
+      this.unitOf(unit);
+      this.gone.delete(keyOf(unit.side, unit.id));
     }
     const aimedNow = aimersIn(frame);
-    if (before) {
+    if (this.before) {
       const now = new Map(frame.units.map((unit) => [keyOf(unit.side, unit.id), unit]));
-      for (const was of before.units) {
+      for (const was of this.before.units) {
         const key = keyOf(was.side, was.id);
-        const shooters = aimedNow.get(key) ?? aimedBefore.get(key) ?? [];
+        const shooters = aimedNow.get(key) ?? this.aimedBefore.get(key) ?? [];
         const is = now.get(key);
-        if (is) {
-          credit(shooters, was.health - is.health);
-          continue;
-        }
-        // gone: destroyed (a kill names it: its killer, else whoever aimed at it, takes its last life) or withdrawn
-        const kill = killOf.get(key);
-        if (kill) {
-          const killer = kill.killer?.id != null && kill.killer.side !== was.side ? [{ side: kill.killer.side, id: kill.killer.id, kind: kill.killer.kind }] : shooters;
-          credit(killer, was.health);
-        }
-        const tally = tallyOf(was);
-        lost.set(key, { ...tally, goneS: before.timeS, killer: kill?.killer ?? null, how: kill ? "destroyed" : "gone" });
+        if (is) this.credit(shooters, was.health - is.health);
+        else this.gone.set(key, { side: was.side, id: was.id, kind: was.kind, goneS: this.before.timeS, health: was.health, shooters });
       }
     }
-    before = frame;
-    aimedBefore = aimedNow;
+    this.before = frame;
+    this.aimedBefore = aimedNow;
   }
-  // (a lost unit's line shows its tally as it ended, kills credited later by the report included)
-  return {
-    units,
-    lost: [...lost.values()].sort((a, b) => b.goneS - a.goneS || a.id - b.id).map((each) => ({ ...each, ...pick(units.get(keyOf(each.side, each.id))!) })),
-  };
+
+  /** The tally now, with the battle's kills up to now: each unit's kills and damage, the units lost (the latest first). */
+  tally(kills: readonly BattleKill[]): BattleTally {
+    const units = new Map<string, UnitTally>([...this.units].map(([key, unit]) => [key, { ...unit, kills: 0 }]));
+    const killOf = new Map<string, BattleKill>();
+    for (const kill of kills) {
+      if (kill.victim.id !== null) killOf.set(keyOf(kill.victim.side, kill.victim.id), kill);
+      if (kill.killer?.id == null || kill.killer.side === kill.victim.side) continue;
+      const key = keyOf(kill.killer.side, kill.killer.id);
+      if (!units.has(key)) units.set(key, { side: kill.killer.side, id: kill.killer.id, kind: kill.killer.kind, kills: 0, damage: 0 });
+      units.get(key)!.kills += 1;
+    }
+    // a unit gone for good: destroyed (a kill names it: its last life to its killer, else to whoever aimed at it) or withdrawn
+    for (const [key, unit] of this.gone) {
+      const kill = killOf.get(key);
+      if (!kill) continue;
+      const killer = kill.killer?.id != null && kill.killer.side !== unit.side ? [{ side: kill.killer.side, id: kill.killer.id, kind: kill.killer.kind }] : unit.shooters;
+      // (into this tally's copy only: the frames' running count stays as the frames left it)
+      for (const shooter of killer) {
+        const at = keyOf(shooter.side, shooter.id);
+        if (!units.has(at)) units.set(at, { side: shooter.side, id: shooter.id, kind: shooter.kind, kills: 0, damage: 0 });
+        units.get(at)!.damage += unit.health / killer.length;
+      }
+    }
+    const lost: LostUnit[] = [...this.gone].map(([key, unit]) => {
+      const kill = killOf.get(key);
+      const own = units.get(key);
+      return { side: unit.side, id: unit.id, kind: unit.kind, kills: own?.kills ?? 0, damage: own?.damage ?? 0, goneS: unit.goneS, killer: kill?.killer ?? null, how: kill ? "destroyed" : "gone" };
+    });
+    return { units, lost: lost.sort((a, b) => b.goneS - a.goneS || a.id - b.id) };
+  }
 }
 
-const pick = (tally: UnitTally) => ({ kills: tally.kills, damage: tally.damage });
+/** who aims at a unit, in a frame: the enemy units with it among their targets */
+function aimersIn(frame: { units: readonly FrameUnit[] }): Map<string, FrameUnit[]> {
+  const aimers = new Map<string, FrameUnit[]>();
+  for (const unit of frame.units)
+    for (const target of unit.targets ?? []) {
+      if (target.kind !== "unit" || target.side === unit.side) continue;
+      const key = keyOf(target.side, target.id);
+      const list = aimers.get(key) ?? [];
+      if (!list.includes(unit)) list.push(unit);
+      aimers.set(key, list);
+    }
+  return aimers;
+}
+
+/** The tally over `frames` (in time order: those played up to the moment shown) and the battle's `kills` until then. */
+export function tallyBattle(frames: readonly { timeS: number; units: readonly FrameUnit[] }[], kills: readonly BattleKill[]): BattleTally {
+  const tallier = new BattleTallier();
+  for (const frame of frames) tallier.add(frame);
+  return tallier.tally(kills);
+}

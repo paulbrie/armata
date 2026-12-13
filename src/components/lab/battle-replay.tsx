@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import type { BattleFrame, BattleKill, BattleScene, FrameTarget, FrameUnit } from "@/lib/armata/sim/frames";
 import { ShotsLayer } from "@/components/lab/shots-layer";
 import { UnitsOverlay } from "@/components/lab/units-overlay";
-import { tallyBattle } from "@/lib/armata/sim/unit-tally";
+import { BattleTallier } from "@/lib/armata/sim/unit-tally";
 
 /**
  * A simulated battle from above (#411): the map (ground, forests, roads, buildings), the objectives tinted by
@@ -177,6 +177,9 @@ function TargetLine({ from, target, r, className }: { from: FrameUnit; target: F
   );
 }
 
+/** (one empty list: a default that stays the same, so the memos on it hold) */
+const NO_KILLS: BattleKill[] = [];
+
 export interface BattleReplayProps {
   scene: BattleScene;
   frames: BattleFrame[];
@@ -223,7 +226,7 @@ const ORDER_LINE: Record<UnitOrderMark["tone"], string> = {
   balanced: "stroke-[#57534e] dark:stroke-[#d6d3d1]",
 };
 
-export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, aside, summary, onFrame }: BattleReplayProps) {
+export function BattleReplay({ scene, frames, live, kills = NO_KILLS, orders, onEnd, aside, summary, onFrame }: BattleReplayProps) {
   const onEndRef = useRef(onEnd);
   onEndRef.current = onEnd;
   const endedRef = useRef(false);
@@ -325,11 +328,18 @@ export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, a
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const trailFrom = index >= 0 ? frameIndexAt(frames, Math.max(0, frame!.timeS - TRAIL_S)) : 0;
-  // #945: each unit's kills and damage so far, and the units lost (only while the units overlay is open)
-  const tally = useMemo(
-    () => (units && index >= 0 ? tallyBattle(frames.slice(0, index + 1), kills.filter((kill) => kill.timeS <= frames[index]!.timeS)) : undefined),
-    [units, frames, kills, index],
-  );
+  // #945: each unit's kills and damage so far, and the units lost (only while the units overlay is open): one tally that
+  // takes the frames as the replay steps on, begun again when it steps back or another battle comes
+  const tallier = useRef<{ frames: BattleFrame[]; tallier: BattleTallier } | null>(null);
+  const tally = useMemo(() => {
+    if (!units || index < 0) return undefined;
+    let held = tallier.current;
+    if (!held || held.frames !== frames || held.tallier.count > index + 1) held = tallier.current = { frames, tallier: new BattleTallier() };
+    while (held.tallier.count <= index) held.tallier.add(frames[held.tallier.count]!);
+    // (a kill is stamped as its victim goes: a second of slack keeps it with the frame it vanished from)
+    const upTo = frames[index]!.timeS + 1;
+    return held.tallier.tally(kills.filter((kill) => kill.timeS <= upTo));
+  }, [units, frames, kills, index]);
   const trails = useMemo(() => (index >= 0 ? trailsOf(frames, trailFrom, index) : new Map<string, [number, number][]>()), [frames, trailFrom, index]);
 
   const [width, height] = scene.size;
