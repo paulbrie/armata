@@ -226,6 +226,8 @@ interface HomeRun {
   notes: { blue: CommanderNote[]; red: CommanderNote[] };
   done: boolean;
   publishedAt: number;
+  /** #945: how Armata judged it (West's side), once the engine has played it: counted when its replay ends */
+  outcome?: "won" | "lost" | "draw";
 }
 
 let worker: HomeWorker | null = null;
@@ -280,7 +282,7 @@ function heard(message: FromArmataWorker) {
     case "watched":
       current.done = true;
       publish(true);
-      countHomeResult(message.result.outcome);
+      current.outcome = message.result.outcome;
       break;
     case "error":
       handleHomeBattle({ problem: `The battle stopped: ${message.message}`, loading: null });
@@ -392,8 +394,10 @@ export function loadHomeRecord(): void {
   }
 }
 
-/** A battle played to its end, as Armata judged it from West's side (blue): won, lost (East's), a draw. */
+/** A battle watched to its end (its replay's last frame), as Armata judged it from West's side (blue): won, lost (East's), a draw. */
 export function countHomeResult(outcome: "won" | "lost" | "draw"): void {
+  // (the tally as kept now: another tab of the home page may have counted since)
+  loadHomeRecord();
   const record = $home.getValue().record;
   saveRecord({ ...record, ...(outcome === "won" ? { west: record.west + 1 } : outcome === "lost" ? { east: record.east + 1 } : { draws: record.draws + 1 }) });
 }
@@ -404,7 +408,10 @@ export function resetHomeRecord(): void {
 }
 
 export function homeBattleEnded(id: number): void {
-  if (run?.id === id) void startHomeBattle();
+  if (run?.id !== id) return;
+  // #945: watched to the end: it counts (once: the next battle starts now)
+  if (run.outcome) countHomeResult(run.outcome);
+  void startHomeBattle();
 }
 
 /** The replay's frame on screen (the notes and the charts follow it). */

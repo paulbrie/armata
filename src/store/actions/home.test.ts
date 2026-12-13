@@ -265,10 +265,19 @@ describe("the home page's battle on screen (#733; #945: Armata's engine in the v
     resetHomeRecord();
     const id = watchOf(worker).id;
     worker.answer({ type: "watched", id, result: { outcome: "won" } as never });
+    // played by the engine, not yet watched: not counted until its replay ends
+    expect($home.getValue().record).toEqual({ west: 0, east: 0, draws: 0 });
+    homeBattleEnded(id);
+    expect($home.getValue().record).toEqual({ west: 1, east: 0, draws: 0 });
     countHomeResult("lost");
     countHomeResult("won");
     countHomeResult("draw");
     expect($home.getValue().record).toEqual({ west: 2, east: 1, draws: 1 });
+    // another tab counted meanwhile: added to, not overwritten
+    kept.set("armata.home.record", JSON.stringify({ west: 5, east: 1, draws: 1 }));
+    countHomeResult("won");
+    expect($home.getValue().record).toEqual({ west: 6, east: 1, draws: 1 });
+    kept.set("armata.home.record", JSON.stringify({ west: 2, east: 1, draws: 1 }));
     // a page opened again reads it back
     handleHomeRecord({ west: 0, east: 0, draws: 0 });
     loadHomeRecord();
