@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { AdminNetworksApiClient, importParts } from "@/services/client/admin-networks-api-client";
 import type { Fetcher } from "@/services/client/base-api-client";
-import { IMPORT_PART_MAX_BYTES, IMPORT_PART_MAX_NETWORKS, type NetworksExport } from "@/schemas/api/admin-networks";
+import { IMPORT_PART_MAX_BYTES, IMPORT_PART_MAX_LITE_NETWORKS, IMPORT_PART_MAX_NETWORKS, type NetworksExport } from "@/schemas/api/admin-networks";
 
 const network = (name: string, weights = 3) => ({
   ownerEmail: "ana@example.com",
@@ -22,6 +22,24 @@ const fileOf = (networks: NetworksExport["networks"]): NetworksExport => ({
 });
 
 describe("importParts (#446: a large export goes in parts the proxy lets through)", () => {
+  it("cuts Training's networks too (#945), after the tiny nets, by count and by size", () => {
+    const save = (bytes: number) => ({ blob: "x".repeat(bytes) });
+    const lite = (name: string, bytes = 10) => ({ ownerEmail: "ana@example.com", name, save: save(bytes), exposedAt: null, createdAt: "2026-12-13T01:45:00.000Z" });
+    const many = Array.from({ length: IMPORT_PART_MAX_LITE_NETWORKS + 1 }, (_, k) => lite(`l${k}`));
+    const counted = importParts({ ...fileOf([network("a")]), liteNetworks: many });
+    expect(counted.map((part) => [part.networks.length, part.liteNetworks?.length])).toEqual([
+      [1, IMPORT_PART_MAX_LITE_NETWORKS],
+      [0, 1],
+    ]);
+    const big = Array.from({ length: 5 }, (_, k) => lite(`big${k}`, 1_500_000));
+    const parts = importParts({ ...fileOf([]), liteNetworks: big });
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.flatMap((part) => part.liteNetworks!.map((n) => n.name))).toEqual(big.map((n) => n.name));
+    for (const part of parts) expect(JSON.stringify(part).length).toBeLessThan(IMPORT_PART_MAX_BYTES + 1_600_000);
+    // a file without them stays as it was
+    expect(importParts(fileOf([network("a")]))[0]).not.toHaveProperty("liteNetworks");
+  });
+
   it("keeps a small file whole, and an empty one as one part", () => {
     const file = fileOf([network("a"), network("b")]);
     expect(importParts(file)).toEqual([file]);
@@ -46,9 +64,9 @@ describe("importParts (#446: a large export goes in parts the proxy lets through
 
 describe("AdminNetworksApiClient.import", () => {
   it("posts each part in turn and adds up what they did", async () => {
-    const fetcher = vi.fn<Fetcher>(async () => new Response(JSON.stringify({ imported: 2, skipped: 1, toImporter: 1 }), { status: 200 }));
+    const fetcher = vi.fn<Fetcher>(async () => new Response(JSON.stringify({ imported: 2, skipped: 1, toImporter: 1, full: 0 }), { status: 200 }));
     const many = Array.from({ length: IMPORT_PART_MAX_NETWORKS + 1 }, (_, k) => network(`n${k}`));
-    await expect(new AdminNetworksApiClient(fetcher, "").import(fileOf(many))).resolves.toEqual({ imported: 4, skipped: 2, toImporter: 2 });
+    await expect(new AdminNetworksApiClient(fetcher, "").import(fileOf(many))).resolves.toEqual({ imported: 4, skipped: 2, toImporter: 2, full: 0 });
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(fetcher.mock.calls.map(([url, init]) => [url, init.method, JSON.parse(String(init.body)).networks.length])).toEqual([
       ["/api/admin/networks", "POST", IMPORT_PART_MAX_NETWORKS],

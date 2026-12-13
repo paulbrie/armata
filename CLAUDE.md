@@ -101,7 +101,7 @@ Done means `npm run typecheck`, `npm test` and `npm run build` all pass (and lin
   to `ACCESS_REQUEST_EMAILS` / `SUPER_ADMIN_EMAILS`); same email links to the existing account.
 - Super admins (`SUPER_ADMIN_EMAILS`, `isSuperAdmin()`, #441) above the admins: the server's terminal, "View as" an
   account (impersonation: their session acts as it, `sessions.acting_as_user_id`, a banner to stop) and moving every
-  network to another server (`/api/admin/networks`, a file). Routes say so with the `superAdminOnly` validator.
+  network to another server (`/api/admin/networks`, a file: the tiny nets and, #945, Training's saves). Routes say so with the `superAdminOnly` validator.
 - Emails stored lower-cased (Zod normalizes; a CHECK constraint enforces it).
 - Audit trail goes to the pino log (`audit: true` lines), not a table.
 - shadcn/ui `base-nova` style (Base UI primitives) with the `cn` package for class merging (current

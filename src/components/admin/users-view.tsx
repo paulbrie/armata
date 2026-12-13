@@ -147,8 +147,9 @@ function NetworksTransferCard() {
       <CardHeader>
         <CardTitle>Networks between servers</CardTitle>
         <CardDescription>
-          Every kept network as one file, to import on another server: each goes to the account with its owner&apos;s email
-          there, else to you. Networks already there are skipped, so importing twice is harmless.
+          Every kept network as one file, the tiny nets and Training&apos;s, to import on another server (this one&apos;s to
+          production): each goes to the account with its owner&apos;s email there, else to you. Networks already there are
+          skipped, so importing twice is harmless.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -176,7 +177,7 @@ function NetworksTransferCard() {
         {result && (
           <p className="text-sm" role="status">
             {result.imported} imported{result.toImporter > 0 && ` (${result.toImporter} of them yours: no account with their owner's email here)`}, {result.skipped}{" "}
-            already here.
+            already here{result.full > 0 && `, ${result.full} of Training's not imported (their owner here keeps as many as an account may)`}.
           </p>
         )}
         {error && (

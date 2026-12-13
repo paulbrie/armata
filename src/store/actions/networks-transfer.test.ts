@@ -30,10 +30,10 @@ describe("networks transfer actions (#441)", () => {
   });
 
   it("imports an export file and shows what it did", async () => {
-    const post = vi.spyOn(adminNetworksApiClient as unknown as { post: () => Promise<unknown> }, "post").mockResolvedValue({ imported: 1, skipped: 0, toImporter: 0 });
+    const post = vi.spyOn(adminNetworksApiClient as unknown as { post: () => Promise<unknown> }, "post").mockResolvedValue({ imported: 1, skipped: 0, toImporter: 0, full: 0 });
     await importNetworksFile(JSON.stringify(file));
     expect(post).toHaveBeenCalledWith("", expect.anything(), file);
-    expect($networksTransfer.getValue()).toEqual({ importing: false, result: { imported: 1, skipped: 0, toImporter: 0 }, error: null });
+    expect($networksTransfer.getValue()).toEqual({ importing: false, result: { imported: 1, skipped: 0, toImporter: 0, full: 0 }, error: null });
   });
 
   it("says when the file isn't an export, before sending it", async () => {

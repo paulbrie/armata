@@ -1,6 +1,7 @@
 import { BaseApiClient, type Fetcher } from "@/services/client/base-api-client";
 import {
   IMPORT_PART_MAX_BYTES,
+  IMPORT_PART_MAX_LITE_NETWORKS,
   IMPORT_PART_MAX_NETWORKS,
   NetworksExportSchema,
   NetworksImportResponseSchema,
@@ -11,24 +12,34 @@ import {
 
 /**
  * An export file in parts small enough to post (#446: the proxy cuts request bodies beyond 10 MB): at most
- * IMPORT_PART_MAX_NETWORKS networks and about IMPORT_PART_MAX_BYTES of JSON each, in the file's order. Always one
- * part at least (an empty file too). A network larger than a part on its own goes alone.
+ * IMPORT_PART_MAX_NETWORKS tiny nets, IMPORT_PART_MAX_LITE_NETWORKS of Training's (#945) and about
+ * IMPORT_PART_MAX_BYTES of JSON each, in the file's order (the tiny nets first). Always one part at least (an empty file
+ * too). A network larger than a part on its own goes alone.
  */
 export function importParts(file: NetworksExport): NetworksImportRequest[] {
   const parts: NetworksImportRequest[] = [];
-  let current: NetworksExport["networks"] = [];
+  let networks: NetworksExport["networks"] = [];
+  let lite: NonNullable<NetworksExport["liteNetworks"]> = [];
   let bytes = 0;
+  const cut = () => {
+    parts.push({ ...file, networks, ...(file.liteNetworks ? { liteNetworks: lite } : {}) });
+    networks = [];
+    lite = [];
+    bytes = 0;
+  };
   for (const network of file.networks) {
     const size = JSON.stringify(network).length + 1;
-    if (current.length && (current.length >= IMPORT_PART_MAX_NETWORKS || bytes + size > IMPORT_PART_MAX_BYTES)) {
-      parts.push({ ...file, networks: current });
-      current = [];
-      bytes = 0;
-    }
-    current.push(network);
+    if (networks.length && (networks.length >= IMPORT_PART_MAX_NETWORKS || bytes + size > IMPORT_PART_MAX_BYTES)) cut();
+    networks.push(network);
     bytes += size;
   }
-  parts.push({ ...file, networks: current });
+  for (const network of file.liteNetworks ?? []) {
+    const size = JSON.stringify(network).length + 1;
+    if ((networks.length || lite.length) && (lite.length >= IMPORT_PART_MAX_LITE_NETWORKS || bytes + size > IMPORT_PART_MAX_BYTES)) cut();
+    lite.push(network);
+    bytes += size;
+  }
+  cut();
   return parts;
 }
 
@@ -44,12 +55,13 @@ export class AdminNetworksApiClient extends BaseApiClient {
    * ones before stay, and importing the file again skips them.
    */
   async import(file: unknown): Promise<NetworksImportResponse> {
-    const total: NetworksImportResponse = { imported: 0, skipped: 0, toImporter: 0 };
+    const total: NetworksImportResponse = { imported: 0, skipped: 0, toImporter: 0, full: 0 };
     for (const part of importParts(NetworksExportSchema.parse(file))) {
       const done = await this.post("", NetworksImportResponseSchema, part);
       total.imported += done.imported;
       total.skipped += done.skipped;
       total.toImporter += done.toImporter;
+      total.full += done.full;
     }
     return total;
   }
