@@ -77,6 +77,9 @@ export const BriefingSchema = z.object({
           min_range_m: z.number().nullable().optional(),
           trajectory: z.string().nullable().optional(),
           stationary: z.boolean().nullable().optional(),
+          // #945: a missile steers (degrees a second; null: a round that flies straight), and what it can hit
+          turn_deg_s: z.number().nullable().optional(),
+          targets: z.record(z.string(), z.unknown()).optional(),
         }),
       )
       .optional(),

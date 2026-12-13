@@ -65,6 +65,11 @@ export interface BattleContext {
   home: Point;
   enemyHome: Point | null;
   objectives: { id: string; center: Point; radius: number; kind: string | null }[];
+  /**
+   * #945: the weapons whose rounds steer and reach what flies low (Stingers, Iglas, a Pantsir's missiles…): the missiles
+   * a helicopter flees (`experts.ts`); absent: none known
+   */
+  airMissiles?: readonly string[];
   /** what this faction sells, cheapest first */
   shop: ShopItem[];
   units: Record<string, UnitInfo>;
@@ -153,6 +158,10 @@ export function buildBattleContext(briefing: Briefing): BattleContext {
     })),
     shop,
     units,
+    airMissiles: Object.entries(briefing.rules.weapons ?? {})
+      .filter(([, weapon]) => weapon.turn_deg_s != null && weapon.targets !== undefined && "low_air" in weapon.targets)
+      .map(([id]) => id)
+      .sort(),
     rules: {
       ordersPerS: briefing.rules.commands?.orders_per_s ?? 5,
       noteMaxBytes: briefing.rules.commands?.note_max_bytes ?? null,

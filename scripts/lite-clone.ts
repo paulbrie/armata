@@ -6,15 +6,20 @@
  * of the targets' variance it explains).
  *
  *   npm run lite:clone -- --from fresh.json --records battery.jsonl[,more.jsonl] --out clone.json [--hidden 16]
- *     [--epochs 60] [--batch 64] [--rate 0.003] [--max 60000] [--seed 1]
+ *     [--epochs 60] [--batch 64] [--rate 0.003] [--max 60000] [--seed 1] [--plain]
+ *
+ * #945: the commander's buying scores (and "spend") are fitted by how little they vary (`varianceWeights`; `--plain`:
+ * every output alike, as before): a script's barely move, and fitted loosely a small error flips the kind it buys (G.1
+ * bought a fifth of the Column's howitzers). It prints how often each network picks what the script picked: the kind
+ * the commander buys next, the intent (go, engage, hold, back) each kind's units take.
  */
 import { readFile, writeFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { createReadStream } from "node:fs";
-import { fitClone } from "@/lib/lite/clone";
+import { choiceAgreement, fitClone, varianceWeights } from "@/lib/lite/clone";
 import { ARMATA_LAYOUT } from "@/lib/lite/armata/trainer";
 import { ARMATA_KINDS } from "@/lib/lite/armata/kinds";
-import { ARMATA_COMMANDER_NET } from "@/lib/lite/armata/commander-net";
+import { ARMATA_COMMANDER_NET, COMMANDER_OUTPUT_NAMES } from "@/lib/lite/armata/commander-net";
 import { ARMATA_UNIT_NET } from "@/lib/lite/armata/unit-net";
 import { LITE_SAVE_VERSION, LiteSaveSchema } from "@/schemas/entities/lite";
 
@@ -91,13 +96,20 @@ async function main(): Promise<void> {
     const inputs = rows.map((row) => Float32Array.from(row.slice(0, shape.inputs)));
     const targets = rows.map((row) => Float32Array.from(row.slice(shape.inputs)));
     const started = Date.now();
+    // #945: the outputs a choice is made among: the commander's buying scores; a unit's intents (go, engage, hold, back)
+    const choice = slot === "commander" ? COMMANDER_OUTPUT_NAMES.flatMap((name, o) => (name.startsWith("buy ") ? [o] : [])) : [0, 1, 2, 3];
+    const buyAndSpend = new Set(COMMANDER_OUTPUT_NAMES.flatMap((name, o) => (name.startsWith("buy ") || name === "spend" ? [o] : [])));
+    const outputWeights =
+      slot === "commander" && named.plain === undefined ? varianceWeights(targets).map((weight, o) => (buyAndSpend.has(o) ? weight : 1)) : undefined;
     const fit = fitClone(inputs, targets, {
       hidden,
       epochs: Number(named.epochs ?? 60),
       batch: Number(named.batch ?? 64),
       rate: Number(named.rate ?? 0.003),
       random,
+      ...(outputWeights ? { outputWeights } : {}),
     });
+    const agreement = choiceAgreement(fit.params, hidden, inputs, targets, choice);
     const variance = fit.outputs.reduce((sum, o) => sum + o.variance, 0) / fit.outputs.length;
     const explained = variance > 0 ? 1 - fit.after / variance : 1;
     const worst = fit.outputs
@@ -107,7 +119,7 @@ async function main(): Promise<void> {
       .map((o) => `#${o.i} ${(o.share * 100).toFixed(0)}%`)
       .join(", ");
     console.log(
-      `${slot.padEnd(10)} ${String(rows.length).padStart(6)} samples (of ${data.get(slot)!.seen}): error ${fit.before.toFixed(4)} → ${fit.after.toFixed(4)}, explains ${(explained * 100).toFixed(0)}% (worst outputs: ${worst}), ${((Date.now() - started) / 1000).toFixed(0)} s`,
+      `${slot.padEnd(10)} ${String(rows.length).padStart(6)} samples (of ${data.get(slot)!.seen}): error ${fit.before.toFixed(4)} → ${fit.after.toFixed(4)}, explains ${(explained * 100).toFixed(0)}% (worst outputs: ${worst}); picks as the script ${(agreement * 100).toFixed(1)}% (${slot === "commander" ? "the kind it buys" : "its intent"}), ${((Date.now() - started) / 1000).toFixed(0)} s`,
     );
     out.push({ kind: kinds[index]!, params: Array.from(fit.params) });
   }

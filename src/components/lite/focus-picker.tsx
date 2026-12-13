@@ -87,3 +87,31 @@ export function DrillPicker() {
     </fieldset>
   );
 }
+
+/**
+ * #945, deterministic experts (`config.experts`): a kind's units played by a rule written by hand instead of their
+ * network, in training, evaluation and live play alike. The Apache's: helicopters stay close to the front line (in
+ * reach, they hold and fire; within 2.5 km of an enemy on the ground, they close; else to their zone) and pull back
+ * when an enemy missile flies near them.
+ */
+export function ExpertsPicker() {
+  const [config] = useDeepSubject($lite, "config");
+  const id = useId();
+  const apache = config.experts.includes("apache");
+  return (
+    <fieldset className="flex min-w-0 basis-full flex-col gap-1.5">
+      <legend className="text-sm" title="A kind's units played by a hand-written rule instead of their network (training, evaluation and live play)">
+        Deterministic experts
+      </legend>
+      <label htmlFor={`${id}-apache`} className="flex items-center gap-2 text-sm" title="Helicopters stay close to the front line and pull back when an enemy missile flies near them">
+        <input
+          id={`${id}-apache`}
+          type="checkbox"
+          checked={apache}
+          onChange={(event) => updateLiteConfig({ experts: event.target.checked ? ["apache"] : [] })}
+        />
+        Helicopters: the Apache rule (close to the front, pulling back from missiles)
+      </label>
+    </fieldset>
+  );
+}

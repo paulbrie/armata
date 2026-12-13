@@ -19,6 +19,11 @@ export interface CloneOptions {
   random: () => number;
   /** the start (a network of this size to refine), else small random weights */
   start?: Float32Array;
+  /**
+   * #945: how much each output's error counts (absent: alike). A script's buying scores barely move, so alike they're
+   * fitted loosely, and a small error flips which kind it buys (G.1 bought a fifth of the Column's howitzers)
+   */
+  outputWeights?: ArrayLike<number>;
 }
 
 export interface CloneFit {
@@ -87,6 +92,7 @@ export function fitClone(inputs: Float32Array[], targets: Float32Array[], option
   const dHidden = new Float64Array(H);
   const order = Array.from({ length: n }, (_, i) => i);
   const b1 = 0.9, b2 = 0.999, eps = 1e-8;
+  const weightOf = (o: number) => options.outputWeights?.[o] ?? 1;
   let step = 0;
   const base = I * H;
   for (let epoch = 0; epoch < options.epochs; epoch++) {
@@ -113,7 +119,7 @@ export function fitClone(inputs: Float32Array[], targets: Float32Array[], option
           for (let h = 0; h < H; h++) sum += params[row + h]! * hiddenOut[h]!;
           out[o] = Math.tanh(sum);
           // d(mean squared error)/d(pre-activation): 2 (y − t) (1 − y²) / O
-          dOut[o] = (2 * (out[o]! - t[o]!) * (1 - out[o]! * out[o]!)) / O;
+          dOut[o] = (weightOf(o) * 2 * (out[o]! - t[o]!) * (1 - out[o]! * out[o]!)) / O;
           for (let h = 0; h < H; h++) {
             grad[row + h]! += dOut[o]! * hiddenOut[h]!;
             dHidden[h]! += dOut[o]! * params[row + h]!;
@@ -148,4 +154,40 @@ export function fitClone(inputs: Float32Array[], targets: Float32Array[], option
     return { variance: sq / n - (sum / n) ** 2, error: errors[o]! };
   });
   return { params, before, after: mean(errors), outputs };
+}
+
+/**
+ * #945: weights that make each output's error count by how little it varies (the inverse of its variance, from 1 to
+ * `most`, the most varied output 1): a nearly constant output, a script's buying score, is fitted as closely as the rest.
+ */
+export function varianceWeights(targets: Float32Array[], most = 50): number[] {
+  const n = targets.length;
+  const O = targets[0]?.length ?? 0;
+  const variances = Array.from({ length: O }, (_, o) => {
+    let sum = 0, sq = 0;
+    for (const t of targets) {
+      sum += t[o]!;
+      sq += t[o]! * t[o]!;
+    }
+    return Math.max(1e-6, sq / Math.max(1, n) - (sum / Math.max(1, n)) ** 2);
+  });
+  const top = Math.max(...variances);
+  return variances.map((variance) => Math.min(most, Math.max(1, top / variance)));
+}
+
+/**
+ * #945: how often the network would pick what the script picked among `outputs` (the highest of them: a commander's
+ * buying scores, the kind it buys next), on the recorded inputs: the measure that matters for a choice, not the error.
+ */
+export function choiceAgreement(params: Float32Array, hidden: number, inputs: Float32Array[], targets: Float32Array[], outputs: readonly number[]): number {
+  if (!inputs.length || !outputs.length) return 1;
+  const scratch = new Float32Array(hidden);
+  const out = new Float32Array(targets[0]!.length);
+  const argmax = (values: ArrayLike<number>) => outputs.reduce((best, o) => (values[o]! > values[best]! ? o : best), outputs[0]!);
+  let same = 0;
+  for (let s = 0; s < inputs.length; s++) {
+    forward(params, hidden, inputs[s]!, scratch, out);
+    if (argmax(out) === argmax(targets[s]!)) same++;
+  }
+  return same / inputs.length;
 }

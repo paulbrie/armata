@@ -5,7 +5,7 @@ import type { RewardWeights } from "@/lib/lite/sim";
 import type { GenerationStats, LiteConfig, SavedBest, SavedSlot } from "@/lib/lite/trainer";
 import { KINDS, MAX_SEATS, MAX_WEAPONS, type Abilities, type AbilityOverrides, type Roster } from "@/lib/lite/units";
 import { ARMATA_KINDS } from "@/lib/lite/armata/kinds";
-import { LITE_SCRIPTS } from "@/lib/lite/armata/script-names";
+import { LITE_EXPERTS, LITE_SCRIPTS } from "@/lib/lite/armata/script-names";
 import { ARMIES, ArmySchema } from "./tnn";
 import { UNIT_REWARD_KEYS } from "@/lib/lite/armata/kind-rewards";
 
@@ -96,6 +96,8 @@ export const LiteConfigSchema = z.object({
   train: z.array(z.enum([...ARMATA_KINDS, "commander"])).max(ARMATA_KINDS.length + 1).default([]),
   // #930, a drill: the least of a kind West's commander keeps (saves from before: none)
   drill: z.partialRecord(z.enum(ARMATA_KINDS), z.number().int().min(0).max(LITE_MAX_UNITS)).default({}),
+  // #945, deterministic experts by kind (saves from before: none)
+  experts: z.array(z.enum(LITE_EXPERTS)).max(LITE_EXPERTS.length).default([]),
   evalEvery: z.number().int().min(1).max(LITE_EVAL_EVERY_MAX).default(DEFAULT_CONFIG.evalEvery),
   evalMaps: z.number().int().min(1).max(EVAL_SEEDS.length).default(DEFAULT_CONFIG.evalMaps),
   keepBest: z.boolean().default(DEFAULT_CONFIG.keepBest),

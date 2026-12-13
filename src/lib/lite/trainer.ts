@@ -7,7 +7,7 @@ import { scriptedAction } from "./scripted";
 import { buy, createWorld, result, step, type Action, type BattleResult, type RewardWeights } from "./sim";
 import { armyWith, KINDS, rosterKinds, type AbilityOverrides, type Roster, type UnitKind } from "./units";
 import type { ArmataKind } from "./armata/kinds";
-import { isLiteScript, type LiteScript } from "./armata/script-names";
+import { isLiteScript, type LiteExpert, type LiteScript } from "./armata/script-names";
 
 /**
  * #469, the lite trainer: evolution strategies, one network per blue unit and one for its commander (the last slot).
@@ -54,6 +54,11 @@ export interface LiteConfig {
    * to learn from with the commander frozen. None: it buys as it chooses
    */
   drill: Partial<Record<ArmataKind, number>>;
+  /**
+   * #945, deterministic experts: a kind's units played by a rule written by hand (`armata/experts.ts`: "apache", the
+   * helicopters close to the front, pulling back from missiles), in training, evaluation and live play alike
+   */
+  experts: LiteExpert[];
   /** generations between evaluations (a run's last is judged too); in between, a generation shows the last one's */
   evalEvery: number;
   /** the evaluation's maps: the first of `EVAL_SEEDS` */

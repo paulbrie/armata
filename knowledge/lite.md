@@ -175,6 +175,19 @@ West's doctrine, the master list of what its commander and units must do and how
     0.51), units repairing at two thirds of their strength (0.68). Held out (maps 301–364, 64 each, against the Phalanx
     and the Battery): as US 35 and 30, as Europe 51 and 43, as Eastern 59 and 53 (the Battery against the Phalanx: 22,
     31, 42; against itself as Europe: 16). The searched numbers win in all three armies, not only the one searched.
+  - **Deterministic experts and mixed sides** (#945): a kind's units may play by a rule written by hand instead of their
+    network (`armata/experts.ts`; a setting's `experts`, saved with the networks, honoured in training, evaluation and
+    live play; `lite:duel --west-experts apache`). The Apache's: helicopters stay close to the front line (an enemy on
+    the ground in reach: they hold and fire; within 2.5 km: they close; else their zone; never what flies) and pull
+    back 20 s when an enemy missile that can hit them (`BattleContext.airMissiles`: the rounds that steer and reach low
+    air) flies within 600 m, from Armata's view's projectiles (`SeatLook.raw`); below 35 % they go to be repaired.
+    Mixed sides: a save's commander and some kinds by its networks, the other kinds by a doctrine's own unit rules
+    (`SeatOptions.scriptedUnits`; `lite:duel --west-units script:<name> --west-units-kinds …`): a doctrine's unit rule
+    reads only the unit's inputs, so it follows a network commander's zones and stances.
+  - **Cloning, weighted** (#945): `lite:clone` fits the commander's buying scores by how little they vary
+    (`varianceWeights`: G.1, fitted plainly, bought a fifth of the Column's howitzers) and prints how often each network
+    picks what the script picked (`choiceAgreement`): the Column's commander 85.1 % → 92.6 %, the US doctrine's 92.6 % →
+    96.6 %; the units' intents 96–99 % either way.
   - Measured with `lite:duel`: `--east script:<name>` (or `script`: the Sentinel), `--east-doctrine '<json>'` (a
     doctrine's numbers changed: `{"mix":{"infantry":1},"oneZone":true}`, `doctrineWith`), `--losses` (each side's units
     gone by kind, and the kind that last aimed at each: the frames, so a battle cut counts too) and `--trace [s]` (every

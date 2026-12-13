@@ -14,6 +14,13 @@
  * line a battle (its commander's every decision, a unit's one in `--record-rate`, 0.1), to clone it into the networks
  * (`npm run lite:clone`).
  *
+ * #945, mixed experts: `--west-units script:<name> [--west-units-doctrine '<json>'] --west-units-kinds infantry,tank|all`
+ * (and `--east-units…`) on a save's side: those kinds' units play by the script's rules, the commander and the other
+ * kinds by the save's networks.
+ *
+ * #945, deterministic experts: `--west-experts apache` (and `--east-experts`) on a script's or a save's side: its
+ * helicopters by the Apache's rule (close to the front line, pulling back from missiles), the rest as they were.
+ *
  * #931: `--west-doctrine` / `--east-doctrine '<json>'` change a script's doctrine (`doctrineWith`: a kind's mix or
  * stance one by one); `--losses` prints each side's units gone, by kind and by the kind that last aimed at each;
  * `--trace [s]`, every s of fighting (120), the zones' holders (W, E, ·), the score and each side's units by kind.
@@ -32,7 +39,22 @@ const SIM_BIN = join(ROOT, "vendor/armata-sim/armata");
 const TNN_DIR = join(ROOT, ".tnn");
 
 /** A side as the threads get it: a save's networks (its settings with them), or the script. */
-type SideSpec = { kind: "script"; name: string; patch?: unknown } | { kind: "save"; name: string; hidden: number; brains: number[][]; duration: number; split: boolean; rewards: unknown } | { kind: "ai" };
+type SideSpec =
+  | { kind: "script"; name: string; patch?: unknown; experts?: string[] }
+  | {
+      kind: "save";
+      name: string;
+      hidden: number;
+      brains: number[][];
+      duration: number;
+      split: boolean;
+      rewards: unknown;
+      /** #945, mixed experts: these kinds' units by a script's rules (`script:<name>`, its doctrine patched), the rest by the save's networks */
+      units?: { name: string; patch?: unknown; kinds: string[] };
+      /** #945: deterministic experts by name (`experts.ts`: apache) */
+      experts?: string[];
+    }
+  | { kind: "ai" };
 
 interface DuelJob {
   seed: string;
@@ -244,6 +266,28 @@ async function cli() {
   }
   const west = await sideOf(named.west, named["west-doctrine"] ? JSON.parse(named["west-doctrine"]) : undefined);
   const east = await sideOf(named.east, named["east-doctrine"] ? JSON.parse(named["east-doctrine"]) : undefined);
+  // #945: a save's units of some kinds played by a script's rules
+  const { ARMATA_KINDS } = await import("@/lib/lite/armata/kinds");
+  const { EXPERTS } = await import("@/lib/lite/armata/experts");
+  for (const [label, side] of [["west", west], ["east", east]] as const) {
+    const experts = named[`${label}-experts`];
+    if (experts) {
+      if (side.kind === "ai") throw new Error(`--${label}-experts: Armata's AI plays by its own rules`);
+      const names = experts.split(",");
+      for (const name of names) if (!(name in EXPERTS)) throw new Error(`--${label}-experts: no expert “${name}” (${Object.keys(EXPERTS).join(", ")})`);
+      side.experts = names;
+    }
+    const units = named[`${label}-units`];
+    if (!units) continue;
+    if (side.kind !== "save") throw new Error(`--${label}-units plays a save's units by a script: --${label} must be a save`);
+    const script = units.replace(/^script:/, "");
+    const { SCRIPTS } = await import("@/lib/lite/armata/script");
+    if (!(script in SCRIPTS)) throw new Error(`no script “${script}”: ${Object.keys(SCRIPTS).join(", ")}`);
+    const asked = (named[`${label}-units-kinds`] ?? "all").split(",");
+    const kinds = asked.includes("all") ? [...ARMATA_KINDS] : asked;
+    for (const kind of kinds) if (!(ARMATA_KINDS as readonly string[]).includes(kind)) throw new Error(`--${label}-units-kinds: no kind “${kind}” (${ARMATA_KINDS.join(", ")})`);
+    side.units = { name: script, kinds, ...(named[`${label}-units-doctrine`] ? { patch: JSON.parse(named[`${label}-units-doctrine`]!) } : {}) };
+  }
   if (west.kind === "ai") throw new Error("Armata's AI plays East only");
   const seeds = (named.maps ?? "101,102,103").split(",");
   const duel = east.kind !== "ai";
@@ -303,6 +347,7 @@ async function workerMain(files: { glue: string; wasm: string }) {
   const { coverOf } = await import("@/lib/lite/armata/cover");
   const { fundedSource } = await import("@/lib/lite/armata/funding");
   const { doctrineWith, DoctrineScript, pricesOf, SCRIPTS, scriptOf } = await import("@/lib/lite/armata/script");
+  const { EXPERTS } = await import("@/lib/lite/armata/experts");
   const { kindOfKey } = await import("@/lib/lite/armata/kinds");
   const { DEFAULT_REWARDS } = await import("@/lib/lite/defaults");
 
@@ -323,9 +368,26 @@ async function workerMain(files: { glue: string; wasm: string }) {
       const backend = new WasmBackend(engine, decoders, async () => source);
       const settings = { map: { seed: job.seed } };
       const blueInfo = await backend.prepare(settings, { side: "blue" });
-      const seatOf = (side: SideSpec, info: { context: typeof blueInfo.context; player: string }) =>
+      // #945: a side's deterministic experts (each battle its own: an expert remembers its units)
+      const expertsOf = (side: SideSpec) => (side.kind !== "ai" && side.experts ? { experts: side.experts.map((name) => EXPERTS[name as keyof typeof EXPERTS]()) } : {});
+      const seatOf = (side: SideSpec, info: { context: typeof blueInfo.context; player: string }) => ({ ...seatBase(side, info), ...expertsOf(side) });
+      const seatBase = (side: SideSpec, info: { context: typeof blueInfo.context; player: string }) =>
         side.kind === "save"
-          ? { context: info.context, player: info.player, brains: side.brains.map((params) => Float32Array.from(params)), splitZones: side.split }
+          ? {
+              context: info.context,
+              player: info.player,
+              brains: side.brains.map((params) => Float32Array.from(params)),
+              splitZones: side.split,
+              // #945: some kinds by a script's rules
+              ...(side.units
+                ? {
+                    scriptedUnits: {
+                      script: new DoctrineScript(`${side.units.name}*`, doctrineWith(SCRIPTS[side.units.name as keyof typeof SCRIPTS].doctrine, (side.units.patch ?? {}) as never), pricesOf(info.context)),
+                      kinds: side.units.kinds as never,
+                    },
+                  }
+                : {}),
+            }
           : {
               context: info.context,
               player: info.player,

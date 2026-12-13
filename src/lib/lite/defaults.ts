@@ -44,6 +44,7 @@ export const DEFAULT_CONFIG: LiteConfig = {
   poolFocus: false,
   train: [],
   drill: {},
+  experts: [],
   evalEvery: 1,
   evalMaps: 3,
   keepBest: false,

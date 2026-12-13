@@ -10,6 +10,7 @@ import { ARMATA_KINDS as KINDS } from "./kinds";
 import { KIND_WORDS, stanceWord, type CommanderNote } from "./explain";
 import { ZONE_NAMES, type KindOrder } from "./commander-net";
 import { ARMATA_LAYOUT } from "./trainer";
+import { expertsFrom } from "./experts";
 import { LiteSeat } from "./seat";
 
 /**
@@ -55,6 +56,8 @@ export class LiteCommander implements Commander {
       duration: this.save.config.duration,
       explain: true,
       splitZones: this.save.config.zones === "split",
+      // #945: the kinds its save plays by a deterministic expert (the Apache's rule…)
+      experts: expertsFrom(this.save.config.experts),
     });
     return this.seat;
   }
@@ -93,7 +96,8 @@ export class LiteCommander implements Commander {
       this.killsSeen.add(key);
       return true;
     });
-    const look = { tick: plain.tick, timeS: plain.tick / context.tickHz, view: plain, enemy: null, frame, kills };
+    // (#945: the view as it came too: an expert reads the missiles in flight from it)
+    const look = { tick: plain.tick, timeS: plain.tick / context.tickHz, view: plain, enemy: null, frame, kills, raw };
     seat.observe(look);
     const orders = seat.decide(look);
     const notes = seat.takeNotes();

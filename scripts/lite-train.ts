@@ -19,6 +19,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { isMainThread, MessageChannel, Worker, workerData, type MessagePort } from "node:worker_threads";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import type { FromArmataWorker, ToArmataWorker } from "@/lib/lite/armata/protocol";
+import { expertsFrom } from "@/lib/lite/armata/experts";
 import type { FromLead, PortLike } from "@/lib/lite/protocol";
 import type { GenerationStats, SavedBest, SavedSlot } from "@/lib/lite/trainer";
 import type { LiteSave } from "@/schemas/entities/lite";
@@ -288,7 +289,7 @@ async function workerMain({ files, port }: { files: { glue: string; wasm: string
         results.push(
           await playArmataMatch({
             game: game as never,
-            blue: { context: blue.context, player: blue.player, brains: job.brains, drill: message.config.drill },
+            blue: { context: blue.context, player: blue.player, brains: job.brains, drill: message.config.drill, experts: expertsFrom(message.config.experts) },
             red,
             hidden: message.config.hidden,
             rewards: message.rewards,

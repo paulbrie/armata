@@ -28,6 +28,7 @@ import { explainDecision, type CommanderNote } from "./explain";
 import { weightsByKind } from "./kind-rewards";
 import { aimTarget } from "./artillery";
 import { inTreeLine, nearestBuilding, nearestTreeLine, NO_COVER, type CoverMap } from "./cover";
+import { airMissilesInFlight, missilesNear, type UnitExpert } from "./experts";
 import { backFrom, distanceM, place, sideFrame, strengthOf, turn, type SideFrame } from "./frame";
 import { AIRBORNE, ARMATA_KINDS as KINDS, kindOfKey, squadCarrierOf, threatOf, THREATS, variantsOf, type ArmataKind as UnitKind, type Threat } from "./kinds";
 import {
@@ -71,6 +72,8 @@ export interface SeatLook {
   kills: BattleKill[];
   /** the other side's units it resold (a duel's other seat): gone from its view, not destroyed */
   enemyResold?: ReadonlySet<number>;
+  /** #945: Armata's view of this side as it came (what the parsed `view` leaves out: the projectiles in flight) */
+  raw?: unknown;
 }
 
 /** What a seat plays with: the networks by slot (the kinds' in `KINDS` order, then the commander's). */
@@ -95,6 +98,17 @@ export interface SeatOptions {
    * each kind's outputs from the same inputs, so everything else (orders, purchases, notes) is the seat's as ever
    */
   script?: SeatScript;
+  /**
+   * #945, mixed experts: these kinds' units played by a script's rules (its `unit`: deterministic, the doctrine's own),
+   * the other kinds and the commander by the networks. The script's unit rule reads only the unit's own inputs, so it
+   * follows the commander network's zones and stances as it follows its own commander's
+   */
+  scriptedUnits?: { script: SeatScript; kinds: readonly UnitKind[] };
+  /**
+   * #945, deterministic experts by kind (`experts.ts`: the Apache's rule): its units decided by the expert, before any
+   * script or network; it reads what a network would and the enemy missiles near the unit
+   */
+  experts?: readonly UnitExpert[];
   /**
    * #930, a drill: the least of a kind the commander keeps, on the field and on the way (those lost bought again). A
    * kind short of it is bought before the commander's own choice, saved for while it can't pay
@@ -1031,20 +1045,26 @@ export class LiteSeat {
       wishes.push({ key, units: [unit], order, rank, undo });
     };
 
+    // #945: the enemy missiles that can hit what flies low, in flight this look (an expert reads them; found once)
+    let missiles: [number, number][] | undefined;
     for (const unit of own) {
       const memory = this.units.get(unit.id);
       // a unit resold drives home: no more orders for it
       if (!memory || this.refunded.has(unit.id)) continue;
       const params = this.options.brains[KINDS.indexOf(memory.kind)];
-      const script = this.options.script;
-      if (!params && !script) continue;
+      const script = this.options.script ?? (this.options.scriptedUnits?.kinds.includes(memory.kind) ? this.options.scriptedUnits.script : undefined);
+      const expert = this.options.experts?.find((each) => each.kinds.includes(memory.kind));
+      if (!params && !script && !expert) continue;
       const aboard = !!unit.hold;
       // a squad aboard goes where its carrier goes
       if (aboard && memory.kind === "infantry") continue;
       const info = this.context.units[unit.kind];
       const goal = this.goalOf(unit.id, memory.kind);
       const nearest = this.unitFeatures(look, situation, unit, memory, goal, own, carriers, this.unitInput);
-      if (script) script.unit(memory.kind, this.unitInput, this.unitOutput);
+      if (expert) {
+        missiles ??= airMissilesInFlight(look.raw, new Set(this.context.airMissiles ?? []));
+        expert.decide({ timeS: look.timeS, unitId: unit.id, input: this.unitInput, missileNear: missilesNear(missiles, unit.position) }, this.unitOutput);
+      } else if (script) script.unit(memory.kind, this.unitInput, this.unitOutput);
       else forward(params!, this.options.hidden, this.unitInput, this.scratch, this.unitOutput);
       const stance = this.stanceOf(memory.kind);
       const out = this.unitOutput;

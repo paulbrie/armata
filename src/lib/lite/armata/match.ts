@@ -36,6 +36,10 @@ export interface MatchSeat {
   script?: SeatScript;
   /** #930: the least of a kind this seat's commander keeps (`SeatOptions.drill`) */
   drill?: SeatOptions["drill"];
+  /** #945: these kinds' units by a script's rules, the rest by the networks (`SeatOptions.scriptedUnits`) */
+  scriptedUnits?: SeatOptions["scriptedUnits"];
+  /** #945: deterministic experts by kind (`SeatOptions.experts`) */
+  experts?: SeatOptions["experts"];
 }
 
 export interface MatchOptions {
@@ -109,7 +113,7 @@ export async function playArmataMatch(options: MatchOptions): Promise<ArmataBatt
   const blueSide = context.me.side;
   const redSide = context.enemySide;
   const seat = (each: MatchSeat) =>
-    new LiteSeat({ context: each.context, hidden: options.hidden, brains: each.brains, rewards: options.rewards, duration: options.duration, cover: options.cover, explain: options.explain, splitZones: each.splitZones ?? options.splitZones, script: each.script, drill: each.drill });
+    new LiteSeat({ context: each.context, hidden: options.hidden, brains: each.brains, rewards: options.rewards, duration: options.duration, cover: options.cover, explain: options.explain, splitZones: each.splitZones ?? options.splitZones, script: each.script, drill: each.drill, scriptedUnits: each.scriptedUnits, experts: each.experts });
   const blueSeat = seat(blue);
   const redSeat = red ? seat(red) : null;
   const ticks = Math.max(1, Math.round(context.tickHz * everyS));
@@ -159,6 +163,8 @@ export async function playArmataMatch(options: MatchOptions): Promise<ArmataBatt
       kills,
       // the other seat's resales (a duel): gone from its view, not destroyed
       enemyResold: side === blueSide ? redSeat?.resoldIds : blueSeat.resoldIds,
+      // #945: the view as it came (its projectiles: an expert's missiles)
+      raw: side === blueSide ? rawBlue : rawRed,
     });
     const blueLook = lookOf(blueSide);
     blueSeat.observe(blueLook);

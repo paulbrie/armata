@@ -8,6 +8,7 @@ import { decoderFactory, type ViewDecoder } from "@/lib/armata/view-decoder";
 import type { RewardWeights } from "../sim";
 import type { BattleJob, LiteConfig } from "../trainer";
 import { coverOf, type CoverMap } from "./cover";
+import { expertsFrom } from "./experts";
 import { fundedSource } from "./funding";
 import { playArmataMatch, type ArmataGame, type MatchOptions } from "./match";
 import { scriptOf } from "./script";
@@ -82,7 +83,7 @@ async function battle(config: LiteConfig, rewards: RewardWeights, job: BattleJob
   return {
     game,
     options: {
-      blue: { context: blue.context, player: blue.player, brains: job.brains, drill: config.drill },
+      blue: { context: blue.context, player: blue.player, brains: job.brains, drill: config.drill, experts: expertsFrom(config.experts) },
       red,
       hidden: config.hidden,
       rewards,
