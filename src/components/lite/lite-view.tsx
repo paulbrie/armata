@@ -94,6 +94,7 @@ const REWARDS: { key: RewardKey; label: string; hint: string; who: "unit" | "com
   { key: "score", label: "Score margin", hint: "per point of Armata's score (zones held over time) it gains on the enemy, or loses", who: "commander" },
   { key: "capture", label: "Zone taken", hint: "each zone it takes", who: "commander" },
   { key: "zoneLost", label: "Zone lost", hint: "each zone of its own it loses", who: "commander" },
+  { key: "majority", label: "Most zones held", hint: "per second while blue holds more than half the zones (Armata's own way to win: 2 of 3, 3 of 5, 4 of 7); as much taken while East does", who: "commander" },
   { key: "teamZone", label: "Zone held under threat", hint: "per second, for each zone blue holds while an enemy is within 600 m or taking it (a quiet zone pays nothing)", who: "commander" },
 ];
 
@@ -847,12 +848,13 @@ function SettingsCard() {
           />
           <Segmented
             label="Map size"
-            hint="Armata's map: small (1.8 km, 3 zones), medium (2.4 km, 5), large (3 km, 7); the commander plays the three zones nearest its entry"
+            hint="Armata's map: small (1.8 km, 3 zones), medium (2.4 km, 5), large (3 km, 7); mixed: each map its own size. The commander plays three zones: on a bigger map the three nearest its entry it doesn't hold yet (the front moves on as it takes them)"
             value={config.mapSize}
             options={[
               { value: "small", label: "Small" },
               { value: "medium", label: "Medium" },
               { value: "large", label: "Large" },
+              { value: "mixed", label: "Mixed" },
             ]}
             onChange={(mapSize) => updateLiteConfig({ mapSize })}
           />

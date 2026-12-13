@@ -1,4 +1,4 @@
-import { COMMANDER_FEATURES } from "./commander-net";
+import { COMMANDER_FEATURES, frontZones } from "./commander-net";
 import { UNIT_FEATURES } from "./unit-net";
 import { describe, expect, it } from "vitest";
 import { ARMATA_KINDS as KINDS, type ArmataKind } from "./kinds";
@@ -44,7 +44,29 @@ describe("the commander's purchases (the army's mix)", () => {
   });
 
   it("ends its inputs with the army it plays, the units' too (#945: kept networks read them as 0)", () => {
-    expect(COMMANDER_FEATURES.slice(-3)).toEqual(["army: us", "army: europe", "army: eastern"]);
+    expect(COMMANDER_FEATURES.slice(-5, -2)).toEqual(["army: us", "army: europe", "army: eastern"]);
     expect(UNIT_FEATURES.slice(-3)).toEqual(["army: us", "army: europe", "army: eastern"]);
+    // then the zones held, ours and East's (#945: more than half wins)
+    expect(COMMANDER_FEATURES.slice(-2)).toEqual(["zones ours", "zones theirs"]);
+  });
+});
+
+describe("the moving front (#945): the commander's three zones on a bigger map", () => {
+  const zone = (id: string, fromHome: number, owner: "us" | "them" | null = null) => ({ id, fromHome, owner });
+  it("are the three on a map of three, held or not", () => {
+    const three = [zone("c", 3, "us"), zone("a", 1, "us"), zone("b", 2)];
+    expect(frontZones(three).map((each) => each.id)).toEqual(["a", "b", "c"]);
+  });
+  it("on a bigger map, the three nearest not ours: taking one moves the front on", () => {
+    const seven = Array.from({ length: 7 }, (_, i) => zone(`z${i}`, i * 100));
+    expect(frontZones(seven).map((each) => each.id)).toEqual(["z0", "z1", "z2"]);
+    seven[0]!.owner = "us";
+    seven[1]!.owner = "us";
+    seven[4]!.owner = "them";
+    expect(frontZones(seven).map((each) => each.id)).toEqual(["z2", "z3", "z4"]);
+  });
+  it("with fewer than three left to take, those and its own nearest the front", () => {
+    const five = [zone("a", 1, "us"), zone("b", 2, "us"), zone("c", 3, "us"), zone("d", 4, "us"), zone("e", 5, "them")];
+    expect(frontZones(five).map((each) => each.id)).toEqual(["e", "c", "d"]);
   });
 });

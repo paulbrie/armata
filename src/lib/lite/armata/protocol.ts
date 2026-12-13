@@ -4,7 +4,7 @@ import type { RewardWeights } from "../sim";
 import type { BattleJob, LiteConfig } from "../trainer";
 import type { ArmataBattleResult } from "./match";
 import type { WatchFrame } from "./watch";
-import type { Army } from "@/schemas/entities/tnn";
+import type { Army, MapSize } from "@/schemas/entities/tnn";
 
 /**
  * #733, what /lite says to its Armata battle workers (public/lab/lite-worker.js, built from `battle-worker.ts` by
@@ -18,7 +18,7 @@ export interface MapRef {
   difficulty: LiteConfig["difficulty"];
   duel: boolean;
   /** #733: absent, small */
-  size?: LiteConfig["mapSize"];
+  size?: MapSize;
   /** #945: the army West plays; absent, US */
   army?: Army;
 }
@@ -43,6 +43,17 @@ export const armyOf = (config: Pick<LiteConfig, "armies">, mapSeed: number): Arm
   return armies[Math.abs(Math.trunc(mapSeed)) % armies.length]!;
 };
 
+/**
+ * #945: a map's size, of the settings' ("mixed": each seed its own, small, medium or large alike; by a hash of the
+ * seed, not its remainder, so it doesn't follow the army, `armyOf`).
+ */
+const SIZES: readonly MapSize[] = ["small", "medium", "large"];
+export const sizeOf = (config: Pick<LiteConfig, "mapSize">, mapSeed: number): MapSize => {
+  if (config.mapSize !== "mixed") return config.mapSize;
+  const hash = Math.imul(Math.abs(Math.trunc(mapSeed)) ^ 0x9e3779b9, 0x85ebca6b) >>> 0;
+  return SIZES[(hash >>> 13) % SIZES.length]!;
+};
+
 /** The map a battle job plays: a duel's when red is networks or a script of ours (#772), of the settings' size and armies. */
 export const mapOfJob = (config: Pick<LiteConfig, "difficulty" | "mapSize" | "armies">, job: Pick<BattleJob, "mapSeed" | "rivals" | "rivalScript" | "difficulty">): MapRef => {
   const army = armyOf(config, job.mapSeed);
@@ -51,7 +62,7 @@ export const mapOfJob = (config: Pick<LiteConfig, "difficulty" | "mapSize" | "ar
     // (a pool's Armata AI at its own level: the level is the map's)
     difficulty: job.difficulty ?? config.difficulty,
     duel: !!job.rivals || !!job.rivalScript,
-    size: config.mapSize,
+    size: sizeOf(config, job.mapSeed),
     ...(army !== "us" ? { army } : {}),
   };
 };

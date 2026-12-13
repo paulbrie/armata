@@ -85,7 +85,13 @@ async function main(): Promise<void> {
   const out = [];
   for (const [index, slot] of slots.entries()) {
     const shape = slot === "commander" ? ARMATA_COMMANDER_NET : ARMATA_UNIT_NET;
-    const rows = data.get(slot)!.rows;
+    // a record from before inputs were added at the end: those read 0, as kept networks read them
+    const rows = data.get(slot)!.rows.map((row) => {
+      const missing = shape.inputs + shape.outputs - row.length;
+      if (missing <= 0 || missing > 8) return row;
+      const inputs = row.length - shape.outputs;
+      return [...row.slice(0, inputs), ...new Array<number>(missing).fill(0), ...row.slice(inputs)];
+    });
     const bad = rows.find((row) => row.length !== shape.inputs + shape.outputs);
     if (bad) throw new Error(`${slot}: a sample of ${bad.length} numbers, the network takes ${shape.inputs} + ${shape.outputs}`);
     if (rows.length < 200) {

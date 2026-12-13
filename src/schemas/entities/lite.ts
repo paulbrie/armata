@@ -117,7 +117,8 @@ export const LiteConfigSchema = z.object({
   funding: z.enum(["armata", "equal"]).default(DEFAULT_CONFIG.funding),
   // (#945: Armata's engine alone; a save's `sim`, Lite Sim's included, is left out as it's read)
   // #733: Armata's map size (saves from before: small, the only one then)
-  mapSize: z.enum(["small", "medium", "large"]).default(DEFAULT_CONFIG.mapSize),
+  // #945: "mixed", each map its own size (by its seed)
+  mapSize: z.enum(["small", "medium", "large", "mixed"]).default(DEFAULT_CONFIG.mapSize),
   // #733: a kind's units to one zone, or split across them (saves from before: one)
   zones: z.enum(["one", "split"]).default(DEFAULT_CONFIG.zones),
   // #945: the armies West plays (saves from before: US, the only one then)
@@ -149,6 +150,7 @@ export const RewardWeightsSchema = z.object({
   armourKill: weight.default(DEFAULT_REWARDS.armourKill),
   teamLoss: weight.default(DEFAULT_REWARDS.teamLoss),
   teamZone: weight.default(DEFAULT_REWARDS.teamZone),
+  majority: weight.default(DEFAULT_REWARDS.majority),
   // #733: a kind's own unit rewards over the shared ones (saves from before: none)
   byKind: z
     .partialRecord(z.enum(ARMATA_KINDS), z.partialRecord(z.enum(UNIT_REWARD_KEYS), weight))

@@ -1,4 +1,4 @@
-import type { Army } from "@/schemas/entities/tnn";
+import type { Army, MapSize } from "@/schemas/entities/tnn";
 import { createBrainRunner, initParams, paramCount, upgradeParams, UNIT_NET, type NetShape } from "./brain";
 import { commandsNow, COMMANDER_NET, createCommanderRunner, scriptedPurchase } from "./commander";
 import { EVAL_SEEDS } from "./defaults";
@@ -85,7 +85,8 @@ export interface LiteConfig {
    */
   funding: "armata" | "equal";
   /** #733: Armata's map size the battles play on (small: 1.8 km, 3 zones; medium: 2.4 km, 5; large: 3 km, 7) */
-  mapSize: "small" | "medium" | "large";
+  /** #733 Armata's map size; #945 "mixed": each map's size by its seed (small, medium or large: `sizeOf`) */
+  mapSize: MapSize | "mixed";
   /** #733: each kind's units all to its highest-scored zone ("one"), or split across the zones by its zone scores */
   zones: "one" | "split";
   /**

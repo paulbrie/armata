@@ -63,7 +63,24 @@ export const COMMANDER_FEATURES = [
   ...Array.from({ length: ZONES }, (_, zone) => `zone ${zone + 1} East's armour near` as const),
   // #945: the army it plays (1 for its own, 0 for the others): each has its own machines, ranges and prices; at the end
   ...ARMIES.map((army) => `army: ${army}` as const),
+  // #945: the share of the map's zones held, ours and East's (more than half wins: Armata's majority); at the end
+  "zones ours",
+  "zones theirs",
 ] as const;
+
+/**
+ * #945, the moving front: the commander's three zones. On a map of three, they are (as before). On a bigger one (5, 7),
+ * the three nearest its entry it doesn't hold yet, so taking one moves the front on toward East's (with a zone of ours
+ * behind it kept by its garrison); with fewer than three left to take, those and the nearest-to-the-front of its own.
+ */
+export function frontZones<T extends { id: string; fromHome: number; owner: "us" | "them" | null }>(objectives: readonly T[]): T[] {
+  const byHome = [...objectives].sort((a, b) => a.fromHome - b.fromHome || a.id.localeCompare(b.id));
+  if (byHome.length <= ZONES) return byHome;
+  const toTake = byHome.filter((objective) => objective.owner !== "us");
+  if (toTake.length >= ZONES) return toTake.slice(0, ZONES);
+  const held = byHome.filter((objective) => objective.owner === "us");
+  return [...toTake, ...held.slice(held.length - (ZONES - toTake.length))];
+}
 
 /** an enemy out of sight this long is forgotten from East's army as seen (destroyed or gone: the fog can't tell) */
 export const SEEN_FORGET_S = 180;

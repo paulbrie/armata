@@ -11,6 +11,7 @@ import {
   ARMATA_COMMANDER_NET,
   COMMAND_EVERY_S,
   DEFAULT_KIND_ORDER,
+  frontZones,
   kindOrdersOf,
   splitZones,
   purchaseOf,
@@ -439,9 +440,7 @@ export class LiteSeat {
   /** The zones: Armata's objectives nearest the side's entry (at most `ZONES`), left to right as it faces the enemy. */
   private zonesOf(situation: Situation): { id: string; center: Point; radius: number }[] {
     const radius = (id: string) => this.context.objectives.find((objective) => objective.id === id)?.radius ?? 50;
-    return [...situation.objectives]
-      .sort((a, b) => a.fromHome - b.fromHome || a.id.localeCompare(b.id))
-      .slice(0, ZONES)
+    return frontZones(situation.objectives)
       .sort((a, b) => place(this.frame, a.at)[0] - place(this.frame, b.at)[0])
       .map((objective) => ({ id: objective.id, center: objective.at, radius: radius(objective.id) }));
   }
@@ -645,9 +644,13 @@ export class LiteSeat {
     // the garrison of each zone of ours under threat (an enemy or contact within QUIET_M, or being taken): the two ground
     // units nearest its centre stay there
     const garrison = new Map<number, { center: Point; radius: number }>();
+    // (#945: on a map of more zones than the commander's three, a zone of ours behind the front keeps its garrison
+    // quiet or not: the front moved on, and nobody would be there when East comes)
+    const behind = new Set(situation.objectives.length > ZONES ? situation.objectives.filter((objective) => objective.owner === "us" && !this.zonePoints.some((zone) => zone.id === objective.id)).map((objective) => objective.id) : []);
     for (const objective of situation.objectives) {
       if (objective.owner !== "us") continue;
       const threatened =
+        behind.has(objective.id) ||
         objective.capturing === "them" ||
         objective.contested ||
         enemyWithin(objective.at, QUIET_M) ||
@@ -747,6 +750,11 @@ export class LiteSeat {
             situation.contacts.some((contact) => distanceM(contact.at, objective.at) <= QUIET_M)),
       ).length;
       commander(weights.teamZone * dt * threatenedHeld);
+      // #945: Armata's way to win, more than half the zones: paid while ours, taken while East's (2 of 3, 3 of 5, 4 of 7)
+      const zones = situation.objectives.length;
+      const ours = situation.objectives.filter((objective) => objective.owner === "us").length;
+      const theirs = situation.objectives.filter((objective) => objective.owner === "them").length;
+      if (zones) commander((weights.majority ?? 0) * dt * ((ours * 2 > zones ? 1 : 0) - (theirs * 2 > zones ? 1 : 0)));
     }
   }
 
@@ -989,6 +997,10 @@ export class LiteSeat {
     }
     // #945: the army it plays
     for (const army of ARMIES) put(this.context.me.faction === army ? 1 : 0);
+    // #945: the map's zones held, ours and East's (shares of all of them: more than half wins)
+    const zones = Math.max(1, situation.objectives.length);
+    put(situation.objectives.filter((objective) => objective.owner === "us").length / zones);
+    put(situation.objectives.filter((objective) => objective.owner === "them").length / zones);
   }
 
   /** The nearest friend (not aboard) that's hurt or short of ammunition: a supply truck's work. */

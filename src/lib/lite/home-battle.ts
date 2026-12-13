@@ -1,4 +1,5 @@
 import type { LiteSave } from "@/schemas/entities/lite";
+import type { MapSize } from "@/schemas/entities/tnn";
 import { ARMATA_LAYOUT } from "./armata/trainer";
 import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "./defaults";
 import { seededRandom } from "./map";
@@ -21,7 +22,7 @@ export const HOME_MAP_SEEDS = [101, 102, 103, 105, 106, 107, 108] as const;
  */
 export const HOME_STOP_AFTER_S = 3600;
 
-export type HomeMapSize = LiteConfig["mapSize"];
+export type HomeMapSize = MapSize;
 
 export interface HomeSetup {
   config: LiteConfig;

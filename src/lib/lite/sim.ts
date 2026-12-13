@@ -66,6 +66,8 @@ export interface RewardWeights {
   teamLoss: number;
   /** the commander: per second, for each zone its side holds */
   teamZone: number;
+  /** #945, per second while blue holds more than half the zones (Armata's majority, its way to win); minus while red does */
+  majority: number;
   /** #733, on Armata: a kind's own unit rewards over the shared ones (`armata/kind-rewards.ts`); absent: none */
   byKind?: KindRewards;
 }

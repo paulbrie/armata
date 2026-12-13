@@ -109,8 +109,8 @@ interface MapSource {
 
 const maps = new Map<string, Promise<MapSource>>();
 
-function mapSource(seed: string, duel: boolean, difficulty: string, army: string): Promise<MapSource> {
-  const key = `${seed}-${duel ? "duel" : difficulty}-${army}`;
+function mapSource(seed: string, duel: boolean, difficulty: string, army: string, size: string): Promise<MapSource> {
+  const key = `${seed}-${duel ? "duel" : difficulty}-${army}-${size}`;
   let map = maps.get(key);
   if (!map) {
     map = (async () => {
@@ -119,7 +119,8 @@ function mapSource(seed: string, duel: boolean, difficulty: string, army: string
       const cli = new CliBackend(ArmataSim.fromBinary(SIM_BIN), { mapsDir: mapsDirFor(TNN_DIR, SIM_BIN), workDir: join(TNN_DIR, "lab") });
       // #945: West's army (US: Armata's own, left out)
       const factions = army !== "us" ? { factions: { blue: army } } : {};
-      const prepared = await cli.prepare({ map: { seed }, ...(duel ? {} : { difficulty: difficulty as never }), ...factions }, { side: "blue", duel });
+      // #945: its size (small: Armata's default, left out)
+      const prepared = await cli.prepare({ map: { seed, ...(size !== "small" ? { size } : {}) }, ...(duel ? {} : { difficulty: difficulty as never }), ...factions }, { side: "blue", duel });
       const state = z
         .object({ battle: z.object({ scenario: z.string() }), replay: z.string(), tick: z.number().int() })
         .parse(JSON.parse(await readFile(prepared.state, "utf8")));
@@ -296,13 +297,17 @@ async function cli() {
   // #945: the army West plays (us, europe, eastern); East keeps its own (Eastern)
   const army = named.army ?? "us";
   if (!["us", "europe", "eastern"].includes(army)) throw new Error(`--army is us, europe or eastern, not “${army}”`);
+  // #945: the maps' size (small, medium, large; mixed: each seed its own, as training's)
+  const mapSize = named.size ?? "small";
+  if (!["small", "medium", "large", "mixed"].includes(mapSize)) throw new Error(`--size is small, medium, large or mixed, not “${mapSize}”`);
   // the battle's length: as asked, else as the save trained, else Armata's own 1800 s
   const duration = Number(named.duration ?? (west.kind === "save" ? west.duration : east.kind === "save" ? east.duration : 1800));
   const funding = named.funding === "equal" ? "equal" : "armata";
   const sims = await pool(Number(named.workers ?? 3));
   const started = Date.now();
   try {
-    const sources = await Promise.all(seeds.map((seed) => mapSource(seed, duel, difficulty, army)));
+    const { sizeOf } = await import("@/lib/lite/armata/protocol");
+    const sources = await Promise.all(seeds.map((seed) => mapSource(seed, duel, difficulty, army, sizeOf({ mapSize: mapSize as "small" }, Number(seed)))));
     const traceS = named.trace === undefined ? 0 : Number(named.trace || 120);
     const recordTo = named.record;
     if (recordTo && west.kind !== "script") throw new Error("--record records a script: West must be one");

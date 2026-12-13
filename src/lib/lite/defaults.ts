@@ -27,6 +27,7 @@ export const DEFAULT_REWARDS: RewardWeights = {
   armourKill: 0,
   teamLoss: -20,
   teamZone: 0.1,
+  majority: 0.1,
 };
 
 /** The maps a generation can be judged on, in order: 101 on, without 104 (Armata makes it the same map as 103). */

@@ -188,6 +188,11 @@ West's doctrine, the master list of what its commander and units must do and how
     (`varianceWeights`: G.1, fitted plainly, bought a fifth of the Column's howitzers) and prints how often each network
     picks what the script picked (`choiceAgreement`): the Column's commander 85.1 % → 92.6 %, the US doctrine's 92.6 % →
     96.6 %; the units' intents 96–99 % either way.
+  - **Most zones, on every size** (#945, the owner's ask): the commander's three zones are a moving front on a map
+    of more (`frontZones`: the three nearest its entry not ours; a zone of ours behind it keeps its garrison), a
+    reward pays while it holds more than half (`majority`, Armata's way to win), and it sees the shares held (`zones
+    ours`, `zones theirs`, its last inputs). Map size "mixed" plays each map at its own size (`sizeOf`, by a hash of
+    the seed, apart from the army); `lite:duel --size small|medium|large|mixed`.
   - Measured with `lite:duel`: `--east script:<name>` (or `script`: the Sentinel), `--east-doctrine '<json>'` (a
     doctrine's numbers changed: `{"mix":{"infantry":1},"oneZone":true}`, `doctrineWith`), `--losses` (each side's units
     gone by kind, and the kind that last aimed at each: the frames, so a battle cut counts too) and `--trace [s]` (every
