@@ -67,9 +67,10 @@ export function processRunner(bin: string): SimRunner {
       const failed = error as { stdout?: unknown; stderr?: unknown };
       help = `${String(failed.stdout ?? "")}\n${String(failed.stderr ?? "")}`;
     }
-    // kept only when the help was had: a probe that failed (no memory, a timeout) is asked again next time
+    // kept only when it reads as a help (it names `sim`, or the older `armata new`): a probe that failed (no memory, a
+    // loader's message, a timeout) is asked again next time
     const found = simPrefix(help);
-    if (help.trim()) prefix = found;
+    if (found.length || /^\s+armata new\b/m.test(help)) prefix = found;
     return [...found, ...args];
   };
   return (args, stdin, signal) =>
