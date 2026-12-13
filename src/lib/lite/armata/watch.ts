@@ -16,7 +16,7 @@ import type { LiteSeat } from "./seat";
 export interface WatchSide {
   /** each kind's zone and stance (`KINDS` order) */
   orders: KindOrder[];
-  /** the zones, left to right as this side faces the enemy: their objectives' ids and centres */
+  /** the zones, right to left as this side faces the enemy: their objectives' ids and centres */
   zones: { id: string; center: Point }[];
   credits: number;
   incomePerMinute: number | null;

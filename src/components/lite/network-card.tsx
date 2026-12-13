@@ -55,7 +55,7 @@ const INTENT: Record<string, string> = {
 
 export const stanceName = (stance: number) => (stance > 0.2 ? `attack ${stance.toFixed(1)}` : stance < -0.2 ? `survival ${stance.toFixed(1)}` : `balanced ${stance.toFixed(1)}`);
 
-/** A zone by its place (left, middle, right as West faces East) and its objective's name. */
+/** A zone by its place (right, middle, left as West faces East) and its objective's name. */
 export const zoneName = (zone: number, zones: string[]) => `${ZONE_NAMES[zone] ?? zone}${zones[zone] ? ` (${zones[zone]})` : ""}`;
 
 /** The commander's orders as they stand, every kind's. */
@@ -114,7 +114,7 @@ export function NetworkCard() {
         {view && <NetworkDrawing params={view.params} hidden={view.hidden} activity={view.activity} features={view.features} outputs={view.outputs} />}
         <p className="text-xs text-muted-foreground">
           {view?.kind === "commander"
-            ? "Zones: the three objectives nearest West's entry, left to right as it faces East · owner and taking: +1 ours, −1 theirs · near: counts / 5 · across, ahead: in km from its entry · ours, theirs: units by kind / 5 (theirs: identified, under fog of war) · outputs: each kind's score for each zone (the highest is its order) and its stance (−1 survival … +1 attack), then a buying score per kind and spend (> 0: buy now)."
+            ? "Zones: the three objectives nearest West's entry, right to left as it faces East · owner and taking: +1 ours, −1 theirs · near: counts / 5 · across, ahead: in km from its entry · ours, theirs: units by kind / 5 (theirs: identified, under fog of war) · outputs: each kind's score for each zone (the highest is its order) and its stance (−1 survival … +1 attack), then a buying score per kind and spend (> 0: buy now)."
             : "Directions in km as its side faces East (across: to the right, ahead: towards the enemy) · goal: its own spot in its kind's zone · enemy: the nearest its side has identified (none: distance 2) · near: within 600 m, / 5 · stance: its kind's order, −1 survival … +1 attack · outputs: the largest of go, engage, hold and back is what it does; smoke > 0.5 pops smoke; ride > 0.5 boards a carrier near it (a carrier: < −0.5 lets its squad off)."}{" "}
           The hidden layer and the outputs are tanh (−1…1).
         </p>

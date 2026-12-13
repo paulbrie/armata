@@ -193,7 +193,7 @@ export interface DecisionInput {
   forced: boolean;
   /** the kind it resold now (null: none) */
   resold: ArmataKind | null;
-  /** a zone's name (default: left, middle, right as the side faces the enemy) */
+  /** a zone's name (default: right, middle, left as the side faces the enemy) */
   zoneName?: (zone: number) => string;
   /** #733: each kind's units split across the zones by its shares (told as the split) */
   split?: boolean;

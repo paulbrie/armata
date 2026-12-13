@@ -5,7 +5,7 @@ import { ARMATA_KINDS, COUNTERS, THREATS, type ArmataKind, type Threat } from ".
 /**
  * #733, the commander's network on Armata's battle: one for the side, every `COMMAND_EVERY_S`. It sees the match as
  * its side's view gives it (credits, the objectives, its army by kind, the enemy it has identified by threat, aircraft
- * apart) and says, for each kind, which of the three zones (Armata's objectives nearest its entry, left to right as it
+ * apart) and says, for each kind, which of the three zones (Armata's objectives nearest its entry, right to left as it
  * faces the enemy) and how to fight there (the stance, −1 survival … +1 attack), and what to buy: the army its
  * buying scores ask for, or (`counter` above 0) the answer to the most valuable threat it has identified (`COUNTERS`:
  * air defence against helicopters and aircraft…). The network learns when to counter; the table says what with. And
@@ -14,7 +14,13 @@ import { ARMATA_KINDS, COUNTERS, THREATS, type ArmataKind, type Threat } from ".
 
 /** Armata's objectives a commander plays with: the three nearest its entry */
 export const ZONES = 3;
-export const ZONE_NAMES = ["left", "middle", "right"] as const;
+/**
+ * The three zones' names, in their order (by `across`, `frame.ts`). Armata's y points north, so `across` points to a
+ * side's left: the first zone is the one on its right (#945, the owner saw "go: left zone" units drive to the right on
+ * armata.game; until then they were named the other way round, as if y pointed down). Only the words: the order, what
+ * the networks learnt, is as it was.
+ */
+export const ZONE_NAMES = ["right", "middle", "left"] as const;
 
 const zoneFeatures = (zone: number) => [
   `zone ${zone + 1}`,

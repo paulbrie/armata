@@ -431,7 +431,7 @@ export class LiteSeat {
     return kind ? this.goalOf(unitId, kind) : null;
   }
 
-  /** the zones as this side names them (left, middle, right): their objectives' ids and centres */
+  /** the zones as this side names them (right, middle, left): their objectives' ids and centres */
   get zones(): readonly { id: string; center: Point; radius: number }[] {
     return this.zonePoints;
   }

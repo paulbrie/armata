@@ -628,7 +628,7 @@ function WatchCard() {
           )}
         </dl>
         <p className="text-xs text-muted-foreground">
-          Under each unit the networks play: its commander&apos;s order for its kind (the zone, left to right as its side faces
+          Under each unit the networks play: its commander&apos;s order for its kind (the zone, named as its side faces
           the enemy, and the stance: attack orange, survival green, balanced grey), what it&apos;s doing about it, and a dotted line to
           its spot in the zone. Blue: West, {westLabel(west, watch.generation)}. Red: East, {againstLabel(against, opponent)}
           {against.choice === "training" && opponent === "scripted" ? ` (${difficulty})` : ""}.

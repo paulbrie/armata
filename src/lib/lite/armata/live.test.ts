@@ -23,7 +23,7 @@ function biased(shape: { inputs: number; outputs: number }, biases: Record<numbe
   return params;
 }
 
-/** A save whose units go where they're sent and whose commander sends every kind right and buys infantry. */
+/** A save whose units go where they're sent and whose commander sends every kind to the last zone (its left) and buys infantry. */
 function save(overrides: Partial<LiteSave["config"]> = {}): LiteSave {
   const commander: Record<number, number> = {};
   KINDS.forEach((_, k) => (commander[k * (ZONES + 1) + 2] = 1));
@@ -81,11 +81,11 @@ describe("a save from /training as an agent's commander (#767)", () => {
     // never more than Armata takes a second
     for (const step of game.sent) expect(step.orders.length).toBeLessThanOrEqual(8);
     // its standing orders: each kind fielded, its zone and stance
-    expect(decisions.at(-1)!.plan).toMatch(/infantry: the right zone, balanced/);
+    expect(decisions.at(-1)!.plan).toMatch(/infantry: the left zone, balanced/);
     expect(decisions.at(-1)!.plan).toMatch(/Bought so far: \d+ infantry/);
     // the live view's lines (the Army tab): the same zone and stance, its stance's value, fielded and bought
     const lines = commander.liveLines();
-    expect(lines[0]).toMatch(/^infantry: the right zone, balanced \(stance -?\d\.\d\d\); \d+ fielded, \d+ bought$/);
+    expect(lines[0]).toMatch(/^infantry: the left zone, balanced \(stance -?\d\.\d\d\); \d+ fielded, \d+ bought$/);
     expect(lines).toContainEqual(expect.stringMatching(/^Destroyed \d+, lost \d+/));
     // its words, a line each: "m:ss tag: text" (#768 reads them back)
     const words = decisions.map((decision) => decision.rationale).filter(Boolean);
@@ -95,7 +95,7 @@ describe("a save from /training as an agent's commander (#767)", () => {
 
   it("splits a kind across the zones when its save trained that way", async () => {
     const decisions = await play(new LiteCommander("S.12", save({ zones: "split" })), new FakeArmata(), 40);
-    expect(decisions.at(-1)!.plan).toMatch(/infantry: the right zone \(\d+%\)/);
+    expect(decisions.at(-1)!.plan).toMatch(/infantry: the left zone \(\d+%\)/);
   });
 
   it("starts anew for a new battle, answers a person that it can't read, and refuses lite's own simulator's saves", async () => {

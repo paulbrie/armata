@@ -49,8 +49,8 @@ describe("the commander's decisions in words", () => {
       {
         tag: "zone",
         kind: "tank",
-        text: "Tanks to the middle zone (from the left), attacking, clearly",
-        // our units near the left zone change nothing: not a reason
+        text: "Tanks to the middle zone (from the right), attacking, clearly",
+        // our units near the right zone change nothing: not a reason
         reasons: ["East has 4 near the middle zone"],
       },
     ]);
@@ -87,13 +87,13 @@ describe("the commander's decisions in words", () => {
     const { input, output, orders } = decide(params, { "zone 2 enemies near": 0.8 });
     const after = orders.map((order, k) => (k === TANK ? { ...order, shares: [0.05, 0.6, 0.35] } : order));
     const note = explainDecision({ params, hidden: HIDDEN, input, output, timeS: 30, before: null, after, zones: 3, have, purchase: null, forced: false, resold: null, split: true });
-    expect(note.lines[0]!.text).toBe("Tanks split: middle 60 %, right 35 %, attacking");
+    expect(note.lines[0]!.text).toBe("Tanks split: middle 60 %, left 35 %, attacking");
     // the same split a word later: nothing to tell; a quarter moved: told again
     const before = after.map((order) => ({ ...order }));
     expect(explainDecision({ params, hidden: HIDDEN, input, output, timeS: 35, before, after, zones: 3, have, purchase: null, forced: false, resold: null, split: true }).lines).toEqual([]);
     const moved = after.map((order, k) => (k === TANK ? { ...order, shares: [0.05, 0.3, 0.65] } : order));
     expect(explainDecision({ params, hidden: HIDDEN, input, output, timeS: 40, before, after: moved, zones: 3, have, purchase: null, forced: false, resold: null, split: true }).lines[0]!.text).toBe(
-      "Tanks split: right 65 %, middle 30 %, attacking",
+      "Tanks split: left 65 %, middle 30 %, attacking",
     );
   });
 });

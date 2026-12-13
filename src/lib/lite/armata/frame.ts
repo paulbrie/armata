@@ -3,7 +3,7 @@ import type { OwnUnit } from "@/schemas/armata/view";
 
 /**
  * #733, a side's own way of looking at Armata's field: `ahead` from its entry towards the enemy's, `across` to its
- * right, in km. Both sides see the field this way, so a network trained as blue plays red as it would blue (the
+ * left (Armata's y points north; #945: written as if it pointed down, "to its right"), in km. Both sides see the field this way, so a network trained as blue plays red as it would blue (the
  * field turned round, not mirrored: what is right of it stays right of it).
  */
 
@@ -11,7 +11,7 @@ export interface SideFrame {
   home: [number, number];
   /** unit vector towards the enemy's entry */
   ahead: [number, number];
-  /** unit vector to the right of `ahead` */
+  /** unit vector to the left of `ahead` (Armata's x east, y north: (−dy, dx) turns `ahead` a quarter anticlockwise) */
   across: [number, number];
 }
 
@@ -29,7 +29,7 @@ export function sideFrame(context: Pick<BattleContext, "home" | "enemyHome" | "m
     dx /= length;
     dy /= length;
   }
-  // x right, y down: the right of "up" (0, −1) is (1, 0)
+  // (−dy, dx): a quarter turn anticlockwise, to the left with x east and y north (kept as the networks learnt it)
   return { home, ahead: [dx, dy], across: [-dy, dx] };
 }
 
