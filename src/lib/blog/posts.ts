@@ -4,7 +4,7 @@
  * (`components/blog/images.ts`); its caption says what it shows. Newest first.
  */
 
-export type BlogImage = "lab-training" | "tiny-net-t810" | "unit-network" | "unit-rewards" | "training-settings";
+export type BlogImage = "lab-training" | "tiny-net-t810" | "unit-network" | "unit-rewards" | "training-settings" | "doctrine-search" | "g-evaluation";
 
 export type BlogBlock =
   | { kind: "p"; text: string }
@@ -191,7 +191,57 @@ const BATTLEGROUP: BlogPost = {
   ],
 };
 
-export const POSTS: readonly BlogPost[] = [BATTLEGROUP, FIRST_TINY_NET];
+const TUNING_G1: BlogPost = {
+  slug: "how-we-tuned-g1",
+  title: "How we tuned G.1: search a doctrine, then copy it into the networks",
+  summary:
+    "Training from scratch stalled below our best network. Searching a scripted doctrine's numbers and cloning the winner into the networks gave G.1: 46 of 60 evaluation battles won, where the best before won 38.",
+  date: "2026-12-13",
+  cover: "g-evaluation",
+  body: [
+    { kind: "p", text: "Training's networks learn Armata by evolution: a population of small networks plays, the better ones are kept, changed a little and played again. Our best until now, E.Commander.816, wins 35 to 38 of the 60 battles of our evaluation: 12 maps against each of five fixed opponents, Armata's own AI at medium and at hard, and three sides we scripted ourselves, the Sentinel, the Phalanx and the Battery. Against the Phalanx it won 1 to 4 of 12." },
+    { kind: "p", text: "G, the generation after it, was to learn more: three armies (US, Europe and Eastern) instead of one, and artillery that fires. Trained from scratch on four servers of 16 cores, three runs climbed to 25 to 30 of 60 and stayed there for a hundred generations. G.1 wins 46. Here is how it got there." },
+    { kind: "h2", text: "First, artillery that fires" },
+    { kind: "p", text: "Armata's howitzers fire only at a target they are given. Ours were never given one: in 128 measured battles they killed nothing, while a training reward paid them for standing still. Now a howitzer's network says when to fire and, with four \"aim\" outputs, what a target is worth: near, in a group within the 36 m blast, soft, standing still. Fired at the best target, about two howitzers a battle took our scripted Phalanx, playing the US army, from 7 to 22 wins of 64. That side with artillery is the Battery." },
+    { kind: "h2", text: "A second opinion" },
+    { kind: "p", text: "With the runs stalled, we asked another Claude model to read the code and the numbers. Its advice: stop training from scratch. Our scripts and our networks speak the same language, the same inputs and the same outputs, so a good script can be copied into the networks and evolution can start from the copy. And before copying, find a better script: nothing we had beat the Phalanx as US or Europe." },
+    { kind: "h2", text: "Step one: search the doctrine" },
+    { kind: "p", text: "A doctrine is about 33 numbers: how much it wants each kind of unit, each kind's stance, which kinds lead and which follow, whether the army keeps to one objective, how near its tanks engage, when units go for repairs and how its howitzers weigh a target. We searched them with a simple evolution strategy, one army per server. Each round, four variations of the best doctrine so far play 64 battles each, 32 maps against the Phalanx and 32 against the Battery, and one that wins more replaces the best. A candidate takes six to eight minutes." },
+    {
+      kind: "figure",
+      image: "doctrine-search",
+      alt: "A chart of the doctrine search for Europe: each candidate's wins of 64 as a dot, the best so far as a rising line from 31 to 51.",
+      caption: "The search for Europe: each dot is a doctrine's wins of 64, the line the best so far. The Column is the early jump to 45; the search has since done better on its own maps, not yet checked on others.",
+    },
+    { kind: "p", text: "In Europe the second round jumped from 31 wins to 45. The changes read like a lesson in tactics:" },
+    {
+      kind: "list",
+      items: [
+        "more tanks, moving with the infantry instead of leading the attack;",
+        "tanks and fighting vehicles engaging within half a kilometre instead of one;",
+        "damaged units going for repairs at two thirds of their strength, not under half;",
+        "a little more artillery.",
+      ],
+    },
+    { kind: "p", text: "A search tuned on 32 maps can fool itself, so we played the doctrine on 64 maps it had never seen. Against the Phalanx it won 51, where the Battery wins 31; against the Battery, 43 to the Battery's own 16. Then in the two armies it was never searched in: as US it won 35 against the Phalanx (the Battery: 22), as Eastern 59 (the Battery: 42). We named it the Column, and anyone can now play against it." },
+    { kind: "h2", text: "Step two: clone it into the networks" },
+    { kind: "p", text: "A scripted side hands the game the same numbers a network would. So we recorded the Column playing West in 144 battles: three armies, three opponents, 16 maps each. Every commander decision and one unit decision in five were saved as pairs of what it saw and what it said: about 20,000 examples for the commander, and 23,000 to 32,000 for each kind of unit it fielded." },
+    { kind: "p", text: "Each network was then fitted to its examples by plain regression: its weights adjusted by gradient descent until its outputs match the script's on those inputs. The networks are small, one hidden layer of 16 neurons, and the fit takes about a minute, without the game engine. They reproduce 85 to 98 percent of the variation in the units' outputs and 95 percent of the commander's. Kinds the Column never bought, such as helicopters, start fresh." },
+    { kind: "p", text: "Does a copy play like the original? We checked with the Battery first: on the same 144 battles, its clone won 67 and the Battery 68." },
+    { kind: "h2", text: "The result" },
+    {
+      kind: "figure",
+      image: "g-evaluation",
+      alt: "A chart of evaluation wins out of 60 by generation for runs A, B, D and E, with a grey band for E.Commander.816 at 35 to 38.",
+      caption: "Evaluation wins of 60 by generation. Runs A and B, from scratch, stay under 30; run D starts from the Battery's clone and run E from the Column's. The grey band is E.Commander.816.",
+    },
+    { kind: "p", text: "Before any training, the Column's clone played the evaluation and won 46 of 60: 11 of 12 against both levels of Armata's AI, 8 against the Sentinel, 5 against the Battery and 11 against the Phalanx, which no network had beaten. Our evaluation moves by about four wins either way, and a second evaluation gave 45, so it is not a lucky draw. It is kept as G.1." },
+    { kind: "h2", text: "What comes next" },
+    { kind: "p", text: "Evolution now trains from G.1 with smaller changes (0.03 instead of 0.1), so it refines the copy rather than breaking it, and with 64 battles a generation instead of 36, for a cleaner signal. The search goes on, now for US, starting from the Column. A better doctrine will be cloned the same way. The next mark: a network that beats the script it was copied from." },
+  ],
+};
+
+export const POSTS: readonly BlogPost[] = [TUNING_G1, BATTLEGROUP, FIRST_TINY_NET];
 
 export const postBySlug = (slug: string): BlogPost | undefined => POSTS.find((post) => post.slug === slug);
 
