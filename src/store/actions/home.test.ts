@@ -16,7 +16,9 @@ import {
   startHomeBattle,
   stopHomeBattle,
   type HomeWorker,
+  setHomeFreshMaps,
 } from "@/store/actions/home";
+import { HOME_FRESH_SEEDS, HOME_MAP_SEEDS } from "@/lib/lite/home-battle";
 import type { FromArmataWorker, ToArmataWorker } from "@/lib/lite/armata/protocol";
 import type { WatchFrame } from "@/lib/lite/armata/watch";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
@@ -195,6 +197,16 @@ describe("the home page's battle on screen (#733; #945: Armata's engine in the v
     expect(watch.job.rivals).not.toBeNull();
     expect(maps).toEqual([{ seed: watch.job.mapSeed, duel: true, size: "small" }]);
     expect($home.getValue().battle).toMatchObject({ id: watch.id, west: "G.0", east: "G.1", loading: "engine", mapSeed: watch.job.mapSeed });
+  });
+
+  it("plays a brand-new map each battle by default, the home page's own maps once that's unticked (#945)", async () => {
+    expect($home.getValue().freshMaps).toBe(true);
+    const { maps } = await started();
+    expect(maps.at(-1)!.seed).toBe(HOME_FRESH_SEEDS.first);
+    setHomeFreshMaps(false);
+    await startHomeBattle();
+    expect((HOME_MAP_SEEDS as readonly number[]).includes(maps.at(-1)!.seed)).toBe(true);
+    setHomeFreshMaps(true);
   });
 
   it("plays Armata's AI East when only one save is shown, or East is asked to be the AI", async () => {

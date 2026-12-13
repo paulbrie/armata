@@ -17,6 +17,7 @@ import {
   homeBattleScene,
   loadOwnHomeNetworks,
   OWN,
+  setHomeFreshMaps,
   setHomeMapSize,
   setHomePick,
   setHomeShown,
@@ -81,6 +82,7 @@ const subscribeCalm = (listener: () => void) => {
 export function HomeBattle() {
   const [battle] = useDeepSubject($home, "battle");
   const [mapSize] = useDeepSubject($home, "mapSize");
+  const [freshMaps] = useDeepSubject($home, "freshMaps");
   const root = useRef<HTMLDivElement>(null);
   // it plays only on screen (a worker, a map of a few MB, a replay drawn each frame: not for a section scrolled away),
   // and with reduced motion only once asked
@@ -135,6 +137,19 @@ export function HomeBattle() {
             onChange={setHomeMapSize}
             hint="Armata's map: small (1.8 km, 3 zones), medium (2.4 km, 5), large (3 km, 7)"
           />
+          {/* #945: a brand-new map each battle (on by default), else the home page's own seven */}
+          <label
+            className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#a9b0bb] hover:text-[#e6f5ff]"
+            title="Each battle on a brand-new map, made by the server the first time (it can take a few seconds); unticked, one of the home page's seven maps"
+          >
+            <input
+              type="checkbox"
+              checked={freshMaps}
+              onChange={(event) => setHomeFreshMaps(event.target.checked)}
+              className="size-3.5 accent-[#73dbff] focus-visible:outline-2 focus-visible:outline-[#73dbff]"
+            />
+            New map each battle
+          </label>
         </div>
         <button
           type="button"

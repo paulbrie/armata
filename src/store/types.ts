@@ -498,6 +498,8 @@ export interface HomeState {
   pick: { blue: HomePick; red: HomePick };
   /** #733: the map's size the battles play on */
   mapSize: "small" | "medium" | "large";
+  /** #945: a brand-new map each battle (`HOME_FRESH_SEEDS`; off: the home page's own maps, `HOME_MAP_SEEDS`) */
+  freshMaps: boolean;
   /** #733: a signed-in visitor's own saves it can play (picked as `own:<id>`; nobody else sees them) */
   own: { id: string; name: string; generation: number }[];
   /** #733: the battle on screen (Armata's engine, in the visitor's browser) */

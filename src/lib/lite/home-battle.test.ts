@@ -3,7 +3,7 @@ import { LITE_SAVE_VERSION, type LiteSave } from "@/schemas/entities/lite";
 import { ARMATA_LAYOUT } from "./armata/trainer";
 import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "./defaults";
 import { seededRandom } from "./map";
-import { HOME_DURATION_S, HOME_MAP_SEEDS, homeMapSeed, homeSetup } from "./home-battle";
+import { HOME_DURATION_S, HOME_FRESH_SEEDS, HOME_MAP_SEEDS, homeFreshSeed, homeMapSeed, homeSetup, isHomeMapSeed } from "./home-battle";
 import { createSlots, saveSlots } from "./trainer";
 
 const saveOf = (hidden: number): LiteSave => {
@@ -44,5 +44,16 @@ describe("the home page's battle setup (#733)", () => {
   it("picks one of its maps", () => {
     expect(homeMapSeed(() => 0)).toBe(HOME_MAP_SEEDS[0]);
     expect(homeMapSeed(() => 0.999)).toBe(HOME_MAP_SEEDS.at(-1));
+  });
+
+  it("draws a brand-new map from a bounded pool, and knows the maps it may play (#945)", () => {
+    const { first, count } = HOME_FRESH_SEEDS;
+    expect(homeFreshSeed(() => 0)).toBe(first);
+    expect(homeFreshSeed(() => 0.999999)).toBe(first + count - 1);
+    for (const seed of HOME_MAP_SEEDS) expect(isHomeMapSeed(seed)).toBe(true);
+    expect(isHomeMapSeed(first)).toBe(true);
+    expect(isHomeMapSeed(first + count - 1)).toBe(true);
+    // nothing else: the server makes and keeps each map it's asked for
+    for (const seed of [first - 1, first + count, 104, 5000, 1001.5, -3]) expect(isHomeMapSeed(seed)).toBe(false);
   });
 });

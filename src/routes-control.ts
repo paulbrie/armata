@@ -458,7 +458,7 @@ export const routesTable: readonly RouteRule[] = [
     methods: ["GET"],
     public: true,
     rateLimit: { limit: 30, windowMs: 60 * 1000 },
-    description: "A map for the home page's battle, to anyone: only its maps (HOME_MAP_SEEDS), of a size, against the AI or a duel's (#733)",
+    description: "A map for the home page's battle, to anyone: only its maps (HOME_MAP_SEEDS; #945 the brand-new pool, HOME_FRESH_SEEDS), of a size, against the AI or a duel's (#733)",
   },
   {
     route: "/api/public/training-battles",

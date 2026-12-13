@@ -42,6 +42,10 @@ export function handleHomeMapSize(size: HomeState["mapSize"]): void {
   $home.getValue().mapSize = size;
 }
 
+export function handleHomeFreshMaps(on: boolean): void {
+  $home.getValue().freshMaps = on;
+}
+
 /** #733: the battle on screen, as far as it's got. */
 export function handleHomeBattle(patch: Partial<HomeState["battle"]>): void {
   batch(() => {

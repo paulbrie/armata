@@ -7,7 +7,7 @@ import {
   type LiteNetworksApiClient,
   type TrainingBattlesApiClient,
 } from "@/services/client/lite-networks-api-client";
-import { handleHomeBattle, handleHomeFailed, handleHomeTrainingBattles, handleHomeLoaded, handleHomeLoading, handleHomeMapSize, handleHomeOwn, handleHomePick } from "@/store/handlers/home";
+import { handleHomeBattle, handleHomeFailed, handleHomeTrainingBattles, handleHomeLoaded, handleHomeLoading, handleHomeFreshMaps, handleHomeMapSize, handleHomeOwn, handleHomePick } from "@/store/handlers/home";
 import { TINY_SAVE_VERSION } from "@/schemas/entities/lite";
 import { $home } from "@/store/subjects";
 import type { HomePick, HomeState } from "@/store/types";
@@ -15,7 +15,7 @@ import type { LiteSave } from "@/schemas/entities/lite";
 import type { BattleKill, BattleScene } from "@/lib/armata/sim/frames";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import { withBasePath } from "@/lib/base-path";
-import { homeMapSeed, homeSetup, type HomeMapSize } from "@/lib/lite/home-battle";
+import { homeFreshSeed, homeMapSeed, homeSetup, type HomeMapSize } from "@/lib/lite/home-battle";
 import { mapKeyOf, type FromArmataWorker, type ToArmataWorker } from "@/lib/lite/armata/protocol";
 import type { WatchFrame } from "@/lib/lite/armata/watch";
 import type { CommanderNote } from "@/lib/lite/armata/explain";
@@ -138,6 +138,11 @@ export function setHomeMapSize(size: HomeMapSize): void {
   handleHomeMapSize(size);
   // a battle on screen: the next now (none: the size waits for it)
   if (run) void startHomeBattle();
+}
+
+/** #945: a brand-new map each battle, or the home page's own maps; the next battle plays it (the one on screen goes on). */
+export function setHomeFreshMaps(on: boolean): void {
+  handleHomeFreshMaps(on);
 }
 
 /**
@@ -292,7 +297,7 @@ export async function startHomeBattle(): Promise<void> {
     // West plays a save (or, with none for it, the one East would have); East another, else Armata's AI
     const west = match.blue ?? match.red;
     const east = match.blue ? match.red : null;
-    const mapSeed = homeMapSeed(deps.random);
+    const mapSeed = $home.getValue().freshMaps ? homeFreshSeed(deps.random) : homeMapSeed(deps.random);
     const size = $home.getValue().mapSize;
     const setup = homeSetup(west?.save ?? null, east?.save ?? null, mapSeed, size);
     handleHomeBattle({ mapSeed, west: west?.name ?? null, east: east?.name ?? null, loading: "map" });

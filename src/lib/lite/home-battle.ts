@@ -48,3 +48,17 @@ export function homeSetup(west: LiteSave | null, east: LiteSave | null, mapSeed:
 
 /** A map to play, at random. */
 export const homeMapSeed = (random: () => number) => HOME_MAP_SEEDS[Math.min(HOME_MAP_SEEDS.length - 1, Math.floor(random() * HOME_MAP_SEEDS.length))]!;
+
+/**
+ * #945: the brand-new maps the battle plays when the visitor asks for one each battle ("New map each battle", on by
+ * default): seeds from `first`, `count` of them. A bounded pool, not any seed: anyone may ask, and the server makes and
+ * keeps each map it's asked for (a few MB each, of each size).
+ */
+export const HOME_FRESH_SEEDS = { first: 1001, count: 100 } as const;
+
+/** A brand-new map to play, at random from the pool. */
+export const homeFreshSeed = (random: () => number) => HOME_FRESH_SEEDS.first + Math.min(HOME_FRESH_SEEDS.count - 1, Math.floor(random() * HOME_FRESH_SEEDS.count));
+
+/** One of the maps the home page's battle may play: its own (`HOME_MAP_SEEDS`) or one of the brand-new ones. */
+export const isHomeMapSeed = (seed: number): boolean =>
+  (HOME_MAP_SEEDS as readonly number[]).includes(seed) || (Number.isInteger(seed) && seed >= HOME_FRESH_SEEDS.first && seed < HOME_FRESH_SEEDS.first + HOME_FRESH_SEEDS.count);
