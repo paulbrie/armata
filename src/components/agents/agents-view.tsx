@@ -15,6 +15,7 @@ import { StatusBadge } from "@/components/play/decision-feed";
 import { z } from "zod";
 import { CreateAgentRequestSchema } from "@/schemas/api/agents";
 import {
+  CLAUDE_MODELS,
   DOCTRINE_MAX_CHARS,
   DoctrineSchema,
   GENERAL_INSTRUCTIONS_MAX_CHARS,
@@ -205,7 +206,13 @@ function ConnectForm() {
             {commander === "claude" && (
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="agent-model">Model</Label>
-                <Input id="agent-model" placeholder="sonnet" defaultValue="sonnet" {...field("model")} {...register("model", { shouldUnregister: true })} />
+                <select id="agent-model" className={selectClass} defaultValue="sonnet" {...field("model")} {...register("model", { shouldUnregister: true })}>
+                  {CLAUDE_MODELS.map((model) => (
+                    <option key={model.value} value={model.value}>
+                      {model.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
             <div className="flex flex-col gap-1.5">
@@ -454,7 +461,7 @@ function AgentCard({ agent }: { agent: PublicAgent }) {
                 void changeAgent(agent.id, networkId ? { commander, networkId } : liteNetworkId ? { commander, liteNetworkId } : { commander });
               }}
             >
-              <option value="claude">Claude CLI{agent.model ? ` (${agent.model})` : ""}</option>
+              <option value="claude">Claude CLI</option>
               <option value="scripted">Scripted</option>
               <option value="tnn" disabled={!tnn.any && agent.commander !== "tnn"}>
                 Tiny net{tnn.any ? "" : " (train one in the Lab)"}
@@ -463,6 +470,29 @@ function AgentCard({ agent }: { agent: PublicAgent }) {
                 Training network{lite.any ? "" : " (save one on Training)"}
               </option>
             </select>
+            {agent.commander === "claude" && (
+              <>
+                <label className="sr-only" htmlFor={`model-${agent.id}`}>
+                  Model
+                </label>
+                <select
+                  id={`model-${agent.id}`}
+                  className="h-7 rounded-lg border bg-background px-2 text-sm"
+                  value={agent.model ?? ""}
+                  disabled={busy}
+                  onChange={(event) => void changeAgent(agent.id, { model: event.target.value })}
+                >
+                  {!agent.model && <option value="">Default model</option>}
+                  {/* a model id set before the choices (or by hand) stays shown as it is */}
+                  {agent.model && !CLAUDE_MODELS.some((model) => model.value === agent.model) && <option value={agent.model}>{agent.model}</option>}
+                  {CLAUDE_MODELS.map((model) => (
+                    <option key={model.value} value={model.value}>
+                      {model.label}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
             {agent.commander === "tnn" && (
               <>
                 <label className="sr-only" htmlFor={`network-${agent.id}`}>

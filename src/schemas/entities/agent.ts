@@ -22,6 +22,13 @@ export const CredentialSchema = z
   .toLowerCase()
   .regex(/^[0-9a-f]{32}$/, { error: "A credential is 32 hexadecimal digits" });
 
+/** The Claude models an agent's commander can be (the CLI's aliases: each the latest of its family), offered on /agents. */
+export const CLAUDE_MODELS = [
+  { value: "sonnet", label: "Sonnet" },
+  { value: "opus", label: "Opus" },
+  { value: "haiku", label: "Haiku" },
+] as const;
+
 /** A Claude CLI model: an alias (sonnet, haiku, opus) or a model id. */
 export const ModelSchema = z
   .string()
