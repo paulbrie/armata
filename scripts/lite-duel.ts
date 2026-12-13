@@ -182,7 +182,8 @@ async function sideOf(spec: string, patch?: unknown): Promise<SideSpec> {
   // slots the save lacks get fresh networks (as a live agent's: `live.ts`)
   const brains = createSlots(save.config, seededRandom(1), save.slots, ARMATA_LAYOUT).map((slot) => Array.from(slot.params));
   console.error(`${spec}: ${name}, hidden ${save.config.hidden}, trained ${save.config.duration} s battles, zones ${save.config.zones}`);
-  return { kind: "save", name, hidden: save.config.hidden, brains, duration: save.config.duration, split: save.config.zones === "split", rewards: save.rewards };
+  // #945: the save's own experts (as its training and live play honour them); --west-experts replaces them
+  return { kind: "save", name, hidden: save.config.hidden, brains, duration: save.config.duration, split: save.config.zones === "split", rewards: save.rewards, experts: [...(save.config.experts ?? [])] };
 }
 
 const THREAD_MB = 700;
@@ -369,7 +370,7 @@ async function workerMain(files: { glue: string; wasm: string }) {
       const settings = { map: { seed: job.seed } };
       const blueInfo = await backend.prepare(settings, { side: "blue" });
       // #945: a side's deterministic experts (each battle its own: an expert remembers its units)
-      const expertsOf = (side: SideSpec) => (side.kind !== "ai" && side.experts ? { experts: side.experts.map((name) => EXPERTS[name as keyof typeof EXPERTS]()) } : {});
+      const expertsOf = (side: SideSpec) => (side.kind !== "ai" && side.experts?.length ? { experts: side.experts.map((name) => EXPERTS[name as keyof typeof EXPERTS]()) } : {});
       const seatOf = (side: SideSpec, info: { context: typeof blueInfo.context; player: string }) => ({ ...seatBase(side, info), ...expertsOf(side) });
       const seatBase = (side: SideSpec, info: { context: typeof blueInfo.context; player: string }) =>
         side.kind === "save"

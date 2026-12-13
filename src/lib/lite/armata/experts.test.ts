@@ -21,8 +21,10 @@ describe("the Apache's rule (#945): close to the front line, pulling back from m
     expect(intentOf(decide(apache, 10, { "target in range": 1, "enemy distance": 1.2 }))).toBe("hold");
     expect(apache.reason(1)).toMatch(/firing/);
     expect(intentOf(decide(apache, 11, { "enemy distance": APACHE.frontKm - 0.5 }))).toBe("engage");
-    expect(intentOf(decide(apache, 12, { "enemy distance": 2 }))).toBe(APACHE.frontKm >= 2 ? "engage" : "go");
-    expect(intentOf(decide(apache, 13, { "enemy distance": 2.6 }))).toBe("go");
+    // the inputs read 2 km for anything farther and for no enemy known: to its zone then
+    expect(intentOf(decide(apache, 12, { "enemy distance": 2 }))).toBe("go");
+    expect(apache.reason(1)).toMatch(/zone/);
+    expect(intentOf(decide(apache, 13, { "enemy distance": APACHE.frontKm + 0.05 }))).toBe("go");
     // what flies isn't its business: no chase, no standing to fire at a jet
     expect(intentOf(decide(apache, 14, { "enemy flies": 1, "target in range": 1, "enemy distance": 0.5 }))).toBe("go");
   });

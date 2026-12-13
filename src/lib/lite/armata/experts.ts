@@ -40,8 +40,11 @@ export const APACHE = {
   pullBackS: 20,
   /** hurt below this strength, it goes to be repaired (a supply truck near the front) */
   repairBelow: 0.35,
-  /** it closes on an enemy on the ground this near (kilometres): the front line; farther, it goes to its zone */
-  frontKm: 2.5,
+  /**
+   * it closes on an enemy on the ground nearer than this (kilometres): the front line; farther, it goes to its zone.
+   * Below the inputs' cap on distance (2 km, also what "no enemy known" reads), or it would close on nothing
+   */
+  frontKm: 1.8,
 } as const;
 
 /**
@@ -85,7 +88,7 @@ export class ApacheExpert implements UnitExpert {
       say("hold", "target in reach: holding and firing");
       return;
     }
-    if (!enemyFlies && enemyKm <= APACHE.frontKm) {
+    if (!enemyFlies && enemyKm < APACHE.frontKm) {
       say("engage", `enemy ${enemyKm.toFixed(1)} km: closing to firing range`);
       return;
     }
