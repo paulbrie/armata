@@ -83,11 +83,14 @@ export class BattleTallier {
     this.aimedBefore = aimedNow;
   }
 
-  /** The tally now, with the battle's kills up to now: each unit's kills and damage, the units lost (the latest first). */
+  /** The tally now, with the battle's kills up to now (one stamped a moment later counts once its victim is gone): each unit's kills and damage, the units lost (the latest first). */
   tally(kills: readonly BattleKill[]): BattleTally {
     const units = new Map<string, UnitTally>([...this.units].map(([key, unit]) => [key, { ...unit, kills: 0 }]));
     const killOf = new Map<string, BattleKill>();
+    const nowS = this.before?.timeS ?? 0;
     for (const kill of kills) {
+      // a kill stamped after the frame now counts once its victim is gone (it's stamped as the victim goes)
+      if (kill.timeS > nowS && !(kill.victim.id !== null && this.gone.has(keyOf(kill.victim.side, kill.victim.id)))) continue;
       if (kill.victim.id !== null) killOf.set(keyOf(kill.victim.side, kill.victim.id), kill);
       if (kill.killer?.id == null || kill.killer.side === kill.victim.side) continue;
       const key = keyOf(kill.killer.side, kill.killer.id);

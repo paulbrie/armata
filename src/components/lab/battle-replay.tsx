@@ -330,13 +330,16 @@ export function BattleReplay({ scene, frames, live, kills = NO_KILLS, orders, on
   const trailFrom = index >= 0 ? frameIndexAt(frames, Math.max(0, frame!.timeS - TRAIL_S)) : 0;
   // #945: each unit's kills and damage so far, and the units lost (only while the units overlay is open): one tally that
   // takes the frames as the replay steps on, begun again when it steps back or another battle comes
-  const tallier = useRef<{ frames: BattleFrame[]; tallier: BattleTallier } | null>(null);
+  // (the same battle while its first frame and the last one taken are where they were: callers pass a new list each time)
+  const tallier = useRef<{ first: BattleFrame; last: BattleFrame | null; tallier: BattleTallier } | null>(null);
   const tally = useMemo(() => {
     if (!units || index < 0) return undefined;
     let held = tallier.current;
-    if (!held || held.frames !== frames || held.tallier.count > index + 1) held = tallier.current = { frames, tallier: new BattleTallier() };
+    const same = held && held.first === frames[0] && held.tallier.count <= index + 1 && (held.last === null || frames[held.tallier.count - 1] === held.last);
+    if (!held || !same) held = tallier.current = { first: frames[0]!, last: null, tallier: new BattleTallier() };
     while (held.tallier.count <= index) held.tallier.add(frames[held.tallier.count]!);
-    // (a kill is stamped as its victim goes: a second of slack keeps it with the frame it vanished from)
+    held.last = frames[index]!;
+    // (a kill is stamped as its victim goes, a moment after its last frame: the tally counts one only once it's gone)
     const upTo = frames[index]!.timeS + 1;
     return held.tallier.tally(kills.filter((kill) => kill.timeS <= upTo));
   }, [units, frames, kills, index]);

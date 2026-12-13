@@ -53,6 +53,15 @@ describe("a battle tallied frame by frame (#945)", () => {
     expect(tallier.tally(kills).units.get("blue:1")).toMatchObject({ kills: 1, damage: 100 });
   });
 
+  it("counts a kill stamped a moment after the frame shown only once its victim is gone", () => {
+    const tallier = new BattleTallier();
+    tallier.add({ timeS: 0, units: [unit("blue", 1, 100, at("red", 9)), unit("red", 9, 100)] });
+    const kills: BattleKill[] = [{ tick: 5, timeS: 0.5, victim: { side: "red", id: 9, kind: "t90" }, killer: { side: "blue", id: 1, kind: "abrams" } }];
+    expect(tallier.tally(kills).units.get("blue:1")!.kills).toBe(0);
+    tallier.add({ timeS: 1, units: [unit("blue", 1, 100)] });
+    expect(tallier.tally(kills).units.get("blue:1")).toMatchObject({ kills: 1, damage: 100 });
+  });
+
   it("is the same added a frame at a time as all at once", () => {
     const frames = [
       { timeS: 0, units: [unit("blue", 1, 100, at("red", 9)), unit("red", 9, 100)] },
