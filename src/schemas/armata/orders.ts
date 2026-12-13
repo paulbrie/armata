@@ -133,7 +133,7 @@ export function clampDecisionText(raw: unknown): unknown {
   if ("labels" in out) {
     const labels = Array.isArray(out.labels) ? out.labels : [];
     out.labels = labels
-      .filter((label): label is { unit: number; text: string } => !!label && typeof label === "object" && Number.isInteger((label as { unit?: unknown }).unit) && typeof (label as { text?: unknown }).text === "string")
+      .filter((label): label is { unit: number; text: string } => !!label && typeof label === "object" && Number.isInteger((label as { unit?: unknown }).unit) && ((label as { unit: number }).unit >= 0) && typeof (label as { text?: unknown }).text === "string")
       .slice(0, UNIT_LABELS_MAX)
       .map((label) => ({ unit: label.unit, text: label.text.length > UNIT_LABEL_MAX ? `${label.text.slice(0, UNIT_LABEL_MAX - 1).trimEnd()}…` : label.text }));
   }

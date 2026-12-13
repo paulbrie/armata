@@ -121,8 +121,8 @@ export class ClaudeCliCommander implements Commander {
   /** #454: what the last decision sent (the system prompt and the message on stdin) */
   lastPayload: CommanderPayload | null = null;
   /** #945: what its units are doing, for watchers (its labels, else their latest orders) */
-  private readonly unitNotes = new UnitNotes();
-  private lastSeen: { situation: DecisionInput["situation"]; home: readonly number[] } | null = null;
+  private unitNotes = new UnitNotes();
+  private lastSeen: { context: DecisionInput["context"]; situation: DecisionInput["situation"]; home: readonly number[] } | null = null;
 
   constructor(private readonly options: ClaudeCliOptions) {}
 
@@ -145,8 +145,10 @@ export class ClaudeCliCommander implements Commander {
     const { decision, costUsd, model } = parseClaudeOutput(stdout);
     this.lastModel = model ?? this.options.model;
     this.lastCostUsd = costUsd;
+    // a new battle (one commander plays an agent's every battle): its units' notes start afresh (ids are reused)
+    if (this.lastSeen && this.lastSeen.context !== input.context) this.unitNotes = new UnitNotes();
     this.unitNotes.take(decision, input.situation);
-    this.lastSeen = { situation: input.situation, home: input.context.home };
+    this.lastSeen = { context: input.context, situation: input.situation, home: input.context.home };
     return decision;
   }
 

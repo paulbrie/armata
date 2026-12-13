@@ -195,6 +195,21 @@ describe("ClaudeCliCommander", () => {
     expect(commander.model).toBe("claude-haiku-5-5");
   });
 
+  it("shows watchers its units' labels, afresh each battle (#945: unit ids are reused)", async () => {
+    const own = situation.own[0]!.id;
+    const labelled = { ...decision, labels: [{ unit: own, text: "holding the bridge" }] };
+    const { spawn } = fakeSpawn(JSON.stringify({ type: "result", structured_output: labelled }));
+    const commander = new ClaudeCliCommander({ bin: "claude", model: null, decisionIntervalS: 15, spawn });
+    await commander.decide({ context, situation, memory: emptyMemory(), instructions: [] });
+    expect(commander.annotations().find((note) => note.unit === own)?.text).toBe("holding the bridge");
+    const { spawn: quiet } = fakeSpawn(JSON.stringify({ type: "result", structured_output: decision }));
+    const next = new ClaudeCliCommander({ bin: "claude", model: null, decisionIntervalS: 15, spawn: quiet });
+    // (the same commander, a new battle: what its decision says now, nothing of the last battle's)
+    Object.assign(next, { unitNotes: (commander as unknown as { unitNotes: unknown }).unitNotes, lastSeen: (commander as unknown as { lastSeen: unknown }).lastSeen });
+    await next.decide({ context: { ...context }, situation, memory: emptyMemory(), instructions: [] });
+    expect(next.annotations().some((note) => note.unit === own)).toBe(decision.orders.some((order) => "units" in order && order.units.includes(own)));
+  });
+
   it("reads the agent's doctrine before each decision: a saved change applies from the next one (#442)", async () => {
     const { spawn, calls } = fakeSpawn(JSON.stringify({ type: "result", structured_output: decision }));
     const saved: (string | null)[] = [null, "Hold the bridge.", "Hold the bridge."];

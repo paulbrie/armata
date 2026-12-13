@@ -38,7 +38,7 @@ describe("a Claude commander's units for watchers (#945)", () => {
     const notes = new UnitNotes();
     notes.take(decision({ orders: [{ kind: "attack", units: [4], target: { kind: "identified", id: 7 } }] }), situation([4], [{ id: 7, name: "BMP-3" }]));
     expect(notes.notes(situation([4], [{ id: 7, name: "BMP-3" }]), [0, 0])[1]).toEqual({ id: "unit-4", text: "attack BMP-3 #7", unit: 4, to: { unit: 7 } });
-    const raw = { plan: "p", rationale: "r", orders: [{ kind: "stop", units: [1] }], reply: "", labels: [{ unit: 1, text: "x".repeat(200) }, { unit: "two", text: "bad" }, null] };
+    const raw = { plan: "p", rationale: "r", orders: [{ kind: "stop", units: [1] }], reply: "", labels: [{ unit: 1, text: "x".repeat(200) }, { unit: "two", text: "bad" }, { unit: -1, text: "bad" }, null] };
     const parsed = CommanderDecisionSchema.parse(clampDecisionText(raw));
     expect(parsed.orders).toHaveLength(1);
     expect(parsed.labels).toHaveLength(1);
