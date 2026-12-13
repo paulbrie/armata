@@ -48,7 +48,7 @@ describe("lite on Armata (#733)", () => {
 
   it("turns the field so each side looks at it from its own entry", () => {
     const blue = sideFrame(fakeContext(0));
-    // blue enters at the bottom (y 1490), red at the top: blue's ahead is up the map, its right is +x
+    // blue enters at the bottom (y 1490), red at the top: blue's ahead is up the map, its across is +x (its left: Armata's y points north, so y 1490 is the top on armata.game)
     expect(turn(blue, 0, -1000)).toEqual([0, 1]);
     expect(turn(blue, 1000, 0)).toEqual([1, 0]);
     const red = sideFrame({ home: [1000, 10], enemyHome: [1000, 1490], mapSize: [2000, 1500] });
@@ -101,7 +101,7 @@ describe("lite on Armata (#733)", () => {
 
   it("buys, says ready, sends its units to the zone, and is paid for what they destroy", async () => {
     const game = new FakeArmata();
-    // the crossroads is the right-hand zone as blue faces red (hill, bridge, crossroads: left to right)
+    // the crossroads is the right-hand zone as blue faces red (hill, bridge, crossroads: in the zones' order, right to left)
     const result = await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: brains("infantry", 2) }, red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 120 });
 
     const first = game.sent.flatMap((step) => step.orders.map((each) => each.order.kind));

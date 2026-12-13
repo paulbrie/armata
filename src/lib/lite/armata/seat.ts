@@ -449,7 +449,7 @@ export class LiteSeat {
     return view.own.filter((unit) => unit.owner === null || unit.owner === this.context.me.index);
   }
 
-  /** The zones: Armata's objectives nearest the side's entry (at most `ZONES`), left to right as it faces the enemy. */
+  /** The zones: Armata's objectives nearest the side's entry (at most `ZONES`), right to left as it faces the enemy. */
   private zonesOf(situation: Situation): { id: string; center: Point; radius: number }[] {
     const radius = (id: string) => this.context.objectives.find((objective) => objective.id === id)?.radius ?? 50;
     return frontZones(situation.objectives)
