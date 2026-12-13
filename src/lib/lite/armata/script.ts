@@ -106,6 +106,23 @@ export const BATTERY: Doctrine = {
   mix: { ...PHALANX.mix, artillery: 0.65 },
 };
 
+/**
+ * #945, the Column: the Battery as a search over its numbers found it best (2026-12-13, on the training servers: West
+ * in Europe, maps 401–432 against the Phalanx and the Battery). Its tanks go with the infantry instead of leading (the
+ * spearhead: air defence, supply, artillery, aircraft), more of them (0.9) and a little more artillery (0.74); its
+ * tanks and IFVs engage within half a kilometre (`engageKm` 0.51), and a unit goes to repair at two thirds of its
+ * strength (0.68). On held-out maps 301–364 (64 each), against the Phalanx and the Battery: as US 35 and 30, as Europe
+ * 51 and 43, as Eastern 59 and 53 (the Battery against the Phalanx: 22, 31, 42; against itself as Europe: 16).
+ */
+export const COLUMN: Doctrine = {
+  ...BATTERY,
+  mix: { ...BATTERY.mix, tank: 0.9, artillery: 0.74 },
+  stance: { ...BATTERY.stance, tank: 0.72, transport: 0.32, airDefense: 0.27, artillery: -0.06, helicopter: 0.64 },
+  spearhead: ["airDefense", "supply", "artillery", "aircraft"],
+  engageKm: 0.51,
+  repairBelow: 0.68,
+};
+
 /** The Sentinel's army (its buying scores), as before #931. */
 export const SENTINEL_MIX = SENTINEL.mix;
 /** air defence the Sentinel buys to counter what flies, at most */
@@ -296,6 +313,7 @@ export const SCRIPTS: Record<LiteScript, { title: string; doctrine: Doctrine }> 
   sentinel: { title: "Sentinel", doctrine: SENTINEL },
   phalanx: { title: "Phalanx", doctrine: PHALANX },
   battery: { title: "Battery", doctrine: BATTERY },
+  column: { title: "Column", doctrine: COLUMN },
 };
 export type ScriptName = LiteScript;
 

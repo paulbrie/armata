@@ -18,7 +18,7 @@
  * stance one by one); `--losses` prints each side's units gone, by kind and by the kind that last aimed at each;
  * `--trace [s]`, every s of fighting (120), the zones' holders (W, E, ·), the score and each side's units by kind.
  *
- * A side: `script` (the Sentinel) or `script:<name>` (#931: one of `SCRIPTS`, the Phalanx; #945 the Battery), `save:<name or id>` (a save kept on the server, `lite_networks`), `file:<path>`
+ * A side: `script` (the Sentinel) or `script:<name>` (#931: one of `SCRIPTS`, the Phalanx; #945 the Battery, the Column), `save:<name or id>` (a save kept on the server, `lite_networks`), `file:<path>`
  * (a save exported from the page), `ai` (East: Armata's built-in AI at `--difficulty`). Both sides ours: a duel's map
  * (no built-in AI, no income bonus). Each game thread holds ~300–600 MB: keep `--workers` small on a shared server.
  */

@@ -351,7 +351,7 @@ switch (verb) {
         console.log(`battle ${data?.battle} on map ${data?.mapSeed} (${data?.west ? `West: the save “${data.west.name}”, generation ${data.west.generation}` : `generation ${data?.generation}'s networks`}): ${data?.frames} frames${data?.over ? ", over" : ", under way"} → ${value}`);
       } else print(data);
     } else {
-      console.error("lite state | train [generations] [--wait] | pause | reset | best | set '<json>' | export <file> | import <file> | watch [file] [--map N] [--every 10] [--wait] | saves | sides [--west training|<save>] [--east training|rules|mirror|script:sentinel|script:phalanx|script:battery|<save>]");
+      console.error("lite state | train [generations] [--wait] | pause | reset | best | set '<json>' | export <file> | import <file> | watch [file] [--map N] [--every 10] [--wait] | saves | sides [--west training|<save>] [--east training|rules|mirror|script:sentinel|script:phalanx|script:battery|script:column|<save>]");
       process.exit(1);
     }
     break;

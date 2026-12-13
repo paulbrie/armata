@@ -4,7 +4,7 @@ import { ARMATA_KINDS as KINDS, type ArmataKind } from "./kinds";
 import { ARMATA_COMMANDER_NET, COMMANDER_FEATURES, COUNTER_OUT, kindOrdersOf, purchaseOf, RESELL_OUT, SPEND_OUT, ZONES } from "./commander-net";
 import { FakeArmata, fakeContext } from "./fake-armata.test-helper";
 import { playArmataMatch } from "./match";
-import { BATTERY, DoctrineScript, doctrineWith, PHALANX, pricesOf, SENTINEL, SentinelScript, SCRIPTS, scriptOf } from "./script";
+import { BATTERY, COLUMN, DoctrineScript, doctrineWith, PHALANX, pricesOf, SENTINEL, SentinelScript, SCRIPTS, scriptOf } from "./script";
 import { LITE_SCRIPTS } from "./script-names";
 import { ARMATA_UNIT_NET, FAR_KM, intentOf, RIDE_OUT, UNIT_FEATURES, UNIT_OUTPUTS } from "./unit-net";
 
@@ -146,6 +146,7 @@ describe("doctrines (#931)", () => {
     expect(Object.keys(SCRIPTS).sort()).toEqual([...LITE_SCRIPTS].sort());
     expect(scriptOf("phalanx", fakeContext(1)).name).toBe("Phalanx");
     expect(scriptOf("battery", fakeContext(1)).name).toBe("Battery");
+    expect(scriptOf("column", fakeContext(1)).name).toBe("Column");
   });
 
   it("the Battery buys the Phalanx's army with about two howitzers in it; the Phalanx none (#945)", () => {
@@ -166,6 +167,11 @@ describe("doctrines (#931)", () => {
     expect(battery.artillery).toBeLessThanOrEqual(3);
     expect(battery.infantry).toBeGreaterThan(battery.artillery!);
     expect(army(PHALANX).artillery).toBe(0);
+    // #945 the Column: the Battery's numbers searched, more tanks in the same army, the artillery kept
+    const column = army(COLUMN);
+    expect(column.tank).toBeGreaterThan(battery.tank!);
+    expect(column.artillery).toBeGreaterThanOrEqual(1);
+    expect(COLUMN.spearhead).not.toContain("tank");
   });
 
   it("changes a doctrine's numbers one by one, the rest kept", () => {

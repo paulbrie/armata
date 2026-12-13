@@ -191,6 +191,13 @@ West's doctrine, the master list of what its commander and units must do and how
     nine in ten squads and IFVs, and is out of its 24 rounds about halfway through a 1200 s battle; sold back then to
     buy another: no better (25 against 29). E.Commander.816 given two howitzers bought first (#930's drill): 0 of 64
     against the Phalanx (6 without), its artillery network never saying "engage" and hiding them in tree lines.
+  - **The Column** (#945): the Battery as a search over its numbers found it best (on the training servers: a
+    (1+4) evolution strategy over 33 numbers, 64 battles a candidate: West in Europe on maps 401–432 against the Phalanx
+    and the Battery, 45 of 64 where the Battery wins 31). Its tanks go with the infantry instead of leading, more of
+    them (0.9) and a little more artillery (0.74), its tanks and IFVs engaging within half a kilometre (`engageKm`
+    0.51), units repairing at two thirds of their strength (0.68). Held out (maps 301–364, 64 each, against the Phalanx
+    and the Battery): as US 35 and 30, as Europe 51 and 43, as Eastern 59 and 53 (the Battery against the Phalanx: 22,
+    31, 42; against itself as Europe: 16). The searched numbers win in all three armies, not only the one searched.
   - Measured with `lite:duel`: `--east script:<name>` (or `script`: the Sentinel), `--east-doctrine '<json>'` (a
     doctrine's numbers changed: `{"mix":{"infantry":1},"oneZone":true}`, `doctrineWith`), `--losses` (each side's units
     gone by kind, and the kind that last aimed at each: the frames, so a battle cut counts too) and `--trace [s]` (every
