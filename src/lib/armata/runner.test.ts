@@ -52,7 +52,7 @@ function session(
         { hold: true, signal: request.signal },
       );
     },
-    "GET /rooms/ABC123": () =>
+    "GET /rooms/ABC123?as=fighter": () =>
       streamReply([
         { kind: "state", json: { you: "seat-2", phase: { kind: "lobby" } } },
         { kind: "state", json: { you: "seat-2", phase: { kind: "battle", ticket } } },

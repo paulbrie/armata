@@ -80,7 +80,7 @@ describe("loadDecoderFactory", () => {
           hold: true,
           signal: request.signal,
         }),
-      "GET /rooms/ABC123": () => streamReply([{ kind: "state", json: { you: "seat-1", phase: { kind: "battle", ticket } } }]),
+      "GET /rooms/ABC123?as=fighter": () => streamReply([{ kind: "state", json: { you: "seat-1", phase: { kind: "battle", ticket } } }]),
       "GET /battles/b1/briefing": () => jsonReply(sampleBriefing),
       "GET /battles/b1/stream": () => new Response(battleBytes),
       "POST /battles/b1/up": (request) => {

@@ -75,7 +75,8 @@ export async function hostRoom(options: {
   const retryDelayMs = options.retryDelayMs ?? 1000;
 
   const build = await (await fetcher(`${lobby}/build`, { headers: { "X-Player": host } })).json();
-  await postJson(`${lobby}/hello`, host, { build, callsign: "HOST" }, fetcher);
+  // #945: `/session` since armata.game's 2026-12-13 build (`/hello` before)
+  await postJson(`${lobby}/session`, host, { build, callsign: "HOST" }, fetcher);
   const created = z.object({ code: z.string() }).safeParse(await postJson(`${lobby}/rooms`, host, { visibility: "private" }, fetcher));
   if (!created.success) throw new Error("the lobby did not make a room");
   const { code } = created.data;
@@ -104,7 +105,8 @@ export async function hostRoom(options: {
     try {
       while (!signal.aborted) {
         try {
-          for await (const record of readRecords(room, host, { signal, fetcher })) {
+          // #945: joined as a fighter, the host's own seat (a stream without `?as=` is refused `invalid`)
+          for await (const record of readRecords(`${room}?as=fighter`, host, { signal, fetcher })) {
             if (record.kind === "end") return;
             if (record.kind !== "state") continue;
             failures = 0;

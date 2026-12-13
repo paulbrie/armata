@@ -28,7 +28,7 @@ describe("lobby", () => {
 
   it("takes the seat: readies once, then answers the battle's ticket", async () => {
     const { fetcher, requests } = fakeServer({
-      "GET /rooms/ABC123": () =>
+      "GET /rooms/ABC123?as=fighter": () =>
         streamReply([
           { kind: "open", json: { resume: "keyframe" } },
           { kind: "state", json: { code: "ABC123", you: "seat-2", phase: { kind: "lobby" } } },
@@ -45,11 +45,11 @@ describe("lobby", () => {
 
   it("gives up when the host takes the seat back, or the room ends first", async () => {
     const removed = fakeServer({
-      "GET /rooms/R": () => streamReply([{ kind: "state", json: { you: "", phase: { kind: "lobby" } } }]),
+      "GET /rooms/R?as=fighter": () => streamReply([{ kind: "state", json: { you: "", phase: { kind: "lobby" } } }]),
     });
     await expect(takeSeat({ lobby: LOBBY, credential: CREDENTIAL, room: "R", fetcher: removed.fetcher })).rejects.toThrow(SeatLostError);
     const ended = fakeServer({
-      "GET /rooms/R": () => streamReply([{ kind: "end", json: { reason: "room_deleted" } }]),
+      "GET /rooms/R?as=fighter": () => streamReply([{ kind: "end", json: { reason: "room_deleted" } }]),
     });
     await expect(takeSeat({ lobby: LOBBY, credential: CREDENTIAL, room: "R", fetcher: ended.fetcher })).rejects.toThrow(/ended before/);
   });

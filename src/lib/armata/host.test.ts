@@ -35,9 +35,9 @@ function fakeRoom(options: { seats?: Seat[]; aisNeverReady?: boolean } = {}) {
 
   const server = fakeServer({
     "GET /build": () => jsonReply({ build: "test" }),
-    "POST /hello": () => jsonReply({ ok: true }),
+    "POST /session": () => jsonReply({ ok: true }),
     "POST /rooms": () => jsonReply({ code: "ABC" }),
-    "GET /rooms/ABC": (request: FakeRequest) =>
+    "GET /rooms/ABC?as=fighter": (request: FakeRequest) =>
       new Response(
         new ReadableStream<Uint8Array>({
           start(controller) {

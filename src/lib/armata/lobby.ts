@@ -44,7 +44,7 @@ export class SeatLostError extends Error {
 }
 
 /**
- * Takes the seat in `room`: opens the room's stream (an AI needs no hello), readies, and resolves with the
+ * Takes the seat in `room`: opens the room's stream as a fighter (an AI needs no session), readies, and resolves with the
  * ticket once the battle starts. Rejects when the host takes the seat back or the room ends first.
  */
 export async function takeSeat(options: LobbyOptions & { room: string; onRoom?: (view: unknown) => void }): Promise<Ticket> {
@@ -53,7 +53,9 @@ export async function takeSeat(options: LobbyOptions & { room: string; onRoom?: 
   const signal = options.signal ? AbortSignal.any([options.signal, done.signal]) : done.signal;
   let readied = false;
   try {
-    for await (const record of readRecords(roomUrl, options.credential, { signal, fetcher: options.fetcher })) {
+    // #945: armata.game's 2026-12-13 build joins a room's stream as what the reader is: a seat's program, a fighter
+    // (`?as=watcher`: a public room without a seat); a stream opened without it is refused `invalid`
+    for await (const record of readRecords(`${roomUrl}?as=fighter`, options.credential, { signal, fetcher: options.fetcher })) {
       if (record.kind === "end") break;
       if (record.kind !== "state") continue;
       const view = recordJson(record, RoomViewSchema);
