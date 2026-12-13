@@ -101,7 +101,7 @@ describe("lite on Armata (#733)", () => {
 
   it("buys, says ready, sends its units to the zone, and is paid for what they destroy", async () => {
     const game = new FakeArmata();
-    // the crossroads is the right-hand zone as blue faces red (hill, bridge, crossroads: in the zones' order, right to left)
+    // the crossroads is the left-hand zone as blue faces red (hill, bridge, crossroads: in the zones' order, right to left)
     const result = await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: brains("infantry", 2) }, red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 120 });
 
     const first = game.sent.flatMap((step) => step.orders.map((each) => each.order.kind));
@@ -437,7 +437,7 @@ describe("lite on Armata (#733)", () => {
       [870, 960],
     ] as [number, number][])
       game.spawn("blue", 0, "rifle_squad", at);
-    // the commander sends every kind to the hill (the left zone), and buys nothing
+    // the commander sends every kind to the hill (the right zone, the first), and buys nothing
     const nets = brains("infantry", 0);
     nets[KINDS.length]![ARMATA_COMMANDER_NET.inputs * HIDDEN + SPEND_OUT * (HIDDEN + 1) + HIDDEN] = -1;
     game.credits = 0;

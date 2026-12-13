@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { copyFile, mkdir, rename } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -44,13 +44,35 @@ export class SimFailedError extends Error {
   }
 }
 
+/**
+ * Whether a build's commands are under `sim` (armata.game's build of 2026-12-13: `armata sim new|tick|briefing|check`,
+ * beside `render`; before, `armata new|tick…`), from its help. Asked once per program.
+ */
+export function simPrefix(help: string): string[] {
+  return /^\s+sim\s/m.test(help) && !/^\s+armata new\b/m.test(help) ? ["sim"] : [];
+}
+
 /** The real program. Its output is one line, but a briefing is a few MB: the buffer is generous. */
 export function processRunner(bin: string): SimRunner {
   const path = resolve(bin);
   if (!existsSync(path)) throw new SimMissingError(path);
+  let prefix: string[] | null = null;
+  const prefixed = (args: string[]) => {
+    if (!prefix) {
+      let help = "";
+      try {
+        help = execFileSync(path, ["--help"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      } catch (error) {
+        // a build that answers --help with a non-zero status still prints it
+        help = String((error as { stdout?: unknown }).stdout ?? "");
+      }
+      prefix = simPrefix(help);
+    }
+    return [...prefix, ...args];
+  };
   return (args, stdin, signal) =>
     new Promise((resolvePromise, reject) => {
-      const child = execFile(path, args, { maxBuffer: 256 * 1024 * 1024, signal }, (error, stdout, stderr) => {
+      const child = execFile(path, prefixed(args), { maxBuffer: 256 * 1024 * 1024, signal }, (error, stdout, stderr) => {
         if (error) reject(signal?.aborted ? error : new SimFailedError(args, String(stderr || error.message)));
         else resolvePromise(String(stdout));
       });

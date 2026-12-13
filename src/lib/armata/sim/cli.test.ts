@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { sampleBriefing } from "@/lib/armata/fixtures/briefing";
-import { ArmataSim, CliBackend, MAPS_IN_MEMORY, MAPS_MADE_AT_ONCE } from "./cli";
+import { ArmataSim, CliBackend, MAPS_IN_MEMORY, MAPS_MADE_AT_ONCE, simPrefix } from "./cli";
 
 /** The command line, faked: a map made is an empty file; a briefing is the sample's. Counts what it's asked. */
 class FakeSim extends ArmataSim {
@@ -73,3 +73,11 @@ describe("the command line's maps made at once", () => {
   });
 });
 
+
+describe("the program's commands (#945: armata.game's build of 2026-12-13 put them under `sim`)", () => {
+  it("are under sim in a build whose help lists it, at the top before", () => {
+    expect(simPrefix("armata\n\n  sim       run the deterministic battle simulation\n  render    render a request\n")).toEqual(["sim"]);
+    expect(simPrefix("armata: the Armata battle simulation, a tick at a time.\n\n  armata new [--settings <json>]\n  armata tick <state>\n")).toEqual([]);
+    expect(simPrefix("")).toEqual([]);
+  });
+});
