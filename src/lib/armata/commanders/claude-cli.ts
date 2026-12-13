@@ -2,6 +2,8 @@ import { spawn as nodeSpawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { z } from "zod";
 import { clampDecisionText, CommanderDecisionSchema, type CommanderDecision } from "@/schemas/armata/orders";
+import type { WatcherNote } from "../annotations";
+import { UnitNotes } from "./unit-notes";
 import type { Commander, CommanderPayload, DecisionInput } from "@/lib/armata/commanders/types";
 import { decisionJsonSchema, decisionMessage, systemPrompt } from "@/lib/armata/commanders/prompt";
 
@@ -118,6 +120,9 @@ export class ClaudeCliCommander implements Commander {
   lastCostUsd: number | null = null;
   /** #454: what the last decision sent (the system prompt and the message on stdin) */
   lastPayload: CommanderPayload | null = null;
+  /** #945: what its units are doing, for watchers (its labels, else their latest orders) */
+  private readonly unitNotes = new UnitNotes();
+  private lastSeen: { situation: DecisionInput["situation"]; home: readonly number[] } | null = null;
 
   constructor(private readonly options: ClaudeCliOptions) {}
 
@@ -140,7 +145,14 @@ export class ClaudeCliCommander implements Commander {
     const { decision, costUsd, model } = parseClaudeOutput(stdout);
     this.lastModel = model ?? this.options.model;
     this.lastCostUsd = costUsd;
+    this.unitNotes.take(decision, input.situation);
+    this.lastSeen = { situation: input.situation, home: input.context.home };
     return decision;
+  }
+
+  /** #945: the watchers' notes: its plan at our entry, over its units what each is doing (its labels, else its orders). */
+  annotations(): WatcherNote[] {
+    return this.lastSeen ? this.unitNotes.notes(this.lastSeen.situation, this.lastSeen.home) : [];
   }
 
   private run(args: string[], stdin: string, signal?: AbortSignal): Promise<string> {

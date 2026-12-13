@@ -73,6 +73,10 @@ export type CommanderOrderKind = CommanderOrder["kind"];
  */
 export const DECISION_TEXT_MAX = { plan: 1200, rationale: 1200, explanation: 4000, reply: 500 } as const;
 
+/** #945: a unit's map label for watchers (armata.game's notes take 80 characters), and how many a decision gives at most. */
+export const UNIT_LABEL_MAX = 60;
+export const UNIT_LABELS_MAX = 12;
+
 /** What a commander answers each time it is asked. */
 export const CommanderDecisionSchema = z.object({
   plan: z.string().max(DECISION_TEXT_MAX.plan).describe("your standing plan, handed back to you next time: keep it short"),
@@ -92,6 +96,20 @@ export const CommanderDecisionSchema = z.object({
       "a briefing for the people watching: for each order or group of orders, its purpose and the facts on the battlefield that call for it; then what the side holds back for now and the tactical reason",
     ),
   orders: z.array(CommanderOrderSchema).max(30),
+  /**
+   * #945: a label over each of some of its units for the people watching (armata.game's notes for watchers): what the
+   * unit is doing and what for, in a few words. Worded as a briefing about the battle (#462), not the model's thinking.
+   */
+  labels: z
+    .array(
+      z.object({
+        unit: IdSchema.describe("one of your own units' id"),
+        text: z.string().max(UNIT_LABEL_MAX).describe("what it is doing now and what for, in a few words"),
+      }),
+    )
+    .max(UNIT_LABELS_MAX)
+    .optional()
+    .describe("map labels the people watching see over your units: for the units whose task matters most now, what each is doing and what for"),
   reply: z
     .string()
     .max(DECISION_TEXT_MAX.reply)
@@ -110,6 +128,14 @@ export function clampDecisionText(raw: unknown): unknown {
   for (const [key, max] of Object.entries(DECISION_TEXT_MAX)) {
     const value = out[key];
     if (typeof value === "string" && value.length > max) out[key] = `${value.slice(0, max - 1).trimEnd()}…`;
+  }
+  // #945: labels are for watchers: ones that don't fit are cut or left out, never a reason to drop the orders
+  if ("labels" in out) {
+    const labels = Array.isArray(out.labels) ? out.labels : [];
+    out.labels = labels
+      .filter((label): label is { unit: number; text: string } => !!label && typeof label === "object" && Number.isInteger((label as { unit?: unknown }).unit) && typeof (label as { text?: unknown }).text === "string")
+      .slice(0, UNIT_LABELS_MAX)
+      .map((label) => ({ unit: label.unit, text: label.text.length > UNIT_LABEL_MAX ? `${label.text.slice(0, UNIT_LABEL_MAX - 1).trimEnd()}…` : label.text }));
   }
   return out;
 }

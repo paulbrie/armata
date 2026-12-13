@@ -64,6 +64,12 @@ async function main(): Promise<void> {
   if (decision.explanation) console.log(`\nEXPLANATION (#454):\n${decision.explanation}`);
   console.log("\nORDERS:");
   for (const order of decision.orders) console.log(`- ${labelOrder(order, context, unitNamesOf(situation))}   ${JSON.stringify(order)}`);
+  // #945: what watchers see over the units (its labels, else its orders in words)
+  const notes = "annotations" in commander ? commander.annotations() : [];
+  if (notes.length) {
+    console.log("\nWATCHERS SEE (#945):");
+    for (const note of notes) console.log(`- ${note.unit !== undefined ? `#${note.unit}` : "entry"}: ${note.text}${note.to && "unit" in note.to ? ` → enemy #${note.to.unit}` : ""}`);
+  }
 }
 
 main().catch((error: unknown) => {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CommanderDecisionSchema, DECISION_TEXT_MAX } from "@/schemas/armata/orders";
+import { CommanderDecisionSchema, DECISION_TEXT_MAX, UNIT_LABEL_MAX, UNIT_LABELS_MAX } from "@/schemas/armata/orders";
 import type { BattleContext, Situation } from "@/lib/armata/situation";
 import type { CommanderMemory, Instruction } from "@/lib/armata/commanders/types";
 import { DOCTRINE } from "@/lib/armata/commanders/doctrine";
@@ -86,6 +86,7 @@ ANSWER with:
 - rationale: 1–3 sentences for the people watching: what you see and why these orders.
 - explanation: an order-by-order briefing for the people watching: what each order (or group of orders) is for and which facts on the battlefield call for it; then what the side holds back for now and the tactical reason (credits kept for a counter-attack, an objective not worth the losses, a target out of reach). Plain sentences, a short paragraph per order or group, ${DECISION_TEXT_MAX.explanation} characters at most. With no orders: why holding is the right move on this battlefield.
 - orders: the orders to send now.
+- labels: map labels the people watching see over your units: for up to ${UNIT_LABELS_MAX} units whose task matters most now, what each is doing and what for, in a few words (${UNIT_LABEL_MAX} characters at most, e.g. "screening the left zone against the T-90s"). A label stays until you give that unit another.
 - reply: only when an instruction is new: a sentence or two back to your human commander. Empty otherwise.
 
 DOCTRINE (how to fight unless your human commander says otherwise):

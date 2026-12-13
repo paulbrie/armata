@@ -184,7 +184,10 @@ browser extension: a panel over the game on armata.game.
 - **Watchers' notes** (#945, armata.game's "Annotations for watchers", `POST <address>/battles/<battle>/annotate`, a
   debugging aid): the runner shows the people watching what the agent's units are "thinking" (`Commander.annotations`:
   a Training network's commander's latest word at our entry and, over its units, each one's choice, engaging first
-  with an arrow to the enemy: `lite/armata/annotations.ts`; another commander: its plan at our entry). Only what
+  with an arrow to the enemy: `lite/armata/annotations.ts`; a unit a deterministic expert plays, its reason; a Claude
+  commander: its plan at our entry and over its units the labels its decision gives, `labels`, what each is doing and
+  what for in 60 characters, worded as a briefing (#462), else its latest order in words, an attack with an arrow,
+  each kept until the unit gets another: `commanders/unit-notes.ts`; a scripted one: its plan). Only what
   changed (`WatcherBoard`: 12 up at once, 80 characters), at most every 2 s (`ANNOTATE_EVERY_MS`); a refusal is
   logged once and never stops the battle. Players and bots never see them; `annotate: false` (runner option) turns
   them off.
