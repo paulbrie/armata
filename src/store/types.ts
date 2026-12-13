@@ -490,6 +490,13 @@ export interface LiteWatchState {
 export type HomePick = "random" | "rules" | (string & {});
 
 /** #667: the home page's battle: the saves admins show there (#669: two of them fight), or none (plain rules) */
+/** #945: the home page's tally of battles watched to the end. */
+export interface HomeRecord {
+  west: number;
+  east: number;
+  draws: number;
+}
+
 export interface HomeState {
   status: "idle" | "loading" | "ready" | "failed";
   /** the saves shown: their names and numbers (none: the battle on plain rules) */
@@ -500,6 +507,8 @@ export interface HomeState {
   mapSize: "small" | "medium" | "large";
   /** #945: a brand-new map each battle (`HOME_FRESH_SEEDS`; off: the home page's own maps, `HOME_MAP_SEEDS`) */
   freshMaps: boolean;
+  /** #945: the battles this visitor watched to the end, won by West, by East, drawn (kept in their browser) */
+  record: HomeRecord;
   /** #733: a signed-in visitor's own saves it can play (picked as `own:<id>`; nobody else sees them) */
   own: { id: string; name: string; generation: number }[];
   /** #733: the battle on screen (Armata's engine, in the visitor's browser) */

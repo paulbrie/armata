@@ -7,10 +7,10 @@ import {
   type LiteNetworksApiClient,
   type TrainingBattlesApiClient,
 } from "@/services/client/lite-networks-api-client";
-import { handleHomeBattle, handleHomeFailed, handleHomeTrainingBattles, handleHomeLoaded, handleHomeLoading, handleHomeFreshMaps, handleHomeMapSize, handleHomeOwn, handleHomePick } from "@/store/handlers/home";
+import { handleHomeBattle, handleHomeFailed, handleHomeRecord, handleHomeTrainingBattles, handleHomeLoaded, handleHomeLoading, handleHomeFreshMaps, handleHomeMapSize, handleHomeOwn, handleHomePick } from "@/store/handlers/home";
 import { TINY_SAVE_VERSION } from "@/schemas/entities/lite";
 import { $home } from "@/store/subjects";
-import type { HomePick, HomeState } from "@/store/types";
+import type { HomePick, HomeRecord, HomeState } from "@/store/types";
 import type { LiteSave } from "@/schemas/entities/lite";
 import type { BattleKill, BattleScene } from "@/lib/armata/sim/frames";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
@@ -46,6 +46,8 @@ export interface HomeDeps {
   battlesApi: () => Pick<TrainingBattlesApiClient, "total">;
   /** #945: a file handed to the visitor (the battle's data) */
   download: (name: string, text: string) => void;
+  /** #945: the visitor's browser storage (the battles' tally; null: blocked) */
+  storage: () => Pick<Storage, "getItem" | "setItem"> | null;
 }
 
 type Side = "blue" | "red";
@@ -66,6 +68,13 @@ const defaults: HomeDeps = {
     link.download = name;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
+  storage: () => {
+    try {
+      return typeof localStorage === "undefined" ? null : localStorage;
+    } catch {
+      return null; // blocked: the tally lasts as long as the page
+    }
   },
 };
 let deps: HomeDeps = defaults;
@@ -271,6 +280,7 @@ function heard(message: FromArmataWorker) {
     case "watched":
       current.done = true;
       publish(true);
+      countHomeResult(message.result.outcome);
       break;
     case "error":
       handleHomeBattle({ problem: `The battle stopped: ${message.message}`, loading: null });
@@ -354,6 +364,43 @@ export function downloadHomeBattle(): boolean {
   };
   deps.download(`armata-battle-map${battle.mapSeed ?? "-"}-${current.id}.json`, JSON.stringify(data));
   return true;
+}
+
+// —— #945, the tally of battles watched to the end: West's wins, East's, draws (in the visitor's browser) ——
+
+const RECORD_KEY = "armata.home.record";
+
+function saveRecord(record: HomeRecord): void {
+  handleHomeRecord(record);
+  try {
+    deps.storage()?.setItem(RECORD_KEY, JSON.stringify(record));
+  } catch {
+    // storage full or blocked: the tally lasts as long as the page
+  }
+}
+
+/** The tally kept in the visitor's browser, if any (a page's first battle reads it). */
+export function loadHomeRecord(): void {
+  try {
+    const raw = deps.storage()?.getItem(RECORD_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Partial<Record<keyof HomeRecord, unknown>>;
+    const count = (value: unknown) => (typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0);
+    handleHomeRecord({ west: count(parsed.west), east: count(parsed.east), draws: count(parsed.draws) });
+  } catch {
+    // unreadable: a tally from nothing
+  }
+}
+
+/** A battle played to its end, as Armata judged it from West's side (blue): won, lost (East's), a draw. */
+export function countHomeResult(outcome: "won" | "lost" | "draw"): void {
+  const record = $home.getValue().record;
+  saveRecord({ ...record, ...(outcome === "won" ? { west: record.west + 1 } : outcome === "lost" ? { east: record.east + 1 } : { draws: record.draws + 1 }) });
+}
+
+/** The tally from nothing. */
+export function resetHomeRecord(): void {
+  saveRecord({ west: 0, east: 0, draws: 0 });
 }
 
 export function homeBattleEnded(id: number): void {

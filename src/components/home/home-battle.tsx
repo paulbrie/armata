@@ -16,8 +16,10 @@ import {
   homeBattleFrames,
   homeBattleKills,
   homeBattleScene,
+  loadHomeRecord,
   loadOwnHomeNetworks,
   OWN,
+  resetHomeRecord,
   setHomeFreshMaps,
   setHomeMapSize,
   setHomePick,
@@ -84,6 +86,7 @@ export function HomeBattle() {
   const [battle] = useDeepSubject($home, "battle");
   const [mapSize] = useDeepSubject($home, "mapSize");
   const [freshMaps] = useDeepSubject($home, "freshMaps");
+  const [record] = useDeepSubject($home, "record");
   const root = useRef<HTMLDivElement>(null);
   // it plays only on screen (a worker, a map of a few MB, a replay drawn each frame: not for a section scrolled away),
   // and with reduced motion only once asked
@@ -104,6 +107,7 @@ export function HomeBattle() {
   // battle waits for them
   useEffect(() => {
     void loadOwnHomeNetworks(true);
+    loadHomeRecord();
   }, []);
 
   useEffect(() => {
@@ -178,6 +182,26 @@ export function HomeBattle() {
         {battle.mapSeed !== null ? `Map ${battle.mapSeed} · ` : ""}
         West: <span className="text-[#e6f5ff]">{battle.west ? `“${battle.west}”` : "fresh networks"}</span> · East:{" "}
         <span className="text-[#e6f5ff]">{battle.east ? `“${battle.east}”` : "Armata's AI"}</span> · played live in your browser on Armata&apos;s engine
+      </p>
+      {/* #945: the battles watched to the end, won by each side (kept in this browser) */}
+      <p className="-mt-2 text-xs text-[#a9b0bb]" aria-live="polite" title="Battles watched to the end in this browser, as Armata judged them (whoever played each side)">
+        Victories: West <span className="text-[#e6f5ff] tabular-nums">{record.west}</span> · East{" "}
+        <span className="text-[#e6f5ff] tabular-nums">{record.east}</span>
+        {record.draws > 0 && (
+          <>
+            {" "}
+            · draws <span className="text-[#e6f5ff] tabular-nums">{record.draws}</span>
+          </>
+        )}
+        {record.west + record.east + record.draws > 0 && (
+          <>
+            {" "}
+            ·{" "}
+            <button type="button" onClick={() => resetHomeRecord()} className="underline decoration-dotted underline-offset-2 hover:text-[#e6f5ff] focus-visible:outline-2 focus-visible:outline-[#73dbff]">
+              reset
+            </button>
+          </>
+        )}
       </p>
 
       {!active ? (

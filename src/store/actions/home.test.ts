@@ -2,8 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
 import { LITE_SAVE_VERSION, type LiteSave } from "@/schemas/entities/lite";
 import { $home, initialHomeState } from "@/store/subjects";
+import { handleHomeRecord } from "@/store/handlers/home";
 import {
+  countHomeResult,
   downloadHomeBattle,
+  loadHomeRecord,
+  resetHomeRecord,
   homeBattleEnded,
   homeBattleFrames,
   homeMatchIds,
@@ -252,6 +256,29 @@ describe("the home page's battle on screen (#733; #945: Armata's engine in the v
     expect(data).toMatchObject({ format: "armata-home-battle", version: 1, west: "G.0", east: "G.1", over: false, fightingS: 5, scene: { size: [1800, 1800] } });
     expect(data.frames).toHaveLength(2);
     expect(data.notes.blue[0].lines[0].text).toBe("Tanks to the middle zone");
+  });
+
+  it("counts each battle watched to the end for West or East, keeps the tally in the browser, and resets it (#945)", async () => {
+    const { worker } = await started();
+    const kept = new Map<string, string>();
+    setHomeDeps({ storage: () => ({ getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => void kept.set(key, value) }) });
+    resetHomeRecord();
+    const id = watchOf(worker).id;
+    worker.answer({ type: "watched", id, result: { outcome: "won" } as never });
+    countHomeResult("lost");
+    countHomeResult("won");
+    countHomeResult("draw");
+    expect($home.getValue().record).toEqual({ west: 2, east: 1, draws: 1 });
+    // a page opened again reads it back
+    handleHomeRecord({ west: 0, east: 0, draws: 0 });
+    loadHomeRecord();
+    expect($home.getValue().record).toEqual({ west: 2, east: 1, draws: 1 });
+    // what isn't a tally is none
+    kept.set("armata.home.record", "{not json");
+    handleHomeRecord({ west: 0, east: 0, draws: 0 });
+    loadHomeRecord();
+    expect($home.getValue().record).toEqual({ west: 0, east: 0, draws: 0 });
+    resetHomeRecord();
   });
 
   it("plays the next on the map size the visitor picks", async () => {

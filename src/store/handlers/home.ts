@@ -1,6 +1,6 @@
 import { batch } from "subjecto";
 import { $home } from "@/store/subjects";
-import type { HomeState } from "@/store/types";
+import type { HomeRecord, HomeState } from "@/store/types";
 
 // $home (#667, #669): the home page's battle, the saves it picks its sides from, the visitor's choices. No I/O here.
 
@@ -44,6 +44,11 @@ export function handleHomeMapSize(size: HomeState["mapSize"]): void {
 
 export function handleHomeFreshMaps(on: boolean): void {
   $home.getValue().freshMaps = on;
+}
+
+/** #945: the tally of battles watched to the end. */
+export function handleHomeRecord(record: HomeRecord): void {
+  $home.getValue().record = record;
 }
 
 /** #733: the battle on screen, as far as it's got. */
