@@ -288,17 +288,21 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
   let annotationRefused: string | null = null;
   const showWatchers = async (decision: CommanderDecision): Promise<void> => {
     if (play.annotate === false || annotating || Date.now() - annotatedAt < ANNOTATE_EVERY_MS) return;
-    const wanted: WatcherNote[] = play.commander.annotations?.() ?? (decision.plan.trim() ? [{ id: "plan", text: `Plan: ${decision.plan}`, at: [context.home[0]!, context.home[1]!] }] : []);
-    const change = watchers.next(wanted);
-    if (!change) return;
     annotating = true;
     annotatedAt = Date.now();
+    // a debugging aid: nothing here may stop the battle (a throw is logged, not left to end the worker)
     try {
+      const wanted: WatcherNote[] = play.commander.annotations?.() ?? (decision.plan.trim() ? [{ id: "plan", text: `Plan: ${decision.plan}`, at: [context.home[0]!, context.home[1]!] }] : []);
+      const change = watchers.next(wanted);
+      if (!change) return;
       const reply = await battle.annotate(change);
-      // a refusal logged once, until it changes (the battle goes on whatever watchers see)
+      // taken: up; refused or lost: asked for again next time (a refusal logged once, until it changes)
       const refused = "refused" in reply ? reply.refused : null;
+      if (!refused) watchers.posted(change);
       if (refused && refused !== annotationRefused) log.warn({ refused }, "the watchers' notes were refused");
       annotationRefused = refused;
+    } catch (failure) {
+      log.warn({ err: failure }, "the watchers' notes failed");
     } finally {
       annotating = false;
     }

@@ -35,7 +35,7 @@ export interface AnnotationChange {
 
 /**
  * The notes up for watchers, as last sent: each call with the notes wanted now answers what to post (the new and the
- * changed ones, the ids no longer wanted), or null when nothing changed. Wanted notes beyond `ANNOTATIONS_MAX` are left
+ * changed ones, the ids no longer wanted), or null when nothing changed; `posted` once the server took it. Wanted notes beyond `ANNOTATIONS_MAX` are left
  * out (the first ones kept: callers put the telling ones first); an empty text is left out too.
  */
 export class WatcherBoard {
@@ -54,8 +54,12 @@ export class WatcherBoard {
     const clear = [...this.up.keys()].filter((id) => !ids.has(id));
     const set = notes.filter((note) => this.up.get(note.id) !== JSON.stringify(note));
     if (!set.length && !clear.length) return null;
-    for (const id of clear) this.up.delete(id);
-    for (const note of set) this.up.set(note.id, JSON.stringify(note));
     return { set, clear };
+  }
+
+  /** A change the battle server took (`next`'s): now up. One refused or lost isn't: the next call asks for it again. */
+  posted(change: AnnotationChange): void {
+    for (const id of change.clear) this.up.delete(id);
+    for (const note of change.set) this.up.set(note.id, JSON.stringify(note));
   }
 }

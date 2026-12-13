@@ -11,13 +11,28 @@ describe("the watchers' notes (#945, armata.game's annotations for watchers)", (
     const board = new WatcherBoard();
     const engage = { id: "unit-3", text: "engage T-90M #7", unit: 3, to: { unit: 7 } };
     const back = { id: "unit-4", text: "fall back", unit: 4 };
-    expect(board.next([engage, back])).toEqual({ set: [engage, back], clear: [] });
+    const post = (wanted: Parameters<WatcherBoard["next"]>[0]) => {
+      const change = board.next(wanted);
+      if (change) board.posted(change);
+      return change;
+    };
+    expect(post([engage, back])).toEqual({ set: [engage, back], clear: [] });
     // the same again: nothing to post
-    expect(board.next([engage, back])).toBeNull();
+    expect(post([engage, back])).toBeNull();
     // one changed, one gone
     const moved = { id: "unit-3", text: "go: middle zone", unit: 3 };
-    expect(board.next([moved])).toEqual({ set: [moved], clear: ["unit-4"] });
-    expect(board.next([])).toEqual({ set: [], clear: ["unit-3"] });
+    expect(post([moved])).toEqual({ set: [moved], clear: ["unit-4"] });
+    expect(post([])).toEqual({ set: [], clear: ["unit-3"] });
+  });
+
+  it("asks again for a change the server didn't take (refused, or lost on the way)", () => {
+    const board = new WatcherBoard();
+    const plan = { id: "plan", text: "Plan: hold the middle", at: [0, 0] as const };
+    expect(board.next([plan])).toEqual({ set: [plan], clear: [] });
+    // never posted: the same notes are a change still
+    expect(board.next([plan])).toEqual({ set: [plan], clear: [] });
+    board.posted({ set: [plan], clear: [] });
+    expect(board.next([plan])).toBeNull();
   });
 
   it("keeps to the server's limits: 12 up at once, a line of 80 characters, one place each", () => {
