@@ -3,6 +3,7 @@ import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
 import { LITE_SAVE_VERSION, type LiteSave } from "@/schemas/entities/lite";
 import { $home, initialHomeState } from "@/store/subjects";
 import {
+  downloadHomeBattle,
   homeBattleEnded,
   homeBattleFrames,
   homeMatchIds,
@@ -233,6 +234,24 @@ describe("the home page's battle on screen (#733; #945: Armata's engine in the v
     homeBattleEnded(id);
     await vi.waitFor(() => expect(watchOf(worker).id).toBeGreaterThan(id));
     expect(worker.told.some((message) => message.type === "unwatch" && message.id === id)).toBe(true);
+  });
+
+  it("hands the battle on screen over as a file: its map, its frames so far, the kills, both commanders' words (#945)", async () => {
+    const { worker } = await started();
+    const files: { name: string; text: string }[] = [];
+    setHomeDeps({ download: (name, text) => files.push({ name, text }) });
+    // nothing to give before the map has come
+    expect(downloadHomeBattle()).toBe(false);
+    const id = watchOf(worker).id;
+    worker.answer({ type: "scene", id, scene: { size: [1800, 1800], roads: [], forests: [], buildings: [], objectives: [], entries: [], sides: ["blue", "red"], kinds: {} } });
+    worker.answer({ type: "frames", id, frames: [frameAt(0), frameAt(5, { blue: "Tanks to the middle zone" })] });
+    expect(downloadHomeBattle()).toBe(true);
+    expect(files).toHaveLength(1);
+    expect(files[0]!.name).toMatch(/^armata-battle-map\d+-\d+\.json$/);
+    const data = JSON.parse(files[0]!.text);
+    expect(data).toMatchObject({ format: "armata-home-battle", version: 1, west: "G.0", east: "G.1", over: false, fightingS: 5, scene: { size: [1800, 1800] } });
+    expect(data.frames).toHaveLength(2);
+    expect(data.notes.blue[0].lines[0].text).toBe("Tanks to the middle zone");
   });
 
   it("plays the next on the map size the visitor picks", async () => {

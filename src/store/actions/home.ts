@@ -44,6 +44,8 @@ export interface HomeDeps {
   ownApi: () => Pick<LiteNetworksApiClient, "list" | "load">;
   /** every training battle played (the hero's count) */
   battlesApi: () => Pick<TrainingBattlesApiClient, "total">;
+  /** #945: a file handed to the visitor (the battle's data) */
+  download: (name: string, text: string) => void;
 }
 
 type Side = "blue" | "red";
@@ -57,6 +59,14 @@ const defaults: HomeDeps = {
   loadMap: async (seed, duel, size) => (await homeMapsApiClient.map(seed, duel, size)).map,
   ownApi: () => liteNetworksApiClient,
   battlesApi: () => trainingBattlesApiClient,
+  download: (name, text) => {
+    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
 };
 let deps: HomeDeps = defaults;
 const saves = new Map<string, Promise<LiteSave | null>>();
@@ -319,6 +329,33 @@ export async function startHomeBattle(): Promise<void> {
 }
 
 /** The replay of battle `id` reached its end (its summary shown): the next one. */
+/**
+ * #945, the battle on screen as a file (the owner's ask): who played on which map, Armata's map as the replay draws it
+ * (`scene`), every frame played so far (units, shots, the score, each a second of fighting), the kills, and both
+ * commanders' decisions in words. False when there's no battle to give yet.
+ */
+export function downloadHomeBattle(): boolean {
+  const current = run;
+  if (!current?.scene) return false;
+  const { battle, mapSize } = $home.getValue();
+  const data = {
+    format: "armata-home-battle",
+    version: 1,
+    mapSeed: battle.mapSeed,
+    mapSize,
+    west: battle.west ?? "fresh networks",
+    east: battle.east ?? "Armata's AI",
+    over: current.done,
+    fightingS: current.frames.at(-1)?.fightingS ?? 0,
+    scene: current.scene,
+    frames: current.frames,
+    kills: current.kills,
+    notes: current.notes,
+  };
+  deps.download(`armata-battle-map${battle.mapSeed ?? "-"}-${current.id}.json`, JSON.stringify(data));
+  return true;
+}
+
 export function homeBattleEnded(id: number): void {
   if (run?.id === id) void startHomeBattle();
 }

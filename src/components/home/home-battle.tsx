@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useDeepSubject } from "subjecto/react";
-import { Play, SkipForward } from "lucide-react";
+import { Download, Play, SkipForward } from "lucide-react";
 import { BattleReplay } from "@/components/lab/battle-replay";
 import { BattleLoading } from "@/components/lite/battle-loading";
 import { BattleSummary, battleSummaryOf } from "@/components/lite/battle-summary";
@@ -11,6 +11,7 @@ import { ChainOfCommandView } from "@/components/lite/chain-of-command";
 import { Segmented } from "@/components/controls/knob";
 import { $home } from "@/store/subjects";
 import {
+  downloadHomeBattle,
   homeBattleEnded,
   homeBattleFrames,
   homeBattleKills,
@@ -151,14 +152,26 @@ export function HomeBattle() {
             New map each battle
           </label>
         </div>
-        <button
-          type="button"
-          // (not playing: on screen, it's what "Play a battle" does; off screen, nothing starts)
-          onClick={() => (active ? void startHomeBattle() : setAsked(true))}
-          className="inline-flex items-center gap-1.5 border border-[#73dbff]/40 px-3 py-1.5 text-xs tracking-[0.12em] text-[#e6f5ff] uppercase hover:border-[#73dbff] hover:bg-[#73dbff]/10 focus-visible:outline-2 focus-visible:outline-[#73dbff]"
-        >
-          <SkipForward aria-hidden className="size-3.5" /> Next battle
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* #945: the battle's data as a file (its map, every frame so far, the kills, both commanders' words) */}
+          <button
+            type="button"
+            onClick={() => void downloadHomeBattle()}
+            disabled={!battle.ready}
+            title="The battle on screen as a JSON file: its map, every second played so far (units, shots, the score), the kills and both commanders' decisions"
+            className="inline-flex items-center gap-1.5 border border-[#73dbff]/40 px-3 py-1.5 text-xs tracking-[0.12em] text-[#e6f5ff] uppercase hover:border-[#73dbff] hover:bg-[#73dbff]/10 focus-visible:outline-2 focus-visible:outline-[#73dbff] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Download aria-hidden className="size-3.5" /> Download battle
+          </button>
+          <button
+            type="button"
+            // (not playing: on screen, it's what "Play a battle" does; off screen, nothing starts)
+            onClick={() => (active ? void startHomeBattle() : setAsked(true))}
+            className="inline-flex items-center gap-1.5 border border-[#73dbff]/40 px-3 py-1.5 text-xs tracking-[0.12em] text-[#e6f5ff] uppercase hover:border-[#73dbff] hover:bg-[#73dbff]/10 focus-visible:outline-2 focus-visible:outline-[#73dbff]"
+          >
+            <SkipForward aria-hidden className="size-3.5" /> Next battle
+          </button>
+        </div>
       </div>
 
       <p className="text-xs text-[#a9b0bb]" aria-live="polite">
