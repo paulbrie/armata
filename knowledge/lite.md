@@ -639,8 +639,8 @@ The home page plays a battle live in the visitor's browser, under its hero ("Two
 then), in the training's battle worker (`public/lab/lite-worker.js` and Armata's decoder, public; the engine loaded
 from armata.game), on one of the home page's maps
 (`HOME_MAP_SEEDS`, `lib/lite/home-battle.ts`; `GET /api/public/maps/:seed?duel=1&size=`, public, only those seeds,
-each made once by the server's command line), played until Armata ends it (#945: no length; 2 hours of fighting at most,
-`HOME_STOP_AFTER_S`; the networks read the time against the length they trained on), the map's size as the visitor picks. #945: "New
+each made once by the server's command line), played until Armata ends it (#945: no length; an hour of fighting at most,
+`HOME_STOP_AFTER_S`, which bounds the frames the tab keeps, ~7 KB a second of battle; the networks read the time against the length they trained on), the map's size as the visitor picks. #945: "New
 map each battle" (ticked by default) plays a brand-new map each battle instead, from a bounded pool (`HOME_FRESH_SEEDS`:
 seeds 1001–1100, the only others the public route makes: each map is a few MB kept on the server). The battle
 card is the training's (`BattleReplay`: its map, its shots, the score over it, the summary at the end), its stats as it

@@ -14,10 +14,12 @@ import { createSlots, rivalsFrom, type BattleJob, type LiteConfig } from "./trai
 /** The maps it plays (each made once by the server, public: `/api/public/maps/:seed`). */
 export const HOME_MAP_SEEDS = [101, 102, 103, 105, 106, 107, 108] as const;
 /**
- * #945: a battle plays until Armata ends it (a side's victory score, 1,000 points, or every zone held), not cut at a
- * length; this many seconds of fighting at most, should no side ever score (nobody holding a zone)
+ * #945: a battle plays until Armata ends it (a side's victory score, 1,000 points: holding most zones half an hour
+ * wins; or every zone held), not cut at a length; this many seconds of fighting at most, should no side ever score.
+ * Its worker plays ahead of the replay and the page keeps every frame (~7 KB each, a second of battle each): an hour
+ * bounds what a visitor's tab holds
  */
-export const HOME_STOP_AFTER_S = 7200;
+export const HOME_STOP_AFTER_S = 3600;
 
 export type HomeMapSize = LiteConfig["mapSize"];
 
