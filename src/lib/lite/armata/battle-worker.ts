@@ -87,6 +87,7 @@ async function battle(config: LiteConfig, rewards: RewardWeights, job: BattleJob
       hidden: config.hidden,
       rewards,
       duration: config.duration,
+      ...(job.stopAfterS !== undefined ? { stopAfterS: job.stopAfterS } : {}),
       cover: coverFor(source),
       splitZones: config.zones === "split",
     },

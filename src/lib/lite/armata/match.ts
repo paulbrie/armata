@@ -45,8 +45,10 @@ export interface MatchOptions {
   red: MatchSeat | null;
   hidden: number;
   rewards: RewardWeights;
-  /** seconds of fighting, after the preparation */
+  /** seconds of fighting, after the preparation (the networks read the time against it) */
   duration: number;
+  /** #945: cut after this many seconds of fighting instead (the home page's battle: until Armata ends it, this at most) */
+  stopAfterS?: number;
   /** seconds of battle between two looks */
   everyS?: number;
   /** the map's houses and tree lines (`cover.ts`), for the cover reward and the cover the units take */
@@ -165,10 +167,11 @@ export async function playArmataMatch(options: MatchOptions): Promise<ArmataBatt
     ledgers.look(tick, { [blueSide]: rawBlue, [redSide]: rawRed }, frame.units, { [blueSide]: blueSeat.resoldIds, [redSide]: redSeat?.resoldIds });
     options.onLook?.({ tick, timeS, fightingS: blueSeat.fightingS(timeS), frame, kills, views, seats: { blue: blueSeat, red: redSeat }, ledgers: ledgers.now() });
 
+    const cutAfter = options.stopAfterS ?? options.duration;
     const over =
       finished ||
-      (blueSeat.startS !== null && timeS - blueSeat.startS >= options.duration) ||
-      (blueSeat.startS === null && timeS >= (options.preparationMaxS ?? PREPARATION_MAX_S) + options.duration);
+      (blueSeat.startS !== null && timeS - blueSeat.startS >= cutAfter) ||
+      (blueSeat.startS === null && timeS >= (options.preparationMaxS ?? PREPARATION_MAX_S) + cutAfter);
     if (over) break;
 
     const orders: { player: string; order: WireOrder; side?: string }[] = [];

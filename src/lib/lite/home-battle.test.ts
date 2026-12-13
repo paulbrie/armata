@@ -3,7 +3,7 @@ import { LITE_SAVE_VERSION, type LiteSave } from "@/schemas/entities/lite";
 import { ARMATA_LAYOUT } from "./armata/trainer";
 import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "./defaults";
 import { seededRandom } from "./map";
-import { HOME_DURATION_S, HOME_FRESH_SEEDS, HOME_MAP_SEEDS, homeFreshSeed, homeMapSeed, homeSetup, isHomeMapSeed } from "./home-battle";
+import { HOME_STOP_AFTER_S, HOME_FRESH_SEEDS, HOME_MAP_SEEDS, homeFreshSeed, homeMapSeed, homeSetup, isHomeMapSeed } from "./home-battle";
 import { createSlots, saveSlots } from "./trainer";
 
 const saveOf = (hidden: number): LiteSave => {
@@ -15,7 +15,9 @@ describe("the home page's battle setup (#733)", () => {
   it("plays West's save against East's on Armata's engine (a duel), East fitted to West's size", () => {
     const west = saveOf(16);
     const setup = homeSetup(west, saveOf(8), 103, "medium");
-    expect(setup.config).toMatchObject({ mapSize: "medium", duration: HOME_DURATION_S, hidden: 16 });
+    expect(setup.config).toMatchObject({ mapSize: "medium", duration: DEFAULT_CONFIG.duration, hidden: 16 });
+    // #945: not cut at a length: until Armata ends it (this at most)
+    expect(setup.job.stopAfterS).toBe(HOME_STOP_AFTER_S);
     // #945: Armata's engine, the one simulator (a save's old setting left out)
     expect(setup.config).not.toHaveProperty("sim");
     expect(setup.rewards.kill).toBe(33);

@@ -157,6 +157,16 @@ describe("lite on Armata (#733)", () => {
     expect(free.bought.tank).toBe(0);
   });
 
+  it("plays past its length when told to stop later (#945: the home page's battle), its networks reading the time as its end", async () => {
+    const longest = async (stopAfterS?: number) => {
+      let fightingS = 0;
+      await playArmataMatch({ game: new FakeArmata(), blue: { context: fakeContext(), player: "blue-1", brains: brains("infantry", 2) }, red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 30, ...(stopAfterS ? { stopAfterS } : {}), onLook: (look) => (fightingS = Math.max(fightingS, look.fightingS)) });
+      return fightingS;
+    };
+    expect(await longest()).toBeLessThan(40);
+    expect(await longest(90)).toBeGreaterThanOrEqual(85);
+  });
+
   it("buys from the match's own shop when it narrows it: a squad with its carrier, another tank than its own", async () => {
     const game = new FakeArmata();
     game.offered = [

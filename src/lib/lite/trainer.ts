@@ -370,6 +370,11 @@ export interface BattleJob {
   difficulty?: LiteConfig["difficulty"];
   /** the pool's opponent it plays (its entry): a generation's networks are ranked against the same opponent */
   opponent?: string;
+  /**
+   * #945: the battle cut after this many seconds of fighting instead of the settings' `duration` (the home page's:
+   * until Armata ends it, this at most); the networks still read the time against `duration`, as they trained
+   */
+  stopAfterS?: number;
 }
 
 /** A pool's networks kept on the server, fitted to the settings, by entry (`save:<id>`). */

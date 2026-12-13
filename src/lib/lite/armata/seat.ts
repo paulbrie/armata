@@ -912,7 +912,8 @@ export class LiteSeat {
     const cap = wallet?.cap ?? this.context.rules.maxUnits ?? 30;
     const own = this.mine(look.view);
     put(1);
-    put(this.fightingS(look.timeS) / this.options.duration);
+    // (at most 1: a battle played past the length the networks trained on, #945's home page, reads as its end)
+    put(Math.min(1, this.fightingS(look.timeS) / this.options.duration));
     put(situation.phase === "preparation" ? 1 : 0);
     put((wallet?.credits ?? 0) / 1000);
     put((wallet?.incomePerMinute ?? 0) / 400);
@@ -1227,7 +1228,8 @@ export class LiteSeat {
     put(1);
     put(strength);
     put(unit.hold ? 1 : 0);
-    put(this.fightingS(look.timeS) / this.options.duration);
+    // (at most 1: a battle played past the length the networks trained on, #945's home page, reads as its end)
+    put(Math.min(1, this.fightingS(look.timeS) / this.options.duration));
     const [goalAcross, goalAhead] = turn(this.frame, goal[0] - unit.position[0], goal[1] - unit.position[1]);
     put(clampKm(goalAcross));
     put(clampKm(goalAhead));

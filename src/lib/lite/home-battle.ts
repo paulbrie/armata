@@ -13,8 +13,11 @@ import { createSlots, rivalsFrom, type BattleJob, type LiteConfig } from "./trai
 
 /** The maps it plays (each made once by the server, public: `/api/public/maps/:seed`). */
 export const HOME_MAP_SEEDS = [101, 102, 103, 105, 106, 107, 108] as const;
-/** seconds of fighting a battle lasts */
-export const HOME_DURATION_S = 600;
+/**
+ * #945: a battle plays until Armata ends it (a side's victory score, 1,000 points, or every zone held), not cut at a
+ * length; this many seconds of fighting at most, should no side ever score (nobody holding a zone)
+ */
+export const HOME_STOP_AFTER_S = 7200;
 
 export type HomeMapSize = LiteConfig["mapSize"];
 
@@ -35,7 +38,8 @@ export function homeSetup(west: LiteSave | null, east: LiteSave | null, mapSeed:
     ...DEFAULT_CONFIG,
     ...(west?.config ?? {}),
     mapSize,
-    duration: HOME_DURATION_S,
+    // the length its networks trained on: they read the time against it (the battle itself isn't cut there)
+    duration: west?.config.duration ?? DEFAULT_CONFIG.duration,
     difficulty: "medium",
     funding: "equal",
   };
@@ -43,7 +47,7 @@ export function homeSetup(west: LiteSave | null, east: LiteSave | null, mapSeed:
   const rivals = east ? rivalsFrom(config, east.slots, ARMATA_LAYOUT).rivals : null;
   // each save plays its kinds to the zones as it was trained to (one zone, or split)
   const rivalSplit = east ? east.config.zones === "split" : undefined;
-  return { config, rewards: west?.rewards ?? DEFAULT_REWARDS, job: { brains, mapSeed, seed: mapSeed, rivals, ...(rivalSplit !== undefined ? { rivalSplit } : {}) }, duel: rivals !== null };
+  return { config, rewards: west?.rewards ?? DEFAULT_REWARDS, job: { brains, mapSeed, seed: mapSeed, rivals, stopAfterS: HOME_STOP_AFTER_S, ...(rivalSplit !== undefined ? { rivalSplit } : {}) }, duel: rivals !== null };
 }
 
 /** A map to play, at random. */
