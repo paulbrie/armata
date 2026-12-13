@@ -42,7 +42,6 @@ import {
   importLite,
   newLiteWatchBattle,
   openLite,
-  type LiteSim,
   pauseLiteTraining,
   resetLiteTraining,
   liteWatchEnded,
@@ -64,10 +63,8 @@ import { REVERT_DROP, type SlotKind } from "@/lib/lite/trainer";
 import { ARMATA_KINDS as KINDS, type ArmataKind as UnitKind } from "@/lib/lite/armata/kinds";
 
 /**
- * #469, /training (/lite until #733): West's networks learn Armata's battles in this browser, on Armata's engine
- * (Armata Sim, /training) or on Lite Sim (/training/lite: the same maps, catalogue, rules and networks, distilled to
- * play a battle in a fraction of a second, to try a training before it runs on Armata). Each simulator has its own copy
- * of the networks in this browser. The cards are widgets on a desk (`components/desk`): moved, resized, folded, hidden
+ * #469, /training (/lite until #733): West's networks learn Armata's battles in this browser, on Armata's engine (#945:
+ * the one simulator; Lite Sim is gone). The cards are widgets on a desk (`components/desk`): moved, resized, folded, hidden
  * and put back, as this browser remembers; a phone stacks them.
  */
 
@@ -120,10 +117,6 @@ const clock = (seconds: number) => {
 };
 
 
-const SIMS: { sim: LiteSim; href: string; label: string; hint: string }[] = [
-  { sim: "armata", href: "/training", label: "Armata Sim", hint: "Armata's own engine: the real battles, about 10 s each per core" },
-  { sim: "lite", href: "/training/lite", label: "Lite Sim", hint: "Armata's battles distilled: the same maps, units and rules, a battle in a fraction of a second" },
-];
 
 /**
  * A card as a widget's content: the widget's header has its title, so the card's own frame and title go (its
@@ -195,27 +188,26 @@ function usePageWidth(): [boolean, (wide: boolean) => void] {
   return [wide, choose];
 }
 
-export function LiteView({ sim }: { sim: LiteSim }) {
+export function LiteView() {
   const [wide, setWide] = usePageWidth();
   // at full width the cards keep the centred page's size: the room beyond is for more of them
   const wideScreen = useSyncExternalStore(subscribeWideScreen, readWideScreen, () => false);
-  const [training] = useDeepSubject($lite, "training");
   const [history] = useDeepSubject($lite, "history");
   const [notice] = useDeepSubject($lite, "notice");
   const [error] = useDeepSubject($lite, "error");
 
   useEffect(() => {
     void loadCurrentUser();
-    openLite(sim);
+    openLite();
     return () => closeLite();
-  }, [sim]);
+  }, []);
 
   const content: Record<string, React.ReactNode> = {
     battle: bare(<WatchCard />),
     commander: <CommanderCard />,
     chain: <ChainOfCommand />,
     charts: <BattleChartsCard />,
-    training: bare(<TrainingCard sim={sim} />),
+    training: bare(<TrainingCard />),
     progress: (
       <div className="flex flex-col gap-3">
         <p className="text-sm text-muted-foreground">
@@ -250,23 +242,15 @@ export function LiteView({ sim }: { sim: LiteSim }) {
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Training</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
-            {sim === "lite" ? (
-              <>
-                Lite Sim: Armata&apos;s battles distilled (the same maps, catalogue, rules of the match and networks, played on open ground in
-                half-second steps), a battle in a fraction of a second, to try a training before it runs on Armata&apos;s engine. A network
-                trained here plays there unchanged: save it on the server and load it on Armata Sim.
-              </>
-            ) : (
-              <>
-                West against East in Armata&apos;s own battles, played by its engine in this browser, on maps the server makes: West&apos;s
-                commander network buys its army and sends each kind to a zone, to attack or to survive; each kind&apos;s own small network
-                gives its units their orders. East is Armata&apos;s built-in AI. A tiny net commanding alone: the{" "}
-                <Link href="/lab" className="underline">
-                  Lab
-                </Link>
-                .
-              </>
-            )}
+            <>
+              West against East in Armata&apos;s own battles, played by its engine in this browser, on maps the server makes: West&apos;s
+              commander network buys its army and sends each kind to a zone, to attack or to survive; each kind&apos;s own small network
+              gives its units their orders. East is Armata&apos;s built-in AI. A tiny net commanding alone: the{" "}
+              <Link href="/lab" className="underline">
+                Lab
+              </Link>
+              .
+            </>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -289,22 +273,6 @@ export function LiteView({ sim }: { sim: LiteSim }) {
             </button>
           ))}
         </div>
-        <nav aria-label="Simulator" className="inline-flex rounded-lg border p-0.5">
-          {SIMS.map((each) => (
-            <Link
-              key={each.sim}
-              href={each.href}
-              title={`${each.hint}${training === "running" && each.sim !== sim ? " (switching stops this training; its networks are kept)" : ""}`}
-              aria-current={each.sim === sim ? "page" : undefined}
-              className={cn(
-                "rounded-md px-3 py-1 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring",
-                each.sim === sim ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
-              )}
-            >
-              {each.label}
-            </Link>
-          ))}
-        </nav>
         </div>
       </div>
 
@@ -320,7 +288,7 @@ export function LiteView({ sim }: { sim: LiteSim }) {
 }
 
 /** Train, pause, reset, export and import; the generation's numbers. */
-function TrainingCard({ sim }: { sim: LiteSim }) {
+function TrainingCard() {
   const [training] = useDeepSubject($lite, "training");
   const [generation] = useDeepSubject($lite, "generation");
   const [history] = useDeepSubject($lite, "history");
@@ -344,7 +312,7 @@ function TrainingCard({ sim }: { sim: LiteSim }) {
       <CardHeader>
         <CardTitle>Training</CardTitle>
         <CardDescription>
-          {sim === "lite" ? "Lite Sim" : "Armata Sim"} · generation {generation}
+          Generation {generation}
           {last ? ` · ${Math.round(last.ms)} ms each` : ""}
           {savedAt ? ` · kept in this browser ${formatDistanceToNowStrict(savedAt, { addSuffix: true })}` : ""}
         </CardDescription>
@@ -468,9 +436,7 @@ function TrainingCard({ sim }: { sim: LiteSim }) {
           </dl>
         ) : (
           <p className="text-sm text-muted-foreground">
-            {sim === "lite"
-              ? "Train: each generation plays its battles on Lite Sim, one per core at a time (a 15-minute battle takes a core well under a second)."
-              : "Train: each generation plays its battles in Armata's engine, one per core at a time (a 5-minute battle takes a core 5 to 15 s)."}
+            Train: each generation plays its battles in Armata&apos;s engine, one per core at a time (a 5-minute battle takes a core 5 to 15 s).
           </p>
         )}
         {last && <UnitTable slots={last.slots} />}
@@ -574,8 +540,6 @@ function WatchCard() {
   const [west] = useDeepSubject($lite, "west");
   const [opponent] = useDeepSubject($lite, "config/opponent");
   const [difficulty] = useDeepSubject($lite, "config/difficulty");
-  // (the whole config: a nested path goes stale when the config is replaced)
-  const [{ sim }] = useDeepSubject($lite, "config");
   // the frames so far, a new array as more come ($lite.watch.frames counts them: this card redraws then)
   const frames = liteWatchFrames().slice();
   const kills = liteWatchKills().slice();
@@ -613,7 +577,7 @@ function WatchCard() {
             }}
           />
         ) : (
-          <BattleLoading step={watch.loading} since={watch.loadingSince} mapSeed={watch.mapSeed} sim={sim} />
+          <BattleLoading step={watch.loading} since={watch.loadingSince} mapSeed={watch.mapSeed} />
         )}
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => newLiteWatchBattle(false)}>

@@ -138,7 +138,7 @@ const homeOf = ({ id, name, generation, hidden, wins, maps }: LiteNetworkSummary
 
 /** #669: the saves the home page shows (anyone may read them: names and numbers, never their owner), latest shown first. */
 export async function listHomeLiteNetworks(): Promise<HomeLiteNetwork[]> {
-  // #733: only saves the home page's battle can play (Armata's battles', on Lite Sim: after version 3) are listed
+  // #733: only saves the home page's battle can play (Armata's battles': after version 3) are listed
   const playable = sql`(${liteNetworks.save}->>'version')::int > ${TINY_SAVE_VERSION}`;
   const rows = await db
     .select(SUMMARY_COLUMNS)
@@ -155,7 +155,7 @@ export async function getHomeLiteSave(id: string): Promise<HomeLiteSaveResponse>
   if (!network) throw new NotFoundError("Not on the home page");
   const [row] = await db.select({ save: liteNetworks.save }).from(liteNetworks).where(eq(liteNetworks.id, id)).limit(1);
   if (!row) throw new NotFoundError("Not on the home page");
-  // #733: the home page's battle plays Armata's battles on Lite Sim (a save of lite's own simulator isn't listed)
+  // #733: the home page's battle plays Armata's battles (#945: on Armata's engine; a save of lite's own simulator isn't listed)
   const save = LiteSaveSchema.safeParse(row.save);
   if (!save.success) throw new NotFoundError("This save can't be read");
   // its training's history stays out (the battle doesn't need it): the networks only, with their settings

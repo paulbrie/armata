@@ -500,7 +500,7 @@ export interface HomeState {
   mapSize: "small" | "medium" | "large";
   /** #733: a signed-in visitor's own saves it can play (picked as `own:<id>`; nobody else sees them) */
   own: { id: string; name: string; generation: number }[];
-  /** #733: the battle on screen (Lite Sim, in the visitor's browser) */
+  /** #733: the battle on screen (Armata's engine, in the visitor's browser) */
   battle: HomeBattleState;
   /** every training battle played (the hero's count; null: not read yet, or unreadable) */
   trainingBattles: number | null;
@@ -513,7 +513,7 @@ export interface HomeBattleState {
   /** a new battle: a new id (news of another is dropped) */
   id: number;
   mapSeed: number | null;
-  /** the saves playing West and East (null: fresh networks West; Lite Sim's East) */
+  /** the saves playing West and East (null: fresh networks West; Armata's AI East) */
   west: string | null;
   east: string | null;
   loading: "saves" | "map" | "engine" | null;

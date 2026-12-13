@@ -37,7 +37,7 @@ export interface HomeWorker {
 export interface HomeDeps {
   api: () => Pick<HomeLiteApiClient, "home" | "homeSave">;
   random: () => number;
-  /** #733: the battle's worker (the training's, playing Lite Sim: no Armata engine) and its maps */
+  /** #733: the battle's worker (the training's, #945: on Armata's engine) and its maps */
   spawnWorker: () => HomeWorker;
   loadMap: (seed: number, duel: boolean, size: HomeMapSize) => Promise<WasmMapSource>;
   /** #733: a signed-in visitor's own saves (anyone else: refused, none) */
@@ -192,7 +192,7 @@ export async function nextHomeMatch(): Promise<Record<Side, HomePlayer>> {
   return { blue, red };
 }
 
-// —— #733, the battle on screen: Lite Sim in a worker of the visitor's browser ——
+// —— #733, the battle on screen: Armata's engine in a worker of the visitor's browser (#945) ——
 
 interface HomeRun {
   id: number;
@@ -276,8 +276,8 @@ function ensureWorker(): HomeWorker {
 }
 
 /**
- * #733: a new battle on screen: two saves shown (as the visitor picked, else at random; one alone plays Lite Sim's
- * East; none: fresh networks West) on one of the home page's maps, of the size chosen, played by Lite Sim in a worker.
+ * #733: a new battle on screen: two saves shown (as the visitor picked, else at random; one alone plays Armata's AI;
+ * none: fresh networks West) on one of the home page's maps, of the size chosen, played by Armata's engine in a worker.
  */
 export async function startHomeBattle(): Promise<void> {
   const id = ++battles;
@@ -289,7 +289,7 @@ export async function startHomeBattle(): Promise<void> {
     await Promise.all([loadHomeNetworks(), loadOwnHomeNetworks()]);
     const match = await nextHomeMatch();
     if (run?.id !== id) return;
-    // West plays a save (or, with none for it, the one East would have); East another, else Lite Sim's East
+    // West plays a save (or, with none for it, the one East would have); East another, else Armata's AI
     const west = match.blue ?? match.red;
     const east = match.blue ? match.red : null;
     const mapSeed = homeMapSeed(deps.random);

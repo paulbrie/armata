@@ -88,7 +88,54 @@ function sideOf(seat: LiteSeat): WatchSide {
   };
 }
 
-export function watchFrameOf(look: MatchLook): WatchFrame {
+/**
+ * #945, the kills of the battle shown, as they happen: Armata's match report, which names them, comes only once a
+ * match is finished, so a battle cut at its duration (the home page's, Training's) has none. A unit gone from the
+ * frames is put down to the last enemy that aimed at it within `KILL_AIM_S` (one nothing aimed at, resold or flown off,
+ * isn't a kill; nor one its seat resold). The report's kills, when they come, are kept for victims not listed yet. For
+ * the viewer alone: training's rewards read the report as ever.
+ */
+export const KILL_AIM_S = 10;
+
+export class KillWatch {
+  private readonly present = new Map<string, FrameUnit>();
+  private readonly aimedBy = new Map<string, { side: string; id: number; kind: string; timeS: number }>();
+  private readonly listed = new Set<string>();
+
+  /** This look's kills: those the frames show, then the report's not listed yet. */
+  take(look: Pick<MatchLook, "tick" | "timeS" | "frame" | "kills"> & { seats: { blue: Pick<LiteSeat, "side" | "resoldIds">; red: Pick<LiteSeat, "side" | "resoldIds"> | null } }): BattleKill[] {
+    const kills: BattleKill[] = [];
+    const resold = (side: string, id: number) =>
+      [look.seats.blue, look.seats.red].some((seat) => seat !== null && seat.side === side && seat.resoldIds.has(id));
+    const here = new Set<string>();
+    for (const unit of look.frame.units) {
+      const key = `${unit.side}:${unit.id}`;
+      here.add(key);
+      this.present.set(key, unit);
+      for (const target of unit.targets ?? []) {
+        if (target.kind === "unit" && target.side !== unit.side) this.aimedBy.set(`${target.side}:${target.id}`, { side: unit.side, id: unit.id, kind: unit.kind, timeS: look.timeS });
+      }
+    }
+    for (const [key, unit] of this.present) {
+      if (here.has(key)) continue;
+      this.present.delete(key);
+      const aim = this.aimedBy.get(key);
+      if (!aim || look.timeS - aim.timeS > KILL_AIM_S || resold(unit.side, unit.id) || this.listed.has(key)) continue;
+      this.listed.add(key);
+      kills.push({ tick: look.tick, timeS: Math.round(look.timeS * 10) / 10, victim: { side: unit.side, id: unit.id, kind: unit.kind }, killer: { side: aim.side, id: aim.id, kind: aim.kind } });
+    }
+    for (const kill of look.kills) {
+      const key = `${kill.victim.side}:${kill.victim.id}`;
+      if (this.listed.has(key)) continue;
+      this.listed.add(key);
+      kills.push(kill);
+    }
+    return kills;
+  }
+}
+
+/** A look as the page gets it; `kills`: the battle's kills as they happen (`KillWatch`), else the report's. */
+export function watchFrameOf(look: MatchLook, kills: BattleKill[] = look.kills): WatchFrame {
   const sides: Record<string, WatchSide> = { [look.seats.blue.side]: sideOf(look.seats.blue) };
   if (look.seats.red) sides[look.seats.red.side] = sideOf(look.seats.red);
   return {
@@ -100,7 +147,7 @@ export function watchFrameOf(look: MatchLook): WatchFrame {
     holders: look.frame.holders,
     scores: look.frame.scores,
     result: look.frame.result,
-    kills: look.kills,
+    kills,
     sides,
     ledgers: look.ledgers,
   };

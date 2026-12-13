@@ -82,7 +82,7 @@ export class Ledgers {
 
   /**
    * One look: each side's raw view (its units, its wallet, the match report), the frame (both sides' units) and, by
-   * side, the units its seat resold (`LiteSeat.resoldIds`: on Lite Sim they go at once, never seen withdrawing).
+   * side, the units its seat resold (`LiteSeat.resoldIds`).
    */
   look(tick: number, raws: Record<string, unknown>, units: FrameUnit[], resold: Record<string, ReadonlySet<number> | undefined> = {}): void {
     const intervalS = this.lastTick < 0 ? 0 : Math.max(0, tick - this.lastTick) / this.options.tickHz;

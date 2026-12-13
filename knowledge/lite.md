@@ -1,48 +1,25 @@
 # Lite: West's networks learn Armata's battles, in the browser (#469, #470, #733)
 
 `/training` (signed-in users; `/lite` until #733 sends there) trains small networks to play Armata: on Armata's own
-battles, played by its engine in the page's Web Workers on maps the server makes, East its built-in AI (**Armata Sim**,
-`/training`), or on **Lite Sim** (`/training/lite`, below): the same maps, catalogue, rules and networks distilled, a
-battle in a fraction of a second, to try a training before it runs on Armata. West's commander network buys the army
+battles, played by its engine in the page's Web Workers on maps the server makes, East its built-in AI. (#945: Armata's
+engine is the one simulator; Lite Sim, a distilled copy of it, is gone and `/training/lite` sends to `/training`.)
+West's commander network buys the army
 and sends each kind of unit to a zone, to attack or to survive; each kind's own network gives its units their orders.
 Everything runs in the page: the battles (one per core), the training, the battle on screen. Nothing goes to the
 server but the maps it's asked for, the bridge's commands and events, and the saves a person keeps there. The
-networks stay in the browser's storage (`armata_lite`, Lite Sim's `armata_lite_sim`: each simulator its own copy, so
-two tabs can train on both; every 30 s while training and on pause), in a file (Export /
+networks stay in the browser's storage (`armata_lite`; Lite Sim's old `armata_lite_sim` is left unread; every 30 s
+while training and on pause), in a file (Export /
 Import, `LiteSaveSchema`), and on the server under a name when asked (#474, "Saved on the server").
 
 Until #733, lite had a simulator of its own (a 2 km field with hills, its own sight, fire and economy, a GPU twin):
-it's described below ("Lite's own simulator"); nothing plays it now (the home page's battle is Lite Sim's).
+it's described below ("Lite's own simulator"); nothing plays it now.
 
-## Lite Sim (#733, `src/lib/lite/litesim/`, pure)
+## Lite Sim: gone (#945)
 
-Armata's battle distilled: Armata takes a core 5–15 s per battle, Lite Sim well under a second (a whole 400-generation
-training in minutes), so a training strategy (rewards, rules, settings) is tried here first. It is an `ArmataGame`
-(`engine.ts`): it reads the same map source (the server's, `/api/lab/maps/:seed`: the briefing and the scenario's houses
-and tree lines) and speaks Armata's views and orders, so `match.ts`, `seat.ts` and the networks play it unchanged. A
-network trained on one plays on the other; saves load on either (the page's simulator wins over the save's `config.sim`).
-
-- **What it keeps** (the briefing's own figures, `model.ts` from the Armory's `armoryOf`): the economy (income from the
-  fighting's start, `starting_minutes` of it, the AI's bonus unless "equal", the cap, one purchase dispatched a second,
-  ~3 s to arrive, a jet ~10 s; squads only aboard a carrier); zones (ground units alone within radius +
-  `garrison_hold_m` take one in `capture_s`; each zone held scores `victory_score / (majority_s × 2)` a second: 0.28,
-  measured on Armata; all held with no enemy in one, or `victory_score`, ends it); sight per layer, less for a smaller
-  outline, a tree line (×0.5) or a house (×0.2), none through smoke, a unit that fired seen; each weapon's range (slant,
-  with altitude: helicopters 30 m, jets 250 m), rate, ammunition, penetration against the armour it meets (front, side
-  or rear by bearing; the roof from above; an aircraft its thinnest), damage, blast on soldiers, stationary weapons;
-  suppression; carriers, houses, smoke, deploying, supply trucks' service, refunds (half, at once; the report lists each with its amount), bounties (35 % of a price,
-  ×2 a supply unit's), jets (180 s of fuel, withdrawing at 6 s, gone: not a kill), the report only at a match's end.
-- **What it leaves out**: terrain and roads (open ground, a speed factor per mobility), pathfinding, projectiles,
-  formations, bail-out details. 0.5 s steps.
-- **East** (`east-ai.ts`): buys in about the shares Armata's East fielded over seven of our battles (Tigrs, squads and
-  teams aboard BTR-82As and Tigrs, ZTQ-15s, supply, Pantsirs, Grads, T-14s, MiG-31s…), saves for what it picked, and
-  sends 65 % of its army at the nearest zone not its own, the rest at the next, by attack-move; artillery sets up within
-  reach, support follows, jets and helicopters go for what it sees of West.
-- **Calibration** (2026-12-09, Armata Sim's generation 65 on one map, eight seeds): Lite won 6 of 8, 300–430 points to
-  0–136; on Armata its evaluation won 90 % at about 290 to 190. Lite's East scores too little once West holds two zones:
-  its AI doesn't fight back for them as Armata's does. Check a training's lesson on Armata before trusting it.
-- **The page**: the battle worker plays Lite Sim when `config.sim` is "lite" (no engine loaded); the lead, its maps
-  and the evaluation are the same.
+From #733 to #945 a distilled copy of Armata's battle, Lite Sim (`src/lib/lite/litesim/`, `/training/lite`), played a
+battle in well under a second, to try a training before Armata; the home page's battle played on it too. Its East
+scored too little once West held two zones (its AI didn't fight back as Armata's does), so its lessons needed Armata
+anyway: the owner chose one simulator, Armata's engine. A save's `config.sim` is left out as it's read.
 
 ## On Armata's engine (#733, `src/lib/lite/armata/`, pure)
 
@@ -128,7 +105,7 @@ West's doctrine, the master list of what its commander and units must do and how
   unit's health or ammunition starting to rise), from both sides' views; the battle shown lists them above its kills,
   at the frame shown. A refund pays when its unit leaves the field, and Armata's match report (which names refunds) comes
   only at the end (#769), so during the battle "reimbursed" is a look where a unit of the side that was leaving
-  (`withdrawing` in its view, or resold by its seat: Lite Sim's go at once) is gone: the credits' rise, less the
+  (`withdrawing` in its view, or resold by its seat) is gone: the credits' rise, less the
   interval's income, plus what it bought meanwhile, at most the price of what left. The report's amounts replace it.
 - **East's income** (`config.funding`, `funding.ts`): Armata gives its built-in AI more income (`ai_income_bonus_percent`:
   medium +30 %, hard +60 %). "equal" takes the bonus out of the battle's rules in the worker (the rules travel in the
@@ -503,8 +480,6 @@ engine is CPU only: it went with #733 (git history has it).
   (Shift: finely), arrows / Page Up/Down / Home/End, the wheel while focused, double-click for the default, the value
   clicked to type one (beyond the arc too: the schema checks it). A reward's knob spans ±4× its default around zero (a
   penalty in orange); σ and the learning rate turn on a log scale. The few-choice settings are segmented buttons.
-- Armata Sim / Lite Sim: two pages (`/training`, `/training/lite`), one `LiteView`; leaving one stops its training (its
-  networks kept). The first time on Lite Sim starts from Armata Sim's copy.
 - **Commander** widget (`components/lite/commander-card.tsx`): West's commander's decisions in words, up to the replay's
   frame (`$lite.watch.shown`, the replay's `onFrame`), newest first. `lib/lite/armata/explain.ts`, deterministic: what
   changed since its last word (a kind's zone, its stance's band, a purchase or counter, a resale; the fighting's first
@@ -660,8 +635,9 @@ trained with (`config.duration`).
 ## On the home page (#584, #733)
 
 The home page plays a battle live in the visitor's browser, under its hero ("Two networks, one battle":
-`components/home/home-battle.tsx`, `store/actions/home.ts`): Armata's battles on Lite Sim, in the training's battle
-worker (`public/lab/lite-worker.js`, public; Lite Sim loads no Armata engine), on one of the home page's maps
+`components/home/home-battle.tsx`, `store/actions/home.ts`): Armata's battles on its own engine (#945; on Lite Sim until
+then), in the training's battle worker (`public/lab/lite-worker.js` and Armata's decoder, public; the engine loaded
+from armata.game), on one of the home page's maps
 (`HOME_MAP_SEEDS`, `lib/lite/home-battle.ts`; `GET /api/public/maps/:seed?duel=1&size=`, public, only those seeds,
 each made once by the server's command line), 10 minutes of fighting, the map's size as the visitor picks. The battle
 card is the training's (`BattleReplay`: its map, its shots, the score over it, the summary at the end), its stats as it
@@ -673,7 +649,7 @@ Who plays (#667, #669): the saves admins show there ("Show on home" on a save of
 simulator's aren't listed). Anyone lists them at `GET /api/public/lite/home` (the latest 8 shown: names and numbers,
 never their owner, no networks) and reads one's networks at `GET /api/public/lite/home/:id` when it first plays (one
 not shown is not found; its history left out). Each battle two different ones fight (a duel's map), picked at random or
-as the visitor picks each side (`homeMatchIds`); East may be Lite Sim's AI ("rules"), as it is when only one save is
+as the visitor picks each side (`homeMatchIds`); East may be Armata's AI ("rules", medium), as it is when only one save is
 shown; with none, West plays fresh networks. A signed-in visitor also picks from their own saves of Armata's battles
 ("Your networks", only they see them: `own:<id>`, read with their session from `/api/lite/networks`; the summaries carry
 the save's `version`), and "at random" draws from them too. East's networks are fitted to West's settings, as the training's East is

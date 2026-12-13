@@ -6,7 +6,6 @@ import {
   exportLite,
   importLite,
   LITE_CORES_KEY,
-  LITE_SIM_STORAGE_KEY,
   setLiteKindReward,
   clearLiteKindRewards,
   LITE_STORAGE_KEY,
@@ -684,30 +683,23 @@ describe("a kind's own unit rewards (#733)", () => {
   });
 });
 
-describe("Armata Sim and Lite Sim (#733)", () => {
-  it("each keeps its own copy in this browser: Lite Sim's first from Armata Sim's, Armata's left as it was", () => {
+describe("one simulator, Armata's engine (#945: Lite Sim is gone)", () => {
+  it("reads a copy kept on Lite Sim as Armata's, leaves Lite Sim's own copy unread, and loads the engine", () => {
     openLite();
     updateLiteConfig({ maps: 5 });
     closeLite();
-    const armata = stored.get(LITE_STORAGE_KEY);
+    // a copy from the days of Lite Sim: its `sim` is left out as it's read
+    stored.set(LITE_STORAGE_KEY, JSON.stringify({ ...JSON.parse(stored.get(LITE_STORAGE_KEY)!), config: { ...JSON.parse(stored.get(LITE_STORAGE_KEY)!).config, sim: "lite" } }));
+    stored.set("armata_lite_sim", JSON.stringify({ broken: true }));
     const before = battles.length;
-    openLite("lite");
-    expect($lite.getValue().config).toMatchObject({ sim: "lite", maps: 5 });
-    expect($lite.getValue().notice).toMatch(/Lite Sim starts from Armata Sim's networks/);
-    // no Armata engine loaded for Lite Sim
-    expect(battles.length).toBeGreaterThan(before);
-    expect(battles.slice(before).some((battle) => battle.started)).toBe(false);
-    // the simulator is the page's, not a setting
-    updateLiteConfig({ maps: 7, sim: "armata" });
-    expect($lite.getValue().config).toMatchObject({ sim: "lite", maps: 7 });
+    openLite();
+    expect($lite.getValue().config).toMatchObject({ maps: 5 });
+    expect($lite.getValue().config).not.toHaveProperty("sim");
+    expect($lite.getValue().notice ?? "").not.toMatch(/couldn't be read/);
+    // Armata's engine loaded at once by every worker
+    expect(battles.slice(before).every((battle) => battle.started)).toBe(true);
     closeLite();
-    expect(LiteSaveSchema.parse(JSON.parse(stored.get(LITE_SIM_STORAGE_KEY)!)).config).toMatchObject({ sim: "lite", maps: 7 });
-    expect(stored.get(LITE_STORAGE_KEY)).toBe(armata);
-    openLite("armata");
-    expect($lite.getValue().config).toMatchObject({ sim: "armata", maps: 5 });
-    closeLite();
-    openLite("lite");
-    expect($lite.getValue().config).toMatchObject({ sim: "lite", maps: 7 });
+    expect(LiteSaveSchema.parse(JSON.parse(stored.get(LITE_STORAGE_KEY)!)).config).not.toHaveProperty("sim");
   });
 });
 

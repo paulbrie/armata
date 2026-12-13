@@ -101,7 +101,7 @@ export function HeaderBar({ variant, className }: { variant: HeaderVariant; clas
           <Link
             href="/training"
             aria-label={compact ? "Training" : undefined}
-            title="West's networks trained in this browser: on Armata's engine, or quickly on Lite Sim"
+            title="West's networks trained in this browser, on Armata's engine"
             className={buttonVariants({ variant: "ghost", size: compact ? "icon" : "default" })}
           >
             <BrainCircuit aria-hidden />

@@ -113,8 +113,7 @@ export const LiteConfigSchema = z.object({
   difficulty: z.enum(["easy", "medium", "hard"]).default(DEFAULT_CONFIG.difficulty),
   maps: z.number().int().min(1).max(LITE_MAX_MAPS).default(DEFAULT_CONFIG.maps),
   funding: z.enum(["armata", "equal"]).default(DEFAULT_CONFIG.funding),
-  // #733: Armata's engine or Lite Sim (saves from before: Armata's)
-  sim: z.enum(["armata", "lite"]).default(DEFAULT_CONFIG.sim),
+  // (#945: Armata's engine alone; a save's `sim`, Lite Sim's included, is left out as it's read)
   // #733: Armata's map size (saves from before: small, the only one then)
   mapSize: z.enum(["small", "medium", "large"]).default(DEFAULT_CONFIG.mapSize),
   // #733: a kind's units to one zone, or split across them (saves from before: one)

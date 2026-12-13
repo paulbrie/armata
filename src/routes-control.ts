@@ -103,13 +103,13 @@ export const routesTable: readonly RouteRule[] = [
     route: "/training",
     methods: ["GET"],
     roles: SIGNED_IN,
-    description: "West's networks trained in the browser on Armata's engine (Armata Sim; #469, #733: /lite until then)",
+    description: "West's networks trained in the browser on Armata's engine (#469, #733: /lite until then)",
   },
   {
     route: "/training/lite",
     methods: ["GET"],
     roles: SIGNED_IN,
-    description: "West's networks trained in the browser on Lite Sim: Armata's battles distilled, to try a training quickly (#733)",
+    description: "Lite Sim's old page (#733): /training now (#945: Lite Sim is gone, one simulator)",
   },
   { route: "/armory", methods: ["GET"], roles: SIGNED_IN, description: "Armata's catalogue: every faction's units with their figures and weapons, to compare (#733)" },
   {
@@ -181,17 +181,19 @@ export const routesTable: readonly RouteRule[] = [
   {
     route: "/lab/lite-worker.js",
     methods: ["GET"],
-    // #733: the home page's battle plays Lite Sim in it, for anyone (Lite Sim needs no engine, nothing of the account's);
-    // a training asks for it once per core at each start (a static file: a limit only against a flood)
+    // #733: the home page's battle plays in it, for anyone (#945: on Armata's engine, loaded from armata.game, nothing of
+    // the account's); a training asks for it once per core at each start (a static file: a limit only against a flood)
     public: true,
     rateLimit: { limit: 1200, windowMs: 60 * 1000 },
-    description: "The training's battle worker (#733): Armata's engine (loaded from the site) and decoder, or Lite Sim, playing lite's networks; the home page's battle too (public/, built by npm run lab:build)",
+    description: "The training's battle worker (#733): Armata's engine (loaded from the site) and decoder, playing lite's networks; the home page's battle too (public/, built by npm run lab:build)",
   },
   {
     route: "/lab/frame_reader_bg.wasm",
     methods: ["GET"],
-    roles: SIGNED_IN,
-    description: "Armata's decoder module, for the lab's game worker (public/, built by npm run lab:build)",
+    // #945: the home page's battle (anyone, on Armata's engine) reads its views with it too; Armata's own, public there
+    public: true,
+    rateLimit: { limit: 240, windowMs: 60 * 1000 },
+    description: "Armata's decoder module, for the lab's game workers and the home page's battle (public/, built by npm run lab:build)",
   },
 
   // API

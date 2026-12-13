@@ -174,7 +174,7 @@ export function HomeView() {
         </div>
       </section>
 
-      {/* #733: a battle, live: two networks shown here fight on Lite Sim in the visitor's own browser */}
+      {/* #733: a battle, live: two networks shown here fight on Armata's engine in the visitor's own browser (#945) */}
       <section aria-labelledby="live-battle" className="border-b border-[#73dbff]/15">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-5 py-12 sm:px-8 2xl:max-w-[1600px]">
           <div className="flex max-w-3xl flex-col gap-3">
@@ -183,9 +183,9 @@ export function HomeView() {
               Two networks, one battle
             </h2>
             <p className="text-sm leading-relaxed">
-              Networks trained here fight each other, played live in your browser on Lite Sim: Armata&apos;s battles distilled, the
-              same maps, units and rules. Pick who plays each side and the map; each commander&apos;s decisions are written out
-              as it makes them, and the stats follow the battle.
+              Networks trained here fight each other, played live in your browser on Armata&apos;s own engine, or one of them
+              against Armata&apos;s AI. Pick who plays each side and the map; each commander&apos;s decisions are written out as it
+              makes them, and the stats follow the battle.
             </p>
           </div>
           <HomeBattle />

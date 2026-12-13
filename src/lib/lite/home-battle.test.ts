@@ -12,10 +12,12 @@ const saveOf = (hidden: number): LiteSave => {
 };
 
 describe("the home page's battle setup (#733)", () => {
-  it("plays West's save against East's on Lite Sim (a duel), East fitted to West's size", () => {
+  it("plays West's save against East's on Armata's engine (a duel), East fitted to West's size", () => {
     const west = saveOf(16);
     const setup = homeSetup(west, saveOf(8), 103, "medium");
-    expect(setup.config).toMatchObject({ sim: "lite", mapSize: "medium", duration: HOME_DURATION_S, hidden: 16 });
+    expect(setup.config).toMatchObject({ mapSize: "medium", duration: HOME_DURATION_S, hidden: 16 });
+    // #945: Armata's engine, the one simulator (a save's old setting left out)
+    expect(setup.config).not.toHaveProperty("sim");
     expect(setup.rewards.kill).toBe(33);
     expect(setup.duel).toBe(true);
     expect(setup.job.mapSeed).toBe(103);
@@ -23,7 +25,7 @@ describe("the home page's battle setup (#733)", () => {
     expect(setup.job.rivals!.map((params) => params.length)).toEqual(setup.job.brains.map((params) => params.length));
   });
 
-  it("plays Lite Sim's East with one save, and fresh networks West with none", () => {
+  it("plays Armata's AI East with one save, and fresh networks West with none", () => {
     expect(homeSetup(saveOf(16), null, 101, "small")).toMatchObject({ duel: false, job: { rivals: null } });
     const fresh = homeSetup(null, null, 101, "small");
     expect(fresh.duel).toBe(false);

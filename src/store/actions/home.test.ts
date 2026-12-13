@@ -169,7 +169,7 @@ const frameAt = (fightingS: number, notes: { blue?: string; red?: string } = {})
     ledgers: {},
   }) as unknown as WatchFrame;
 
-describe("the home page's battle on screen (#733: Lite Sim in the visitor's browser)", () => {
+describe("the home page's battle on screen (#733; #945: Armata's engine in the visitor's browser)", () => {
   async function started(shown = networks) {
     const worker = new FakeWorker();
     const maps: { seed: number; duel: boolean; size: string }[] = [];
@@ -187,16 +187,17 @@ describe("the home page's battle on screen (#733: Lite Sim in the visitor's brow
   }
   const watchOf = (worker: FakeWorker) => worker.told.filter((message): message is Extract<ToArmataWorker, { type: "watch" }> => message.type === "watch").at(-1)!;
 
-  it("plays two saves shown against each other on Lite Sim, on a duel's map of the size chosen", async () => {
+  it("plays two saves shown against each other on Armata's engine, on a duel's map of the size chosen", async () => {
     const { worker, maps } = await started();
     const watch = watchOf(worker);
-    expect(watch.config).toMatchObject({ sim: "lite", mapSize: "small" });
+    expect(watch.config).toMatchObject({ mapSize: "small" });
+    expect(watch.config).not.toHaveProperty("sim");
     expect(watch.job.rivals).not.toBeNull();
     expect(maps).toEqual([{ seed: watch.job.mapSeed, duel: true, size: "small" }]);
     expect($home.getValue().battle).toMatchObject({ id: watch.id, west: "G.0", east: "G.1", loading: "engine", mapSeed: watch.job.mapSeed });
   });
 
-  it("plays Lite Sim's East when only one save is shown, or East is asked to be the AI", async () => {
+  it("plays Armata's AI East when only one save is shown, or East is asked to be the AI", async () => {
     const { worker, maps } = await started(networks.slice(0, 1));
     expect(watchOf(worker).job.rivals).toBeNull();
     expect(maps.at(-1)!.duel).toBe(false);

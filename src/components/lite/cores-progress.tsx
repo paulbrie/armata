@@ -6,8 +6,7 @@ import { $lite } from "@/store/subjects";
 
 /**
  * #733, the generation under way on the Training card: its phase (the training battles, then the evaluation) and how
- * many are played, and each core's battle: its map and how far into the fighting it is (a battle on Lite Sim is over
- * in a blink: its core shows the battles it played).
+ * many are played, and each core's battle: its map and how far into the fighting it is.
  */
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;

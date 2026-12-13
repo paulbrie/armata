@@ -26,8 +26,8 @@ import {
 import type { HomePick } from "@/store/types";
 
 /**
- * #733, the home page's battle: two networks shown there fight on Lite Sim (Armata's battles distilled), played live
- * in the visitor's own browser. The battle card (its map, its shots, its summary at the end), its stats as it plays, and
+ * #733, the home page's battle: two networks shown there fight on Armata's engine (#945: Lite Sim is gone), played
+ * live in the visitor's own browser. The battle card (its map, its shots, its summary at the end), its stats as it plays, and
  * each side's commander in words. The visitor picks who plays each side and the map's size; a battle over, the next.
  */
 
@@ -63,7 +63,7 @@ function SidePick({ side, label }: { side: "blue" | "red"; label: string }) {
               ))}
           </optgroup>
         )}
-        {side === "red" && <option value="rules">Lite Sim&apos;s East (its AI)</option>}
+        {side === "red" && <option value="rules">Armata&apos;s AI</option>}
       </select>
     </label>
   );
@@ -149,7 +149,7 @@ export function HomeBattle() {
       <p className="text-xs text-[#a9b0bb]" aria-live="polite">
         {battle.mapSeed !== null ? `Map ${battle.mapSeed} · ` : ""}
         West: <span className="text-[#e6f5ff]">{battle.west ? `“${battle.west}”` : "fresh networks"}</span> · East:{" "}
-        <span className="text-[#e6f5ff]">{battle.east ? `“${battle.east}”` : "Lite Sim's AI"}</span> · played live in your browser on Lite Sim
+        <span className="text-[#e6f5ff]">{battle.east ? `“${battle.east}”` : "Armata's AI"}</span> · played live in your browser on Armata&apos;s engine
       </p>
 
       {!active ? (
@@ -188,7 +188,7 @@ export function HomeBattle() {
           }}
         />
       ) : (
-        <BattleLoading step={battle.loading === "saves" ? "map" : battle.loading} since={null} mapSeed={battle.mapSeed ?? 0} sim="lite" />
+        <BattleLoading step={battle.loading === "saves" ? "map" : battle.loading} since={null} mapSeed={battle.mapSeed ?? 0} />
       )}
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -198,10 +198,10 @@ export function HomeBattle() {
         {(["blue", "red"] as const).map((side) => (
           <section key={side} aria-label={`${side === "blue" ? "West" : "East"}'s commander`} className="flex flex-col gap-2 rounded-lg border border-[#73dbff]/20 bg-[#07141d]/80 p-3">
             <h3 className={`text-xs tracking-[0.12em] uppercase ${side === "blue" ? "text-[#73a9ff]" : "text-[#ff7a72]"}`}>
-              {side === "blue" ? "West" : "East"}&apos;s commander{side === "red" && !battle.east ? ": Lite Sim's AI" : ""}
+              {side === "blue" ? "West" : "East"}&apos;s commander{side === "red" && !battle.east ? ": Armata's AI" : ""}
             </h3>
             {side === "red" && !battle.east ? (
-              <p className="text-xs text-[#a9b0bb]">Lite Sim&apos;s East plays by its own rules: there&apos;s no network to put into words.</p>
+              <p className="text-xs text-[#a9b0bb]">Armata&apos;s AI plays by its own rules: there&apos;s no network to put into words.</p>
             ) : (
               <CommanderNotes notes={battle.notes[side]} shown={battle.shown} className="max-h-80 overflow-y-auto" />
             )}

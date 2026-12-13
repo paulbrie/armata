@@ -5,9 +5,6 @@ import { findEngine, loadEngine } from "@/lib/armata/lab/engine";
 import { sceneOf } from "@/lib/armata/sim/frames";
 import { WasmBackend, type GameEngine, type WasmGame, type WasmMapSource } from "@/lib/armata/sim/wasm";
 import { decoderFactory, type ViewDecoder } from "@/lib/armata/view-decoder";
-import { BriefingSchema } from "@/schemas/armata/briefing";
-import { buildBattleContext } from "@/lib/armata/situation";
-import { liteBonusOf, liteBriefingOf, LiteSimGame } from "../litesim/engine";
 import type { RewardWeights } from "../sim";
 import type { BattleJob, LiteConfig } from "../trainer";
 import { coverOf, type CoverMap } from "./cover";
@@ -15,13 +12,13 @@ import { fundedSource } from "./funding";
 import { playArmataMatch, type ArmataGame, type MatchOptions } from "./match";
 import { scriptOf } from "./script";
 import type { FromArmataWorker, ToArmataWorker } from "./protocol";
-import { watchFrameOf, type WatchFrame } from "./watch";
+import { KillWatch, watchFrameOf, type WatchFrame } from "./watch";
 
 /**
  * #733, one of /lite's Armata battle workers (bundled into public/lab/lite-worker.js by `npm run lab:build`, beside
  * the lab's: it shares its decoder's WebAssembly). Armata's engine is loaded from the live site. It plays the
- * training's battles the lead hands it through its port, one at a time, and the battle the page shows: on Armata's
- * engine, or on Lite Sim (`config.sim`, `litesim/`), which needs no engine.
+ * training's battles the lead hands it through its port, one at a time, and the battle the page shows (#945: Armata's
+ * engine alone; Lite Sim is gone).
  */
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -63,51 +60,8 @@ function start(): void {
 
 type Game = ArmataGame & { free(): void };
 
-/** each map as Lite Sim plays it (its scenario read once: a few MB of JSON): its catalogue and rules, and its cover */
-const liteMaps = new Map<string, { briefing: unknown; cover: CoverMap }>();
-const liteMapOf = (source: WasmMapSource) => {
-  let map = liteMaps.get(source.key);
-  if (!map) {
-    const scenario = JSON.parse(source.scenario) as unknown;
-    map = { briefing: liteBriefingOf(scenario), cover: coverOf(scenario) };
-    if (liteMaps.size >= 16) liteMaps.delete(liteMaps.keys().next().value!);
-    liteMaps.set(source.key, map);
-  }
-  return map;
-};
-
-/**
- * A battle on Lite Sim (#733): the same map, briefing and seats, played by Lite's engine (no Armata engine needed).
- * Its dice are the map's: the same networks on the same map play the same battle, as on Armata.
- */
-function liteBattle(config: LiteConfig, rewards: RewardWeights, job: BattleJob, source: WasmMapSource): { game: Game; options: Omit<MatchOptions, "game"> } {
-  const context = buildBattleContext(BriefingSchema.parse(source.briefing));
-  const rivals = job.rivals ?? null;
-  let red: MatchOptions["red"] = null;
-  if (rivals || job.rivalScript) {
-    if (!source.rival) throw new Error(`The map ${source.key} has no seat for ${context.enemySide}: not a duel's map`);
-    const redContext = buildBattleContext(BriefingSchema.parse(source.rival.briefing));
-    red = job.rivalScript
-      ? { context: redContext, player: source.rival.player, brains: [], splitZones: false, script: scriptOf(job.rivalScript, redContext) }
-      : { context: redContext, player: source.rival.player, brains: rivals!, splitZones: job.rivalSplit };
-  }
-  const { briefing, cover } = liteMapOf(source);
-  const game = new LiteSimGame({
-    briefing,
-    cover,
-    seed: job.mapSeed,
-    aiBonusPercent: config.funding === "equal" ? 0 : liteBonusOf(briefing),
-    duel: red !== null,
-  });
-  return {
-    game,
-    options: { blue: { context, player: source.player, brains: job.brains, drill: config.drill }, red, hidden: config.hidden, rewards, duration: config.duration, cover, splitZones: config.zones === "split" },
-  };
-}
-
 /** A battle on the map: blue's seat, and red's when red is networks (a duel's map), its game and its options. */
 async function battle(config: LiteConfig, rewards: RewardWeights, job: BattleJob, played: WasmMapSource): Promise<{ game: Game; options: Omit<MatchOptions, "game"> }> {
-  if (config.sim === "lite") return liteBattle(config, rewards, job, played);
   const source = fundedSource(config, played);
   if (!ready) start();
   const { engine, decoders } = await ready!;
@@ -148,7 +102,7 @@ async function play(message: Extract<ToArmataWorker, { type: "play" }>, answer: 
   for (const job of message.jobs) {
     const { game, options } = await battle(message.config, message.rewards, job, source);
     // how far it's got (the Training card shows each core's battle): twice a second, or each minute of battle if
-    // that comes sooner (Lite Sim plays one in a blink), never more often than PROGRESS_MIN_MS
+    // that comes sooner, never more often than PROGRESS_MIN_MS
     let toldAt = 0;
     let toldS = 0;
     try {
@@ -170,8 +124,7 @@ async function play(message: Extract<ToArmataWorker, { type: "play" }>, answer: 
       game.free();
     }
   }
-  // (Lite Sim's battles have no engine of their own)
-  const engine = message.config.sim === "lite" || !ready ? null : (await ready).engine;
+  const engine = ready ? (await ready).engine : null;
   answer({ type: "played", id: message.id, results, ...(engine ? { memoryMB: Math.round(engine.memory.buffer.byteLength / (1024 * 1024)) } : {}) });
 }
 
@@ -188,6 +141,8 @@ async function watch(message: Extract<ToArmataWorker, { type: "watch" }>): Promi
   watches.set(message.id, abort);
   const { game, options } = await battle(message.config, message.rewards, message.job, message.map);
   self.postMessage({ type: "scene", id: message.id, scene: sceneOf(message.map.scenario, options.blue.context) } satisfies FromArmataWorker);
+  // #945: kills as they happen (Armata's report comes only once a match is finished)
+  const kills = new KillWatch();
   let batch: WatchFrame[] = [];
   let sent = performance.now();
   const flush = () => {
@@ -203,7 +158,7 @@ async function watch(message: Extract<ToArmataWorker, { type: "watch" }>): Promi
       explain: true,
       signal: abort.signal,
       onLook: (look) => {
-        batch.push(watchFrameOf(look));
+        batch.push(watchFrameOf(look, kills.take(look)));
         if (performance.now() - sent >= FRAMES_EVERY_MS) flush();
       },
     });
