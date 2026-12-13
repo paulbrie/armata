@@ -3,6 +3,7 @@ import type { PlainView } from "@/schemas/armata/view";
 import type { SendResult } from "@/lib/armata/battle";
 import type { Commander as CommanderKind } from "@/schemas/entities/agent";
 import type { BattleContext, Situation } from "@/lib/armata/situation";
+import type { WatcherNote } from "@/lib/armata/annotations";
 
 /**
  * The commander's contract: what it is given at each decision (`DecisionInput`: the battle's context, the situation
@@ -64,6 +65,11 @@ export interface Commander {
   settle?(orders: readonly WireOrder[], result: SendResult | null): void;
   /** its own state in words for the live view (the Army tab): a Training network's zone and stance by kind… */
   liveLines?(): string[];
+  /**
+   * #945: what its units are "thinking" now, for the people watching the battle (armata.game's annotations for
+   * watchers), the telling ones first; absent: the runner shows its plan
+   */
+  annotations?(): WatcherNote[];
 }
 
 export const emptyMemory = (): CommanderMemory => ({ plan: null, recent: [] });

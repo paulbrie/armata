@@ -181,6 +181,13 @@ browser extension: a panel over the game on armata.game.
   the commander's own lines (`Commander.liveLines`: a Training network's zone and stance by kind). The feed
   (`getAgentFeed`, so `/api/ext/agents/:id/feed` too) carries it as `live` / `liveAt` (a state of another shape:
   null); the extension's Army tab (`extension/src/overlay/army.tsx`) shows it, "N s old" when it stops coming.
+- **Watchers' notes** (#945, armata.game's "Annotations for watchers", `POST <address>/battles/<battle>/annotate`, a
+  debugging aid): the runner shows the people watching what the agent's units are "thinking" (`Commander.annotations`:
+  a Training network's commander's latest word at our entry and, over its units, each one's choice, engaging first
+  with an arrow to the enemy: `lite/armata/annotations.ts`; another commander: its plan at our entry). Only what
+  changed (`WatcherBoard`: 12 up at once, 80 characters), at most every 2 s (`ANNOTATE_EVERY_MS`); a refusal is
+  logged once and never stops the battle. Players and bots never see them; `annotate: false` (runner option) turns
+  them off.
 - **Battle tab** (the extension, before Army; extension 0.2.0, its own version in `scripts/build-extension.mjs`): the
   same state in figures, plain SVG, for any commander (Claude or a network: nothing reads `live.commander`, shown
   only as an extra under the chain): a map (zones washed and ringed by holder, a dashed ring when contested, our

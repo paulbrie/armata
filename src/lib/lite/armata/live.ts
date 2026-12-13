@@ -12,6 +12,9 @@ import { ZONE_NAMES, type KindOrder } from "./commander-net";
 import { ARMATA_LAYOUT } from "./trainer";
 import { expertsFrom } from "./experts";
 import { LiteSeat } from "./seat";
+import { liteAnnotations } from "./annotations";
+import type { WatcherNote } from "@/lib/armata/annotations";
+import type { PlainView } from "@/schemas/armata/view";
 
 /**
  * #767, networks saved from /training playing a live Armata battle as an agent: the same seat as in training
@@ -31,6 +34,9 @@ export class LiteCommander implements Commander {
   private battle: BattleContext | null = null;
   private mostRounds = new Map<string, number>();
   private killsSeen = new Set<string>();
+  /** #945: the view of the last decision and its commander's latest word (the watchers' notes) */
+  private lastView: PlainView | null = null;
+  private commanderLine: string | null = null;
 
   constructor(
     private readonly name: string,
@@ -47,6 +53,8 @@ export class LiteCommander implements Commander {
     this.battle = context;
     this.mostRounds = new Map();
     this.killsSeen = new Set();
+    this.lastView = null;
+    this.commanderLine = null;
     this.seat = new LiteSeat({
       context,
       hidden: this.save.config.hidden,
@@ -101,6 +109,9 @@ export class LiteCommander implements Commander {
     seat.observe(look);
     const orders = seat.decide(look);
     const notes = seat.takeNotes();
+    this.lastView = plain;
+    const latest = notes.at(-1)?.lines.at(-1);
+    if (latest) this.commanderLine = `${latest.tag}: ${latest.text}`;
     return {
       plan: planOf(seat, this.save.config.zones === "split"),
       rationale: notesText(notes, 1200),
@@ -109,6 +120,12 @@ export class LiteCommander implements Commander {
       // networks can't read: say so, rather than leave the person waiting for an answer
       reply: instructions.some((instruction) => instruction.fresh) ? LITE_REPLY : "",
     };
+  }
+
+  /** #945: what its commander last said and its units chose, for the people watching (armata.game's annotations). */
+  annotations(): WatcherNote[] {
+    if (!this.seat || !this.battle || !this.lastView) return [];
+    return liteAnnotations(this.seat, this.lastView, this.battle, this.commanderLine);
   }
 
   settle(orders: readonly WireOrder[], result: SendResult | null): void {

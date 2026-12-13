@@ -3,6 +3,7 @@ import { BatchReplySchema, type CommandAck, type WireOrder } from "@/schemas/arm
 import type { Ticket } from "@/schemas/armata/lobby";
 import { postJson } from "@/lib/armata/lobby";
 import { ArmataHttpError, readRecords, type Fetcher, type StreamRecord } from "@/lib/armata/stream";
+import type { AnnotationChange } from "@/lib/armata/annotations";
 
 /**
  * The three calls of a battle server (developer docs, "The three calls"), with the rules of conduct:
@@ -79,6 +80,21 @@ export class BattleConnection {
       acks.push(...chunk.map((_, index) => byId.get(index) ?? null));
     }
     return { acks, refused };
+  }
+
+  /**
+   * #945: notes for the people watching (developer docs, "Annotations for watchers"): `share` on puts up `set` and takes
+   * down `clear`. Never throws: a refusal (`rate`, `ended`, `invalid`…) or a failed request is answered, not raised, so
+   * the battle goes on whatever the watchers see.
+   */
+  async annotate(change: AnnotationChange & { share?: boolean }): Promise<{ ok: true } | { refused: string }> {
+    try {
+      const reply = await postJson(`${this.base}/annotate`, this.credential, { share: change.share ?? true, set: change.set, clear: change.clear }, this.fetcher);
+      if (reply && typeof reply === "object" && "refused" in reply && typeof reply.refused === "string") return { refused: reply.refused };
+      return { ok: true };
+    } catch (failure) {
+      return { refused: failure instanceof Error ? failure.message : String(failure) };
+    }
   }
 
   private async post(orders: WireOrder[]) {

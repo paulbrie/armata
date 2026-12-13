@@ -413,6 +413,11 @@ export class LiteSeat {
     return this.units.get(unitId)?.kind ?? null;
   }
 
+  /** #945: a unit's order as last sent (its key: `attack:<enemy id>`, `stop`, `move:…`…); null: none, or not one of its own */
+  orderOf(unitId: number): string | null {
+    return this.units.get(unitId)?.key ?? null;
+  }
+
   /** where a unit is sent now (its kind's zone, its own spot there) */
   goalFor(unitId: number): Point | null {
     const kind = this.kindOf(unitId);

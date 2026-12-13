@@ -12,6 +12,7 @@ import { buildBattleContext, buildSituation, snapshotOf, type BattleContext, typ
 import { LiveTracker } from "@/lib/armata/live";
 import { ArmataHttpError, publicationTick, publicationWords, recordJson, type Fetcher } from "@/lib/armata/stream";
 import { emptyMemory, lastLines, type Commander, type CommanderMemory, type CommanderPayload, type Instruction } from "@/lib/armata/commanders/types";
+import { WatcherBoard, type WatcherNote } from "@/lib/armata/annotations";
 
 /**
  * One AI seat, played end to end (developer docs, "A whole session"): wait on the seat stream, take the seat
@@ -89,7 +90,15 @@ export interface AgentRunnerOptions {
   giveUpMs?: number;
   /** how often to look for new instructions during a battle */
   instructionPollMs?: number;
+  /**
+   * #945: show the people watching what the agent's units are "thinking" (armata.game's annotations for watchers: a
+   * Training network's units' choices, else the commander's plan); on unless false
+   */
+  annotate?: boolean;
 }
+
+/** #945: watchers' notes go out at most this often (the server allows a burst of 6, then 2 a second) */
+export const ANNOTATE_EVERY_MS = 2000;
 
 /** The instructions a commander is shown: the latest ones of the battle. */
 export const MAX_INSTRUCTIONS = 12;
@@ -271,6 +280,30 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
     return { plain: parsed.data, raw };
   };
 
+  // #945: what the agent's units are "thinking", for the people watching (armata.game's annotations): a commander's own
+  // notes (a Training network's units' choices), else its plan at our entry; only what changed, every few seconds
+  const watchers = new WatcherBoard();
+  let annotatedAt = -Infinity;
+  let annotating = false;
+  let annotationRefused: string | null = null;
+  const showWatchers = async (decision: CommanderDecision): Promise<void> => {
+    if (play.annotate === false || annotating || Date.now() - annotatedAt < ANNOTATE_EVERY_MS) return;
+    const wanted: WatcherNote[] = play.commander.annotations?.() ?? (decision.plan.trim() ? [{ id: "plan", text: `Plan: ${decision.plan}`, at: [context.home[0]!, context.home[1]!] }] : []);
+    const change = watchers.next(wanted);
+    if (!change) return;
+    annotating = true;
+    annotatedAt = Date.now();
+    try {
+      const reply = await battle.annotate(change);
+      // a refusal logged once, until it changes (the battle goes on whatever watchers see)
+      const refused = "refused" in reply ? reply.refused : null;
+      if (refused && refused !== annotationRefused) log.warn({ refused }, "the watchers' notes were refused");
+      annotationRefused = refused;
+    } finally {
+      annotating = false;
+    }
+  };
+
   const decide = async (view: { plain: PlainView; raw: unknown }): Promise<void> => {
     const started = Date.now();
     const situation = buildSituation(context, view.plain);
@@ -310,6 +343,7 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
     if (wire.length) play.commander.settle?.(wire, result);
     const outcomes = orderOutcomes(orders, result, context, unitNamesOf(situation));
     live.decided(orders, outcomes, { ms: Date.now() - started, failed: error !== null, timeS: situation.timeS });
+    if (decision) void showWatchers(decision);
     const seen = decision ? given.filter((item) => item.fresh).map((item) => item.id) : [];
     if (decision) {
       memory.plan = decision.plan;
