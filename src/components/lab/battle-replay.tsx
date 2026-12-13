@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import type { BattleFrame, BattleKill, BattleScene, FrameTarget, FrameUnit } from "@/lib/armata/sim/frames";
 import { ShotsLayer } from "@/components/lab/shots-layer";
 import { UnitsOverlay } from "@/components/lab/units-overlay";
+import { tallyBattle } from "@/lib/armata/sim/unit-tally";
 
 /**
  * A simulated battle from above (#411): the map (ground, forests, roads, buildings), the objectives tinted by
@@ -324,6 +325,11 @@ export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, a
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const trailFrom = index >= 0 ? frameIndexAt(frames, Math.max(0, frame!.timeS - TRAIL_S)) : 0;
+  // #945: each unit's kills and damage so far, and the units lost (only while the units overlay is open)
+  const tally = useMemo(
+    () => (units && index >= 0 ? tallyBattle(frames.slice(0, index + 1), kills.filter((kill) => kill.timeS <= frames[index]!.timeS)) : undefined),
+    [units, frames, kills, index],
+  );
   const trails = useMemo(() => (index >= 0 ? trailsOf(frames, trailFrom, index) : new Map<string, [number, number][]>()), [frames, trailFrom, index]);
 
   const [width, height] = scene.size;
@@ -592,7 +598,7 @@ export function BattleReplay({ scene, frames, live, kills = [], orders, onEnd, a
               </g>
             ))}
           </svg>
-          {units && frame && <UnitsOverlay units={frame.units} scene={scene} labels={{ [us]: capitalize(us), [them]: capitalize(them) }} textClass={sideText} />}
+          {units && frame && <UnitsOverlay units={frame.units} scene={scene} labels={{ [us]: capitalize(us), [them]: capitalize(them) }} textClass={sideText} tally={tally} />}
         </div>
         <div className="order-2 flex min-w-0 flex-col gap-4 lg:order-1">
           {aside?.(index)}

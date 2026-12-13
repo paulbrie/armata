@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FrameUnit } from "@/lib/armata/sim/frames";
-import { unitIconPath, unitLinesOf } from "./units-overlay";
+import { recordOf, unitIconPath, unitLinesOf } from "./units-overlay";
 
 const unit = (id: number, side: string, kind: string, health: number): FrameUnit => ({ id, side, kind, x: 0, y: 0, health });
 
@@ -14,6 +14,14 @@ describe("the units overlay", () => {
       { id: 2, kind: "rifle_squad", name: "Rifle squad", health: 100 },
     ]);
     expect(unitLinesOf(units, "green", (kind) => kind)).toEqual([]);
+  });
+
+  it("says a unit's record in a few characters: its kills, the damage it dealt (#945)", () => {
+    expect(recordOf({ kills: 2, damage: 140.4 })).toBe("2 kills · 140 dmg");
+    expect(recordOf({ kills: 1, damage: 0.4 })).toBe("1 kill");
+    expect(recordOf({ kills: 0, damage: 35 })).toBe("35 dmg");
+    expect(recordOf({ kills: 0, damage: 0 })).toBe("");
+    expect(recordOf(undefined)).toBe("");
   });
 
   it("serves a kind's icon by its key", () => {
