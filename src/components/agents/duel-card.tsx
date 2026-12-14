@@ -57,8 +57,9 @@ export function DuelCard() {
       <CardHeader>
         <CardTitle>Duel</CardTitle>
         <CardDescription>
-          Two of your AIs fight each other in a public room anyone can watch on armata.game (the worker only watches); kept
-          fighting, again and again, sides swapped each battle. Both must be enabled, with the agent worker running.
+          Two of your AIs fight each other in a public room anyone can watch on armata.game (the worker only watches). With
+          &ldquo;Keep them fighting&rdquo;, again and again, sides swapped each battle, until you stop it. Both must be enabled,
+          with the agent worker running.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
