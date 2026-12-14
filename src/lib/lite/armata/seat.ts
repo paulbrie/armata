@@ -1101,11 +1101,15 @@ export class LiteSeat {
           // (a refund refused is tried again RECYCLE_AGAIN_S later: meanwhile it falls back, as its rule's output says)
           this.recycleTried.set(unit.id, look.timeS);
           this.refunded.add(unit.id);
+          const triedBefore = tried;
           this.resold[memory.kind] += 1;
           this.decisions.set(unit.id, { input: Array.from(this.unitInput), output: Array.from(this.unitOutput), intent: "back" });
           wish("refund", unit.id, { kind: "refund", units: [unit.id] }, RANK.resell, () => {
+            // not sent (the look's orders ran out): asked again next look, as if never tried
             this.refunded.delete(unit.id);
             this.resold[memory.kind] -= 1;
+            if (triedBefore === undefined) this.recycleTried.delete(unit.id);
+            else this.recycleTried.set(unit.id, triedBefore);
           });
           continue;
         }
