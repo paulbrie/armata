@@ -37,8 +37,9 @@ import { isMainThread, parentPort, Worker, workerData } from "node:worker_thread
 
 const ROOT = resolve(fileURLToPath(import.meta.url), "..", "..");
 const SIM_BIN = join(ROOT, "vendor/armata-sim/armata");
-/** #945: the build this duel makes its maps with: its own copy, taken at its start */
+/** #945: the build this duel makes its maps with (its own copy, taken at its start), and that build's maps */
 let simBin = SIM_BIN;
+let simMapsDir: string | null = null;
 const TNN_DIR = join(ROOT, ".tnn");
 
 /** A side as the threads get it: a save's networks (its settings with them), or the script. */
@@ -121,7 +122,7 @@ function mapSource(seed: string, duel: boolean, difficulty: string, army: string
     map = (async () => {
       const { ArmataSim, CliBackend, mapsDirFor } = await import("@/lib/armata/sim/cli");
       const { z } = await import("zod");
-      const cli = new CliBackend(ArmataSim.fromBinary(simBin), { mapsDir: mapsDirFor(TNN_DIR, simBin), workDir: join(TNN_DIR, "lab") });
+      const cli = new CliBackend(ArmataSim.fromBinary(simBin), { mapsDir: simMapsDir ?? mapsDirFor(TNN_DIR, simBin), workDir: join(TNN_DIR, "lab") });
       // #945: West's army (US: Armata's own, left out)
       const factions = army !== "us" ? { factions: { blue: army } } : {};
       // #945: its size (small: Armata's default, left out)
@@ -209,6 +210,8 @@ async function pool(size: number) {
   if (sim.updated) console.error(`Armata's simulation: armata.game's new build in place (${sim.md5})`);
   else if (sim.skipped) console.error(`Armata's simulation couldn't be checked (${sim.skipped}): the build in place plays`);
   // its maps made with its own copy of that build (another duel or server following armata.game may rename the shared one)
+  const { mapsDirFor } = await import("@/lib/armata/sim/cli");
+  simMapsDir = mapsDirFor(TNN_DIR, SIM_BIN);
   simBin = await pinnedCopy(SIM_BIN).catch(() => SIM_BIN);
   const files = await engineFiles();
   const workers = Array.from({ length: size }, () => new Worker(fileURLToPath(import.meta.url), { workerData: files }));

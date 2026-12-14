@@ -22,7 +22,7 @@ describe("the server's simulation kept as armata.game publishes it (#945)", () =
     expect(updateSimulation).toHaveBeenCalledTimes(2);
     await keepSimulationCurrent(true);
     expect(updateSimulation).toHaveBeenCalledTimes(3);
-    pinSimulation();
+    await pinSimulation();
     vi.setSystemTime(1_000_000_000 + 3 * SIM_CHECK_MS);
     await keepSimulationCurrent();
     expect(updateSimulation).toHaveBeenCalledTimes(3);

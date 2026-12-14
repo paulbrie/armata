@@ -25,19 +25,19 @@ const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
 
 /**
  * A private copy of the build in place, for a process that keeps it (a long run: its engine is loaded once, and the
- * shared binary may be renamed under it by another process following armata.game): in its own folder (0700).
+ * shared binary may be renamed under it by another process following armata.game): in its own folder (0700), removed
+ * as the process exits. Its maps are the build's: the caller keeps the folder `mapsDirFor` gave the shared binary.
  */
 export async function pinnedCopy(bin: string): Promise<string> {
-  const { mkdtemp, copyFile, utimes } = await import("node:fs/promises");
+  const { mkdtemp, copyFile } = await import("node:fs/promises");
+  const { rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const dir = await mkdtemp(join(tmpdir(), "armata-sim-pinned-"));
+  process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
   const copy = join(dir, "armata");
-  const { atime, mtime } = statSync(bin);
   await copyFile(bin, copy);
   await chmod(copy, 0o755);
-  // (its time kept: a build's maps are kept by its size and time, `mapsDirFor`: the copy's are the build's own)
-  await utimes(copy, atime, mtime);
   return copy;
 }
 

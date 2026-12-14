@@ -44,7 +44,7 @@ function cliBackend(): CliBackend {
   const root = projectPath(env.TNN_DIR);
   let mapsDir: string;
   try {
-    mapsDir = mapsDirFor(root, bin);
+    mapsDir = pinnedMapsDir ?? mapsDirFor(root, bin);
   } catch {
     throw missing();
   }
@@ -73,8 +73,9 @@ let simCheckedAt = -Infinity;
 let simChecking: Promise<void> | null = null;
 /** false: this process stays on its build (a long run on the training servers: its engine is loaded once) */
 let simFollows = true;
-/** the pinned process's own copy of its build */
+/** the pinned process's own copy of its build, and that build's maps (the shared binary's folder when pinned) */
 let pinnedBin: string | null = null;
+let pinnedMapsDir: string | null = null;
 
 /**
  * The simulation brought to armata.game's current build: asked at most every SIM_CHECK_MS (one ask at a time), or now
@@ -103,7 +104,9 @@ export function keepSimulationCurrent(now = false): Promise<void> {
 export async function pinSimulation(): Promise<void> {
   simFollows = false;
   try {
-    pinnedBin = await pinnedCopy(projectPath(env.ARMATA_SIM_BIN));
+    const shared = projectPath(env.ARMATA_SIM_BIN);
+    pinnedMapsDir = mapsDirFor(projectPath(env.TNN_DIR), shared);
+    pinnedBin = await pinnedCopy(shared);
     backend = null;
   } catch (error) {
     logger.warn({ err: error instanceof Error ? error.message : String(error) }, "Armata's simulation couldn't be copied: this run makes its maps with the shared one");

@@ -3,7 +3,6 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { mapsDirFor } from "./cli";
 import { md5OfEtag, pinnedCopy, simFileName, updateSimulation } from "./updater";
 
 const md5 = (bytes: Buffer | string) => createHash("md5").update(bytes).digest("hex");
@@ -44,14 +43,13 @@ describe("Armata's simulation kept as armata.game publishes it (#945)", () => {
     expect(asked).toEqual([`HEAD https://armata.test/developer/docs/files/${simFileName()}`]);
   });
 
-  it("gives a process that keeps its build a private copy of it, its maps those of the same build", async () => {
+  it("gives a process that keeps its build a private copy of it", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sim-update-"));
     const bin = join(dir, "armata");
     writeFileSync(bin, "a build");
     const copy = await pinnedCopy(bin);
     expect(copy).not.toBe(bin);
     expect(readFileSync(copy, "utf8")).toBe("a build");
-    expect(mapsDirFor(dir, copy)).toBe(mapsDirFor(dir, bin));
     // the shared one renamed over later: the copy stays as it was
     writeFileSync(bin, "the next build");
     expect(readFileSync(copy, "utf8")).toBe("a build");
