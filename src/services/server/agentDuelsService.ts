@@ -238,21 +238,36 @@ export async function duelBattleOver(battle: string, agentIds: string[]): Promis
 async function seriesOf(row: typeof duelSeries.$inferSelect): Promise<PublicSeries> {
   const [first] = await db.select({ name: agents.name }).from(agents).where(eq(agents.id, row.firstAgentId));
   const [second] = await db.select({ name: agents.name }).from(agents).where(eq(agents.id, row.secondAgentId));
-  const duels = await publicDuels(eq(agentDuels.seriesId, row.id), SERIES_DUELS_READ);
+  // the score: every ended duel of the series, counted by its sides and its agents' results (a handful of groups)
+  const blueRecords = alias(battles, "blue_records");
+  const redRecords = alias(battles, "red_records");
+  const groups = await db
+    .select({ blueAgentId: agentDuels.blueAgentId, blueResult: blueRecords.result, redResult: redRecords.result, duels: count() })
+    .from(agentDuels)
+    .leftJoin(blueRecords, and(eq(blueRecords.battle, agentDuels.battle), eq(blueRecords.agentId, agentDuels.blueAgentId)))
+    .leftJoin(redRecords, and(eq(redRecords.battle, agentDuels.battle), eq(redRecords.agentId, agentDuels.redAgentId)))
+    .where(and(eq(agentDuels.seriesId, row.id), inArray(agentDuels.status, ["done", "failed"])))
+    .groupBy(agentDuels.blueAgentId, blueRecords.result, redRecords.result);
+  const winnerFor = (firstBlue: boolean, winner: DuelWinner | null) =>
+    winner === "draw" ? "draw" : winner === null ? null : (winner === "blue") === firstBlue ? "first" : "second";
   let firstWins = 0;
   let secondWins = 0;
   let draws = 0;
   let failed = 0;
+  for (const group of groups) {
+    const winner = winnerFor(group.blueAgentId === row.firstAgentId, winnerOf(group.blueResult, group.redResult));
+    if (winner === "first") firstWins += group.duels;
+    else if (winner === "second") secondWins += group.duels;
+    else if (winner === "draw") draws += group.duels;
+    else failed += group.duels;
+  }
+  // the latest ones, and the one under way
+  const duels = await publicDuels(eq(agentDuels.seriesId, row.id), SERIES_RECENT + 1);
   const results = duels
     .filter((duel) => duel.status === "done" || duel.status === "failed")
     .map((duel) => {
       const firstBlue = duel.blue.agentId === row.firstAgentId;
-      const winner = duel.winner === "draw" ? "draw" : duel.winner === null ? null : (duel.winner === "blue") === firstBlue ? "first" : "second";
-      if (winner === "first") firstWins += 1;
-      else if (winner === "second") secondWins += 1;
-      else if (winner === "draw") draws += 1;
-      else failed += 1;
-      return { winner, firstBlue, finishedAt: duel.finishedAt } as const;
+      return { winner: winnerFor(firstBlue, duel.winner), firstBlue, finishedAt: duel.finishedAt } as const;
     });
   const current = duels.find((duel) => ACTIVE.includes(duel.status));
   return PublicSeriesSchema.parse({
@@ -270,10 +285,23 @@ async function seriesOf(row: typeof duelSeries.$inferSelect): Promise<PublicSeri
   });
 }
 
-/** the duels of a series its score counts (the newest; a series runs for days at a few minutes a duel) */
-const SERIES_DUELS_READ = 2000;
 /** the latest results a series shows */
 const SERIES_RECENT = 12;
+
+/** after a duel that ended: its agents' runners finish their side before the next */
+export const SERIES_PAUSE_MS = 30_000;
+/** after a failed one (an agent not playing, armata.game down): this, doubled for each failure in a row, at most… */
+export const SERIES_RETRY_MS = 2 * 60_000;
+export const SERIES_RETRY_MAX_MS = 30 * 60_000;
+const SERIES_FAILURES_COUNTED = 5;
+
+/** How long a series waits before its next duel, from its latest duels' statuses (newest first). */
+export function seriesPauseMs(statuses: readonly string[]): number {
+  let failures = 0;
+  while (failures < statuses.length && statuses[failures] === "failed") failures += 1;
+  if (failures === 0) return SERIES_PAUSE_MS;
+  return Math.min(SERIES_RETRY_MAX_MS, SERIES_RETRY_MS * 2 ** (failures - 1));
+}
 
 /** The viewer's own series, newest first. */
 export async function listSeries(viewer: Viewer): Promise<PublicSeries[]> {
@@ -304,7 +332,7 @@ export const stopSeries = withAuditLog(
  * The worker's: the next duel of every active series with none waiting or under way, its sides swapped from the last
  * (Blue the first agent on an even count). An authorised owner's, both agents enabled. Returns how many it queued.
  */
-export async function queueSeriesDuels(): Promise<number> {
+export async function queueSeriesDuels(now: Date = new Date()): Promise<number> {
   const series = await db
     .select({ row: duelSeries })
     .from(duelSeries)
@@ -318,6 +346,14 @@ export async function queueSeriesDuels(): Promise<number> {
       if (!locked) return false;
       const [{ going }] = await tx.select({ going: count() }).from(agentDuels).where(and(eq(agentDuels.seriesId, row.id), inArray(agentDuels.status, ACTIVE)));
       if (going > 0) return false;
+      // a pause after each duel (its agents' runners finishing their side), longer after failures, doubling
+      const latest = await tx
+        .select({ status: agentDuels.status, finishedAt: agentDuels.finishedAt })
+        .from(agentDuels)
+        .where(eq(agentDuels.seriesId, row.id))
+        .orderBy(desc(agentDuels.createdAt))
+        .limit(SERIES_FAILURES_COUNTED);
+      if (latest[0]?.finishedAt && now.getTime() - latest[0].finishedAt.getTime() < seriesPauseMs(latest.map((duel) => duel.status))) return false;
       const both = await tx.select({ id: agents.id, enabled: agents.enabled }).from(agents).where(inArray(agents.id, [row.firstAgentId, row.secondAgentId]));
       if (both.length < 2 || both.some((agent) => !agent.enabled)) return false;
       const [{ played }] = await tx.select({ played: count() }).from(agentDuels).where(eq(agentDuels.seriesId, row.id));
@@ -330,9 +366,16 @@ export async function queueSeriesDuels(): Promise<number> {
   return queued;
 }
 
-/** #945, the home page's arena: the latest active series (else the latest), its agents by name only. */
+/** #945, the home page's arena: an admin's latest active series (else latest), its agents by name only. */
 export async function publicArena(): Promise<Omit<PublicSeries, "id" | "first" | "second"> & { first: { name: string }; second: { name: string } } | null> {
-  const [row] = await db.select().from(duelSeries).orderBy(desc(duelSeries.active), desc(duelSeries.createdAt)).limit(1);
+  // an admin's series only: the home page is public, and its names are the owner's to show
+  const [found] = await db
+    .select({ row: duelSeries })
+    .from(duelSeries)
+    .innerJoin(users, and(eq(users.id, duelSeries.ownerId), eq(users.role, "admin")))
+    .orderBy(desc(duelSeries.active), desc(duelSeries.createdAt))
+    .limit(1);
+  const row = found?.row;
   if (!row) return null;
   const series: Partial<PublicSeries> = await seriesOf(row);
   const { first, second } = series as PublicSeries;

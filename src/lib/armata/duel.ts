@@ -12,6 +12,8 @@ import type { Fetcher } from "@/lib/armata/stream";
 export const DUEL_START_WITHIN_MS = 3 * 60_000;
 /** The longest a duel is watched before the host leaves (which ends its battle). */
 export const DUEL_MAX_MS = 75 * 60_000;
+/** #945: how long an arena's host waits for the room's view after its battle (its `arena.summary`) once the agents say it's over */
+export const ARENA_SUMMARY_WAIT_MS = 15_000;
 /** How often the agents' own records are read for the battle's end (the room may stay in its battle phase a while). */
 export const DUEL_OVER_POLL_MS = 10_000;
 
@@ -136,6 +138,8 @@ export async function runDuel(options: DuelOptions): Promise<"done" | "failed"> 
     if (signal.aborted) return await fail("The agent worker stopped during the battle");
     const detail = endDetail(end === "stopped" ? "recorded" : end, maxMs);
     log.info({ duel: duel.id, room: room.code, end }, "duel over");
+    // an arena's result comes with the room's view after its battle: the agents' records may say the end first
+    if (duel.arena && end !== "over" && room.summary() == null) await room.ended({ maxMs: ARENA_SUMMARY_WAIT_MS, signal });
     return await finish("done", detail, room.summary());
   } catch (error) {
     return await fail(message(error));

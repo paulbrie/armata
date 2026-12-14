@@ -11,6 +11,8 @@ const { eq } = await import("drizzle-orm");
 const duels = await import("@/services/server/agentDuelsService");
 
 const hex = (digit: string) => digit.repeat(32);
+/** a moment past the pause between a series' duels */
+const later = (ms = duels.SERIES_PAUSE_MS + 1000) => new Date(Date.now() + ms);
 
 /** a duel the worker hosted to its end: claimed, played as `battle`, each agent's record of it, done */
 async function play(duelId: string, battle: string, blueResult: string, redResult: string) {
@@ -22,13 +24,14 @@ async function play(duelId: string, battle: string, blueResult: string, redResul
 }
 
 describe("duel series (#945: two agents fighting again and again in arenas)", () => {
-  let owner: { sub: string; role: "user" };
+  let owner: { sub: string; role: "admin" };
   let g1: string;
   let g2: string;
 
   beforeAll(async () => {
-    const [person] = await db.insert(users).values({ email: "owner@example.com", status: "approved" }).returning({ id: users.id });
-    owner = { sub: person!.id, role: "user" };
+    // (an admin's series: the only kind the public home page shows)
+    const [person] = await db.insert(users).values({ email: "owner@example.com", status: "approved", role: "admin" }).returning({ id: users.id });
+    owner = { sub: person!.id, role: "admin" };
     const rows = await db
       .insert(agents)
       .values([
@@ -48,16 +51,17 @@ describe("duel series (#945: two agents fighting again and again in arenas)", ()
     expect(claimed).toMatchObject({ id: first.id, blue: { name: "G1" }, red: { name: "G2" }, arena: { speed: 8 } });
     await play(first.id, "b1", "won", "lost");
 
-    // the next: G2 on Blue
-    expect(await duels.queueSeriesDuels()).toBe(1);
+    // its agents' runners finish first: a pause, then the next, G2 on Blue
+    expect(await duels.queueSeriesDuels()).toBe(0);
+    expect(await duels.queueSeriesDuels(later())).toBe(1);
     const second = await duels.claimNextDuel();
     expect(second).toMatchObject({ blue: { name: "G2" }, red: { name: "G1" }, arena: { speed: 8 } });
     await play(second!.id, "b2", "won", "lost");
-    expect(await duels.queueSeriesDuels()).toBe(1);
+    expect(await duels.queueSeriesDuels(later())).toBe(1);
     const third = await duels.claimNextDuel();
     expect(third).toMatchObject({ blue: { name: "G1" } });
     await play(third!.id, "b3", "draw", "draw");
-    expect(await duels.queueSeriesDuels()).toBe(1);
+    expect(await duels.queueSeriesDuels(later())).toBe(1);
 
     const arena = await duels.publicArena();
     expect(arena).toMatchObject({ active: true, speed: 8, first: { name: "G1" }, second: { name: "G2" }, wins: { first: 1, second: 1 }, draws: 1, failed: 0, current: { status: "queued", firstBlue: false } });
@@ -71,7 +75,7 @@ describe("duel series (#945: two agents fighting again and again in arenas)", ()
     const [series] = await duels.listSeries(owner);
     const stopped = await duels.stopSeries(owner, series!.id);
     expect(stopped).toMatchObject({ active: false, current: null });
-    expect(await duels.queueSeriesDuels()).toBe(0);
+    expect(await duels.queueSeriesDuels(later())).toBe(0);
     for (let k = 0; k < ACTIVE_SERIES_MAX; k += 1) {
       const duel = await duels.createDuel(owner, { blueAgentId: g1, redAgentId: g2, series: { speed: 4 } });
       await duels.markDuel(duel.id, { status: "failed", detail: "test" });
@@ -80,5 +84,25 @@ describe("duel series (#945: two agents fighting again and again in arenas)", ()
     // a stranger can't stop it
     const [mine] = await duels.listSeries(owner);
     await expect(duels.stopSeries({ sub: crypto.randomUUID(), role: "user" }, mine!.id)).rejects.toThrow();
+  });
+
+  it("waits longer after failures, doubling, so a series that can't play doesn't fill the table", () => {
+    expect(duels.seriesPauseMs(["done", "failed"])).toBe(duels.SERIES_PAUSE_MS);
+    expect(duels.seriesPauseMs(["failed", "done"])).toBe(duels.SERIES_RETRY_MS);
+    expect(duels.seriesPauseMs(["failed", "failed", "failed"])).toBe(duels.SERIES_RETRY_MS * 4);
+    expect(duels.seriesPauseMs(Array(5).fill("failed"))).toBe(duels.SERIES_RETRY_MAX_MS);
+  });
+
+  it("shows no one else's series on the home page", async () => {
+    const [someone] = await db.insert(users).values({ email: "someone@example.com", status: "approved" }).returning({ id: users.id });
+    const theirs = await db
+      .insert(agents)
+      .values([
+        { ownerId: someone!.id, name: "Rude name 1", credential: hex("c") },
+        { ownerId: someone!.id, name: "Rude name 2", credential: hex("d") },
+      ])
+      .returning({ id: agents.id });
+    await duels.createDuel({ sub: someone!.id, role: "user" }, { blueAgentId: theirs[0]!.id, redAgentId: theirs[1]!.id, series: { speed: 8 } });
+    expect(JSON.stringify(await duels.publicArena())).not.toContain("Rude");
   });
 });
