@@ -1,3 +1,4 @@
+import { LITE_STORAGE_KEY } from "@/store/storage-keys";
 import { $lite } from "@/store/subjects";
 import {
   handleLiteAgainst,
@@ -121,7 +122,7 @@ export function setLiteDeps(next: Partial<LiteDeps> | null): void {
 }
 
 /** This browser's copy of the networks (#945: Armata's engine alone; Lite Sim's copy, `armata_lite_sim`, is left unread). */
-export const LITE_STORAGE_KEY = "armata_lite";
+export { LITE_STORAGE_KEY } from "@/store/storage-keys";
 /** The cores this browser trains on (its own key: a choice for this computer, not part of a save). */
 export const LITE_CORES_KEY = "armata_lite_cores";
 /** How often the generations that came in reach $lite (the page redraws then: not at every one) */
@@ -604,8 +605,12 @@ export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { bl
       next.pool.join() !== config.pool.join() ||
       JSON.stringify(next.drill) !== JSON.stringify(config.drill) ||
       // #947: another army list, another army (and its map) on screen
-      next.armies.join() !== config.armies.join();
+      next.armies.join() !== config.armies.join() ||
+      // #945: other experts or rule sets: the battle on screen plays them
+      JSON.stringify([next.experts, next.ruleSets]) !== JSON.stringify([config.experts, config.ruleSets]);
     if (battleChanged) newLiteWatchBattle(false);
+    // #945: rule sets kept in the browser at once (the home page plays them for West: "my unit rules")
+    if (JSON.stringify(next.ruleSets) !== JSON.stringify(config.ruleSets)) saveLite();
     return null;
   }
   if (next.hidden !== config.hidden) {

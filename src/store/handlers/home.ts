@@ -46,6 +46,13 @@ export function handleHomeFreshMaps(on: boolean): void {
   $home.getValue().freshMaps = on;
 }
 
+/** #945: West plays the visitor's rule sets (or not), and which there are. */
+export function handleHomeMyRules(patch: Partial<Pick<HomeState, "myRules" | "myRuleSets">>): void {
+  const state = $home.getValue();
+  if (patch.myRules !== undefined) state.myRules = patch.myRules;
+  if (patch.myRuleSets !== undefined) state.myRuleSets = patch.myRuleSets;
+}
+
 /** #945: the tally of battles watched to the end. */
 export function handleHomeRecord(record: HomeRecord): void {
   $home.getValue().record = record;

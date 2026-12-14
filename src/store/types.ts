@@ -509,6 +509,10 @@ export interface HomeState {
   freshMaps: boolean;
   /** #945: the battles this visitor watched to the end, won by West, by East, drawn (kept in their browser) */
   record: HomeRecord;
+  /** #945: West's units of the kinds the visitor's rule sets name (built on Training, in this browser) play by them */
+  myRules: boolean;
+  /** #945: those rule sets' names, as Training keeps them in this browser (none: nothing to play) */
+  myRuleSets: string[];
   /** #733: a signed-in visitor's own saves it can play (picked as `own:<id>`; nobody else sees them) */
   own: { id: string; name: string; generation: number }[];
   /** #733: the battle on screen (Armata's engine, in the visitor's browser) */

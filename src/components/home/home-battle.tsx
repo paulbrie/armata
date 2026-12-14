@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useDeepSubject } from "subjecto/react";
+import { cn } from "@/lib/utils";
 import { Download, Play, SkipForward } from "lucide-react";
 import { BattleReplay } from "@/components/lab/battle-replay";
 import { BattleLoading } from "@/components/lite/battle-loading";
@@ -17,11 +18,13 @@ import {
   homeBattleKills,
   homeBattleScene,
   loadHomeRecord,
+  loadMyRuleSets,
   loadOwnHomeNetworks,
   OWN,
   resetHomeRecord,
   setHomeFreshMaps,
   setHomeMapSize,
+  setHomeMyRules,
   setHomePick,
   setHomeShown,
   startHomeBattle,
@@ -87,6 +90,8 @@ export function HomeBattle() {
   const [mapSize] = useDeepSubject($home, "mapSize");
   const [freshMaps] = useDeepSubject($home, "freshMaps");
   const [record] = useDeepSubject($home, "record");
+  const [myRules] = useDeepSubject($home, "myRules");
+  const [myRuleSets] = useDeepSubject($home, "myRuleSets");
   const root = useRef<HTMLDivElement>(null);
   // it plays only on screen (a worker, a map of a few MB, a replay drawn each frame: not for a section scrolled away),
   // and with reduced motion only once asked
@@ -108,6 +113,7 @@ export function HomeBattle() {
   useEffect(() => {
     void loadOwnHomeNetworks(true);
     loadHomeRecord();
+    loadMyRuleSets();
   }, []);
 
   useEffect(() => {
@@ -154,6 +160,25 @@ export function HomeBattle() {
               className="size-3.5 accent-[#73dbff] focus-visible:outline-2 focus-visible:outline-[#73dbff]"
             />
             New map each battle
+          </label>
+          {/* #945: West's units play the visitor's own rule sets (built on Training's settings card, in this browser) */}
+          <label
+            className={cn("inline-flex items-center gap-2 text-xs text-[#a9b0bb]", myRuleSets.length ? "cursor-pointer hover:text-[#e6f5ff]" : "cursor-not-allowed opacity-50")}
+            title={
+              myRuleSets.length
+                ? `West's units of the kinds your rule sets name play by them instead of their networks (${myRuleSets.join(", ")}); its commander, and its other kinds, as they are`
+                : "Build rule sets on Training (settings card, “Unit rules: built by hand”) in this browser first"
+            }
+          >
+            <input
+              type="checkbox"
+              checked={myRules && myRuleSets.length > 0}
+              disabled={myRuleSets.length === 0}
+              onChange={(event) => setHomeMyRules(event.target.checked)}
+              onFocus={() => loadMyRuleSets()}
+              className="size-3.5 accent-[#73dbff] focus-visible:outline-2 focus-visible:outline-[#73dbff]"
+            />
+            West plays my unit rules{myRuleSets.length ? ` (${myRuleSets.length})` : ""}
           </label>
         </div>
         <div className="flex flex-wrap items-center gap-2">

@@ -269,6 +269,8 @@ export const initialHomeState = (): HomeState => ({
   mapSize: "small",
   freshMaps: true,
   record: { west: 0, east: 0, draws: 0 },
+  myRules: false,
+  myRuleSets: [],
   own: [],
   battle: { id: 0, mapSeed: null, west: null, east: null, loading: null, ready: false, frames: 0, over: false, problem: null, shown: 0, notes: { blue: [], red: [] } },
   trainingBattles: null,

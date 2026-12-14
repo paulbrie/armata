@@ -7,9 +7,13 @@ import {
   type LiteNetworksApiClient,
   type TrainingBattlesApiClient,
 } from "@/services/client/lite-networks-api-client";
-import { handleHomeBattle, handleHomeFailed, handleHomeRecord, handleHomeTrainingBattles, handleHomeLoaded, handleHomeLoading, handleHomeFreshMaps, handleHomeMapSize, handleHomeOwn, handleHomePick } from "@/store/handlers/home";
+import { handleHomeBattle, handleHomeFailed, handleHomeMyRules, handleHomeRecord, handleHomeTrainingBattles, handleHomeLoaded, handleHomeLoading, handleHomeFreshMaps, handleHomeMapSize, handleHomeOwn, handleHomePick } from "@/store/handlers/home";
 import { TINY_SAVE_VERSION } from "@/schemas/entities/lite";
 import { $home } from "@/store/subjects";
+import { LITE_STORAGE_KEY } from "@/store/storage-keys";
+import { z } from "zod";
+import { RuleSetSchema } from "@/schemas/entities/lite";
+import type { RuleSet } from "@/lib/lite/armata/rules";
 import type { HomePick, HomeRecord, HomeState } from "@/store/types";
 import type { LiteSave } from "@/schemas/entities/lite";
 import type { BattleKill, BattleScene } from "@/lib/armata/sim/frames";
@@ -321,8 +325,13 @@ export async function startHomeBattle(): Promise<void> {
     const east = match.blue ? match.red : null;
     const mapSeed = $home.getValue().freshMaps ? homeFreshSeed(deps.random) : homeMapSeed(deps.random);
     const size = $home.getValue().mapSize;
-    const setup = homeSetup(west?.save ?? null, east?.save ?? null, mapSeed, size);
-    handleHomeBattle({ mapSeed, west: west?.name ?? null, east: east?.name ?? null, loading: "map" });
+    // #945: West's units of the kinds the visitor's rule sets name play by them (theirs first: a save's own for the rest)
+    const mine = $home.getValue().myRules ? myTrainingRuleSets() : [];
+    const westSave = west?.save ? (mine.length ? { ...west.save, config: { ...west.save.config, ruleSets: [...mine, ...(west.save.config.ruleSets ?? [])] } } : west.save) : null;
+    const setup = homeSetup(westSave, east?.save ?? null, mapSeed, size);
+    if (!west && mine.length) setup.config.ruleSets = mine;
+    const westName = `${west?.name ?? "fresh networks"}${mine.length ? ` + my rules (${mine.map((set) => set.name).join(", ")})` : ""}`;
+    handleHomeBattle({ mapSeed, west: west || mine.length ? westName : null, east: east?.name ?? null, loading: "map" });
     const map = await deps.loadMap(mapSeed, setup.duel, size);
     if (run?.id !== id) return;
     handleHomeBattle({ loading: "engine" });
@@ -366,6 +375,32 @@ export function downloadHomeBattle(): boolean {
   };
   deps.download(`armata-battle-map${battle.mapSeed ?? "-"}-${current.id}.json`, JSON.stringify(data));
   return true;
+}
+
+// —— #945, the visitor's own rule sets (built on Training, kept in this browser) for West's units ——
+
+/** The rule sets Training keeps in this browser (none when it has none, or keeps nothing readable). */
+export function myTrainingRuleSets(): RuleSet[] {
+  try {
+    const raw = deps.storage()?.getItem(LITE_STORAGE_KEY);
+    if (!raw) return [];
+    const sets = z.array(RuleSetSchema).safeParse((JSON.parse(raw) as { config?: { ruleSets?: unknown } }).config?.ruleSets ?? []);
+    return sets.success ? (sets.data as RuleSet[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Reads which rule sets there are (the switch says their names). */
+export function loadMyRuleSets(): void {
+  handleHomeMyRules({ myRuleSets: myTrainingRuleSets().map((set) => set.name) });
+}
+
+/** West plays the visitor's rule sets, or not: from the next battle, which starts now. */
+export function setHomeMyRules(on: boolean): void {
+  loadMyRuleSets();
+  handleHomeMyRules({ myRules: on });
+  if (run) void startHomeBattle();
 }
 
 // —— #945, the tally of battles watched to the end: West's wins, East's, draws (in the visitor's browser) ——

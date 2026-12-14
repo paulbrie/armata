@@ -3,8 +3,12 @@ import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
 import { LITE_SAVE_VERSION, type LiteSave } from "@/schemas/entities/lite";
 import { $home, initialHomeState } from "@/store/subjects";
 import { handleHomeRecord } from "@/store/handlers/home";
+import { APACHE_RULE_SET } from "@/lib/lite/armata/rules";
 import {
   countHomeResult,
+  loadMyRuleSets,
+  myTrainingRuleSets,
+  setHomeMyRules,
   downloadHomeBattle,
   loadHomeRecord,
   resetHomeRecord,
@@ -288,6 +292,29 @@ describe("the home page's battle on screen (#733; #945: Armata's engine in the v
     loadHomeRecord();
     expect($home.getValue().record).toEqual({ west: 0, east: 0, draws: 0 });
     resetHomeRecord();
+  });
+
+  it("plays the visitor's own rule sets for West when asked, theirs first (#945)", async () => {
+    const worker = new FakeWorker();
+    const kept = new Map([["armata_lite", JSON.stringify({ config: { ruleSets: [APACHE_RULE_SET] } })]]);
+    setHomeDeps({
+      api: () => fakeApi(networks),
+      random: () => 0,
+      spawnWorker: () => worker,
+      loadMap: async (seed) => fakeMapSource(seed),
+      storage: () => ({ getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => void kept.set(key, value) }),
+    });
+    loadMyRuleSets();
+    expect($home.getValue().myRuleSets).toEqual(["Apache"]);
+    await startHomeBattle();
+    expect(watchOf(worker).config.ruleSets ?? []).toEqual([]);
+    setHomeMyRules(true);
+    await vi.waitFor(() => expect(watchOf(worker).config.ruleSets).toEqual([APACHE_RULE_SET]));
+    expect($home.getValue().battle.west).toBe("G.0 + my rules (Apache)");
+    // none kept (or unreadable): nothing to play
+    kept.set("armata_lite", "{broken");
+    expect(myTrainingRuleSets()).toEqual([]);
+    setHomeMyRules(false);
   });
 
   it("plays the next on the map size the visitor picks", async () => {
