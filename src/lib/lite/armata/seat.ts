@@ -213,6 +213,9 @@ interface Wish {
   undo?: () => void;
 }
 
+/** #945: a rule's recycling refused (Armata's refund) is tried again this long after */
+const RECYCLE_AGAIN_S = 30;
+
 const RANK = { engage: 0, back: 1, ride: 1, resell: 1, smoke: 2, go: 3, hold: 4, engagement: 5 } as const;
 
 /** What a unit did with its orders at its last decision. */
@@ -294,6 +297,8 @@ export class LiteSeat {
   private counterOrdered = false;
   /** the units it resold: going home, no more orders for them */
   private readonly refunded = new Set<number>();
+  /** #945: when each unit a rule sends back to be recycled was last sent (a refund refused waits to be tried again) */
+  private readonly recycleTried = new Map<number, number>();
 
   /** the units it resold (a duel's other seat doesn't count them destroyed) */
   get resoldIds(): ReadonlySet<number> {
@@ -1089,8 +1094,12 @@ export class LiteSeat {
         missiles ??= airMissilesInFlight(look.raw, new Set(this.context.airMissiles ?? []));
         expert.decide({ timeS: look.timeS, unitId: unit.id, input: this.unitInput, missileNear: missilesNear(missiles, unit.position) }, this.unitOutput);
         // #945: sent back to be recycled (a rule's "send back & recycle"): Armata's refund, as the commander's resell
-        // is (not a passenger, nor a carrier with its squad aboard: it would take it home)
-        if (expert.recycle?.(unit.id) && !aboard && !passengers.has(unit.id)) {
+        // is (not a passenger, nor a carrier with a squad aboard or climbing in: it would take it home)
+        const boarding = own.some((other) => other.hold?.host.id === unit.id);
+        const tried = this.recycleTried.get(unit.id);
+        if (expert.recycle?.(unit.id) && !aboard && !boarding && (tried === undefined || look.timeS - tried >= RECYCLE_AGAIN_S)) {
+          // (a refund refused is tried again RECYCLE_AGAIN_S later: meanwhile it falls back, as its rule's output says)
+          this.recycleTried.set(unit.id, look.timeS);
           this.refunded.add(unit.id);
           this.resold[memory.kind] += 1;
           this.decisions.set(unit.id, { input: Array.from(this.unitInput), output: Array.from(this.unitOutput), intent: "back" });
