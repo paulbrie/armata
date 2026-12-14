@@ -5,7 +5,7 @@ import { z } from "zod";
 import { env } from "@/lib/env";
 import { UnavailableError } from "@/lib/errors";
 import { ArmataSim, CliBackend, mapsDirFor, SimFailedError, SimMissingError } from "@/lib/armata/sim/cli";
-import { updateSimulation } from "@/lib/armata/sim/updater";
+import { pinnedCopy, updateSimulation } from "@/lib/armata/sim/updater";
 import { logger } from "@/lib/logger";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import { BriefingSchema, type Briefing } from "@/schemas/armata/briefing";
@@ -39,7 +39,8 @@ const missing = () => new UnavailableError("The server has no Armata simulation 
 
 /** The command line's backend, made again when the simulation is fetched again (its maps: that build's own). */
 function cliBackend(): CliBackend {
-  const bin = projectPath(env.ARMATA_SIM_BIN);
+  // (a pinned process: its own copy of the build, nobody else renames it)
+  const bin = pinnedBin ?? projectPath(env.ARMATA_SIM_BIN);
   const root = projectPath(env.TNN_DIR);
   let mapsDir: string;
   try {
@@ -72,6 +73,8 @@ let simCheckedAt = -Infinity;
 let simChecking: Promise<void> | null = null;
 /** false: this process stays on its build (a long run on the training servers: its engine is loaded once) */
 let simFollows = true;
+/** the pinned process's own copy of its build */
+let pinnedBin: string | null = null;
 
 /**
  * The simulation brought to armata.game's current build: asked at most every SIM_CHECK_MS (one ask at a time), or now
@@ -92,9 +95,19 @@ export function keepSimulationCurrent(now = false): Promise<void> {
   return simChecking;
 }
 
-/** This process stays on the build it has now (the training scripts, after one `keepSimulationCurrent(true)`). */
-export function pinSimulation(): void {
+/**
+ * This process stays on the build it has now (the training scripts, after one `keepSimulationCurrent(true)`): it asks
+ * no more, and makes its maps with its own copy of the build (another process following armata.game renames the shared
+ * one: its maps would be the new build's, which this process's engine refuses).
+ */
+export async function pinSimulation(): Promise<void> {
   simFollows = false;
+  try {
+    pinnedBin = await pinnedCopy(projectPath(env.ARMATA_SIM_BIN));
+    backend = null;
+  } catch (error) {
+    logger.warn({ err: error instanceof Error ? error.message : String(error) }, "Armata's simulation couldn't be copied: this run makes its maps with the shared one");
+  }
 }
 
 export function tabBriefing(briefing: unknown): Briefing {

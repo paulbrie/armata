@@ -19,6 +19,28 @@ export function simFileName(platform: string = process.platform, arch: string = 
   return `armata-${os}-${cpu}${os === "windows" ? ".exe" : ""}`;
 }
 
+/** how long the check (a HEAD) and the download may take: a map waits on them */
+const HEAD_TIMEOUT_MS = 15_000;
+const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
+
+/**
+ * A private copy of the build in place, for a process that keeps it (a long run: its engine is loaded once, and the
+ * shared binary may be renamed under it by another process following armata.game): in its own folder (0700).
+ */
+export async function pinnedCopy(bin: string): Promise<string> {
+  const { mkdtemp, copyFile, utimes } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "armata-sim-pinned-"));
+  const copy = join(dir, "armata");
+  const { atime, mtime } = statSync(bin);
+  await copyFile(bin, copy);
+  await chmod(copy, 0o755);
+  // (its time kept: a build's maps are kept by its size and time, `mapsDirFor`: the copy's are the build's own)
+  await utimes(copy, atime, mtime);
+  return copy;
+}
+
 const digests = new Map<string, { size: number; mtimeMs: number; md5: string }>();
 
 /** The binary's MD5 (worked out once per file as it is: its size and time). */
@@ -63,13 +85,13 @@ export async function updateSimulation(options: { bin: string; site: string; fet
   if (!name) return { updated: false, md5: null, skipped: `no simulation is published for ${process.platform}/${process.arch}` };
   const url = `${options.site.replace(/\/+$/, "")}/developer/docs/files/${name}`;
   try {
-    const head = await get(url, { method: "HEAD" });
+    const head = await get(url, { method: "HEAD", signal: AbortSignal.timeout(HEAD_TIMEOUT_MS) });
     if (!head.ok) return { updated: false, md5: null, skipped: `${url}: HTTP ${head.status}` };
     const theirs = md5OfEtag(head.headers.get("etag"));
     const ours = existsSync(options.bin) ? await fileMd5(options.bin) : null;
     if (theirs && theirs === ours) return { updated: false, md5: ours };
     if (!theirs && ours) return { updated: false, md5: ours, skipped: "armata.game gave no digest to compare" };
-    const response = await get(url);
+    const response = await get(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
     if (!response.ok) return { updated: false, md5: ours, skipped: `${url}: HTTP ${response.status}` };
     const bytes = Buffer.from(await response.arrayBuffer());
     const md5 = createHash("md5").update(bytes).digest("hex");

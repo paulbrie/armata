@@ -64,7 +64,7 @@ async function cli() {
   // #945: armata.game's current simulation, as its engine (fetched below) is; then this run keeps it (its engine is
   // loaded once: a build changed under it would make maps the engine refuses)
   await keepSimulationCurrent(true);
-  pinSimulation();
+  await pinSimulation();
   const { threadPort } = await import("@/lib/lite/armata/thread-port");
   const { engineFiles } = await import("./tnn-node-sim");
 
