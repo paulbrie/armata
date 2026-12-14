@@ -130,7 +130,6 @@ export async function hostRoom(options: {
           for await (const record of readRecords(`${room}?as=fighter`, host, { signal, fetcher })) {
             if (record.kind === "end") return;
             if (record.kind !== "state") continue;
-            failures = 0;
             // #945: a view not understood is said and passed over (it was taken for a dropped stream, and hid why)
             const parsed = HostViewSchema.safeParse(recordJson(record, z.unknown()));
             if (!parsed.success) {
@@ -142,6 +141,8 @@ export async function hostRoom(options: {
               }
               continue;
             }
+            // (a stream counts as working once a view of it is understood: one whose views never are is given up on)
+            failures = 0;
             view = parsed.data;
             notify();
           }

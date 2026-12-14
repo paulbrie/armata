@@ -1,6 +1,7 @@
 import { DeepSubject, Subject } from "subjecto";
 import type {
   AdminUsersState,
+  PeerLogState,
   ArmoryState,
   BattleReviewState,
   BattlesState,
@@ -279,3 +280,7 @@ export const initialHomeState = (): HomeState => ({
 });
 
 export const $home = new DeepSubject<HomeState>(initialHomeState(), { name: "home" });
+
+/** #945: the owner's view of every agent-to-agent thread. */
+export const initialPeerLogState = (): PeerLogState => ({ status: "idle", threads: [], error: null });
+export const $peerLog = new Subject<PeerLogState>(initialPeerLogState(), { name: "peerLog" });

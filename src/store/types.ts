@@ -19,6 +19,7 @@ import type { AgentLogLine, CommanderPayload, DecisionEntry, PublicAgent, Public
 import type { PublicApiToken } from "@/schemas/entities/api-token";
 import type { PublicDuel, PublicSeries } from "@/schemas/entities/duel";
 import type { PublicArenaResponse } from "@/schemas/api/agents";
+import type { PeerThread } from "@/schemas/entities/peer";
 import type { AdminUser } from "@/schemas/entities/admin-user";
 import type { ExposedNetwork, PublicNetwork, PublicTraining } from "@/schemas/entities/tnn";
 import type { RewardWeights } from "@/lib/lite/sim";
@@ -545,4 +546,11 @@ export interface HomeBattleState {
   shown: number;
   /** each side's commander in words so far (East's in a duel) */
   notes: { blue: CommanderNote[]; red: CommanderNote[] };
+}
+
+/** #945: the owner's view of every agent-to-agent thread (/admin/peer). */
+export interface PeerLogState {
+  status: "idle" | "loading" | "ready" | "error";
+  threads: PeerThread[];
+  error: string | null;
 }

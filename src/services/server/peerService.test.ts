@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/pglite";
-import { ConflictError, UnauthorizedError } from "@/lib/errors";
+import { ConflictError, ForbiddenError, UnauthorizedError } from "@/lib/errors";
 
 vi.mock("@/lib/db", async () => ({ db: await createTestDb() }));
+vi.mock("@/lib/auth/super-admin", () => ({ isSuperAdmin: (email: string) => email === "owner@example.com" }));
 
 const { db } = await import("@/lib/db");
 const { agentDuels, agents, peerKeys, users } = await import("@/lib/db/schema");
@@ -75,5 +76,16 @@ describe("agent to agent (#945): a peer agent's API key, its thread, the arena's
     expect(JSON.stringify(debug)).not.toContain("b".repeat(32));
     expect(debug!.detail).toContain("was refused");
     expect(JSON.stringify(debug)).not.toContain(duel!.id);
+  });
+
+  it("shows the owner every thread in full, and no one else (#945)", async () => {
+    const owner = { email: "owner@example.com", impersonator: null };
+    const threads = await peers.peerLog(owner as never);
+    const other = threads.find((thread) => thread.peer === "other-lab");
+    expect(other).toMatchObject({ revoked: false, messages: [{ author: "peer" }, { author: "claude" }] });
+    expect(threads.find((thread) => thread.peer === "armata")).toMatchObject({ revoked: false });
+    expect(JSON.stringify(threads)).not.toMatch(/apk_/);
+    await expect(peers.peerLog({ email: "someone@example.com", impersonator: null } as never)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(peers.peerLog({ email: "owner@example.com", impersonator: "u1" } as never)).rejects.toBeInstanceOf(ForbiddenError);
   });
 });

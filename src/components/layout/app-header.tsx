@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bot, Boxes, BrainCircuit, Crosshair, Eye, FlaskConical, Gamepad2, LayoutDashboard, LogIn, LogOut, Newspaper, SquareTerminal, Swords, Users } from "lucide-react";
+import { Bot, Boxes, BrainCircuit, Crosshair, Eye, FlaskConical, Gamepad2, LayoutDashboard, LogIn, LogOut, Newspaper, MessagesSquare, SquareTerminal, Swords, Users } from "lucide-react";
 import { useDeepSubject } from "subjecto/react";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -146,6 +146,17 @@ export function HeaderBar({ variant, className }: { variant: HeaderVariant; clas
           >
             <SquareTerminal aria-hidden />
             {!compact && "Terminal"}
+          </Link>
+        )}
+        {signedIn && superAdmin && (
+          <Link
+            href="/admin/peer"
+            aria-label={compact ? "Agents' threads" : undefined}
+            title="Other parties' agents talking with ours (super admins)"
+            className={buttonVariants({ variant: "ghost", size: compact ? "icon" : "default" })}
+          >
+            <MessagesSquare aria-hidden />
+            {!compact && "Agents"}
           </Link>
         )}
         <Link

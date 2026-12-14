@@ -36,3 +36,16 @@ export const DuelDebugSchema = z.object({
   summary: z.unknown(),
 });
 export type DuelDebug = z.output<typeof DuelDebugSchema>;
+
+/** #945: one peer's thread as the owner's page shows it. */
+export const PeerThreadSchema = z.object({
+  peer: z.string(),
+  revoked: z.boolean(),
+  createdAt: IsoDateTimeSchema,
+  messages: z.array(PeerMessageSchema),
+});
+export type PeerThread = z.output<typeof PeerThreadSchema>;
+
+/** #945: what the peer channel is for (told to the peer, and the agent on the box keeps to it) */
+export const PEER_SCOPE =
+  "Integration issues, optimizations and ideas between our two systems only (rooms, battles, the API's behaviour, timings). Nothing about either side's code or servers.";

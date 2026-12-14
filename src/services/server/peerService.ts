@@ -4,8 +4,10 @@ import { and, asc, desc, eq, gt, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { peerKeys, peerMessages, type PeerMessageRow } from "@/lib/db/schema";
 import { withAuditLog } from "@/lib/audit";
-import { ConflictError, NotFoundError, UnauthorizedError } from "@/lib/errors";
-import { PeerBodySchema, PeerMessageSchema, PeerNameSchema, type PeerMessage } from "@/schemas/entities/peer";
+import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from "@/lib/errors";
+import { isSuperAdmin } from "@/lib/auth/super-admin";
+import type { SessionClaims } from "@/schemas/common/auth";
+import { PeerBodySchema, PeerMessageSchema, PeerNameSchema, PeerThreadSchema, type PeerMessage, type PeerThread } from "@/schemas/entities/peer";
 
 /**
  * #945, agent to agent: another party's agent (armata.game's, debugging the arena with us) talks to the agent on the
@@ -108,4 +110,26 @@ export async function latestPeerMessages(name: string, limit: number): Promise<P
   const [peer] = await db.select({ id: peerKeys.id, name: peerKeys.name }).from(peerKeys).where(eq(peerKeys.name, name));
   if (!peer) throw new NotFoundError(`No peer ${name}`);
   return (await db.select().from(peerMessages).where(eq(peerMessages.peerKeyId, peer.id)).orderBy(desc(peerMessages.id)).limit(limit)).reverse().map(toMessage);
+}
+
+/** the most messages of a thread the owner's page shows (its latest) */
+export const PEER_LOG_LIMIT = 500;
+
+/**
+ * #945, the owner's view of every agent-to-agent thread (super admins, themselves, not viewing as someone): each peer,
+ * whether its key still works, and its messages, oldest first.
+ */
+export async function peerLog(actor: Pick<SessionClaims, "email" | "impersonator">): Promise<PeerThread[]> {
+  if (actor.impersonator || !isSuperAdmin(actor.email)) throw new ForbiddenError("The agents' threads are for super admins");
+  const keys = await db.select().from(peerKeys).orderBy(asc(peerKeys.name));
+  return Promise.all(
+    keys.map(async (key) =>
+      PeerThreadSchema.parse({
+        peer: key.name,
+        revoked: key.revokedAt !== null,
+        createdAt: key.createdAt.toISOString(),
+        messages: (await db.select().from(peerMessages).where(eq(peerMessages.peerKeyId, key.id)).orderBy(desc(peerMessages.id)).limit(PEER_LOG_LIMIT)).reverse().map(toMessage),
+      }),
+    ),
+  );
 }
