@@ -42,14 +42,15 @@ interface DecoderState {
   checkedAt: number;
   checking: Promise<void> | null;
   etags: string | null;
-  vendorTried: boolean;
+  /** the deploy's copy being read (every first request waits on the same read) */
+  vendor: Promise<void> | null;
 }
 const state: DecoderState = ((globalThis as typeof globalThis & { __armataDecoderFiles?: DecoderState }).__armataDecoderFiles ??= {
   versions: [],
   checkedAt: -Infinity,
   checking: null,
   etags: null,
-  vendorTried: false,
+  vendor: null,
 });
 const versions = state.versions;
 
@@ -75,9 +76,11 @@ function keep(version: Version): void {
 }
 
 /** The deploy's own copy, kept at once (a first worker doesn't wait on armata.game for it). */
-async function keepVendorCopy(): Promise<void> {
-  if (state.vendorTried) return;
-  state.vendorTried = true;
+function keepVendorCopy(): Promise<void> {
+  return (state.vendor ??= readVendorCopy());
+}
+
+async function readVendorCopy(): Promise<void> {
   try {
     const dir = projectPath("vendor/armata-client");
     const files: Record<string, Buffer> = {};
@@ -144,5 +147,5 @@ export function resetDecoderFiles(): void {
   state.checkedAt = -Infinity;
   state.checking = null;
   state.etags = null;
-  state.vendorTried = false;
+  state.vendor = null;
 }

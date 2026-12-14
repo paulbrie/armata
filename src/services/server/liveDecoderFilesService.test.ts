@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { NotFoundError } from "@/lib/errors";
 
 vi.mock("server-only", () => ({}));
+// (no deploy's copy here, whatever this checkout holds)
+vi.mock("@/services/server/labMapsService", () => ({ projectPath: () => "/nonexistent/vendor/armata-client" }));
 const { currentDecoder, decoderFile, decoderLook, resetDecoderFiles, servedFile, DECODER_CHECK_MS } = await import("./liveDecoderFilesService");
 
 /** armata.game's decoder files: `version` changes their bytes; the ETags follow */
