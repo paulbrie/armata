@@ -114,6 +114,14 @@ export function HomeBattle() {
     void loadOwnHomeNetworks(true);
     loadHomeRecord();
     loadMyRuleSets();
+    // (rule sets built on Training in another tab: seen when it saves them, or when this one comes back to the front)
+    const again = () => loadMyRuleSets();
+    window.addEventListener("storage", again);
+    window.addEventListener("focus", again);
+    return () => {
+      window.removeEventListener("storage", again);
+      window.removeEventListener("focus", again);
+    };
   }, []);
 
   useEffect(() => {

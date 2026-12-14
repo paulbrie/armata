@@ -174,6 +174,8 @@ interface LiteTab {
   heard: GenerationStats[];
   flushTimer: ReturnType<typeof setTimeout> | null;
   savedAt: number;
+  /** #945: a rule-set edit's save, waiting for the edits to settle */
+  ruleSave: ReturnType<typeof setTimeout> | null;
   /** Export waiting for the lead's networks, by request */
   waiting: Map<number, (slots: SavedSlot[]) => void>;
   requests: number;
@@ -193,6 +195,9 @@ interface LiteTab {
   unreported: number;
   reportedAt: number;
 }
+/** #945: a rule-set edit is kept in the browser this long after the last one */
+const RULES_SAVE_MS = 600;
+
 const tab: LiteTab = ((globalThis as typeof globalThis & { __armataLiteTab2?: LiteTab }).__armataLiteTab2 ??= {
   open: false,
   lead: null,
@@ -202,6 +207,7 @@ const tab: LiteTab = ((globalThis as typeof globalThis & { __armataLiteTab2?: Li
   heard: [],
   flushTimer: null,
   savedAt: 0,
+  ruleSave: null,
   waiting: new Map(),
   requests: 0,
   epoch: 0,
@@ -609,8 +615,14 @@ export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { bl
       // #945: other experts or rule sets: the battle on screen plays them
       JSON.stringify([next.experts, next.ruleSets]) !== JSON.stringify([config.experts, config.ruleSets]);
     if (battleChanged) newLiteWatchBattle(false);
-    // #945: rule sets kept in the browser at once (the home page plays them for West: "my unit rules")
-    if (JSON.stringify(next.ruleSets) !== JSON.stringify(config.ruleSets)) saveLite();
+    // #945: rule sets kept in the browser soon (the home page plays them for West: "my unit rules"), once edits settle
+    if (JSON.stringify(next.ruleSets) !== JSON.stringify(config.ruleSets)) {
+      if (tab.ruleSave) clearTimeout(tab.ruleSave);
+      tab.ruleSave = setTimeout(() => {
+        tab.ruleSave = null;
+        saveLite();
+      }, RULES_SAVE_MS);
+    }
     return null;
   }
   if (next.hidden !== config.hidden) {
