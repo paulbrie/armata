@@ -54,7 +54,7 @@ export interface LiveDecoder {
  */
 export async function liveDecoder(options: {
   site: string;
-  /** where fetched versions are kept: a private folder made in it (0700, its own per worker) */
+  /** where fetched versions are kept: a private folder of its own made right in it (0700; the system's temp folder) */
   dir: string;
   fetch?: typeof fetch;
   log?: { info: (detail: object, message: string) => void; warn: (detail: object, message: string) => void };
@@ -62,14 +62,18 @@ export async function liveDecoder(options: {
   const get = options.fetch ?? fetch;
   const { createHash } = await import("node:crypto");
   const { mkdir, mkdtemp, writeFile } = await import("node:fs/promises");
-  await mkdir(resolve(options.dir), { recursive: true });
-  // (its own folder, readable by this user alone: nobody else on the machine can put a decoder there first)
-  const home = await mkdtemp(join(resolve(options.dir), "worker-"));
+  // (its own folder, made right in `dir`, the sticky temp folder: 0700, nobody else can rename it or write in it; none:
+  // vendor's copy plays, as when armata.game can't be reached)
+  const home = await mkdtemp(join(resolve(options.dir), "armata-decoder-")).catch((error: unknown) => {
+    options.log?.warn({ err: error instanceof Error ? error.message : String(error) }, "Armata's decoder has no folder to be kept in: vendor's plays");
+    return null;
+  });
   let factory: (() => ViewDecoder) | null = null;
   let version = "vendor";
   let running: Promise<boolean> | null = null;
   const refresh = (): Promise<boolean> => (running ??= look().finally(() => (running = null)));
   const look = async (): Promise<boolean> => {
+    if (!home) return false;
     try {
       const files: Record<string, Buffer> = {};
       for (const name of DECODER_FILES) {
