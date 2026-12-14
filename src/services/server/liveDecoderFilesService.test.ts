@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { NotFoundError } from "@/lib/errors";
 
 vi.mock("server-only", () => ({}));
-const { currentDecoder, decoderFile, resetDecoderFiles, servedFile, DECODER_CHECK_MS } = await import("./liveDecoderFilesService");
+const { currentDecoder, decoderFile, decoderLook, resetDecoderFiles, servedFile, DECODER_CHECK_MS } = await import("./liveDecoderFilesService");
 
 /** armata.game's decoder files: `version` changes their bytes; the ETags follow */
 function site(version: { value: string }) {
@@ -37,6 +37,9 @@ describe("the browser's decoder kept as armata.game publishes it (#945)", () => 
   it("keeps armata.game's current version, asks again after a while, downloads only what changed", async () => {
     const version = { value: "v1" };
     const { fetcher, gets } = site(version);
+    // at once (the deploy's copy meanwhile: none here), armata.game's once its look is over
+    await currentDecoder(fetcher, Date.now());
+    await decoderLook();
     const first = await currentDecoder(fetcher, Date.now());
     expect(first).toMatch(/^[0-9a-f]{16}$/);
     expect(decoderFile(first!, "frame_reader.js").body.toString()).toContain('"v1"');
@@ -45,18 +48,30 @@ describe("the browser's decoder kept as armata.game publishes it (#945)", () => 
     // the same, later: the ETags say so, nothing downloaded
     gets.length = 0;
     expect(await currentDecoder(fetcher, Date.now() + DECODER_CHECK_MS + 1)).toBe(first);
-    // (4 heads and 4 downloads the first time; 4 heads now)
-    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(12));
+    // (4 heads, 4 downloads and 4 heads again the first time; 4 heads now)
+    await decoderLook();
+    expect(fetcher).toHaveBeenCalledTimes(16);
     expect(gets).toEqual([]);
-    // (that look finished: one under way is joined, not started again)
-    await new Promise((resolve) => setTimeout(resolve, 10));
     // armata.game's next build: the new version, the last still served
     version.value = "v2";
     await currentDecoder(fetcher, Date.now() + 2 * DECODER_CHECK_MS + 2);
-    await vi.waitFor(async () => expect(await currentDecoder(fetcher, Date.now())).not.toBe(first));
+    await decoderLook();
     const second = await currentDecoder(fetcher, Date.now());
     expect(decoderFile(second!, "frame_reader.js").body.toString()).toContain('"v2"');
     expect(decoderFile(first!, "frame_reader.js").body.toString()).toContain('"v1"');
     expect(() => decoderFile("ffffffffffffffff", "frame_reader.js")).toThrow(NotFoundError);
+  });
+
+  it("drops a version whose files changed while they were fetched (their deploy under way)", async () => {
+    const version = { value: "v1" };
+    const { fetcher } = site(version);
+    let heads = 0;
+    const moving = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "HEAD" && ++heads === 5) version.value = "v2";
+      return (fetcher as unknown as (url: string, init?: RequestInit) => Promise<Response>)(url, init);
+    }) as unknown as typeof fetch;
+    await currentDecoder(moving, Date.now());
+    await decoderLook();
+    expect(await currentDecoder(moving, Date.now())).toBeNull();
   });
 });

@@ -36,10 +36,22 @@ interface Version {
   files: Map<string, DecoderFile>;
 }
 
-const versions: Version[] = [];
-let checkedAt = -Infinity;
-let checking: Promise<void> | null = null;
-let etags: string | null = null;
+/** (one copy per process, as the repo's other in-memory state: the two routes reading it may be separate modules) */
+interface DecoderState {
+  versions: Version[];
+  checkedAt: number;
+  checking: Promise<void> | null;
+  etags: string | null;
+  vendorTried: boolean;
+}
+const state: DecoderState = ((globalThis as typeof globalThis & { __armataDecoderFiles?: DecoderState }).__armataDecoderFiles ??= {
+  versions: [],
+  checkedAt: -Infinity,
+  checking: null,
+  etags: null,
+  vendorTried: false,
+});
+const versions = state.versions;
 
 /** A file as a browser module worker loads it: the TypeScript views as JavaScript (relative imports kept as they are). */
 export function servedFile(name: string, bytes: Buffer): DecoderFile {
@@ -62,49 +74,62 @@ function keep(version: Version): void {
   versions.splice(KEPT_VERSIONS);
 }
 
+/** The deploy's own copy, kept at once (a first worker doesn't wait on armata.game for it). */
+async function keepVendorCopy(): Promise<void> {
+  if (state.vendorTried) return;
+  state.vendorTried = true;
+  try {
+    const dir = projectPath("vendor/armata-client");
+    const files: Record<string, Buffer> = {};
+    for (const name of SERVED) files[name] = await readFile(join(dir, name));
+    if (!versions.length) keep(versionOf(files));
+  } catch {
+    // none: the workers keep their bundled one until armata.game answers
+  }
+}
+
+const tagsOf = async (fetcher: typeof fetch, site: string): Promise<string | null> => {
+  const heads = await Promise.all(SERVED.map((name) => fetcher(`${site}/developer/docs/files/${name}`, { method: "HEAD", signal: AbortSignal.timeout(15_000) })));
+  const tags = heads.map((head) => (head.ok ? head.headers.get("etag") : null));
+  return tags.every(Boolean) ? tags.join(",") : null;
+};
+
 async function look(fetcher: typeof fetch): Promise<void> {
-  checkedAt = Date.now();
+  state.checkedAt = Date.now();
   const site = env.ARMATA_SITE_URL.replace(/\/+$/, "");
   try {
     // the files' ETags first: nothing downloaded while they're the same
-    const heads = await Promise.all(SERVED.map((name) => fetcher(`${site}/developer/docs/files/${name}`, { method: "HEAD", signal: AbortSignal.timeout(15_000) })));
-    const tags = heads.map((head) => (head.ok ? head.headers.get("etag") : null));
-    const known = tags.every(Boolean) ? tags.join(",") : null;
-    if (known && known === etags && versions.length) return;
+    const known = await tagsOf(fetcher, site);
+    if (known && known === state.etags && versions.length) return;
     const files: Record<string, Buffer> = {};
     for (const name of SERVED) {
       const response = await fetcher(`${site}/developer/docs/files/${name}`, { signal: AbortSignal.timeout(60_000) });
       if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
       files[name] = Buffer.from(await response.arrayBuffer());
     }
+    // the same files as their ETags said before and after (one fetched during their deploy would mix two builds)
+    if (known && (await tagsOf(fetcher, site)) !== known) throw new Error("armata.game's decoder changed while it was fetched: asked again next time");
     const version = versionOf(files);
     if (versions[0]?.digest !== version.digest) logger.info({ digest: version.digest }, "the browser's decoder: armata.game's current one");
     keep(version);
-    etags = known;
+    state.etags = known;
   } catch (error) {
     logger.warn({ err: error instanceof Error ? error.message : String(error) }, "armata.game's decoder couldn't be had: the one kept stays");
-    if (!versions.length) {
-      // the deploy's own copy, until armata.game answers
-      try {
-        const dir = projectPath("vendor/armata-client");
-        const files: Record<string, Buffer> = {};
-        for (const name of SERVED) files[name] = await readFile(join(dir, name));
-        keep(versionOf(files));
-      } catch {
-        // none: the workers keep their bundled one
-      }
-    }
   }
 }
 
 /** The current version's digest (null: none to give: the workers keep their bundled decoder). */
 export async function currentDecoder(fetcher: typeof fetch = fetch, now = Date.now()): Promise<string | null> {
-  if (now - checkedAt >= DECODER_CHECK_MS) {
-    checking ??= look(fetcher).finally(() => (checking = null));
+  if (now - state.checkedAt >= DECODER_CHECK_MS) {
+    state.checking ??= look(fetcher).finally(() => (state.checking = null));
   }
-  if (!versions.length) await checking;
+  // (never waiting on armata.game: the deploy's copy meanwhile)
+  if (!versions.length) await keepVendorCopy();
   return versions[0]?.digest ?? null;
 }
+
+/** Tests: until the look under way is over. */
+export const decoderLook = (): Promise<void> => state.checking ?? Promise.resolve();
 
 /** One of a kept version's files. */
 export function decoderFile(digest: string, name: string): DecoderFile {
@@ -116,7 +141,8 @@ export function decoderFile(digest: string, name: string): DecoderFile {
 /** Tests: forget what was kept. */
 export function resetDecoderFiles(): void {
   versions.length = 0;
-  checkedAt = -Infinity;
-  checking = null;
-  etags = null;
+  state.checkedAt = -Infinity;
+  state.checking = null;
+  state.etags = null;
+  state.vendorTried = false;
 }

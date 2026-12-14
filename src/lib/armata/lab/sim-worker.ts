@@ -57,9 +57,8 @@ const memoryOf = (engine: GameEngine): WorkerMemory => ({
 async function loadDecoder(): Promise<() => ViewDecoder> {
   // #945: armata.game's current decoder as the server keeps it, else the bundled one
   const loaded = await loadDecoderModules({ frames, views }, self.location.href);
-  const { memory } = loaded.frames.initSync({ module: await WebAssembly.compile(loaded.wasm) });
-  decoderMemory = memory;
-  return decoderFactory(loaded.frames, loaded.views, memory);
+  decoderMemory = loaded.memory;
+  return decoderFactory(loaded.frames, loaded.views, loaded.memory);
 }
 
 /** A training game's clock and score go to the page every this many seconds of battle, at most every PROGRESS_MS. */

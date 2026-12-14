@@ -43,8 +43,7 @@ const coverFor = (source: WasmMapSource): CoverMap => {
 async function loadDecoder(): Promise<() => ViewDecoder> {
   // #945: armata.game's current decoder as the server keeps it, else the bundled one
   const loaded = await loadDecoderModules({ frames, views }, self.location.href);
-  const { memory } = loaded.frames.initSync({ module: await WebAssembly.compile(loaded.wasm) });
-  return decoderFactory(loaded.frames, loaded.views, memory);
+  return decoderFactory(loaded.frames, loaded.views, loaded.memory);
 }
 
 function start(): void {
