@@ -104,7 +104,8 @@ export async function hostRoom(options: {
 
   const act = async (action: object) => {
     const reply = ActReplySchema.parse(await postJson(`${room}/act`, host, action, fetcher));
-    if (!reply.ok) throw new Error(`${JSON.stringify(action)} was refused: ${reply.refused ?? "?"}`);
+    // (#945: an add_bot's credential never in the message: it is kept with the duel and shown to its debuggers)
+    if (!reply.ok) throw new Error(`${JSON.stringify({ ...action, ...("bot" in action ? { bot: "…" } : {}) })} was refused: ${reply.refused ?? "?"}`);
   };
 
   // the host's view of the room, kept open for as long as it stays (reopened after a drop: the battle may be long)
@@ -119,6 +120,7 @@ export async function hostRoom(options: {
     for (const wake of woken) wake();
   };
   const nextChange = () => new Promise<void>((resolve) => waiters.push(resolve));
+  const unread = new Set<string>();
   const watching = (async () => {
     let failures = 0;
     try {
@@ -132,7 +134,12 @@ export async function hostRoom(options: {
             // #945: a view not understood is said and passed over (it was taken for a dropped stream, and hid why)
             const parsed = HostViewSchema.safeParse(recordJson(record, z.unknown()));
             if (!parsed.success) {
-              log(`a room view wasn't understood: ${parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ").slice(0, 300)}`);
+              // said once for each way it fails (every record of a battle's stream may)
+              const why = parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ").slice(0, 300);
+              if (!unread.has(why)) {
+                unread.add(why);
+                log(`a room view wasn't understood: ${why}`);
+              }
               continue;
             }
             view = parsed.data;

@@ -14,7 +14,7 @@ type Seat = { id: string; side: string; occupant: { kind: string } };
  * A room on a fake lobby: its stream stays open and is told each change, and the host's actions change it as the
  * lobby would (an added seat is the built-in AI's; the AIs ready themselves unless `aisNeverReady`).
  */
-function fakeRoom(options: { seats?: Seat[]; aisNeverReady?: boolean } = {}) {
+function fakeRoom(options: { seats?: Seat[]; aisNeverReady?: boolean; refuseBots?: boolean } = {}) {
   const seats: Seat[] = options.seats ?? [
     { id: "s0", side: "blue", occupant: { kind: "human" } },
     { id: "s1", side: "red", occupant: { kind: "open" } },
@@ -53,6 +53,7 @@ function fakeRoom(options: { seats?: Seat[]; aisNeverReady?: boolean } = {}) {
     "POST /rooms/ABC/act": (request: FakeRequest) => {
       const action = request.body as { kind: string; seat?: string; side?: string };
       if (action.kind === "add_seat") seats.push({ id: `s${seats.length}`, side: action.side!, occupant: { kind: "ai" } });
+      if (action.kind === "add_bot" && options.refuseBots) return jsonReply({ refused: "bot_seated" });
       if (action.kind === "add_bot") {
         const seat = seats.find((s) => s.id === action.seat);
         if (!seat) return jsonReply({ refused: "no_seat" }, 400);
@@ -146,6 +147,13 @@ describe("hostRoom", () => {
     await expect(ended).resolves.toBe("over");
     expect(hosted.summary()).toEqual([{ seat: "s0", kind: "bot", kills: 4 }]);
     await hosted.leave();
+  });
+
+  it("says a refused action without an AI's credential in it (#945: the duel keeps the message, its debuggers read it)", async () => {
+    const room = fakeRoom({ refuseBots: true });
+    const failing = hostRoom({ lobby: LOBBY, bot: RED, callsign: "G.2", blue: { bot: BLUE, callsign: "G.1" }, arena: { speed: 2 }, fetcher: room.fetcher });
+    await expect(failing).rejects.toThrow(/add_bot.*was refused: bot_seated/);
+    await expect(failing).rejects.not.toThrow(RED);
   });
 
   it("gives up and leaves when the battle hasn't started in time", async () => {

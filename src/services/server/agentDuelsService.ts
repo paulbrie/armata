@@ -18,7 +18,7 @@ import {
   type PublicDuel,
   type PublicSeries,
 } from "@/schemas/entities/duel";
-import type { DuelToHost } from "@/lib/armata/duel";
+import { redactCredentials, type DuelToHost } from "@/lib/armata/duel";
 import { DuelDebugSchema, type DuelDebug } from "@/schemas/entities/peer";
 
 /**
@@ -422,11 +422,12 @@ export async function arenaDebug(limit = 20): Promise<DuelDebug[]> {
       battle: duel.battle,
       speed: duel.speed,
       winner: winners.get(duel.id) ?? null,
-      detail: duel.detail,
+      // (masked again here: duels kept before their host masked its text)
+      detail: duel.detail === null ? null : redactCredentials(duel.detail),
       createdAt: duel.createdAt.toISOString(),
       startedAt: duel.startedAt?.toISOString() ?? null,
       finishedAt: duel.finishedAt?.toISOString() ?? null,
-      trace: duel.trace ?? [],
+      trace: (duel.trace ?? []).map((step) => ({ at: step.at, line: redactCredentials(step.line) })),
       summary: duel.summary ?? null,
     }),
   );

@@ -53,11 +53,27 @@ describe("agent to agent (#945): a peer agent's API key, its thread, the arena's
       .returning({ id: agents.id });
     const [duel] = await db
       .insert(agentDuels)
-      .values({ ownerId: admin!.id, blueAgentId: g1!.id, redAgentId: g2!.id, arena: true, speed: 2, status: "failed", room: "RRVE4C", detail: "The battle didn't start", trace: [{ at: "2026-12-14T16:27:40.000Z", line: "made room RRVE4C" }] })
+      .values({
+        ownerId: admin!.id,
+        blueAgentId: g1!.id,
+        redAgentId: g2!.id,
+        arena: true,
+        speed: 2,
+        status: "failed",
+        room: "RRVE4C",
+        // a duel kept before its host masked credentials: masked here all the same
+        detail: `The battle didn't start: {"kind":"add_bot","bot":"${"a".repeat(32)}"} was refused`,
+        trace: [
+          { at: "2026-12-14T16:27:40.000Z", line: "made room RRVE4C" },
+          { at: "2026-12-14T16:27:41.000Z", line: `seating ${"b".repeat(32)}` },
+        ],
+      })
       .returning({ id: agentDuels.id });
     const [debug] = await duels.arenaDebug(5);
-    expect(debug).toMatchObject({ status: "failed", blue: "G1", red: "G2", room: "RRVE4C", speed: 2, trace: [{ line: "made room RRVE4C" }] });
+    expect(debug).toMatchObject({ status: "failed", blue: "G1", red: "G2", room: "RRVE4C", speed: 2, trace: [{ line: "made room RRVE4C" }, { line: "seating …" }] });
     expect(JSON.stringify(debug)).not.toContain("a".repeat(32));
+    expect(JSON.stringify(debug)).not.toContain("b".repeat(32));
+    expect(debug!.detail).toContain("was refused");
     expect(JSON.stringify(debug)).not.toContain(duel!.id);
   });
 });

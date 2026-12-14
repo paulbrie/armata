@@ -30,8 +30,12 @@ export interface DuelTraceLine {
   line: string;
 }
 
-/** the most steps a duel keeps (a long battle's reopened streams add a few) */
+/** the most steps a duel keeps (a long battle's reopened streams add a few): the first, and the last DUEL_TRACE_LAST */
 export const DUEL_TRACE_MAX = 80;
+const DUEL_TRACE_LAST = 10;
+
+/** #945: any 32-hex-digit credential (an X-Player) in a duel's text masked: its detail and trace are shown to debuggers */
+export const redactCredentials = (text: string): string => text.replace(/\b[0-9a-f]{32}\b/gi, "…");
 
 export interface DuelToHost {
   id: string;
@@ -92,9 +96,12 @@ export async function runDuel(options: DuelOptions): Promise<"done" | "failed"> 
   // #945: what the host did, step by step, kept with the duel
   const trace: DuelTraceLine[] = [];
   const step = (line: string) => {
-    if (trace.length < DUEL_TRACE_MAX) trace.push({ at: new Date().toISOString(), line: line.slice(0, 400) });
+    // the first ones, and always the last few (how it ended)
+    if (trace.length >= DUEL_TRACE_MAX) trace.splice(DUEL_TRACE_MAX - DUEL_TRACE_LAST, 1);
+    trace.push({ at: new Date().toISOString(), line: redactCredentials(line).slice(0, 400) });
   };
   const finish = async <S extends "done" | "failed">(status: S, detail: string, summary?: unknown): Promise<S> => {
+    detail = redactCredentials(detail);
     step(`${status}: ${detail}`);
     await recorder.finished({ status, detail, trace, ...(summary != null ? { summary } : {}) }).catch((error: unknown) => log.error({ duel: duel.id, err: error }, "could not record the duel's end"));
     return status;

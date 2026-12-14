@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import pino from "pino";
-import { endDetail, runDuel, type DuelRecorder, type DuelToHost } from "@/lib/armata/duel";
+import { endDetail, redactCredentials, runDuel, type DuelRecorder, type DuelToHost } from "@/lib/armata/duel";
 import type { HostedRoom, RoomEnd, hostRoom } from "@/lib/armata/host";
 
 const duel: DuelToHost = {
@@ -101,5 +101,10 @@ describe("runDuel", () => {
   it("says why the wait ended", () => {
     expect(endDetail("closed", 75 * 60_000)).toBe("The room closed");
     expect(endDetail("timeout", 75 * 60_000)).toBe("Stopped after 75 minutes (the most a duel lasts)");
+  });
+
+  it("masks credentials in what it keeps, and keeps how it ended however long the steps (#945)", () => {
+    expect(redactCredentials(`{"bot":"${"0123456789abcdef".repeat(2)}"} was refused`)).toBe('{"bot":"…"} was refused');
+    expect(redactCredentials("room ABC123, battle b1")).toBe("room ABC123, battle b1");
   });
 });
