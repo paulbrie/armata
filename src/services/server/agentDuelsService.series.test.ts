@@ -61,6 +61,8 @@ describe("duel series (#945: two agents fighting again and again in arenas)", ()
     const third = await duels.claimNextDuel();
     expect(third).toMatchObject({ blue: { name: "G1" } });
     await play(third!.id, "b3", "draw", "draw");
+    // G1 restarted during b1: an older, abandoned record of it too, counted once all the same
+    await db.insert(battles).values({ agentId: g1, room: "ARENA1", battle: "b1", address: "https://b.test", playerId: "blue-1", side: "blue", api: 1, context: {}, status: "abandoned", result: null, startedAt: new Date(Date.now() - 3_600_000) });
     expect(await duels.queueSeriesDuels(later())).toBe(1);
 
     const arena = await duels.publicArena();

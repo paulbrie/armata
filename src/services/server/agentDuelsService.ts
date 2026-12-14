@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, desc, eq, inArray, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/lib/db";
 import { agentDuels, agents, battles, duelSeries, users } from "@/lib/db/schema";
@@ -239,8 +239,16 @@ async function seriesOf(row: typeof duelSeries.$inferSelect): Promise<PublicSeri
   const [first] = await db.select({ name: agents.name }).from(agents).where(eq(agents.id, row.firstAgentId));
   const [second] = await db.select({ name: agents.name }).from(agents).where(eq(agents.id, row.secondAgentId));
   // the score: every ended duel of the series, counted by its sides and its agents' results (a handful of groups)
-  const blueRecords = alias(battles, "blue_records");
-  const redRecords = alias(battles, "red_records");
+  // each agent's latest record of each of the series' battles (one restarted mid-duel has an abandoned one too)
+  const latest = (name: string) =>
+    db
+      .selectDistinctOn([battles.agentId, battles.battle], { agentId: battles.agentId, battle: battles.battle, result: battles.result })
+      .from(battles)
+      .where(inArray(battles.battle, db.select({ battle: sql<string>`${agentDuels.battle}` }).from(agentDuels).where(eq(agentDuels.seriesId, row.id))))
+      .orderBy(battles.agentId, battles.battle, desc(battles.startedAt))
+      .as(name);
+  const blueRecords = latest("blue_records");
+  const redRecords = latest("red_records");
   const groups = await db
     .select({ blueAgentId: agentDuels.blueAgentId, blueResult: blueRecords.result, redResult: redRecords.result, duels: count() })
     .from(agentDuels)
