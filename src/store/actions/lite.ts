@@ -198,6 +198,14 @@ interface LiteTab {
 /** #945: a rule-set edit is kept in the browser this long after the last one */
 const RULES_SAVE_MS = 600;
 
+/** #945: a rule-set edit still waiting, kept now (the page closes or reloads: no timer runs after) */
+function flushRuleSave(): void {
+  if (!tab.ruleSave) return;
+  clearTimeout(tab.ruleSave);
+  tab.ruleSave = null;
+  saveLite();
+}
+
 const tab: LiteTab = ((globalThis as typeof globalThis & { __armataLiteTab2?: LiteTab }).__armataLiteTab2 ??= {
   open: false,
   lead: null,
@@ -482,7 +490,10 @@ export function openLite(): void {
   listen(tab.lead);
   tab.open = true;
   // the battles counted since the last report go as the page closes or reloads (no cleanup runs then)
-  if (typeof window !== "undefined") window.addEventListener("pagehide", reportBattles);
+  if (typeof window !== "undefined") {
+    window.addEventListener("pagehide", reportBattles);
+    window.addEventListener("pagehide", flushRuleSave);
+  }
   tab.savedAt = deps.now();
   handleLiteTraining("idle");
   initLead(tab.networks);
@@ -512,7 +523,12 @@ export function closeLite(): void {
   if (!tab.open) return;
   flush();
   reportBattles();
-  if (typeof window !== "undefined") window.removeEventListener("pagehide", reportBattles);
+  if (typeof window !== "undefined") {
+    window.removeEventListener("pagehide", reportBattles);
+    window.removeEventListener("pagehide", flushRuleSave);
+  }
+  if (tab.ruleSave) clearTimeout(tab.ruleSave);
+  tab.ruleSave = null;
   saveLite();
   for (const worker of tab.battles) worker.terminate();
   tab.battles = [];
