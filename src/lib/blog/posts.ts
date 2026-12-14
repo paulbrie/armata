@@ -4,7 +4,7 @@
  * (`components/blog/images.ts`); its caption says what it shows. Newest first.
  */
 
-export type BlogImage = "lab-training" | "tiny-net-t810" | "unit-network" | "unit-rewards" | "training-settings" | "doctrine-search" | "g-evaluation";
+export type BlogImage = "lab-training" | "tiny-net-t810" | "unit-network" | "unit-rewards" | "training-settings" | "doctrine-search" | "g-evaluation" | "g2-held-out" | "copy-choices";
 
 export type BlogBlock =
   | { kind: "p"; text: string }
@@ -241,7 +241,52 @@ const TUNING_G1: BlogPost = {
   ],
 };
 
-export const POSTS: readonly BlogPost[] = [TUNING_G1, BATTLEGROUP, FIRST_TINY_NET];
+const G2: BlogPost = {
+  slug: "g2-a-better-copy",
+  title: "G.2: a better copy, then gentle training judged on new maps",
+  summary:
+    "G.1 copied a scripted doctrine but bought a fifth of its howitzers. Copying the choices rather than the numbers, then training gently, gave G.2: on 64 maps no network had seen, it wins 113 of 192 battles as US, where G.1 wins 100.",
+  date: "2026-12-14",
+  cover: "g2-held-out",
+  body: [
+    { kind: "p", text: "G.1 was a copy. We searched the numbers of a scripted doctrine, the Column, then fitted Training's networks to the Column's decisions in 144 recorded battles. Before any training, the copy won 46 of our 60 evaluation battles, more than any network before it. Evolution from it then found nothing better on new maps. G.2 is the first network that does better." },
+    { kind: "h2", text: "What the copy missed" },
+    { kind: "p", text: "Watching it play, the owner noticed that G.1 hardly bought artillery. The Column fields about two howitzers a battle; G.1 fielded a third of one. The cause was in how we copied. The commander buys by scoring each kind of unit and taking the highest score. The Column's scores sit close together and barely move, and our fit counted every output's error alike, so it matched them loosely. A small error was enough to swap which kind came out on top. A copy that matched 95 percent of the commander's variation picked the Column's unit only 85 percent of the time." },
+    { kind: "h2", text: "Copying the choice, not just the numbers" },
+    { kind: "p", text: "Two changes. Each buying score's error now counts by how little that score varies, up to 50 times more for the steadiest, so the close calls are fitted closely. And we measure what matters: how often the copy picks what the script picked. The Column's copy went from 85.1 to 92.6 percent; the copy of our searched US doctrine from 92.6 to 96.6. The new copies field 1.4 to 1.8 howitzers a battle." },
+    {
+      kind: "figure",
+      image: "copy-choices",
+      alt: "Bar chart: the share of decisions where the copied commander buys another unit than its script, before and after weighting, for the Column and the US doctrine.",
+      caption: "How often a copied commander buys another unit than the script it copies: weighting the buying scores halves it.",
+    },
+    { kind: "p", text: "It shows in battle. On 64 maps it never played, the old copy of the US doctrine won 71 of 192 battles as US; the new copy won 91, as many as G.1 that day." },
+    { kind: "h2", text: "Training gently, judged on new maps" },
+    { kind: "p", text: "Run U3 evolved the new copy on US battles only, with small changes (mutations of 0.015, where G.1's runs used 0.1) and 64 networks a generation. Every fifth generation plays 100 evaluation battles: 20 maps against each of Armata's AI at medium and at hard, the Sentinel, the Phalanx and the Battery. U3's best reached 76 of 100, at generation 50 and again at 140." },
+    { kind: "p", text: "A training score is not enough. An earlier run, U2, reached 72 of 100 in training, yet on new maps it won 79 of 192 to G.1's 91: it had learnt its 20 evaluation maps. So a candidate is now judged on 64 maps it never played (seeds 301 to 364), against the Phalanx, the Battery and the Sentinel, and only against a network played the same day. armata.game updated its game three times in two days, and G.1's own score on the same maps moved from 91 to 100." },
+    { kind: "h2", text: "The result" },
+    {
+      kind: "figure",
+      image: "g2-held-out",
+      alt: "Three bar charts, US, Europe and Eastern, each with wins of 64 against the Phalanx, the Battery and the Sentinel for G.2 in blue and G.1 in orange.",
+      caption: "Wins of 64 on maps neither network had seen, by army and opponent. G.2 leads as US, is level as Europe and Eastern, and trails against the Sentinel in all three.",
+    },
+    { kind: "p", text: "As US, U3's generation 140 wins 113 of 192 where G.1 wins 100: 44 against the Phalanx (G.1: 35), 37 against the Battery (29) and 32 against the Sentinel (36). Trained on US alone, it holds level in the two other armies: 111 to 116 as Europe, 144 to 145 as Eastern, 368 to 361 over all 576 battles. It is kept as G.2, our network for US battles; G.1 stays the all-round one." },
+    { kind: "h2", text: "What didn't help" },
+    {
+      kind: "list",
+      items: [
+        "Hand-written rules for the units under a trained commander: 77 and 81 of 192, against 79 for the same commander with its networks.",
+        "A rule for Apache helicopters (stay near the front, pull back from missiles): no change, since the networks tested bought no helicopters on these maps.",
+        "A reward for holding most zones, trained on maps of every size: better on small maps (108 of 192), worse on the large ones it was meant for (53, where G.1 wins 60).",
+      ],
+    },
+    { kind: "h2", text: "Next" },
+    { kind: "p", text: "G.2's weak spot is the Sentinel: behind G.1 in every army, 91 wins to 110. The next run trains from G.2 with more Sentinel battles, and it will be judged the same way: on maps it never saw, beside G.1 and G.2 on the same day." },
+  ],
+};
+
+export const POSTS: readonly BlogPost[] = [G2, TUNING_G1, BATTLEGROUP, FIRST_TINY_NET];
 
 export const postBySlug = (slug: string): BlogPost | undefined => POSTS.find((post) => post.slug === slug);
 

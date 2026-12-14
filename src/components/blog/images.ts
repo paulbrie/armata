@@ -6,6 +6,8 @@ import unitRewards from "@/components/blog/images/unit-rewards.webp";
 import trainingSettings from "@/components/blog/images/training-settings.webp";
 import doctrineSearch from "@/components/blog/images/doctrine-search.webp";
 import gEvaluation from "@/components/blog/images/g-evaluation.webp";
+import g2HeldOut from "@/components/blog/images/g2-held-out.webp";
+import copyChoices from "@/components/blog/images/copy-choices.webp";
 import type { BlogImage } from "@/lib/blog/posts";
 
 /**
@@ -21,4 +23,6 @@ export const BLOG_IMAGES: Record<BlogImage, StaticImageData> = {
   "training-settings": trainingSettings,
   "doctrine-search": doctrineSearch,
   "g-evaluation": gEvaluation,
+  "g2-held-out": g2HeldOut,
+  "copy-choices": copyChoices,
 };
