@@ -46,7 +46,7 @@ export const initialAgentsState = (): AgentsState => ({
   liteNetworks: [],
   shared: { lite: [], tnn: [] },
   others: { lite: [], tnn: [] },
-  duels: { list: [], status: "idle", error: null, saving: false, formError: null },
+  duels: { list: [], series: [], status: "idle", error: null, saving: false, formError: null },
 });
 
 export const $agents = new DeepSubject<AgentsState>(initialAgentsState(), { name: "agents" });
@@ -275,6 +275,7 @@ export const initialHomeState = (): HomeState => ({
   battle: { id: 0, mapSeed: null, west: null, east: null, loading: null, ready: false, frames: 0, over: false, problem: null, shown: 0, notes: { blue: [], red: [] } },
   trainingBattles: null,
   scoreboard: { status: "idle", board: null },
+  arena: { status: "idle", series: null },
 });
 
 export const $home = new DeepSubject<HomeState>(initialHomeState(), { name: "home" });

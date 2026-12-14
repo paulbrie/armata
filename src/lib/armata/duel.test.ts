@@ -32,6 +32,7 @@ function fakeHost(ended?: (signal?: AbortSignal) => Promise<RoomEnd>) {
       ended: ({ signal } = {}) =>
         ended?.(signal) ?? new Promise<RoomEnd>((resolve) => signal?.addEventListener("abort", () => resolve("stopped"), { once: true })),
       leave,
+      summary: () => null,
     };
   });
   return { host, leave };

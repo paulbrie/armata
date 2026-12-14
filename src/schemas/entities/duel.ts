@@ -39,10 +39,46 @@ export const PublicDuelSchema = z.object({
 });
 export type PublicDuel = z.output<typeof PublicDuelSchema>;
 
+/** #945: the duel series a person may have going at once. */
+export const ACTIVE_SERIES_MAX = 2;
+
 export const CreateDuelInputSchema = z
   .object({
     blueAgentId: z.uuid({ error: "Pick Blue's AI" }),
     redAgentId: z.uuid({ error: "Pick Red's AI" }),
+    /**
+     * #945: keep them fighting: a series of arenas (public rooms the host watches, anyone can watch on armata.game) at
+     * this clock speed, sides swapped each duel, until it is stopped
+     */
+    series: z.object({ speed: z.number().int().min(1).max(8) }).optional(),
   })
   .refine((input) => input.blueAgentId !== input.redAgentId, { path: ["redAgentId"], error: "Pick two different AIs" });
 export type CreateDuelInput = z.input<typeof CreateDuelInputSchema>;
+
+/** #945, a series' agent, as the page shows it. */
+export const SeriesSideSchema = z.object({ agentId: UuidSchema, name: z.string() });
+
+/** #945, a duel of a series as its score counts it: who won it (first, second, a draw; null: no result). */
+export const SeriesResultSchema = z.object({
+  winner: z.enum(["first", "second", "draw"]).nullable(),
+  /** whether the series' first agent played Blue */
+  firstBlue: z.boolean(),
+  finishedAt: IsoDateTimeSchema.nullable(),
+});
+
+/** #945, a duel series: its two agents, its score so far, the duel under way, the latest results (newest first). */
+export const PublicSeriesSchema = z.object({
+  id: UuidSchema,
+  active: z.boolean(),
+  speed: z.number().int(),
+  first: SeriesSideSchema,
+  second: SeriesSideSchema,
+  wins: z.object({ first: z.number().int(), second: z.number().int() }),
+  draws: z.number().int(),
+  /** duels that ended without a result (a room that didn't start, a battle cut) */
+  failed: z.number().int(),
+  current: z.object({ status: DuelStatusSchema, room: z.string().nullable(), firstBlue: z.boolean() }).nullable(),
+  recent: z.array(SeriesResultSchema),
+  createdAt: IsoDateTimeSchema,
+});
+export type PublicSeries = z.output<typeof PublicSeriesSchema>;

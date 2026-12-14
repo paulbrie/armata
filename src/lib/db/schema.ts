@@ -225,18 +225,57 @@ export const agentDuels = pgTable(
     room: text("room"),
     battle: text("battle"),
     detail: text("detail"),
+    // #945: an arena (a public room the host watches: anyone can watch it on armata.game, at `speed`), and the series
+    // it is one of (fought again and again, sides swapped each time); `summary`: the room's arena.summary at its end
+    arena: boolean("arena").notNull().default(false),
+    speed: integer("speed"),
+    seriesId: uuid("series_id").references((): AnyPgColumn => duelSeries.id, { onDelete: "set null" }),
+    summary: jsonb("summary"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
   },
   (table) => [
     index("agent_duels_status_idx").on(table.status, table.createdAt),
+    index("agent_duels_series_idx").on(table.seriesId, table.createdAt),
     index("agent_duels_owner_idx").on(table.ownerId, table.createdAt),
     check("agent_duels_status", sql`${table.status} in ('queued', 'hosting', 'playing', 'done', 'failed')`),
   ],
 );
 
 export type AgentDuelRow = typeof agentDuels.$inferSelect;
+
+/**
+ * #945, a duel series: two of a person's agents fighting again and again in arenas the agent worker hosts (a public
+ * room, watched, at `speed`), sides swapped each duel, while it is `active`; the home page shows the latest's score.
+ */
+export const duelSeries = pgTable(
+  "duel_series",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // its first duel's Blue and Red (they swap after each)
+    firstAgentId: uuid("first_agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    secondAgentId: uuid("second_agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    speed: integer("speed").notNull().default(8),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("duel_series_active_idx").on(table.active, table.createdAt),
+    check("duel_series_speed", sql`${table.speed} between 1 and 8`),
+    check("duel_series_two_agents", sql`${table.firstAgentId} <> ${table.secondAgentId}`),
+  ],
+);
+
+export type DuelSeriesRow = typeof duelSeries.$inferSelect;
 
 export const decisions = pgTable(
   "decisions",

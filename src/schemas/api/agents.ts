@@ -11,7 +11,11 @@ import {
   PublicBattleSchema,
   UpdateAgentInputSchema,
 } from "@/schemas/entities/agent";
-import { CreateDuelInputSchema, PublicDuelSchema } from "@/schemas/entities/duel";
+import { CreateDuelInputSchema, PublicDuelSchema, PublicSeriesSchema } from "@/schemas/entities/duel";
+
+/** #945: the home page's arena, the latest duel series (agents' ids left out) */
+export const PublicArenaResponseSchema = z.object({ series: PublicSeriesSchema.omit({ id: true }).extend({ first: z.object({ name: z.string() }), second: z.object({ name: z.string() }) }).nullable() });
+export type PublicArenaResponse = z.output<typeof PublicArenaResponseSchema>;
 
 /** GET /api/agents */
 export const AgentsResponseSchema = z.object({ agents: z.array(PublicAgentSchema) });
@@ -66,7 +70,7 @@ export const SetAgentDoctrineRequestSchema = z.object({ doctrine: DoctrineSchema
 export type SetAgentDoctrineRequest = z.input<typeof SetAgentDoctrineRequestSchema>;
 
 /** GET /api/agents/duels: the person's agent duels, newest first */
-export const DuelsResponseSchema = z.object({ duels: z.array(PublicDuelSchema) });
+export const DuelsResponseSchema = z.object({ duels: z.array(PublicDuelSchema), series: z.array(PublicSeriesSchema).optional() });
 export type DuelsResponse = z.output<typeof DuelsResponseSchema>;
 
 /** POST /api/agents/duels: two of the person's agents, one a side */
@@ -74,6 +78,10 @@ export const CreateDuelRequestSchema = CreateDuelInputSchema;
 export type CreateDuelRequest = z.input<typeof CreateDuelRequestSchema>;
 
 export const DuelResponseSchema = z.object({ duel: PublicDuelSchema });
+
+/** #945: a duel series, as stopping it answers */
+export const SeriesResponseSchema = z.object({ series: PublicSeriesSchema });
+export type SeriesResponse = z.output<typeof SeriesResponseSchema>;
 export type DuelResponse = z.output<typeof DuelResponseSchema>;
 
 /**

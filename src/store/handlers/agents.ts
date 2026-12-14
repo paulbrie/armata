@@ -5,7 +5,7 @@ import type { AgentFeedResponse, OtherLiteNetwork, OtherTnnNetwork } from "@/sch
 import type { ExposedLiteNetwork, LiteNetworkSummary } from "@/schemas/api/lite";
 import type { ExposedNetwork } from "@/schemas/entities/tnn";
 import type { CommanderPayload, PublicAgent } from "@/schemas/entities/agent";
-import type { PublicDuel } from "@/schemas/entities/duel";
+import type { PublicDuel, PublicSeries } from "@/schemas/entities/duel";
 import type { DrawerView } from "@/store/types";
 
 // Handlers apply an outcome to the store: no I/O, no decisions beyond the mapping itself.
@@ -165,10 +165,11 @@ export function handleDuelsLoading(): void {
   });
 }
 
-export function handleDuelsLoaded(list: PublicDuel[]): void {
+export function handleDuelsLoaded(list: PublicDuel[], series: PublicSeries[] = []): void {
   batch(() => {
     const duels = $agents.getValue().duels;
     duels.list = list;
+    duels.series = series;
     duels.status = "ready";
     duels.error = null;
   });

@@ -33,7 +33,7 @@ import { getLiteNetworkForAgent } from "@/services/server/liteNetworksService";
 import { LiteCommander } from "@/lib/lite/armata/live";
 import { appendAgentLogs, pruneAgentLogs } from "@/services/server/agentLogsService";
 import { runDuel, type DuelToHost } from "@/lib/armata/duel";
-import { claimNextDuel, duelBattleOver, failInterruptedDuels, markDuel } from "@/services/server/agentDuelsService";
+import { claimNextDuel, duelBattleOver, failInterruptedDuels, markDuel, queueSeriesDuels } from "@/services/server/agentDuelsService";
 
 const POLL_MS = 10_000;
 /** agent_logs keeps a day; pruned about every hour */
@@ -175,7 +175,7 @@ async function main(): Promise<void> {
       recorder: {
         hosting: (room) => markDuel(duel.id, { status: "hosting", room }),
         playing: ({ room, battle }) => markDuel(duel.id, { status: "playing", room, battle }),
-        finished: ({ status, detail }) => markDuel(duel.id, { status, detail }),
+        finished: ({ status, detail, summary }) => markDuel(duel.id, { status, detail, ...(summary !== undefined ? { summary } : {}) }),
         battleOver: (battle) => duelBattleOver(battle, [duel.blue.agentId, duel.red.agentId]),
       },
     });
@@ -184,6 +184,8 @@ async function main(): Promise<void> {
   const nextDuel = () => {
     if (dueling || stopping) return;
     dueling = (async () => {
+      // #945: each active series' next duel (sides swapped), once its last is over: the arena never stops
+      await queueSeriesDuels();
       const duel = await claimNextDuel();
       if (duel) await hostDuel(duel);
     })()

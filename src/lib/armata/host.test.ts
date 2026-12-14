@@ -21,6 +21,9 @@ function fakeRoom(options: { seats?: Seat[]; aisNeverReady?: boolean } = {}) {
   ];
   let phase: Record<string, unknown> = { kind: "lobby" };
   let canStart = false;
+  // the host's seat, null once it watches (#945: an arena); the room's arena result at its end
+  let you: string | null = "s0";
+  let arena: unknown = undefined;
   let id = 0;
   let stream: ReadableStreamDefaultController<Uint8Array> | null = null;
   const send = (kind: "state" | "end", json: unknown) => {
@@ -30,7 +33,7 @@ function fakeRoom(options: { seats?: Seat[]; aisNeverReady?: boolean } = {}) {
       // the stream is closed or the host let go of it
     }
   };
-  const state = () => ({ code: "ABC", you: "s0", canStart, phase, seats });
+  const state = () => ({ code: "ABC", you, canStart, phase, seats, ...(arena ? { arena } : {}) });
   const push = () => send("state", state());
 
   const server = fakeServer({
@@ -56,7 +59,13 @@ function fakeRoom(options: { seats?: Seat[]; aisNeverReady?: boolean } = {}) {
         seat.occupant = { kind: "bot" };
       }
       if (action.kind === "ready" && !options.aisNeverReady) canStart = true;
-      if (action.kind === "start") phase = { kind: "battle", ticket };
+      if (action.kind === "watch") {
+        you = null;
+        seats[0]!.occupant = { kind: "open" };
+      }
+      // an arena: ready once every seat is a bot (the bots ready themselves)
+      if (you === null && seats.every((seat) => seat.occupant.kind === "bot") && !options.aisNeverReady) canStart = true;
+      if (action.kind === "start") phase = { kind: you === null ? "watch" : "battle", ticket };
       queueMicrotask(push);
       return jsonReply({ ok: true });
     },
@@ -67,8 +76,8 @@ function fakeRoom(options: { seats?: Seat[]; aisNeverReady?: boolean } = {}) {
     ...server,
     acts,
     seats,
-    /** the room after its battle, as the lobby shows it */
-    battleOver: () => ((phase = { kind: "lobby" }), push()),
+    /** the room after its battle, as the lobby shows it (an arena's: with its result) */
+    battleOver: (summary?: unknown) => ((phase = { kind: "lobby" }), (arena = summary ? { summary } : undefined), push()),
     end: () => (send("end", { reason: "room_deleted" }), stream?.close()),
   };
 }
@@ -115,6 +124,27 @@ describe("hostRoom", () => {
       { kind: "add_bot", seat: "s1", bot: BLUE, callsign: "Blue" },
     ]);
     await again.leave();
+  });
+
+  it("hosts an arena (#945): a public room it watches, both AIs seated, its clock sped up, its result read at the end", async () => {
+    const room = fakeRoom();
+    const hosted = await hostRoom({ lobby: LOBBY, bot: RED, callsign: "G.2", blue: { bot: BLUE, callsign: "G.1" }, arena: { speed: 8 }, fetcher: room.fetcher });
+    expect(room.requests.find((r) => r.url.endsWith("/rooms"))?.body).toEqual({ visibility: "public" });
+    expect(room.acts()).toEqual([
+      { kind: "watch" },
+      { kind: "add_bot", seat: "s1", bot: RED, callsign: "G.2" },
+      { kind: "add_bot", seat: "s0", bot: BLUE, callsign: "G.1" },
+      { kind: "start" },
+      { kind: "clock", speed: 8 },
+    ]);
+    // a watcher has no seat to ready, nor a battle order to send
+    expect(room.requests.some((r) => r.url.endsWith("/up"))).toBe(false);
+    expect(hosted.summary()).toBeNull();
+    const ended = hosted.ended({ maxMs: 5000 });
+    room.battleOver([{ seat: "s0", kind: "bot", kills: 4 }]);
+    await expect(ended).resolves.toBe("over");
+    expect(hosted.summary()).toEqual([{ seat: "s0", kind: "bot", kills: 4 }]);
+    await hosted.leave();
   });
 
   it("gives up and leaves when the battle hasn't started in time", async () => {

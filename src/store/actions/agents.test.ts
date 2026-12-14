@@ -13,6 +13,7 @@ import {
   saveDoctrine,
   startDuel,
   stopDuels,
+  stopSeries,
   watchDuels,
 } from "@/store/actions/agents";
 import { exposedLiteApiClient, liteNetworksApiClient } from "@/services/client/lite-networks-api-client";
@@ -169,6 +170,34 @@ describe("duel actions", () => {
     create.mockRejectedValueOnce(new ApiError("You already have 5 duels waiting or under way", 409, "conflict"));
     await expect(startDuel({ blueAgentId: agent().id, redAgentId: OTHER })).resolves.toBe(false);
     expect($agents.getValue().duels).toMatchObject({ saving: false, formError: "You already have 5 duels waiting or under way" });
+  });
+
+  it("shows the person's duel series, keeps asking while one goes, and stops one (#945)", async () => {
+    vi.useFakeTimers();
+    const going = {
+      id: "00000000-0000-4000-8000-0000000000aa",
+      active: true,
+      speed: 8,
+      first: { agentId: agent().id, name: "G1" },
+      second: { agentId: OTHER, name: "G2" },
+      wins: { first: 2, second: 1 },
+      draws: 0,
+      failed: 0,
+      current: null,
+      recent: [],
+      createdAt: "2026-12-14T12:00:00.000Z",
+    };
+    const list = vi.spyOn(agentsApiClient, "duels").mockResolvedValueOnce({ duels: [], series: [going] }).mockResolvedValue({ duels: [], series: [{ ...going, active: false }] });
+    const stop = vi.spyOn(agentsApiClient, "stopSeries").mockResolvedValue({ series: { ...going, active: false } });
+    await watchDuels();
+    expect($agents.getValue().duels.series).toMatchObject([{ active: true, wins: { first: 2 } }]);
+    // a series going: asked again though no duel is listed
+    await vi.advanceTimersByTimeAsync(DUELS_POLL_MS);
+    expect(list).toHaveBeenCalledTimes(2);
+    await expect(stopSeries(going.id)).resolves.toBe(true);
+    expect(stop).toHaveBeenCalledWith(going.id);
+    expect($agents.getValue().duels.series).toMatchObject([{ active: false }]);
+    stopDuels();
   });
 
   it("loads the duels, then asks again only while one is waiting or under way", async () => {

@@ -234,6 +234,13 @@ export const routesTable: readonly RouteRule[] = [
     description: "The user's agent duels (two of their AIs fighting each other in a room the agent worker hosts); ask for one",
   },
   {
+    route: "/api/agents/duels/series/:id/stop",
+    methods: ["POST"],
+    roles: SIGNED_IN,
+    resourceValidator: agentIdShape,
+    description: "#945: stop one of the user's duel series (an admin: any; agentDuelsService checks)",
+  },
+  {
     route: "/api/agents/networks",
     methods: ["GET"],
     roles: SIGNED_IN,
@@ -466,6 +473,13 @@ export const routesTable: readonly RouteRule[] = [
     public: true,
     rateLimit: { limit: 60, windowMs: 60 * 1000 },
     description: "Every training battle played: the home page's count",
+  },
+  {
+    route: "/api/public/arena",
+    methods: ["GET"],
+    public: true,
+    rateLimit: { limit: 60, windowMs: 60 * 1000 },
+    description: "#945: the home page's arena, the latest duel series' score (two agents fighting again and again on armata.game; names only)",
   },
   {
     route: "/api/public/scoreboard",

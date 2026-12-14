@@ -36,7 +36,12 @@ export interface HostedRoom {
   ended(options?: { maxMs?: number; signal?: AbortSignal }): Promise<RoomEnd>;
   /** leaves the room (a battle every person has left ends) */
   leave(): Promise<void>;
+  /** #945: an arena's result as the room last showed it (`arena.summary`: a row per bot seat), null before or without one */
+  summary(): unknown;
 }
+
+/** #945: the phases of a room in its battle: a seat's ("battle") or a watcher's ("watch"), or still starting */
+const IN_BATTLE = new Set(["starting", "battle", "watch"]);
 
 const sleep = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -62,6 +67,11 @@ export async function hostRoom(options: {
   startWithinMs?: number;
   /** told the room's code as soon as it is made */
   onRoom?: (code: string) => void | Promise<void>;
+  /**
+   * #945, an arena: a public room the host watches (developer docs, "In an arena"): it gives up its seat, both AIs take
+   * the two sides, anyone may watch it on armata.game, and its clock runs at `speed` (1, or 2 to 8) once started
+   */
+  arena?: { speed: number };
   /** wait before reopening the room's stream after a drop */
   retryDelayMs?: number;
   log?: (line: string) => void;
@@ -77,7 +87,7 @@ export async function hostRoom(options: {
   const build = await (await fetcher(`${lobby}/build`, { headers: { "X-Player": host } })).json();
   // #945: `/session` since armata.game's 2026-12-13 build (`/hello` before)
   await postJson(`${lobby}/session`, host, { build, callsign: "HOST" }, fetcher);
-  const created = z.object({ code: z.string() }).safeParse(await postJson(`${lobby}/rooms`, host, { visibility: "private" }, fetcher));
+  const created = z.object({ code: z.string() }).safeParse(await postJson(`${lobby}/rooms`, host, { visibility: options.arena ? "public" : "private" }, fetcher));
   if (!created.success) throw new Error("the lobby did not make a room");
   const { code } = created.data;
   log(`made room ${code}`);
@@ -155,10 +165,16 @@ export async function hostRoom(options: {
   let ticket: Ticket;
   try {
     await options.onRoom?.(code);
-    const first = await until(() => true, "the room was shown");
+    let first = await until(() => true, "the room was shown");
+    if (options.arena) {
+      // an arena: the host gives up its seat (Blue's) and watches; both sides are the AIs'
+      if (options.settings) await act({ kind: "settings", patch: options.settings });
+      await act({ kind: "watch" });
+      first = await until((state) => (state.you ?? null) === null && openSeat(state, "blue") !== undefined, "the host watched");
+    }
     const redSeat = openSeat(first, "red");
     if (!redSeat) throw new Error("the room has no open seat on Red");
-    if (options.settings) await act({ kind: "settings", patch: options.settings });
+    if (options.settings && !options.arena) await act({ kind: "settings", patch: options.settings });
     await act({ kind: "add_bot", seat: redSeat.id, bot: options.bot, callsign: options.callsign });
     if (options.blue) {
       // Blue's AI takes an open seat there, or one the host adds for it (a seat the host adds is the built-in AI's)
@@ -172,20 +188,28 @@ export async function hostRoom(options: {
       // a seat the host adds is the built-in AI's: Blue's fighter
       await act({ kind: "add_seat", side: "blue" });
     }
-    await act({ kind: "ready", ready: true });
+    // (a watching host has no seat to ready)
+    if (!options.arena) await act({ kind: "ready", ready: true });
     log(options.blue ? "waiting for the AIs to take their seats" : "waiting for the AI to take its seat");
     await until((state) => state.canStart === true, "the AIs were ready");
     await act({ kind: "start" });
-    const battle = await until((state) => state.phase.kind === "battle" && state.phase.ticket !== undefined, "the battle began");
+    const battleKind = options.arena ? "watch" : "battle";
+    const battle = await until((state) => state.phase.kind === battleKind && state.phase.ticket !== undefined, "the battle began");
     ticket = battle.phase.ticket!;
     log(`battle ${ticket.battle} started`);
-    // the host's seat fields nothing: end its preparation so the battle needn't wait for it
-    await postJson(
-      `${ticket.address.replace(/\/+$/, "")}/battles/${encodeURIComponent(ticket.battle)}/up`,
-      host,
-      { seq: Date.now(), items: [{ id: 0, order: { kind: "ready" }, queued: false }] },
-      fetcher,
-    );
+    if (options.arena) {
+      // the arena's clock: the host's (1, or 2 to 8)
+      const speed = Math.round(options.arena.speed);
+      if (speed > 1) await act({ kind: "clock", speed: Math.min(8, speed) });
+    } else {
+      // the host's seat fields nothing: end its preparation so the battle needn't wait for it
+      await postJson(
+        `${ticket.address.replace(/\/+$/, "")}/battles/${encodeURIComponent(ticket.battle)}/up`,
+        host,
+        { seq: Date.now(), items: [{ id: 0, order: { kind: "ready" }, queued: false }] },
+        fetcher,
+      );
+    }
   } catch (error) {
     // a room that didn't get its battle isn't left behind, with the AIs seated in it
     await leave();
@@ -207,7 +231,7 @@ export async function hostRoom(options: {
       try {
         for (;;) {
           if (stop?.aborted) return "stopped";
-          if (view && view.phase.kind !== "battle") return "over";
+          if (view && !IN_BATTLE.has(view.phase.kind)) return "over";
           if (closed) return options.signal?.aborted ? "stopped" : "closed";
           if (timedOut) return "timeout";
           await nextChange();
@@ -218,5 +242,9 @@ export async function hostRoom(options: {
       }
     },
     leave,
+    summary: () => {
+      const arena = (view as { arena?: { summary?: unknown } } | null)?.arena;
+      return arena?.summary ?? null;
+    },
   };
 }

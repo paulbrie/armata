@@ -167,8 +167,8 @@ export async function loadDuels(): Promise<void> {
   duelsInFlight = true;
   if ($agents.getValue().duels.status !== "ready") handleDuelsLoading();
   try {
-    const { duels } = await agentsApiClient.duels();
-    handleDuelsLoaded(duels);
+    const { duels, series } = await agentsApiClient.duels();
+    handleDuelsLoaded(duels, series ?? []);
   } catch (error) {
     handleDuelsFailed(error);
   } finally {
@@ -177,7 +177,11 @@ export async function loadDuels(): Promise<void> {
 }
 
 /** Whether a duel is waiting for the worker or under way (worth asking again). */
-export const hasActiveDuel = () => $agents.getValue().duels.list.some((duel) => ACTIVE_DUEL.includes(duel.status));
+export const hasActiveDuel = () => {
+  const { list, series } = $agents.getValue().duels;
+  // (#945: a series going always has one, or is about to)
+  return list.some((duel) => ACTIVE_DUEL.includes(duel.status)) || series.some((each) => each.active);
+};
 
 function scheduleDuels(): void {
   duelsTimer = setTimeout(async () => {
@@ -199,6 +203,18 @@ export function stopDuels(): void {
   duelsTimer = null;
 }
 
+/** #945: stops a duel series (no more arenas for it), then shows the duels as they are. Resolves to whether it stopped. */
+export async function stopSeries(id: string): Promise<boolean> {
+  try {
+    await agentsApiClient.stopSeries(id);
+    await loadDuels();
+    return true;
+  } catch (error) {
+    handleDuelFailed(error);
+    return false;
+  }
+}
+
 /** Asks for a duel between two of the person's agents. Resolves to whether it was queued. */
 export async function startDuel(input: CreateDuelRequest): Promise<boolean> {
   if ($agents.getValue().duels.saving) return false;
@@ -206,6 +222,8 @@ export async function startDuel(input: CreateDuelRequest): Promise<boolean> {
   try {
     const { duel } = await agentsApiClient.createDuel(input);
     handleDuelCreated(duel);
+    // #945: a series asked for: shown with its score
+    if (input.series) await loadDuels();
     return true;
   } catch (error) {
     handleDuelFailed(error);

@@ -17,7 +17,8 @@ import type { BattleSummary } from "@/schemas/api/battles";
 import type { ScoreboardResponse } from "@/schemas/api/scoreboard";
 import type { AgentLogLine, CommanderPayload, DecisionEntry, PublicAgent, PublicBattle } from "@/schemas/entities/agent";
 import type { PublicApiToken } from "@/schemas/entities/api-token";
-import type { PublicDuel } from "@/schemas/entities/duel";
+import type { PublicDuel, PublicSeries } from "@/schemas/entities/duel";
+import type { PublicArenaResponse } from "@/schemas/api/agents";
 import type { AdminUser } from "@/schemas/entities/admin-user";
 import type { ExposedNetwork, PublicNetwork, PublicTraining } from "@/schemas/entities/tnn";
 import type { RewardWeights } from "@/lib/lite/sim";
@@ -69,6 +70,8 @@ export interface AgentsState {
 /** The Duel card: the person's duels (newest first), and asking for one. */
 export interface DuelsState {
   list: PublicDuel[];
+  /** #945: the person's duel series (two agents fighting again and again in arenas), newest first */
+  series: PublicSeries[];
   status: LoadStatus;
   error: string | null;
   /** a duel is being asked for */
@@ -521,6 +524,8 @@ export interface HomeState {
   trainingBattles: number | null;
   /** #868: the hero's scoreboard (the best battlegroup shown against Armata's AI, Claude's totals; null: not read yet) */
   scoreboard: { status: "idle" | "loading" | "ready" | "failed"; board: ScoreboardResponse | null };
+  /** #945: the arena, the latest duel series' score (two agents fighting again and again on armata.game; null: none) */
+  arena: { status: "idle" | "ready" | "failed"; series: PublicArenaResponse["series"] };
 }
 
 /** #733, the home page's battle on screen: who plays, how far it's got (its map and frames stay out: `actions/home.ts`). */

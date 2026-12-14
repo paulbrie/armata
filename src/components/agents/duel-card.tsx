@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -10,9 +10,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { CreateDuelRequestSchema } from "@/schemas/api/agents";
-import type { DuelSide, DuelStatus, PublicDuel } from "@/schemas/entities/duel";
+import type { DuelSide, DuelStatus, PublicDuel, PublicSeries } from "@/schemas/entities/duel";
 import { $agents } from "@/store/subjects";
-import { startDuel, stopDuels, watchDuels } from "@/store/actions/agents";
+import { startDuel, stopDuels, stopSeries, watchDuels } from "@/store/actions/agents";
 
 const selectClass = "h-8 w-full rounded-lg border bg-background px-2 text-sm";
 
@@ -44,8 +44,11 @@ export function DuelCard() {
     return stopDuels;
   }, []);
 
+  // #945: keep them fighting, in arenas anyone can watch on armata.game, at this speed
+  const [keep, setKeep] = useState(false);
+  const [speed, setSpeed] = useState(8);
   const onSubmit = handleSubmit(async (values) => {
-    await startDuel(values);
+    await startDuel(keep ? { ...values, series: { speed } } : values);
   });
   const fieldError = errors.blueAgentId?.message ?? errors.redAgentId?.message;
 
@@ -70,10 +73,35 @@ export function DuelCard() {
               </select>
             </div>
           ))}
+          <div className="flex flex-col gap-1.5">
+            <label className="flex items-center gap-2 text-sm" title="A series of arenas: public rooms the worker watches (anyone can watch them on armata.game), sides swapped each duel, until you stop it; the home page shows the latest series' score">
+              <input type="checkbox" checked={keep} onChange={(event) => setKeep(event.target.checked)} />
+              Keep them fighting
+            </label>
+            {keep && (
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                at
+                <select className="h-7 rounded-md border bg-background px-1.5 text-xs" value={speed} onChange={(event) => setSpeed(Number(event.target.value))} aria-label="Speed">
+                  {[1, 2, 4, 8].map((each) => (
+                    <option key={each} value={each}>
+                      {each}×
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
           <Button type="submit" disabled={duels.saving || enabled.length < 2}>
-            {duels.saving ? "Starting…" : "Start the duel"}
+            {duels.saving ? "Starting…" : keep ? "Start the series" : "Start the duel"}
           </Button>
         </form>
+        {duels.series.length > 0 && (
+          <ul className="flex flex-col gap-2 text-sm" data-testid="series-list">
+            {duels.series.map((series) => (
+              <SeriesRow key={series.id} series={series} />
+            ))}
+          </ul>
+        )}
         {(fieldError || duels.formError) && (
           <p role="alert" className="text-sm text-destructive">
             {fieldError ?? duels.formError}
@@ -95,6 +123,35 @@ export function DuelCard() {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/** #945: a series: its score so far, the duel under way, a Stop while it goes. */
+function SeriesRow({ series }: { series: PublicSeries }) {
+  const playing = series.current;
+  return (
+    <li className="flex flex-col gap-1 rounded-lg border px-3 py-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="font-medium">{series.first.name}</span>
+        <span className="tabular-nums">{series.wins.first}</span>
+        <span className="text-muted-foreground">–</span>
+        <span className="tabular-nums">{series.wins.second}</span>
+        <span className="font-medium">{series.second.name}</span>
+        {series.draws > 0 && <span className="text-xs text-muted-foreground">· {series.draws} {series.draws === 1 ? "draw" : "draws"}</span>}
+        <span className="ml-auto flex items-center gap-2">
+          <span className="rounded-md border px-1.5 py-0.5 text-xs">{series.active ? `Series · ${series.speed}×` : "Stopped"}</span>
+          {series.active && (
+            <Button type="button" size="sm" variant="outline" onClick={() => void stopSeries(series.id)}>
+              Stop
+            </Button>
+          )}
+        </span>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {playing ? `${STATUS_LABEL[playing.status]}${playing.room ? ` in public room ${playing.room}` : ""} · ${playing.firstBlue ? series.first.name : series.second.name} on Blue` : series.active ? "The next duel is queued shortly" : "No more duels"}
+        {series.failed > 0 && ` · ${series.failed} without a result`}
+      </p>
+    </li>
   );
 }
 

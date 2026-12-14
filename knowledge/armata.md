@@ -283,6 +283,20 @@ The outcome isn't stored on the duel: `listDuels` reads both agents' `battles` r
 battle id, the winner, the detail; each agent's name links to its record of the battle on `/battles/:id`) and asks
 again every 10 s while one is queued, hosting or playing.
 
+**Duel series, in arenas** (#945, the owner's ask: G1 and G2 always fighting on the server, the score on the home
+page). "Keep them fighting" on the Duel card makes a `duel_series` (its two agents, a speed, `active`) and its first
+duel; at most `ACTIVE_SERIES_MAX` (2) going per person. Each of its duels is an **arena** (developer docs, "In an
+arena"): `hostRoom({ arena: { speed } })` makes a *public* room, gives up the host's seat (`watch`), seats both agents
+by `add_bot`, starts once the room `canStart` (a watcher's phase is `watch`, not `battle`), then sets the room's
+clock (`clock`, 2 to 8×); anyone can watch it on armata.game. At its end the room's last view carries
+`arena.summary` (a row per bot seat: kills, losses, objective hold time, falling behind, takeovers), kept on the duel
+(`summary`). Before claiming, the worker queues every active series' next duel once its last is over
+(`queueSeriesDuels`: both agents enabled, the series row locked), its sides swapped (Blue the first agent on an even
+count), so the arena never stops. A series' score is its duels' winners (`seriesOf`); "Stop" ends it (a waiting
+duel dropped). The home page shows the latest series (`GET /api/public/arena`: names, wins, draws, the duel under
+way and its public room, the latest results; no ids), read every 30 s. Its agents must run in the worker (enabled):
+in production, an agent per network (a Training network's commander), each with its own armata.game credential.
+
 ## Replays (#411, checked 2026-12-04)
 
 **The AI API offers none.** The developer docs list only the lobby (`/build`, `/hello`, `/rooms…`, `/seat`) and a

@@ -26,6 +26,8 @@ export interface DuelToHost {
   id: string;
   blue: DuelSeat;
   red: DuelSeat;
+  /** #945: an arena (a public room the host watches, anyone can watch on armata.game) at this clock speed */
+  arena?: { speed: number };
 }
 
 export interface DuelRecorder {
@@ -33,7 +35,8 @@ export interface DuelRecorder {
   hosting(room: string): Promise<void>;
   /** the battle started */
   playing(info: { room: string; battle: string }): Promise<void>;
-  finished(outcome: { status: "done" | "failed"; detail: string }): Promise<void>;
+  /** (#945: an arena's result rows as the room showed them, when it had them) */
+  finished(outcome: { status: "done" | "failed"; detail: string; summary?: unknown }): Promise<void>;
   /** whether the agents' own records say the battle is over */
   battleOver(battle: string): Promise<boolean>;
 }
@@ -75,8 +78,8 @@ export async function runDuel(options: DuelOptions): Promise<"done" | "failed"> 
   const maxMs = options.maxMs ?? DUEL_MAX_MS;
   const overPollMs = options.overPollMs ?? DUEL_OVER_POLL_MS;
   // the duel's end is recorded once; a database that can't take it is logged (the worker's start fails it later)
-  const finish = async <S extends "done" | "failed">(status: S, detail: string): Promise<S> => {
-    await recorder.finished({ status, detail }).catch((error: unknown) => log.error({ duel: duel.id, err: error }, "could not record the duel's end"));
+  const finish = async <S extends "done" | "failed">(status: S, detail: string, summary?: unknown): Promise<S> => {
+    await recorder.finished({ status, detail, ...(summary != null ? { summary } : {}) }).catch((error: unknown) => log.error({ duel: duel.id, err: error }, "could not record the duel's end"));
     return status;
   };
   const fail = (detail: string) => {
@@ -98,6 +101,7 @@ export async function runDuel(options: DuelOptions): Promise<"done" | "failed"> 
       callsign: callsignOf(duel.red.name),
       blue: { bot: duel.blue.credential, callsign: callsignOf(duel.blue.name) },
       startWithinMs,
+      ...(duel.arena ? { arena: duel.arena } : {}),
       onRoom: (code) => recorder.hosting(code),
       log: (line) => log.info({ duel: duel.id }, line),
       fetcher: options.fetcher,
@@ -132,7 +136,7 @@ export async function runDuel(options: DuelOptions): Promise<"done" | "failed"> 
     if (signal.aborted) return await fail("The agent worker stopped during the battle");
     const detail = endDetail(end === "stopped" ? "recorded" : end, maxMs);
     log.info({ duel: duel.id, room: room.code, end }, "duel over");
-    return await finish("done", detail);
+    return await finish("done", detail, room.summary());
   } catch (error) {
     return await fail(message(error));
   } finally {

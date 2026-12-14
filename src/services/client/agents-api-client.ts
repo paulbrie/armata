@@ -24,8 +24,7 @@ import {
   type CreateDuelRequest,
   type DuelResponse,
   type DuelsResponse,
-  type UpdateAgentRequest,
-} from "@/schemas/api/agents";
+  type UpdateAgentRequest, SeriesResponseSchema, type SeriesResponse} from "@/schemas/api/agents";
 import { OkResponseSchema, type OkResponse } from "@/schemas/api/common";
 
 export class AgentsApiClient extends BaseApiClient {
@@ -49,6 +48,11 @@ export class AgentsApiClient extends BaseApiClient {
   /** the person's agent duels, newest first */
   duels(): Promise<DuelsResponse> {
     return this.get("/duels", DuelsResponseSchema);
+  }
+
+  /** #945: stops one of the person's duel series */
+  stopSeries(id: string): Promise<SeriesResponse> {
+    return this.post(`/duels/series/${encodeURIComponent(id)}/stop`, SeriesResponseSchema, {});
   }
 
   /** asks the agent worker for a duel between two of the person's agents */

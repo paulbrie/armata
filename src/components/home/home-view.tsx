@@ -7,6 +7,7 @@ import { HomeBattle } from "@/components/home/home-battle";
 import { ArenaBoard } from "@/components/home/arena-board";
 import { TrainingBattlesCount } from "@/components/home/training-battles-count";
 import { Scoreboard } from "@/components/home/scoreboard";
+import { ArenaPanel } from "@/components/home/arena-panel";
 
 /**
  * The home page (#429): this app as an arena for measuring small intelligence against large in Armata's battles,
@@ -189,6 +190,8 @@ export function HomeView() {
             </p>
           </div>
           <HomeBattle />
+          {/* #945: two of our agents fighting again and again on armata.game itself, and the score */}
+          <ArenaPanel />
         </div>
       </section>
 
