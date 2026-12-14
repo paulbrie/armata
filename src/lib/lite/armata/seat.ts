@@ -1088,6 +1088,18 @@ export class LiteSeat {
       if (expert) {
         missiles ??= airMissilesInFlight(look.raw, new Set(this.context.airMissiles ?? []));
         expert.decide({ timeS: look.timeS, unitId: unit.id, input: this.unitInput, missileNear: missilesNear(missiles, unit.position) }, this.unitOutput);
+        // #945: sent back to be recycled (a rule's "send back & recycle"): Armata's refund, as the commander's resell
+        // is (not a passenger, nor a carrier with its squad aboard: it would take it home)
+        if (expert.recycle?.(unit.id) && !aboard && !passengers.has(unit.id)) {
+          this.refunded.add(unit.id);
+          this.resold[memory.kind] += 1;
+          this.decisions.set(unit.id, { input: Array.from(this.unitInput), output: Array.from(this.unitOutput), intent: "back" });
+          wish("refund", unit.id, { kind: "refund", units: [unit.id] }, RANK.resell, () => {
+            this.refunded.delete(unit.id);
+            this.resold[memory.kind] -= 1;
+          });
+          continue;
+        }
       } else if (script) script.unit(memory.kind, this.unitInput, this.unitOutput);
       else forward(params!, this.options.hidden, this.unitInput, this.scratch, this.unitOutput);
       const stance = this.stanceOf(memory.kind);

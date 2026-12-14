@@ -52,6 +52,18 @@ describe("rule sets built by hand (#945)", () => {
     expect(conditionWords({ input: "enemyFlies", op: "=", value: 0 })).toBe("not nearest enemy flies");
   });
 
+  it("sends a unit back to be recycled: it falls back meanwhile, and says so; never as a set's otherwise (#945)", () => {
+    const set: RuleSet = { name: "Thrift", kinds: ["tank"], rules: [{ when: [{ input: "life", op: "<", value: 20 }], then: "recycle" }], otherwise: "go" };
+    const expert = new RuleExpert(set);
+    expect(intentOf(play(expert, 0, { strength: 0.1 }))).toBe("back");
+    expect(expert.recycle(1)).toBe(true);
+    expect(expert.reason(1)).toBe("send back & recycle (Life < 20 %)");
+    play(expert, 1, { strength: 0.9 });
+    expect(expert.recycle(1)).toBe(false);
+    expect(RuleSetSchema.safeParse(set).success).toBe(true);
+    expect(RuleSetSchema.safeParse({ ...set, otherwise: "recycle" }).success).toBe(false);
+  });
+
   it("keeps a row's action as long as it says once it fires, each unit its own", () => {
     const expert = new RuleExpert(APACHE_RULE_SET);
     expect(intentOf(play(expert, 100, { "target in range": 1 }, true))).toBe("back");

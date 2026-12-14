@@ -28,6 +28,8 @@ export interface UnitExpert {
   decide(look: ExpertLook, out: Float32Array): void;
   /** in words, for the watchers and the logs: why it chose what it chose last for this unit */
   reason(unitId: number): string | null;
+  /** #945: its last decision for this unit sends it back to be recycled (Armata's refund: home, for part of its price) */
+  recycle?(unitId: number): boolean;
 }
 
 const at = (name: (typeof UNIT_FEATURES)[number]) => UNIT_FEATURES.indexOf(name);

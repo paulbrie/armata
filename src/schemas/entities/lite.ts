@@ -6,7 +6,7 @@ import type { GenerationStats, LiteConfig, SavedBest, SavedSlot } from "@/lib/li
 import { KINDS, MAX_SEATS, MAX_WEAPONS, type Abilities, type AbilityOverrides, type Roster } from "@/lib/lite/units";
 import { ARMATA_KINDS } from "@/lib/lite/armata/kinds";
 import { LITE_EXPERTS, LITE_SCRIPTS } from "@/lib/lite/armata/script-names";
-import { CONDITIONS_MAX, RULE_ACTIONS, RULE_EXTRAS, RULE_INPUT_KEYS, RULE_SETS_MAX, RULES_MAX, SAY_MAX } from "@/lib/lite/armata/rules";
+import { CONDITIONS_MAX, OTHERWISE_ACTIONS, RULE_ACTIONS, RULE_EXTRAS, RULE_INPUT_KEYS, RULE_SETS_MAX, RULES_MAX, SAY_MAX } from "@/lib/lite/armata/rules";
 import { ARMIES, ArmySchema } from "./tnn";
 import { UNIT_REWARD_KEYS } from "@/lib/lite/armata/kind-rewards";
 
@@ -93,7 +93,7 @@ export const RuleSetSchema = z.object({
       }),
     )
     .max(RULES_MAX),
-  otherwise: z.enum(RULE_ACTIONS),
+  otherwise: z.enum(OTHERWISE_ACTIONS),
   otherwiseSay: z.string().max(SAY_MAX).optional(),
 });
 

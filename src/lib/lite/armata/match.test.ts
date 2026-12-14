@@ -7,6 +7,7 @@ import { ARMATA_LAYOUT } from "./trainer";
 import { FakeArmata, fakeContext } from "./fake-armata.test-helper";
 import { place, sideFrame, strengthOf, turn } from "./frame";
 import { kindOfInfo, kindOfKey, threatOf, variantsOf } from "./kinds";
+import { RuleExpert } from "./rules";
 import { playArmataMatch } from "./match";
 import { AIM_OUT, ARMATA_UNIT_NET, COVER_OUT, intentOf } from "./unit-net";
 
@@ -274,6 +275,25 @@ describe("lite on Armata (#733)", () => {
         }
       }
     }
+  });
+
+  it("sends a unit back to be recycled when a rule built by hand says so (#945), and asks nothing more of it", async () => {
+    const recycleInfantry = new RuleExpert({ name: "Recycle", kinds: ["infantry"], rules: [{ when: [{ input: "battleTime", op: ">", value: 30 }], then: "recycle" }], otherwise: "go" });
+    const game = new FakeArmata([]);
+    const result = await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: brains("infantry", 1), experts: [recycleInfantry] }, red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 150 });
+    const refunds = game.sent.flatMap((step) => step.orders.map((each) => ({ tick: step.tick, order: each.order }))).filter((each) => each.order.kind === "refund");
+    expect(refunds.length).toBeGreaterThan(0);
+    expect(game.refunded.length).toBe(refunds.flatMap((each) => each.order.units as number[]).length);
+    expect(result.refused).toBe(0);
+    const refundedAt = new Map(refunds.flatMap((each) => (each.order.units as number[]).map((id) => [id, each.tick] as const)));
+    for (const step of game.sent)
+      for (const each of step.orders) {
+        if (each.order.kind === "refund") continue;
+        for (const id of (each.order.units as number[] | undefined) ?? []) {
+          const at = refundedAt.get(id);
+          expect(at === undefined || step.tick <= at).toBe(true);
+        }
+      }
   });
 
   it("pays a supply truck for what it gives back to the friends it reaches, and sends it to them", async () => {

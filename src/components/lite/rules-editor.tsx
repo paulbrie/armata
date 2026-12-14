@@ -11,6 +11,7 @@ import {
   ACTION_WORDS,
   CONDITIONS_MAX,
   EXTRA_WORDS,
+  OTHERWISE_ACTIONS,
   RULE_ACTIONS,
   RULE_EXTRAS,
   RULE_INPUT_KEYS,
@@ -173,7 +174,7 @@ function RuleSetCard({ set, taken, onChange }: { set: RuleSet; taken: ArmataKind
         ))}
         <li className={cn("flex flex-wrap items-center gap-2 rounded border-l-2 border-transparent bg-muted/40 px-2 py-1.5 text-xs", fired === -1 && "border-l-[#d39a2c] bg-[#d39a2c]/10")}>
           <span className="font-medium">Otherwise</span>
-          <ActionSelect id={`${id}-otherwise`} value={set.otherwise} onChange={(otherwise) => onChange({ ...set, otherwise })} />
+          <ActionSelect id={`${id}-otherwise`} value={set.otherwise} actions={OTHERWISE_ACTIONS} onChange={(otherwise) => onChange({ ...set, otherwise })} />
           <SayField value={set.otherwiseSay ?? ""} onCommit={(say) => onChange({ ...set, otherwiseSay: say || undefined })} />
         </li>
       </ol>
@@ -225,7 +226,7 @@ function RuleRow({ rule, index, onChange, onMove, last }: { rule: UnitRule; inde
       </div>
       <div className="flex flex-wrap items-center gap-1.5 pl-6 text-xs">
         <span className="font-medium">THEN</span>
-        <ActionSelect id={`${id}-then`} value={rule.then} onChange={(then) => onChange({ ...rule, then })} />
+        <ActionSelect id={`${id}-then`} value={rule.then} actions={RULE_ACTIONS} onChange={(then) => onChange({ ...rule, then })} />
         {RULE_EXTRAS.map((extra) => (
           <label key={extra} className="flex items-center gap-1">
             <input
@@ -291,14 +292,14 @@ function ConditionEditor({ condition, onChange }: { condition: RuleCondition; on
   );
 }
 
-function ActionSelect({ id, value, onChange }: { id: string; value: RuleAction; onChange: (action: RuleAction) => void }) {
+function ActionSelect<A extends RuleAction>({ id, value, onChange, actions }: { id: string; value: A; onChange: (action: A) => void; actions: readonly A[] }) {
   return (
     <>
       <label className="sr-only" htmlFor={id}>
         Action
       </label>
-      <select id={id} className={cn(control, "font-medium")} value={value} onChange={(event) => onChange(event.target.value as RuleAction)}>
-        {RULE_ACTIONS.map((action) => (
+      <select id={id} className={cn(control, "font-medium")} value={value} onChange={(event) => onChange(event.target.value as A)}>
+        {actions.map((action) => (
           <option key={action} value={action}>
             {ACTION_WORDS[action]}
           </option>

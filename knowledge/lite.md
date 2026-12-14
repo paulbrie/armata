@@ -196,7 +196,8 @@ West's doctrine, the master list of what its commander and units must do and how
   - **Unit rules built by hand** (#945, the owner's ask): Training's settings card, "Unit rules: built by hand"
     (`components/lite/rules-editor.tsx`): rule sets saved with the networks (`config.ruleSets`, `armata/rules.ts`),
     each for some kinds, its rows read top to bottom (IF conditions on what a unit reads, in a person's units: life %,
-    km, counts, yes/no, and "missile coming"; THEN go/engage/hold/fall back, with smoke, cover, repair, ride; for N s; a
+    km, counts, yes/no, and "missile coming"; THEN go/engage/hold/fall back or send back & recycle, Armata's refund
+    (`UnitExpert.recycle`: the seat refunds it as the commander's resell does), with smoke, cover, repair, ride; for N s; a
     label for the watchers), an "otherwise", and a tester (set what the unit sees, see which row plays). Presets:
     Blank, Apache (plays as `ApacheExpert`). A `RuleExpert` plays a set wherever a save plays (training, evaluation,
     the home battle, live agents, `lite:duel`), before the named experts; another set is another evaluation.

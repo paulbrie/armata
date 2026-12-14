@@ -70,9 +70,13 @@ export const RULE_INPUTS = {
 export type RuleInput = keyof typeof RULE_INPUTS;
 export const RULE_INPUT_KEYS = Object.keys(RULE_INPUTS) as [RuleInput, ...RuleInput[]];
 
-export const RULE_ACTIONS = ["go", "engage", "hold", "back"] as const;
+/** #945 "recycle": sent back home and refunded (Armata's refund: part of its price back as it leaves the field) */
+export const RULE_ACTIONS = ["go", "engage", "hold", "back", "recycle"] as const;
 export type RuleAction = (typeof RULE_ACTIONS)[number];
-export const ACTION_WORDS: Record<RuleAction, string> = { go: "go to its spot", engage: "engage", hold: "hold", back: "fall back" };
+export const ACTION_WORDS: Record<RuleAction, string> = { go: "go to its spot", engage: "engage", hold: "hold", back: "fall back", recycle: "send back & recycle" };
+/** what a set's "otherwise" may be: not recycling (it would send every unit of its kinds home) */
+export const OTHERWISE_ACTIONS = ["go", "engage", "hold", "back"] as const satisfies readonly RuleAction[];
+export type OtherwiseAction = (typeof OTHERWISE_ACTIONS)[number];
 
 export const RULE_EXTRAS = ["smoke", "cover", "repair", "ride"] as const;
 export type RuleExtra = (typeof RULE_EXTRAS)[number];
@@ -101,7 +105,7 @@ export interface RuleSet {
   name: string;
   kinds: ArmataKind[];
   rules: UnitRule[];
-  otherwise: RuleAction;
+  otherwise: OtherwiseAction;
   otherwiseSay?: string;
 }
 
@@ -166,6 +170,7 @@ export class RuleExpert implements UnitExpert {
   readonly kinds: readonly ArmataKind[];
   private readonly keep = new Map<number, { until: number; row: number }>();
   private readonly reasons = new Map<number, string>();
+  private readonly recycling = new Set<number>();
 
   constructor(private readonly set: RuleSet) {
     this.name = set.name;
@@ -182,13 +187,20 @@ export class RuleExpert implements UnitExpert {
     const rule = row >= 0 ? this.set.rules[row]! : null;
     if (rule?.forS && !(kept && kept.until > look.timeS && kept.row === row)) this.keep.set(look.unitId, { until: look.timeS + rule.forS, row });
     const action = rule?.then ?? this.set.otherwise;
-    outputs[OUT(action)] = 1;
+    // recycling: it falls back meanwhile; the seat sends it home for its refund (`recycle`)
+    outputs[OUT(action === "recycle" ? "back" : action)] = 1;
+    if (action === "recycle") this.recycling.add(look.unitId);
+    else this.recycling.delete(look.unitId);
     for (const extra of rule?.also ?? []) outputs[EXTRA_OUT[extra]] = 1;
     this.reasons.set(look.unitId, rule ? ruleWords(rule) : this.set.otherwiseSay?.trim() || ACTION_WORDS[this.set.otherwise]);
   }
 
   reason(unitId: number): string | null {
     return this.reasons.get(unitId) ?? null;
+  }
+
+  recycle(unitId: number): boolean {
+    return this.recycling.has(unitId);
   }
 }
 
