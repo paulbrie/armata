@@ -149,7 +149,9 @@ describe("liveDecoder (#945: armata.game's decoder as it is now)", () => {
   it.runIf(vendorHas)("loads armata.game's, keeps it while it's the same, and keeps the one in use when it can't be had", async () => {
     let down = false;
     const served = new Map<string, Buffer>(DECODER_FILES.map((name) => [name, readFileSync(join(DEFAULT_CLIENT_DIR, name))]));
+    let fetched = 0;
     const fakeFetch = (async (url: string) => {
+      fetched += 1;
       const name = String(url).split("/").at(-1)!;
       if (down || !served.has(name)) return new Response("no", { status: 503 });
       return new Response(new Uint8Array(served.get(name)!));
@@ -161,6 +163,10 @@ describe("liveDecoder (#945: armata.game's decoder as it is now)", () => {
     expect(first).toMatch(/^[0-9a-f]{12}$/);
     expect(typeof live.current().plainView).toBe("function");
     await expect(live.refresh()).resolves.toBe(false);
+    // asked twice at once: one look (each file fetched once)
+    const before = fetched;
+    await expect(Promise.all([live.refresh(), live.refresh()])).resolves.toEqual([false, false]);
+    expect(fetched - before).toBe(DECODER_FILES.length);
     down = true;
     await expect(live.refresh()).resolves.toBe(false);
     expect(live.version()).toBe(first);

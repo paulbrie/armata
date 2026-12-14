@@ -54,17 +54,22 @@ export interface LiveDecoder {
  */
 export async function liveDecoder(options: {
   site: string;
-  /** where fetched versions are kept */
+  /** where fetched versions are kept: a private folder made in it (0700, its own per worker) */
   dir: string;
   fetch?: typeof fetch;
   log?: { info: (detail: object, message: string) => void; warn: (detail: object, message: string) => void };
 }): Promise<LiveDecoder> {
   const get = options.fetch ?? fetch;
   const { createHash } = await import("node:crypto");
-  const { mkdir, writeFile } = await import("node:fs/promises");
+  const { mkdir, mkdtemp, writeFile } = await import("node:fs/promises");
+  await mkdir(resolve(options.dir), { recursive: true });
+  // (its own folder, readable by this user alone: nobody else on the machine can put a decoder there first)
+  const home = await mkdtemp(join(resolve(options.dir), "worker-"));
   let factory: (() => ViewDecoder) | null = null;
   let version = "vendor";
-  const refresh = async (): Promise<boolean> => {
+  let running: Promise<boolean> | null = null;
+  const refresh = (): Promise<boolean> => (running ??= look().finally(() => (running = null)));
+  const look = async (): Promise<boolean> => {
     try {
       const files: Record<string, Buffer> = {};
       for (const name of DECODER_FILES) {
@@ -72,9 +77,12 @@ export async function liveDecoder(options: {
         if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
         files[name] = Buffer.from(await response.arrayBuffer());
       }
-      const digest = createHash("sha256").update(files["frame_reader_bg.wasm"]!).update(files["frame_reader.js"]!).update(files["observation.ts"]!).digest("hex").slice(0, 12);
+      // (every file: a change to the tables alone is a new decoder too)
+      const hash = createHash("sha256");
+      for (const name of DECODER_FILES) hash.update(name).update(files[name]!);
+      const digest = hash.digest("hex").slice(0, 12);
       if (digest === version && factory) return false;
-      const folder = join(resolve(options.dir), digest);
+      const folder = join(home, digest);
       await mkdir(folder, { recursive: true });
       for (const [name, bytes] of Object.entries(files)) await writeFile(join(folder, name), bytes);
       factory = await loadDecoderFactory(folder);
