@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
+import { ArrowDown, ArrowUp, FlaskConical, Plus, X } from "lucide-react";
 import { useDeepSubject } from "subjecto/react";
 import { NumberField } from "@/components/lite/number-field";
 import { $lite } from "@/store/subjects";
@@ -128,14 +128,36 @@ function RuleSetCard({ set, taken, onChange }: { set: RuleSet; taken: ArmataKind
           </label>
         ))}
         <span className="ml-auto flex items-center gap-1">
-          <button type="button" className={cn(control, "hover:bg-muted", testing && "bg-muted")} onClick={() => setTesting(!testing)} aria-pressed={testing}>
-            Test
+          <button
+            type="button"
+            className={cn(control, "inline-flex items-center gap-1 border-[#d39a2c]/60 font-medium hover:bg-[#d39a2c]/10", testing && "bg-[#d39a2c]/15")}
+            onClick={() => setTesting(!testing)}
+            aria-pressed={testing}
+            title="Set what a unit sees and see which row it plays (the row lights up)"
+          >
+            <FlaskConical aria-hidden className="size-3.5" /> {testing ? "Close the test" : "Test these rules"}
           </button>
           <button type="button" className={iconButton} onClick={() => onChange(null)} aria-label={`Remove the set ${set.name}`} title="Remove this set">
             <X aria-hidden className="size-3.5" />
           </button>
         </span>
       </div>
+
+      {testing && (
+        <div className="flex flex-col gap-1.5 rounded border border-dashed border-[#d39a2c]/60 p-2 text-xs">
+          <p className="text-muted-foreground">
+            What the unit sees: {used.length ? "the inputs these rows read" : "no row reads anything yet"}. It plays{" "}
+            <span className="font-medium text-foreground">
+              {fired === null ? "" : fired >= 0 ? `row ${fired + 1}: ${ruleWords(set.rules[fired]!)}` : `otherwise: ${set.otherwiseSay?.trim() || ACTION_WORDS[set.otherwise]}`}
+            </span>
+          </p>
+          <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+            {used.map((input) => (
+              <TestInput key={input} input={input} value={values[input] ?? 0} onChange={(value) => setValues({ ...values, [input]: value })} />
+            ))}
+          </div>
+        </div>
+      )}
 
       <ol className="flex flex-col gap-1.5">
         {set.rules.map((each, index) => (
@@ -165,21 +187,6 @@ function RuleSetCard({ set, taken, onChange }: { set: RuleSet; taken: ArmataKind
         </button>
       )}
 
-      {testing && (
-        <div className="flex flex-col gap-1.5 rounded border border-dashed p-2 text-xs">
-          <p className="text-muted-foreground">
-            What the unit sees: {used.length ? "the inputs these rows read" : "no row reads anything yet"}. It plays{" "}
-            <span className="font-medium text-foreground">
-              {fired === null ? "" : fired >= 0 ? `row ${fired + 1}: ${ruleWords(set.rules[fired]!)}` : `otherwise: ${set.otherwiseSay?.trim() || ACTION_WORDS[set.otherwise]}`}
-            </span>
-          </p>
-          <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-            {used.map((input) => (
-              <TestInput key={input} input={input} value={values[input] ?? 0} onChange={(value) => setValues({ ...values, [input]: value })} />
-            ))}
-          </div>
-        </div>
-      )}
     </section>
   );
 }
