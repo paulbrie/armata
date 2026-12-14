@@ -5,6 +5,8 @@ import { z } from "zod";
 import { env } from "@/lib/env";
 import { UnavailableError } from "@/lib/errors";
 import { ArmataSim, CliBackend, mapsDirFor, SimFailedError, SimMissingError } from "@/lib/armata/sim/cli";
+import { updateSimulation } from "@/lib/armata/sim/updater";
+import { logger } from "@/lib/logger";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import { BriefingSchema, type Briefing } from "@/schemas/armata/briefing";
 
@@ -62,6 +64,39 @@ function cliBackend(): CliBackend {
  * Only what the tab reads of a briefing (BriefingSchema): the whole is ~2.6 MB of JSON (the map's buildings, props…),
  * ~35× this, and a tab keeping a test's maps (a duel's has two briefings) ran out of memory (#416: Chrome's code 5).
  */
+// —— #945, the simulation kept as armata.game publishes it (its engine refuses maps made by another build) ——
+
+/** how often the server asks armata.game whether its simulation is still the current one */
+export const SIM_CHECK_MS = 5 * 60 * 1000;
+let simCheckedAt = -Infinity;
+let simChecking: Promise<void> | null = null;
+/** false: this process stays on its build (a long run on the training servers: its engine is loaded once) */
+let simFollows = true;
+
+/**
+ * The simulation brought to armata.game's current build: asked at most every SIM_CHECK_MS (one ask at a time), or now
+ * (`now`). A new build gets a fresh backend (its maps apart: `mapsDirFor`). Never throws: armata.game unreachable,
+ * the build in place stays.
+ */
+export function keepSimulationCurrent(now = false): Promise<void> {
+  if (!simFollows && !now) return Promise.resolve();
+  if (!now && Date.now() - simCheckedAt < SIM_CHECK_MS) return simChecking ?? Promise.resolve();
+  simChecking ??= (async () => {
+    simCheckedAt = Date.now();
+    const update = await updateSimulation({ bin: projectPath(env.ARMATA_SIM_BIN), site: env.ARMATA_SITE_URL });
+    if (update.updated) {
+      backend = null;
+      logger.info({ md5: update.md5 }, "Armata's simulation: armata.game's new build in place");
+    } else if (update.skipped) logger.warn({ reason: update.skipped }, "Armata's simulation couldn't be checked: the build in place stays");
+  })().finally(() => (simChecking = null));
+  return simChecking;
+}
+
+/** This process stays on the build it has now (the training scripts, after one `keepSimulationCurrent(true)`). */
+export function pinSimulation(): void {
+  simFollows = false;
+}
+
 export function tabBriefing(briefing: unknown): Briefing {
   return BriefingSchema.parse(briefing);
 }
@@ -71,6 +106,7 @@ export function tabBriefing(briefing: unknown): Briefing {
  * Armory's source), from map 1's (made once, like any map). Unparsed: the tab's briefing keeps only what bots read.
  */
 export async function catalogueBriefing(): Promise<unknown> {
+  await keepSimulationCurrent();
   try {
     const map = await cliBackend().prepare({ map: { seed: "1" } }, { side: "blue" });
     return map.briefing;
@@ -89,6 +125,7 @@ export async function getLabMap(
   seed: string,
   { side = "blue", difficulty, duel = false, size, army }: { side?: string; difficulty?: string; duel?: boolean; size?: string; army?: string } = {},
 ): Promise<WasmMapSource> {
+  await keepSimulationCurrent();
   try {
     // #733: a size (small: Armata's default, the caches' maps until then: left out); #945: an army (US: left out)
     const map = await cliBackend().prepare(

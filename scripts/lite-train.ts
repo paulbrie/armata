@@ -60,7 +60,11 @@ async function cli() {
   const { LiteSaveSchema, LiteConfigSchema, RewardWeightsSchema, LITE_SAVE_VERSION, LITE_HISTORY } = await import("@/schemas/entities/lite");
   const { createLead } = await import("@/lib/lite/lead");
   const { ARMATA_LAYOUT } = await import("@/lib/lite/armata/trainer");
-  const { getLabMap } = await import("@/services/server/labMapsService");
+  const { getLabMap, keepSimulationCurrent, pinSimulation } = await import("@/services/server/labMapsService");
+  // #945: armata.game's current simulation, as its engine (fetched below) is; then this run keeps it (its engine is
+  // loaded once: a build changed under it would make maps the engine refuses)
+  await keepSimulationCurrent(true);
+  pinSimulation();
   const { threadPort } = await import("@/lib/lite/armata/thread-port");
   const { engineFiles } = await import("./tnn-node-sim");
 

@@ -232,8 +232,8 @@ export class WasmBackend implements SimBackend {
       // most often: the site was updated and the map was made by the previous build's command line
       throw new EngineError(
         `Armata's engine refused the map ${map.key}: ${error instanceof Error ? error.message : String(error)}. ` +
-          "armata.game has most likely updated its game: the server needs its simulation fetched again " +
-          "(npm run armata:fetch -- --sim), then try again (reload this page if it still refuses).",
+          "armata.game has most likely updated its game: the server takes its new build by itself within minutes " +
+          "(#945); reload this page then (its engine is the one loaded with the page).",
       );
     }
     return new WasmGame(this.engine, battle, this.decoders(), map.side, this.decoders);

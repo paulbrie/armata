@@ -201,6 +201,11 @@ async function pool(size: number) {
     size = Math.min(size, fits);
   }
   const { engineFiles } = await import("./tnn-node-sim");
+  // #945: armata.game's current simulation, as its engine (fetched next) is: a map made by another build is refused
+  const { updateSimulation } = await import("@/lib/armata/sim/updater");
+  const sim = await updateSimulation({ bin: SIM_BIN, site: "https://www.armata.game" });
+  if (sim.updated) console.error(`Armata's simulation: armata.game's new build in place (${sim.md5})`);
+  else if (sim.skipped) console.error(`Armata's simulation couldn't be checked (${sim.skipped}): the build in place plays`);
   const files = await engineFiles();
   const workers = Array.from({ length: size }, () => new Worker(fileURLToPath(import.meta.url), { workerData: files }));
   await Promise.all(
