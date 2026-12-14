@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import { env } from "@/lib/env";
 import { UnavailableError } from "@/lib/errors";
-import { ArmataSim, CliBackend, mapsDirFor, SimFailedError, SimMissingError } from "@/lib/armata/sim/cli";
+import { ArmataSim, CliBackend, mapsDirFor, mapsDirOfBuild, SimFailedError, SimMissingError } from "@/lib/armata/sim/cli";
 import { pinnedCopy, updateSimulation } from "@/lib/armata/sim/updater";
 import { logger } from "@/lib/logger";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
@@ -104,9 +104,10 @@ export function keepSimulationCurrent(now = false): Promise<void> {
 export async function pinSimulation(): Promise<void> {
   simFollows = false;
   try {
-    const shared = projectPath(env.ARMATA_SIM_BIN);
-    pinnedMapsDir = mapsDirFor(projectPath(env.TNN_DIR), shared);
-    pinnedBin = await pinnedCopy(shared);
+    // (its folder fixed only once the copy is made: a failed copy leaves the process following the shared binary)
+    const { copy, build } = await pinnedCopy(projectPath(env.ARMATA_SIM_BIN));
+    pinnedMapsDir = mapsDirOfBuild(projectPath(env.TNN_DIR), build);
+    pinnedBin = copy;
     backend = null;
   } catch (error) {
     logger.warn({ err: error instanceof Error ? error.message : String(error) }, "Armata's simulation couldn't be copied: this run makes its maps with the shared one");

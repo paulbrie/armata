@@ -110,9 +110,12 @@ const lastLine = (stdout: string) => stdout.trim().split("\n").at(-1) ?? "";
  * itself instead of serving the last build's maps.
  */
 export function mapsDirFor(root: string, bin: string): string {
-  const { size, mtimeMs } = statSync(bin);
-  return join(root, "maps", `build-${size.toString(36)}-${Math.floor(mtimeMs).toString(36)}`);
+  return mapsDirOfBuild(root, statSync(bin));
 }
+
+/** A build's maps folder from its binary's size and time as they were (#945: a pinned copy's, the build it copied). */
+export const mapsDirOfBuild = (root: string, build: { size: number; mtimeMs: number }): string =>
+  join(root, "maps", `build-${build.size.toString(36)}-${Math.floor(build.mtimeMs).toString(36)}`);
 
 export class ArmataSim {
   constructor(private readonly run: SimRunner) {}

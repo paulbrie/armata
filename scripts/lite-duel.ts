@@ -210,9 +210,13 @@ async function pool(size: number) {
   if (sim.updated) console.error(`Armata's simulation: armata.game's new build in place (${sim.md5})`);
   else if (sim.skipped) console.error(`Armata's simulation couldn't be checked (${sim.skipped}): the build in place plays`);
   // its maps made with its own copy of that build (another duel or server following armata.game may rename the shared one)
-  const { mapsDirFor } = await import("@/lib/armata/sim/cli");
-  simMapsDir = mapsDirFor(TNN_DIR, SIM_BIN);
-  simBin = await pinnedCopy(SIM_BIN).catch(() => SIM_BIN);
+  const { mapsDirOfBuild } = await import("@/lib/armata/sim/cli");
+  // (the folder fixed only once the copy is made: a failed copy leaves the duel on the shared binary and its folder)
+  const pinned = await pinnedCopy(SIM_BIN).catch(() => null);
+  if (pinned) {
+    simBin = pinned.copy;
+    simMapsDir = mapsDirOfBuild(TNN_DIR, pinned.build);
+  }
   const files = await engineFiles();
   const workers = Array.from({ length: size }, () => new Worker(fileURLToPath(import.meta.url), { workerData: files }));
   await Promise.all(

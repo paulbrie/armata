@@ -47,7 +47,8 @@ describe("Armata's simulation kept as armata.game publishes it (#945)", () => {
     const dir = mkdtempSync(join(tmpdir(), "sim-update-"));
     const bin = join(dir, "armata");
     writeFileSync(bin, "a build");
-    const copy = await pinnedCopy(bin);
+    const { copy, build } = await pinnedCopy(bin);
+    expect(build.size).toBe("a build".length);
     expect(copy).not.toBe(bin);
     expect(readFileSync(copy, "utf8")).toBe("a build");
     // the shared one renamed over later: the copy stays as it was

@@ -28,7 +28,7 @@ const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
  * shared binary may be renamed under it by another process following armata.game): in its own folder (0700), removed
  * as the process exits. Its maps are the build's: the caller keeps the folder `mapsDirFor` gave the shared binary.
  */
-export async function pinnedCopy(bin: string): Promise<string> {
+export async function pinnedCopy(bin: string): Promise<{ copy: string; build: { size: number; mtimeMs: number } }> {
   const { mkdtemp, copyFile } = await import("node:fs/promises");
   const { rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
@@ -36,9 +36,17 @@ export async function pinnedCopy(bin: string): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "armata-sim-pinned-"));
   process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
   const copy = join(dir, "armata");
-  await copyFile(bin, copy);
-  await chmod(copy, 0o755);
-  return copy;
+  // (the build it copied: the same before and after, else another process renamed a new one in meanwhile: again)
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const before = statSync(bin);
+    await copyFile(bin, copy);
+    const after = statSync(bin);
+    if (before.size === after.size && before.mtimeMs === after.mtimeMs) {
+      await chmod(copy, 0o755);
+      return { copy, build: { size: before.size, mtimeMs: before.mtimeMs } };
+    }
+  }
+  throw new Error("the simulation kept changing while it was copied");
 }
 
 const digests = new Map<string, { size: number; mtimeMs: number; md5: string }>();
