@@ -74,9 +74,13 @@ export const RULE_INPUT_KEYS = Object.keys(RULE_INPUTS) as [RuleInput, ...RuleIn
 export const RULE_ACTIONS = ["go", "engage", "hold", "back", "recycle"] as const;
 export type RuleAction = (typeof RULE_ACTIONS)[number];
 export const ACTION_WORDS: Record<RuleAction, string> = { go: "go to its spot", engage: "engage", hold: "hold", back: "fall back", recycle: "send back & recycle" };
-/** what a set's "otherwise" may be: not recycling (it would send every unit of its kinds home) */
-export const OTHERWISE_ACTIONS = ["go", "engage", "hold", "back"] as const satisfies readonly RuleAction[];
+/**
+ * what a set's "otherwise" may be: not recycling (it would send every unit of its kinds home); #945 "network": no row
+ * holding, the unit's own network plays it (rules on top of a trained network: G.1's artillery rearmed or recycled…)
+ */
+export const OTHERWISE_ACTIONS = ["go", "engage", "hold", "back", "network"] as const;
 export type OtherwiseAction = (typeof OTHERWISE_ACTIONS)[number];
+export const OTHERWISE_WORDS: Record<OtherwiseAction, string> = { ...ACTION_WORDS, network: "its network decides" };
 
 export const RULE_EXTRAS = ["smoke", "cover", "repair", "ride"] as const;
 export type RuleExtra = (typeof RULE_EXTRAS)[number];
@@ -177,7 +181,7 @@ export class RuleExpert implements UnitExpert {
     this.kinds = set.kinds;
   }
 
-  decide(look: ExpertLook, outputs: Float32Array): void {
+  decide(look: ExpertLook, outputs: Float32Array): boolean {
     outputs.fill(-1);
     // (its aim: the nearest target, as a network's 0s would choose)
     for (let index = AIM_OUT; index < outputs.length; index += 1) outputs[index] = 0;
@@ -185,14 +189,21 @@ export class RuleExpert implements UnitExpert {
     let row = kept && kept.until > look.timeS ? kept.row : firstMatch(this.set, ruleValues(look.input, look.missileNear));
     if (row >= this.set.rules.length) row = -1;
     const rule = row >= 0 ? this.set.rules[row]! : null;
+    // #945: no row holding, and its network plays the rest: this unit is the network's this look
+    if (!rule && this.set.otherwise === "network") {
+      this.recycling.delete(look.unitId);
+      this.reasons.delete(look.unitId);
+      return false;
+    }
     if (rule?.forS && !(kept && kept.until > look.timeS && kept.row === row)) this.keep.set(look.unitId, { until: look.timeS + rule.forS, row });
-    const action = rule?.then ?? this.set.otherwise;
+    const action = rule?.then ?? (this.set.otherwise as RuleAction);
     // recycling: it falls back meanwhile; the seat sends it home for its refund (`recycle`)
     outputs[OUT(action === "recycle" ? "back" : action)] = 1;
     if (action === "recycle") this.recycling.add(look.unitId);
     else this.recycling.delete(look.unitId);
     for (const extra of rule?.also ?? []) outputs[EXTRA_OUT[extra]] = 1;
-    this.reasons.set(look.unitId, rule ? ruleWords(rule) : this.set.otherwiseSay?.trim() || ACTION_WORDS[this.set.otherwise]);
+    this.reasons.set(look.unitId, rule ? ruleWords(rule) : this.set.otherwiseSay?.trim() || OTHERWISE_WORDS[this.set.otherwise]);
+    return true;
   }
 
   reason(unitId: number): string | null {
@@ -235,8 +246,31 @@ export const APACHE_RULE_SET: RuleSet = {
   otherwiseSay: "to the front: its zone",
 };
 
+/**
+ * #945, the owner's: a trained network's artillery, rearmed at a supply truck when short, sent back for its refund
+ * when empty with none near; the network plays it the rest of the time.
+ */
+export const ARTILLERY_AMMO_RULE_SET: RuleSet = {
+  name: "Artillery: rearm or recycle",
+  kinds: ["artillery"],
+  rules: [
+    {
+      when: [
+        { input: "ammunition", op: "<", value: 30 },
+        { input: "supplyKm", op: "<", value: 1.5 },
+      ],
+      then: "back",
+      also: ["repair"],
+      say: "short of rounds: to the supply truck",
+    },
+    { when: [{ input: "ammunition", op: "<", value: 5 }], then: "recycle", say: "out of rounds: home for a refund" },
+  ],
+  otherwise: "network",
+};
+
 /** The sets to start from, by name. */
 export const RULE_PRESETS: Record<string, () => RuleSet> = {
   Blank: () => blankRuleSet(),
   Apache: () => structuredClone(APACHE_RULE_SET),
+  "Artillery: rearm or recycle": () => structuredClone(ARTILLERY_AMMO_RULE_SET),
 };

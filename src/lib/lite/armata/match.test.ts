@@ -296,6 +296,16 @@ describe("lite on Armata (#733)", () => {
       }
   });
 
+  it("plays a unit by its network when its rule set's rows don't hold and its otherwise is its network (#945)", async () => {
+    const never = new RuleExpert({ name: "Never", kinds: ["infantry"], rules: [{ when: [{ input: "life", op: "<", value: 0 }], then: "recycle" }], otherwise: "network" });
+    const sentOf = async (experts: RuleExpert[]) => {
+      const game = new FakeArmata([]);
+      await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: brains("infantry", 1), experts }, red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 90 });
+      return JSON.stringify(game.sent.map((step) => step.orders.map((each) => each.order)));
+    };
+    expect(await sentOf([never])).toBe(await sentOf([]));
+  });
+
   it("pays a supply truck for what it gives back to the friends it reaches, and sends it to them", async () => {
     // tanks that take the field hurt, and a supply truck whose network drives it to them ("engage") and sets it up
     const nets = brains("tank", 2);

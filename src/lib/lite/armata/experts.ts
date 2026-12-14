@@ -24,8 +24,11 @@ export interface ExpertLook {
 export interface UnitExpert {
   readonly name: string;
   readonly kinds: readonly ArmataKind[];
-  /** writes the unit's outputs (`UNIT_OUTPUTS`) */
-  decide(look: ExpertLook, out: Float32Array): void;
+  /**
+   * writes the unit's outputs (`UNIT_OUTPUTS`); false: it leaves this unit to its network this look (#945: a rule set
+   * whose "otherwise" is its network, and no row of it holding)
+   */
+  decide(look: ExpertLook, out: Float32Array): boolean | void;
   /** in words, for the watchers and the logs: why it chose what it chose last for this unit */
   reason(unitId: number): string | null;
   /** #945: its last decision for this unit sends it back to be recycled (Armata's refund: home, for part of its price) */

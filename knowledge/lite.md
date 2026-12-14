@@ -199,7 +199,8 @@ West's doctrine, the master list of what its commander and units must do and how
     km, counts, yes/no, and "missile coming"; THEN go/engage/hold/fall back or send back & recycle, Armata's refund
     (`UnitExpert.recycle`: the seat refunds it as the commander's resell does), with smoke, cover, repair, ride; for N s; a
     label for the watchers), an "otherwise", and a tester (set what the unit sees, see which row plays). Presets:
-    Blank, Apache (plays as `ApacheExpert`). A `RuleExpert` plays a set wherever a save plays (training, evaluation,
+    Blank, Apache (plays as `ApacheExpert`), Artillery: rearm or recycle. #945: "Otherwise: its network" puts rules on top of a
+    trained network (no row holding, the unit's network plays it: `UnitExpert.decide` answers false). A `RuleExpert` plays a set wherever a save plays (training, evaluation,
     the home battle, live agents, `lite:duel`), before the named experts; another set is another evaluation.
   - **armata.game's decoder, live** (#945): it changed twice on 2026-12-13, and a decoder older than the engine refuses
     its battles ("the publication layout is not this writer's"). The Node runs fetch it beside the engine

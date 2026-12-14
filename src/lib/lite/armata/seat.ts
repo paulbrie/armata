@@ -50,6 +50,7 @@ import {
   SHORT_BELOW,
   SMOKE_OUT,
   type UnitIntent,
+  UNIT_OUTPUTS,
 } from "./unit-net";
 
 /**
@@ -1090,9 +1091,13 @@ export class LiteSeat {
       const info = this.context.units[unit.kind];
       const goal = this.goalOf(unit.id, memory.kind);
       const nearest = this.unitFeatures(look, situation, unit, memory, goal, own, carriers, this.unitInput);
+      // #945: an expert that leaves this unit to its network this look (a rule set's "otherwise: its network")
+      let expertDecided = false;
       if (expert) {
         missiles ??= airMissilesInFlight(look.raw, new Set(this.context.airMissiles ?? []));
-        expert.decide({ timeS: look.timeS, unitId: unit.id, input: this.unitInput, missileNear: missilesNear(missiles, unit.position) }, this.unitOutput);
+        expertDecided = expert.decide({ timeS: look.timeS, unitId: unit.id, input: this.unitInput, missileNear: missilesNear(missiles, unit.position) }, this.unitOutput) !== false;
+      }
+      if (expert && expertDecided) {
         // #945: sent back to be recycled (a rule's "send back & recycle"): Armata's refund, as the commander's resell
         // is (not a passenger, nor a carrier with a squad aboard or climbing in: it would take it home)
         const boarding = own.some((other) => other.hold?.host.id === unit.id);
@@ -1114,7 +1119,12 @@ export class LiteSeat {
           continue;
         }
       } else if (script) script.unit(memory.kind, this.unitInput, this.unitOutput);
-      else forward(params!, this.options.hidden, this.unitInput, this.scratch, this.unitOutput);
+      else if (params) forward(params, this.options.hidden, this.unitInput, this.scratch, this.unitOutput);
+      else {
+        // (left to a network it hasn't: to its zone)
+        this.unitOutput.fill(-1);
+        this.unitOutput[UNIT_OUTPUTS.indexOf("go")] = 1;
+      }
       const stance = this.stanceOf(memory.kind);
       const out = this.unitOutput;
       const decision: { input: number[]; output: number[]; intent: UnitChoice } = { input: Array.from(this.unitInput), output: Array.from(out), intent: intentOf(out) };

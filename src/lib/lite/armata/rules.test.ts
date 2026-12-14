@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG } from "@/lib/lite/defaults";
 import { LiteConfigSchema, RuleSetSchema } from "@/schemas/entities/lite";
-import { ApacheExpert } from "./experts";
-import { APACHE_RULE_SET, RuleExpert, blankRuleSet, conditionWords, firstMatch, ruleValues, ruleWords, type RuleSet } from "./rules";
+import { ApacheExpert, type UnitExpert } from "./experts";
+import { APACHE_RULE_SET, ARTILLERY_AMMO_RULE_SET, RuleExpert, blankRuleSet, conditionWords, firstMatch, ruleValues, ruleWords, type RuleSet } from "./rules";
 import { COVER_OUT, REPAIR_OUT, UNIT_FEATURES, UNIT_OUTPUTS, intentOf } from "./unit-net";
 
 const inputOf = (values: Partial<Record<(typeof UNIT_FEATURES)[number], number>>) => {
@@ -13,7 +13,7 @@ const inputOf = (values: Partial<Record<(typeof UNIT_FEATURES)[number], number>>
   for (const [name, value] of Object.entries(values)) input[UNIT_FEATURES.indexOf(name as (typeof UNIT_FEATURES)[number])] = value;
   return input;
 };
-const play = (expert: { decide: RuleExpert["decide"] }, timeS: number, values: Parameters<typeof inputOf>[0], missileNear = false, unitId = 1) => {
+const play = (expert: UnitExpert, timeS: number, values: Parameters<typeof inputOf>[0], missileNear = false, unitId = 1) => {
   const out = new Float32Array(UNIT_OUTPUTS.length);
   expert.decide({ timeS, unitId, input: inputOf(values), missileNear }, out);
   return out;
@@ -64,6 +64,29 @@ describe("rule sets built by hand (#945)", () => {
     expect(RuleSetSchema.safeParse({ ...set, otherwise: "recycle" }).success).toBe(false);
   });
 
+  it("leaves a unit to its network when no row holds and its otherwise says so (#945: rules on top of a network)", () => {
+    const set: RuleSet = {
+      name: "Rearm or recycle",
+      kinds: ["artillery"],
+      rules: [
+        { when: [{ input: "ammunition", op: "<", value: 30 }, { input: "supplyKm", op: "<", value: 1.5 }], then: "back", also: ["repair"] },
+        { when: [{ input: "ammunition", op: "<", value: 5 }], then: "recycle" },
+      ],
+      otherwise: "network",
+    };
+    const expert = new RuleExpert(set);
+    const out = new Float32Array(UNIT_OUTPUTS.length);
+    expect(expert.decide({ timeS: 0, unitId: 1, input: inputOf({ ammunition: 0.8 }), missileNear: false }, out)).toBe(false);
+    expect(expert.reason(1)).toBeNull();
+    // short, a truck near: to it; empty, none near: home for a refund
+    const rearm = play(expert, 1, { ammunition: 0.2, "supply distance": 0.6 });
+    expect(intentOf(rearm)).toBe("back");
+    expect(rearm[REPAIR_OUT]).toBe(1);
+    play(expert, 2, { ammunition: 0.02, "supply distance": 2 });
+    expect(expert.recycle(1)).toBe(true);
+    expect(RuleSetSchema.safeParse(set).success).toBe(true);
+  });
+
   it("keeps a row's action as long as it says once it fires, each unit its own", () => {
     const expert = new RuleExpert(APACHE_RULE_SET);
     expect(intentOf(play(expert, 100, { "target in range": 1 }, true))).toBe("back");
@@ -92,6 +115,7 @@ describe("rule sets built by hand (#945)", () => {
   it("is kept with the networks: the presets are valid, a save without rule sets has none", () => {
     expect(RuleSetSchema.parse(APACHE_RULE_SET)).toEqual(APACHE_RULE_SET);
     expect(RuleSetSchema.parse(blankRuleSet())).toEqual(blankRuleSet());
+    expect(RuleSetSchema.parse(ARTILLERY_AMMO_RULE_SET)).toEqual(ARTILLERY_AMMO_RULE_SET);
     expect(RuleSetSchema.safeParse({ ...blankRuleSet(), kinds: [] }).success).toBe(false);
     const older: Partial<typeof DEFAULT_CONFIG> = { ...DEFAULT_CONFIG };
     delete older.ruleSets;

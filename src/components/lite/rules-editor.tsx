@@ -12,6 +12,7 @@ import {
   CONDITIONS_MAX,
   EXTRA_WORDS,
   OTHERWISE_ACTIONS,
+  OTHERWISE_WORDS,
   RULE_ACTIONS,
   RULE_EXTRAS,
   RULE_INPUT_KEYS,
@@ -22,7 +23,6 @@ import {
   SAY_MAX,
   firstMatch,
   ruleWords,
-  type RuleAction,
   type RuleCondition,
   type RuleInput,
   type RuleInputInfo,
@@ -149,7 +149,7 @@ function RuleSetCard({ set, taken, onChange }: { set: RuleSet; taken: ArmataKind
           <p className="text-muted-foreground">
             What the unit sees: {used.length ? "the inputs these rows read" : "no row reads anything yet"}. It plays{" "}
             <span className="font-medium text-foreground">
-              {fired === null ? "" : fired >= 0 ? `row ${fired + 1}: ${ruleWords(set.rules[fired]!)}` : `otherwise: ${set.otherwiseSay?.trim() || ACTION_WORDS[set.otherwise]}`}
+              {fired === null ? "" : fired >= 0 ? `row ${fired + 1}: ${ruleWords(set.rules[fired]!)}` : `otherwise: ${set.otherwiseSay?.trim() || OTHERWISE_WORDS[set.otherwise]}`}
             </span>
           </p>
           <div className="flex flex-wrap gap-x-4 gap-y-1.5">
@@ -174,7 +174,7 @@ function RuleSetCard({ set, taken, onChange }: { set: RuleSet; taken: ArmataKind
         ))}
         <li className={cn("flex flex-wrap items-center gap-2 rounded border-l-2 border-transparent bg-muted/40 px-2 py-1.5 text-xs", fired === -1 && "border-l-[#d39a2c] bg-[#d39a2c]/10")}>
           <span className="font-medium">Otherwise</span>
-          <ActionSelect id={`${id}-otherwise`} value={set.otherwise} actions={OTHERWISE_ACTIONS} onChange={(otherwise) => onChange({ ...set, otherwise })} />
+          <ActionSelect id={`${id}-otherwise`} value={set.otherwise} actions={OTHERWISE_ACTIONS} words={OTHERWISE_WORDS} onChange={(otherwise) => onChange({ ...set, otherwise })} />
           <SayField value={set.otherwiseSay ?? ""} onCommit={(say) => onChange({ ...set, otherwiseSay: say || undefined })} />
         </li>
       </ol>
@@ -292,7 +292,19 @@ function ConditionEditor({ condition, onChange }: { condition: RuleCondition; on
   );
 }
 
-function ActionSelect<A extends RuleAction>({ id, value, onChange, actions }: { id: string; value: A; onChange: (action: A) => void; actions: readonly A[] }) {
+function ActionSelect<A extends string>({
+  id,
+  value,
+  onChange,
+  actions,
+  words = ACTION_WORDS as Record<string, string>,
+}: {
+  id: string;
+  value: A;
+  onChange: (action: A) => void;
+  actions: readonly A[];
+  words?: Record<string, string>;
+}) {
   return (
     <>
       <label className="sr-only" htmlFor={id}>
@@ -301,7 +313,7 @@ function ActionSelect<A extends RuleAction>({ id, value, onChange, actions }: { 
       <select id={id} className={cn(control, "font-medium")} value={value} onChange={(event) => onChange(event.target.value as A)}>
         {actions.map((action) => (
           <option key={action} value={action}>
-            {ACTION_WORDS[action]}
+            {words[action]}
           </option>
         ))}
       </select>
