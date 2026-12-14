@@ -65,7 +65,8 @@ function fakeRoom(options: { seats?: Seat[]; aisNeverReady?: boolean } = {}) {
       }
       // an arena: ready once every seat is a bot (the bots ready themselves)
       if (you === null && seats.every((seat) => seat.occupant.kind === "bot") && !options.aisNeverReady) canStart = true;
-      if (action.kind === "start") phase = { kind: you === null ? "watch" : "battle", ticket };
+      // a watcher's ticket, as armata.game gives it: no player, no side (#945: a host that wanted one never saw its arena start)
+      if (action.kind === "start") phase = you === null ? { kind: "watch", ticket: { address: ticket.address, battle: ticket.battle } } : { kind: "battle", ticket };
       queueMicrotask(push);
       return jsonReply({ ok: true });
     },

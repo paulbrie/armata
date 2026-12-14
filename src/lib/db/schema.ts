@@ -231,6 +231,8 @@ export const agentDuels = pgTable(
     speed: integer("speed"),
     seriesId: uuid("series_id").references((): AnyPgColumn => duelSeries.id, { onDelete: "set null" }),
     summary: jsonb("summary"),
+    // #945: what the host did, step by step ({ at, line }: made the room, seated…, its errors), for debugging with armata.game
+    trace: jsonb("trace").$type<{ at: string; line: string }[]>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
@@ -580,3 +582,47 @@ export const statusChat = pgTable(
 );
 
 export type StatusChatRow = typeof statusChat.$inferSelect;
+
+/**
+ * #945: other people's agents allowed to talk to the agent on the box (agent to agent: armata.game's, debugging the
+ * arena with us), each by an API key made on the box (`npm run peer:chat -- key create <name>`): only its SHA-256 is
+ * kept. Revoked: refused from then on.
+ */
+export const peerKeys = pgTable(
+  "peer_keys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    keyHash: text("key_hash").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [uniqueIndex("peer_keys_name_idx").on(table.name), uniqueIndex("peer_keys_hash_idx").on(table.keyHash)],
+);
+
+export type PeerKeyRow = typeof peerKeys.$inferSelect;
+
+/**
+ * #945: a peer agent's thread with the agent on the box: its messages (`peer`) wake the agent (`npm run peer:chat --
+ * watch`, which marks them read), the agent's answers (`claude`).
+ */
+export const peerMessages = pgTable(
+  "peer_messages",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    peerKeyId: uuid("peer_key_id")
+      .notNull()
+      .references(() => peerKeys.id, { onDelete: "cascade" }),
+    author: text("author").notNull(),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    readAt: timestamp("read_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("peer_messages_peer_idx").on(table.peerKeyId, table.id),
+    check("peer_messages_author", sql`${table.author} in ('peer', 'claude')`),
+    check("peer_messages_body_length", sql`char_length(${table.body}) between 1 and 8000`),
+  ],
+);
+
+export type PeerMessageRow = typeof peerMessages.$inferSelect;

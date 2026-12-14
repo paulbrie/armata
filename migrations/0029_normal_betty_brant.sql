@@ -1,0 +1,1 @@
+ALTER TABLE "agent_duels" ADD COLUMN "trace" jsonb;

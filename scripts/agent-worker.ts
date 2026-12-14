@@ -175,7 +175,7 @@ async function main(): Promise<void> {
       recorder: {
         hosting: (room) => markDuel(duel.id, { status: "hosting", room }),
         playing: ({ room, battle }) => markDuel(duel.id, { status: "playing", room, battle }),
-        finished: ({ status, detail, summary }) => markDuel(duel.id, { status, detail, ...(summary !== undefined ? { summary } : {}) }),
+        finished: ({ status, detail, summary, trace }) => markDuel(duel.id, { status, detail, ...(summary !== undefined ? { summary } : {}), ...(trace ? { trace } : {}) }),
         battleOver: (battle) => duelBattleOver(battle, [duel.blue.agentId, duel.red.agentId]),
       },
     });

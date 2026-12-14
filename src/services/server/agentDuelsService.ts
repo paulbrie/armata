@@ -19,6 +19,7 @@ import {
   type PublicSeries,
 } from "@/schemas/entities/duel";
 import type { DuelToHost } from "@/lib/armata/duel";
+import { DuelDebugSchema, type DuelDebug } from "@/schemas/entities/peer";
 
 /**
  * Agent duels: a person's two agents fighting each other in a private room. People ask for one and list theirs; the
@@ -189,7 +190,10 @@ export async function claimNextDuel(): Promise<DuelToHost | null> {
 /** The worker's word on a duel: its room, its battle, how it ended. "done" and "failed" also stamp its end. */
 export const markDuel = withAuditLog(
   "duel.mark",
-  async (id: string, update: { status: DuelStatus; room?: string; battle?: string; detail?: string | null; summary?: unknown }): Promise<void> => {
+  async (
+    id: string,
+    update: { status: DuelStatus; room?: string; battle?: string; detail?: string | null; summary?: unknown; trace?: { at: string; line: string }[] },
+  ): Promise<void> => {
     const finished = update.status === "done" || update.status === "failed";
     await db
       .update(agentDuels)
@@ -199,6 +203,7 @@ export const markDuel = withAuditLog(
         ...(update.battle !== undefined ? { battle: update.battle } : {}),
         ...(update.detail !== undefined ? { detail: update.detail } : {}),
         ...(update.summary !== undefined ? { summary: update.summary } : {}),
+        ...(update.trace !== undefined ? { trace: update.trace } : {}),
         ...(finished ? { finishedAt: new Date() } : {}),
       })
       .where(eq(agentDuels.id, id));
@@ -390,4 +395,39 @@ export async function publicArena(): Promise<Omit<PublicSeries, "id" | "first" |
   const { first, second } = series as PublicSeries;
   delete series.id;
   return { ...(series as PublicSeries), first: { name: first.name }, second: { name: second.name } };
+}
+
+/**
+ * #945, for a peer agent debugging the arena with us (armata.game's): an admin's latest arena duels, each with its
+ * room and battle, what the host did and when (`trace`), how it ended and the room's `arena.summary`. Agents by name;
+ * no credentials, no ids of ours.
+ */
+export async function arenaDebug(limit = 20): Promise<DuelDebug[]> {
+  const rows = await db
+    .select({ duel: agentDuels, blueName: blueAgents.name, redName: redAgents.name })
+    .from(agentDuels)
+    .innerJoin(users, and(eq(users.id, agentDuels.ownerId), eq(users.role, "admin")))
+    .innerJoin(blueAgents, eq(blueAgents.id, agentDuels.blueAgentId))
+    .innerJoin(redAgents, eq(redAgents.id, agentDuels.redAgentId))
+    .where(eq(agentDuels.arena, true))
+    .orderBy(desc(agentDuels.createdAt))
+    .limit(Math.min(100, Math.max(1, limit)));
+  const winners = new Map((await publicDuels(inArray(agentDuels.id, rows.map((row) => row.duel.id).concat(["00000000-0000-0000-0000-000000000000"])), rows.length || 1)).map((duel) => [duel.id, duel.winner]));
+  return rows.map(({ duel, blueName, redName }) =>
+    DuelDebugSchema.parse({
+      status: duel.status,
+      blue: blueName,
+      red: redName,
+      room: duel.room,
+      battle: duel.battle,
+      speed: duel.speed,
+      winner: winners.get(duel.id) ?? null,
+      detail: duel.detail,
+      createdAt: duel.createdAt.toISOString(),
+      startedAt: duel.startedAt?.toISOString() ?? null,
+      finishedAt: duel.finishedAt?.toISOString() ?? null,
+      trace: duel.trace ?? [],
+      summary: duel.summary ?? null,
+    }),
+  );
 }

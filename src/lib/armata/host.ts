@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ActReplySchema, RoomViewSchema, type RoomView, type Ticket } from "@/schemas/armata/lobby";
+import { ActReplySchema, RoomViewSchema, TicketSchema } from "@/schemas/armata/lobby";
 import { postJson } from "@/lib/armata/lobby";
 import { readRecords, recordJson, type Fetcher } from "@/lib/armata/stream";
 
@@ -19,15 +19,24 @@ export const HOSTED_BATTLE_MAX_MS = 75 * 60_000;
 const MAX_REOPENS = 5;
 
 const SeatSchema = z.looseObject({ id: z.string(), side: z.string(), occupant: z.looseObject({ kind: z.string() }) });
-const HostViewSchema = RoomViewSchema.extend({ seats: z.array(SeatSchema).default([]) });
-type HostView = RoomView & { seats: z.output<typeof SeatSchema>[] };
+/**
+ * #945: the host's own ticket, a seat's or a watcher's: a watcher's has no `player` (it plays no side). A room view whose
+ * ticket wanted one was refused, so an arena's host never saw its battle start, and gave up while it was being played
+ */
+const HostTicketSchema = TicketSchema.extend({ player: z.string().optional() });
+export type HostTicket = z.output<typeof HostTicketSchema>;
+const HostViewSchema = RoomViewSchema.extend({
+  seats: z.array(SeatSchema).default([]),
+  phase: z.looseObject({ kind: z.string(), ticket: HostTicketSchema.optional() }),
+});
+type HostView = z.output<typeof HostViewSchema>;
 
 /** Why `ended()` returned: the room left its battle, its stream ended, the time ran out, or the caller's signal. */
 export type RoomEnd = "over" | "closed" | "timeout" | "stopped";
 
 export interface HostedRoom {
   code: string;
-  ticket: Ticket;
+  ticket: HostTicket;
   /**
    * Resolves once the battle is over: the room's phase leaves "battle" ("over"), the room's stream ends for good
    * ("closed"), `maxMs` passes ("timeout", HOSTED_BATTLE_MAX_MS by default) or `signal` aborts ("stopped"). The host
@@ -120,7 +129,13 @@ export async function hostRoom(options: {
             if (record.kind === "end") return;
             if (record.kind !== "state") continue;
             failures = 0;
-            view = recordJson(record, HostViewSchema);
+            // #945: a view not understood is said and passed over (it was taken for a dropped stream, and hid why)
+            const parsed = HostViewSchema.safeParse(recordJson(record, z.unknown()));
+            if (!parsed.success) {
+              log(`a room view wasn't understood: ${parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ").slice(0, 300)}`);
+              continue;
+            }
+            view = parsed.data;
             notify();
           }
         } catch {
@@ -162,7 +177,7 @@ export async function hostRoom(options: {
     }
   };
 
-  let ticket: Ticket;
+  let ticket: HostTicket;
   try {
     await options.onRoom?.(code);
     let first = await until(() => true, "the room was shown");

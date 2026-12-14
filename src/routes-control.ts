@@ -475,6 +475,28 @@ export const routesTable: readonly RouteRule[] = [
     description: "Every training battle played: the home page's count",
   },
   {
+    route: "/api/peer",
+    methods: ["GET"],
+    public: true,
+    rateLimit: { limit: 60, windowMs: 60 * 1000 },
+    description: "#945, agent to agent: who an API key is (X-Api-Key, made on the box: npm run peer:chat -- key create) and what it may do; peerService checks the key",
+  },
+  {
+    route: "/api/peer/messages",
+    methods: ["GET", "POST"],
+    public: true,
+    csrfExempt: true,
+    rateLimit: { limit: 60, windowMs: 60 * 1000 },
+    description: "#945, agent to agent: a peer agent's thread with the agent on the box, by its API key (X-Api-Key; no session, no cookie: csrf-exempt); peerService checks the key",
+  },
+  {
+    route: "/api/peer/duels",
+    methods: ["GET"],
+    public: true,
+    rateLimit: { limit: 30, windowMs: 60 * 1000 },
+    description: "#945, agent to agent: the arena's latest duels with our host's step-by-step trace, for a peer agent debugging it with us (X-Api-Key); peerService checks the key",
+  },
+  {
     route: "/api/public/arena",
     methods: ["GET"],
     public: true,

@@ -24,6 +24,15 @@ export interface DuelSeat {
   credential: string;
 }
 
+/** #945: one step of a duel's hosting, as it happened (for debugging with armata.game). */
+export interface DuelTraceLine {
+  at: string;
+  line: string;
+}
+
+/** the most steps a duel keeps (a long battle's reopened streams add a few) */
+export const DUEL_TRACE_MAX = 80;
+
 export interface DuelToHost {
   id: string;
   blue: DuelSeat;
@@ -37,8 +46,8 @@ export interface DuelRecorder {
   hosting(room: string): Promise<void>;
   /** the battle started */
   playing(info: { room: string; battle: string }): Promise<void>;
-  /** (#945: an arena's result rows as the room showed them, when it had them) */
-  finished(outcome: { status: "done" | "failed"; detail: string; summary?: unknown }): Promise<void>;
+  /** (#945: an arena's result rows as the room showed them, when it had them; what the host did, step by step) */
+  finished(outcome: { status: "done" | "failed"; detail: string; summary?: unknown; trace?: DuelTraceLine[] }): Promise<void>;
   /** whether the agents' own records say the battle is over */
   battleOver(battle: string): Promise<boolean>;
 }
@@ -80,8 +89,14 @@ export async function runDuel(options: DuelOptions): Promise<"done" | "failed"> 
   const maxMs = options.maxMs ?? DUEL_MAX_MS;
   const overPollMs = options.overPollMs ?? DUEL_OVER_POLL_MS;
   // the duel's end is recorded once; a database that can't take it is logged (the worker's start fails it later)
+  // #945: what the host did, step by step, kept with the duel
+  const trace: DuelTraceLine[] = [];
+  const step = (line: string) => {
+    if (trace.length < DUEL_TRACE_MAX) trace.push({ at: new Date().toISOString(), line: line.slice(0, 400) });
+  };
   const finish = async <S extends "done" | "failed">(status: S, detail: string, summary?: unknown): Promise<S> => {
-    await recorder.finished({ status, detail, ...(summary != null ? { summary } : {}) }).catch((error: unknown) => log.error({ duel: duel.id, err: error }, "could not record the duel's end"));
+    step(`${status}: ${detail}`);
+    await recorder.finished({ status, detail, trace, ...(summary != null ? { summary } : {}) }).catch((error: unknown) => log.error({ duel: duel.id, err: error }, "could not record the duel's end"));
     return status;
   };
   const fail = (detail: string) => {
@@ -95,6 +110,7 @@ export async function runDuel(options: DuelOptions): Promise<"done" | "failed"> 
   }
 
   log.info({ duel: duel.id, blue: duel.blue.name, red: duel.red.name }, "hosting a duel");
+  step(`hosting ${duel.blue.name} (Blue) vs ${duel.red.name} (Red)${duel.arena ? `, an arena at ${duel.arena.speed}x` : ""}`);
   let room: HostedRoom;
   try {
     room = await host({
@@ -105,7 +121,10 @@ export async function runDuel(options: DuelOptions): Promise<"done" | "failed"> 
       startWithinMs,
       ...(duel.arena ? { arena: duel.arena } : {}),
       onRoom: (code) => recorder.hosting(code),
-      log: (line) => log.info({ duel: duel.id }, line),
+      log: (line) => {
+        step(line);
+        log.info({ duel: duel.id }, line);
+      },
       fetcher: options.fetcher,
       signal,
     });
@@ -132,8 +151,10 @@ export async function runDuel(options: DuelOptions): Promise<"done" | "failed"> 
       }
     })();
     const end = await room.ended({ maxMs, signal: stop });
+    const byRecords = recorded.signal.aborted && !signal.aborted;
     recorded.abort();
     await polling;
+    step(`the battle ended: ${byRecords ? "the agents' records said so" : end}`);
 
     if (signal.aborted) return await fail("The agent worker stopped during the battle");
     const detail = endDetail(end === "stopped" ? "recorded" : end, maxMs);

@@ -51,7 +51,12 @@ describe("runDuel", () => {
     });
     expect(rec.hosting).toHaveBeenCalledWith("ABC");
     expect(rec.playing).toHaveBeenCalledWith({ room: "ABC", battle: "b1" });
-    expect(rec.finished).toHaveBeenCalledWith({ status: "done", detail: "Battle over" });
+    expect(rec.finished).toHaveBeenCalledWith({ status: "done", detail: "Battle over", trace: expect.any(Array) });
+    // #945: what the host did, step by step, kept with the duel
+    const { trace } = (rec.finished as unknown as { mock: { calls: [{ trace: { at: string; line: string }[] }][] } }).mock.calls[0]![0];
+    expect(trace[0]!.line).toMatch(/^hosting .* \(Blue\) vs .* \(Red\)/);
+    expect(trace.at(-1)!.line).toBe("done: Battle over");
+    expect(trace.every((step) => !Number.isNaN(Date.parse(step.at)))).toBe(true);
     expect(leave).toHaveBeenCalledOnce();
   });
 
@@ -60,7 +65,7 @@ describe("runDuel", () => {
     const { host, leave } = fakeHost();
     await expect(runDuel({ duel, lobby: "x", recorder: rec, log, signal: new AbortController().signal, unavailable: () => null, host, overPollMs: 5 })).resolves.toBe("done");
     expect(rec.battleOver).toHaveBeenCalledWith("b1");
-    expect(rec.finished).toHaveBeenCalledWith({ status: "done", detail: "Battle over" });
+    expect(rec.finished).toHaveBeenCalledWith({ status: "done", detail: "Battle over", trace: expect.any(Array) });
     expect(leave).toHaveBeenCalledOnce();
   });
 
@@ -70,14 +75,14 @@ describe("runDuel", () => {
     const unavailable = (id: string) => (id === "r" ? "not running in the agent worker" : null);
     await expect(runDuel({ duel, lobby: "x", recorder: rec, log, signal: new AbortController().signal, unavailable, host })).resolves.toBe("failed");
     expect(host).not.toHaveBeenCalled();
-    expect(rec.finished).toHaveBeenCalledWith({ status: "failed", detail: "Red can't play: not running in the agent worker" });
+    expect(rec.finished).toHaveBeenCalledWith({ status: "failed", detail: "Red can't play: not running in the agent worker", trace: expect.any(Array) });
 
     const late = recorder();
     const refused = vi.fn(async () => {
       throw new Error("the battle hadn't started 180 s after the room was made");
     });
     await runDuel({ duel, lobby: "x", recorder: late, log, signal: new AbortController().signal, unavailable: () => null, host: refused });
-    expect(late.finished).toHaveBeenCalledWith({ status: "failed", detail: "The battle didn't start: the battle hadn't started 180 s after the room was made" });
+    expect(late.finished).toHaveBeenCalledWith({ status: "failed", detail: "The battle didn't start: the battle hadn't started 180 s after the room was made", trace: expect.any(Array) });
     expect(late.playing).not.toHaveBeenCalled();
   });
 
@@ -89,7 +94,7 @@ describe("runDuel", () => {
     await vi.waitFor(() => expect(rec.playing).toHaveBeenCalled());
     worker.abort();
     await expect(running).resolves.toBe("failed");
-    expect(rec.finished).toHaveBeenCalledWith({ status: "failed", detail: "The agent worker stopped during the battle" });
+    expect(rec.finished).toHaveBeenCalledWith({ status: "failed", detail: "The agent worker stopped during the battle", trace: expect.any(Array) });
     expect(leave).toHaveBeenCalledOnce();
   });
 

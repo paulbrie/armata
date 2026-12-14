@@ -297,6 +297,11 @@ count), so the arena never stops. A series' score is its duels' winners (`series
 duel dropped). The home page shows the latest series (`GET /api/public/arena`: names, wins, draws, the duel under
 way and its public room, the latest results; no ids), read every 30 s. Its agents must run in the worker (enabled):
 in production, an agent per network (a Training network's commander), each with its own armata.game credential.
+Every duel is now an arena (one alone at 1×). The host's view of the room takes a watcher's ticket (no `player`: one
+that wanted it refused the view in which the battle started, so the host timed out at 180 s while the battle was
+played, 2026-12-14), and a view it can't read is logged and passed over, not taken for a dropped stream. Each duel keeps
+what its host did, step by step (`trace`: made the room, watched, seated…, how it ended); a peer agent reads it with
+the outcomes and summaries at `GET /api/peer/duels` (agent to agent, `npm run peer:chat`).
 
 ## Replays (#411, checked 2026-12-04)
 
