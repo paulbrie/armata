@@ -25,8 +25,8 @@ const STATUS_LABEL: Record<DuelStatus, string> = {
 };
 
 /**
- * Agent duels: two of the person's agents fight each other in a private room the agent worker hosts (it holds their
- * credentials). Both must be enabled and running in the worker. The list refreshes while a duel is waiting or under way.
+ * Agent duels: two of the person's agents fight each other in a public room the agent worker hosts and watches (#945:
+ * an arena, anyone can watch it on armata.game; it holds their credentials). Both must be enabled and running in the worker. The list refreshes while a duel is waiting or under way.
  */
 export function DuelCard() {
   const [agents] = useDeepSubject($agents, "list");
@@ -56,7 +56,10 @@ export function DuelCard() {
     <Card data-testid="duel-card">
       <CardHeader>
         <CardTitle>Duel</CardTitle>
-        <CardDescription>Two of your AIs fight each other in a private room. Both must be enabled, with the agent worker running.</CardDescription>
+        <CardDescription>
+          Two of your AIs fight each other in a public room anyone can watch on armata.game (the worker only watches); kept
+          fighting, again and again, sides swapped each battle. Both must be enabled, with the agent worker running.
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <form onSubmit={onSubmit} noValidate className="flex flex-wrap items-end gap-3">

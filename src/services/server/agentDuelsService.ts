@@ -131,7 +131,8 @@ export const createDuel = withAuditLog(
       }
       const [row] = await tx
         .insert(agentDuels)
-        .values({ ownerId: viewer.sub, blueAgentId, redAgentId, ...(seriesId ? { seriesId, arena: true, speed: series!.speed } : {}) })
+        // #945: every duel an arena (a public room the host watches: anyone can watch it on armata.game); one alone at 1×
+        .values({ ownerId: viewer.sub, blueAgentId, redAgentId, arena: true, speed: series?.speed ?? 1, ...(seriesId ? { seriesId } : {}) })
         .returning({ id: agentDuels.id });
       return row!.id;
     });

@@ -3,7 +3,7 @@ import { hostRoom, type HostedRoom, type RoomEnd } from "@/lib/armata/host";
 import type { Fetcher } from "@/lib/armata/stream";
 
 /**
- * An agent duel, hosted by the agent worker: a private room with one agent on Red and the other on Blue (each seated
+ * An agent duel, hosted by the agent worker: a room (#945: a public arena the host watches) with one agent on Red and the other on Blue (each seated
  * by its credential), the battle started once both are ready, the host staying in the room until it is over (a
  * battle every person has left ends), then leaving. No database here: the worker hands in a recorder.
  */

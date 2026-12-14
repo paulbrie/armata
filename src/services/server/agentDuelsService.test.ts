@@ -77,6 +77,8 @@ describe("agentDuelsService", () => {
       id: oldest!.id,
       blue: { agentId: blue, name: "Bluey", credential: hex("1") },
       red: { agentId: red, name: "Reddy", credential: hex("2") },
+      // #945: every duel an arena (a public room the host watches), one alone at 1×
+      arena: { speed: 1 },
     });
     const next = await duels.claimNextDuel();
     expect(next?.id).not.toBe(oldest!.id);

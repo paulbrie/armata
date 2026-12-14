@@ -267,7 +267,8 @@ happens in the agent worker (`scripts/agent-worker.ts`), the process that alread
 1. Every poll (10 s), one duel at a time and only in the whole worker (not `--agent <id>`): `claimNextDuel()` moves the
    oldest queued duel of an approved person to `hosting` (row-locked, `skip locked`) and hands back both credentials.
 2. `runDuel` (`src/lib/armata/duel.ts`, no database: a recorder is injected) fails it at once when an agent isn't
-   running in this worker or is playing elsewhere; else `hostRoom` makes a private room (its code recorded), seats Red's
+   running in this worker or is playing elsewhere; else `hostRoom` makes a room (#945: every duel a public arena the host
+   watches, one alone at 1×; a private room before), its code recorded, seats Red's
    agent and Blue's by `add_bot`, readies the host, starts once the room `canStart`. The agents' own runners, waiting on
    their seat streams, take the seats and play as in any battle (each records its side in `battles`). No battle
    within `DUEL_START_WITHIN_MS` (3 min): the host leaves and the duel fails, its detail saying where it stopped.
