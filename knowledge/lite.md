@@ -206,6 +206,10 @@ West's doctrine, the master list of what its commander and units must do and how
     its battles ("the publication layout is not this writer's"). The Node runs fetch it beside the engine
     (`engineFiles().client`, vendor's copy when it can't be had), and the agent worker loads armata.game's at start and
     looks for a newer one every 10 minutes (`liveDecoder`), so a change of theirs needs no deploy.
+    The pages' battle workers too (the owner: production auto-updating): the server keeps armata.game's current decoder
+    (`liveDecoderFilesService`: asked at most every 5 minutes by its ETags, its TypeScript views turned to JavaScript by
+    Node's own type stripping, each version at `/api/public/decoder/<digest>/<file>`, the last 3 kept), and a worker loads
+    it from there (`lab/decoder-loader.ts`: `GET /api/public/decoder`, then the files), the bundled one its fallback.
   - **armata.game's simulation, kept current** (#945): its engine (loaded live by the page and the Node runs) refuses
     a map made by another build's command line. Before making a map the server asks armata.game whether its build is
     still current, at most every 5 minutes (`keepSimulationCurrent`: a HEAD, the ETag is the file's MD5, the new build

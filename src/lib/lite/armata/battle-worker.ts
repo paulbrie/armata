@@ -5,6 +5,7 @@ import { findEngine, loadEngine } from "@/lib/armata/lab/engine";
 import { sceneOf } from "@/lib/armata/sim/frames";
 import { WasmBackend, type GameEngine, type WasmGame, type WasmMapSource } from "@/lib/armata/sim/wasm";
 import { decoderFactory, type ViewDecoder } from "@/lib/armata/view-decoder";
+import { loadDecoderModules } from "@/lib/armata/lab/decoder-loader";
 import type { RewardWeights } from "../sim";
 import type { BattleJob, LiteConfig } from "../trainer";
 import { coverOf, type CoverMap } from "./cover";
@@ -40,10 +41,10 @@ const coverFor = (source: WasmMapSource): CoverMap => {
 };
 
 async function loadDecoder(): Promise<() => ViewDecoder> {
-  const response = await fetch(new URL("frame_reader_bg.wasm", self.location.href));
-  if (!response.ok) throw new Error(`The decoder is missing (HTTP ${response.status}): run npm run lab:build`);
-  const { memory } = frames.initSync({ module: await WebAssembly.compile(await response.arrayBuffer()) });
-  return decoderFactory(frames, views, memory);
+  // #945: armata.game's current decoder as the server keeps it, else the bundled one
+  const loaded = await loadDecoderModules({ frames, views }, self.location.href);
+  const { memory } = loaded.frames.initSync({ module: await WebAssembly.compile(loaded.wasm) });
+  return decoderFactory(loaded.frames, loaded.views, memory);
 }
 
 function start(): void {

@@ -512,6 +512,20 @@ export const routesTable: readonly RouteRule[] = [
     description: "#945, agent to agent: the arena's latest duels with our host's step-by-step trace, for a peer agent debugging it with us (X-Api-Key); peerService checks the key",
   },
   {
+    route: "/api/public/decoder",
+    methods: ["GET"],
+    public: true,
+    rateLimit: { limit: 120, windowMs: 60 * 1000 },
+    description: "#945: armata.game's current decoder's version, for the pages' battle workers (they load it, their bundled one the fallback)",
+  },
+  {
+    route: "/api/public/decoder/:digest/:file",
+    methods: ["GET"],
+    public: true,
+    rateLimit: { limit: 600, windowMs: 60 * 1000 },
+    description: "#945: one file of a decoder version kept by the server (armata.game's, its TypeScript views as JavaScript), for the pages' battle workers",
+  },
+  {
     route: "/api/public/arena",
     methods: ["GET"],
     public: true,

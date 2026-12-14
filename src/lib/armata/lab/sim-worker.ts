@@ -7,6 +7,7 @@ import { WasmBackend, type GameEngine, type WasmGame, type WasmMapSource } from 
 import { frameOf, killKey, killsOf, reportOf, sceneOf, type BattleFrame, type BattleKill } from "@/lib/armata/sim/frames";
 import { PlainViewSchema } from "@/schemas/armata/view";
 import { decoderFactory, type ViewDecoder } from "@/lib/armata/view-decoder";
+import { loadDecoderModules } from "@/lib/armata/lab/decoder-loader";
 import { TnnCommander } from "@/lib/armata/tnn/commander";
 import { withHold } from "@/lib/armata/tnn/hold";
 import { PlaybookCommander } from "@/lib/armata/playbook/playbook";
@@ -54,11 +55,11 @@ const memoryOf = (engine: GameEngine): WorkerMemory => ({
 });
 
 async function loadDecoder(): Promise<() => ViewDecoder> {
-  const response = await fetch(new URL("frame_reader_bg.wasm", self.location.href));
-  if (!response.ok) throw new Error(`The lab's decoder is missing (HTTP ${response.status}): run npm run lab:build`);
-  const { memory } = frames.initSync({ module: await WebAssembly.compile(await response.arrayBuffer()) });
+  // #945: armata.game's current decoder as the server keeps it, else the bundled one
+  const loaded = await loadDecoderModules({ frames, views }, self.location.href);
+  const { memory } = loaded.frames.initSync({ module: await WebAssembly.compile(loaded.wasm) });
   decoderMemory = memory;
-  return decoderFactory(frames, views, memory);
+  return decoderFactory(loaded.frames, loaded.views, memory);
 }
 
 /** A training game's clock and score go to the page every this many seconds of battle, at most every PROGRESS_MS. */
