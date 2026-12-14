@@ -5,6 +5,7 @@ import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "./defaults";
 import { seededRandom } from "./map";
 import { HOME_STOP_AFTER_S, HOME_FRESH_SEEDS, HOME_MAP_SEEDS, homeFreshSeed, homeMapSeed, homeSetup, isHomeMapSeed } from "./home-battle";
 import { createSlots, saveSlots } from "./trainer";
+import { APACHE_RULE_SET } from "./armata/rules";
 
 const saveOf = (hidden: number): LiteSave => {
   const config = { ...DEFAULT_CONFIG, hidden };
@@ -32,6 +33,16 @@ describe("the home page's battle setup (#733)", () => {
     const fresh = homeSetup(null, null, 101, "small");
     expect(fresh.duel).toBe(false);
     expect(fresh.job.brains.length).toBe(ARMATA_LAYOUT.slotKinds(fresh.config).length);
+  });
+
+  it("plays each save's rule sets and experts: West's by its settings, East's as its own (#945)", () => {
+    const ruled = { ...saveOf(16), config: { ...saveOf(16).config, ruleSets: [APACHE_RULE_SET], experts: ["apache" as const] } };
+    // West: its settings, rule sets included
+    expect(homeSetup(ruled, null, 101, "small").config.ruleSets).toEqual([APACHE_RULE_SET]);
+    // East: its own, on the job (red's seat plays them)
+    expect(homeSetup(saveOf(16), ruled, 101, "small").job.rivalExperts).toEqual({ experts: ["apache"], ruleSets: [APACHE_RULE_SET] });
+    // none: nothing
+    expect(homeSetup(saveOf(16), saveOf(16), 101, "small").job).not.toHaveProperty("rivalExperts");
   });
 
   it("lets each save play its kinds to the zones as it was trained to", () => {

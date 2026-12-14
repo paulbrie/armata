@@ -50,7 +50,14 @@ export function homeSetup(west: LiteSave | null, east: LiteSave | null, mapSeed:
   const rivals = east ? rivalsFrom(config, east.slots, ARMATA_LAYOUT).rivals : null;
   // each save plays its kinds to the zones as it was trained to (one zone, or split)
   const rivalSplit = east ? east.config.zones === "split" : undefined;
-  return { config, rewards: west?.rewards ?? DEFAULT_REWARDS, job: { brains, mapSeed, seed: mapSeed, rivals, stopAfterS: HOME_STOP_AFTER_S, ...(rivalSplit !== undefined ? { rivalSplit } : {}) }, duel: rivals !== null };
+  // #945: East's save plays its own experts and rule sets (built on Training's settings card), as West's does
+  const rivalExperts = east && (east.config.experts?.length || east.config.ruleSets?.length) ? { experts: east.config.experts ?? [], ruleSets: east.config.ruleSets ?? [] } : undefined;
+  return {
+    config,
+    rewards: west?.rewards ?? DEFAULT_REWARDS,
+    job: { brains, mapSeed, seed: mapSeed, rivals, stopAfterS: HOME_STOP_AFTER_S, ...(rivalSplit !== undefined ? { rivalSplit } : {}), ...(rivalExperts ? { rivalExperts } : {}) },
+    duel: rivals !== null,
+  };
 }
 
 /** A map to play, at random. */

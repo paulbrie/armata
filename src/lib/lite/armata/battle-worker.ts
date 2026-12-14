@@ -77,7 +77,14 @@ async function battle(config: LiteConfig, rewards: RewardWeights, job: BattleJob
     // #772: the Sentinel's rules, or networks
     red = job.rivalScript
       ? { context: seat.context, player: seat.player, brains: [], splitZones: false, script: scriptOf(job.rivalScript, seat.context) }
-      : { context: seat.context, player: seat.player, brains: rivals!, splitZones: job.rivalSplit };
+      : {
+          context: seat.context,
+          player: seat.player,
+          brains: rivals!,
+          splitZones: job.rivalSplit,
+          // #945: the rival save's experts and rule sets, as it plays them on its own side
+          ...(job.rivalExperts ? { experts: expertsFrom(job.rivalExperts.experts, job.rivalExperts.ruleSets) } : {}),
+        };
   }
   const game = (await backend.open(blue)) as WasmGame;
   return {

@@ -373,6 +373,8 @@ export interface BattleJob {
   rivals?: Float32Array[] | null;
   /** #733: red's kinds split across the zones (a save of its own setting: the home page's East); absent: the settings' */
   rivalSplit?: boolean;
+  /** #945: the rival save's deterministic experts and rule sets (its units of those kinds play by them, as West's do) */
+  rivalExperts?: { experts: LiteExpert[]; ruleSets: RuleSet[] };
   /** #772: red played by a script of ours (`armata/script.ts`, a duel's map) rather than networks or Armata's AI; #931: by name */
   rivalScript?: LiteScript;
   /** Armata's AI's level for this battle (a pool's `ai:<level>`); absent: the settings' */
