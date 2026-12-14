@@ -149,7 +149,7 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
    * too, they say which map each seed is and are part of `evaluationKey`)
    */
   const judgedWith = (config: LiteConfig) =>
-    JSON.stringify([config.evalMaps, config.sameMap, config.mapSeed, config.opponent, config.pool, config.difficulty, config.duration, config.funding, config.mapSize, config.zones, config.drill, config.armies, config.experts]);
+    JSON.stringify([config.evalMaps, config.sameMap, config.mapSeed, config.opponent, config.pool, config.difficulty, config.duration, config.funding, config.mapSize, config.zones, config.drill, config.armies, config.experts, config.ruleSets]);
   /** what an evaluation was: a different one (maps, opponents, East's settings) starts the best over */
   const evaluationKey = (config: LiteConfig, jobs: readonly BattleJob[]) =>
     JSON.stringify([
@@ -163,6 +163,8 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
       ...(Object.keys(config.drill ?? {}).length ? [config.drill] : []),
       // #945: experts play some kinds by hand-written rules: another evaluation (saves before them: none)
       ...(config.experts?.length ? [config.experts] : []),
+      // #945: rule sets likewise (another set: another evaluation)
+      ...(config.ruleSets?.length ? [config.ruleSets] : []),
       // #945: other armies than US alone are another evaluation (saves before them: US)
       ...(config.armies && (config.armies.length !== 1 || config.armies[0] !== "us") ? [config.armies] : []),
     ]);

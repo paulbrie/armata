@@ -17,7 +17,9 @@ import pino from "pino";
 import { env } from "@/lib/env";
 import { buildLogger } from "@/lib/logger";
 import { createAgentLogSink } from "@/lib/agent-logs/sink";
-import { loadDecoderFactory, type ViewDecoder } from "@/lib/armata/decoder";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { liveDecoder, type ViewDecoder } from "@/lib/armata/decoder";
 import { runAgent, type AgentRecorder } from "@/lib/armata/runner";
 import { ClaudeCliCommander } from "@/lib/armata/commanders/claude-cli";
 import { ScriptedCommander } from "@/lib/armata/commanders/scripted";
@@ -99,11 +101,19 @@ function recorderFor(row: AgentRow): AgentRecorder {
   };
 }
 
+/** how often the worker looks for a newer decoder at armata.game (#945) */
+const DECODER_REFRESH_MS = 10 * 60 * 1000;
+
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: { agent: { type: "string" } } });
   const only = values.agent ?? null;
 
-  const decoderFactory: () => ViewDecoder = await loadDecoderFactory();
+  // #945: armata.game's decoder as it is now, looked for again every 10 minutes (a battle starting after a change of
+  // theirs reads it; before, the deploy's copy refused their battles until the next deploy)
+  const decoder = await liveDecoder({ site: env.ARMATA_SITE_URL, dir: join(tmpdir(), "armata-decoders"), log });
+  const decoderFactory: () => ViewDecoder = () => decoder.current();
+  const refreshing = setInterval(() => void decoder.refresh(), DECODER_REFRESH_MS);
+  refreshing.unref();
   const running = new Map<string, Running>();
 
   const start = (row: AgentRow) => {

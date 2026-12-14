@@ -234,8 +234,10 @@ async function cli() {
 
 // ---------------------------------------------------------------- a game thread: the battles the lead hands it
 
-async function workerMain({ files, port }: { files: { glue: string; wasm: string }; port: MessagePort }) {
-  const vendor = (file: string) => import(pathToFileURL(join(ROOT, "vendor/armata-client", file)).href);
+async function workerMain({ files, port }: { files: { glue: string; wasm: string; client?: string }; port: MessagePort }) {
+  // #945: armata.game's decoder as fetched beside its engine (`engineFiles`), else vendor's
+  const clientDir = files.client ?? join(ROOT, "vendor/armata-client");
+  const vendor = (file: string) => import(pathToFileURL(join(clientDir, file)).href);
   const frames = await vendor("frame_reader.js");
   const views = await vendor("observation.ts");
   const { decoderFactory } = await import("@/lib/armata/view-decoder");
@@ -249,7 +251,7 @@ async function workerMain({ files, port }: { files: { glue: string; wasm: string
   const wasmBytes = await readFile(files.wasm);
   const fileFetch = (async () => new Response(wasmBytes)) as unknown as typeof fetch;
   const engine = await loadEngine({ glue: pathToFileURL(files.glue).href, wasm: files.wasm }, fileFetch);
-  const decoderBytes = await readFile(join(ROOT, "vendor/armata-client/frame_reader_bg.wasm"));
+  const decoderBytes = await readFile(join(clientDir, "frame_reader_bg.wasm"));
   const { memory } = (frames as unknown as { initSync: (input: { module: WebAssembly.Module }) => { memory: WebAssembly.Memory } }).initSync({
     module: new WebAssembly.Module(decoderBytes),
   });
@@ -289,7 +291,7 @@ async function workerMain({ files, port }: { files: { glue: string; wasm: string
         results.push(
           await playArmataMatch({
             game: game as never,
-            blue: { context: blue.context, player: blue.player, brains: job.brains, drill: message.config.drill, experts: expertsFrom(message.config.experts) },
+            blue: { context: blue.context, player: blue.player, brains: job.brains, drill: message.config.drill, experts: expertsFrom(message.config.experts, message.config.ruleSets) },
             red,
             hidden: message.config.hidden,
             rewards: message.rewards,
@@ -326,7 +328,7 @@ if (isMainThread) {
     });
   }
 } else {
-  workerMain(workerData as { files: { glue: string; wasm: string }; port: MessagePort }).catch((error) => {
+  workerMain(workerData as { files: { glue: string; wasm: string; client?: string }; port: MessagePort }).catch((error) => {
     console.error(`a game thread couldn't start: ${error?.stack ?? error}`);
     process.exit(1);
   });

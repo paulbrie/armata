@@ -193,6 +193,17 @@ West's doctrine, the master list of what its commander and units must do and how
     reward pays while it holds more than half (`majority`, Armata's way to win), and it sees the shares held (`zones
     ours`, `zones theirs`, its last inputs). Map size "mixed" plays each map at its own size (`sizeOf`, by a hash of
     the seed, apart from the army); `lite:duel --size small|medium|large|mixed`.
+  - **Unit rules built by hand** (#945, the owner's ask): Training's settings card, "Unit rules: built by hand"
+    (`components/lite/rules-editor.tsx`): rule sets saved with the networks (`config.ruleSets`, `armata/rules.ts`),
+    each for some kinds, its rows read top to bottom (IF conditions on what a unit reads, in a person's units: life %,
+    km, counts, yes/no, and "missile coming"; THEN go/engage/hold/fall back, with smoke, cover, repair, ride; for N s; a
+    label for the watchers), an "otherwise", and a tester (set what the unit sees, see which row plays). Presets:
+    Blank, Apache (plays as `ApacheExpert`). A `RuleExpert` plays a set wherever a save plays (training, evaluation,
+    the home battle, live agents, `lite:duel`), before the named experts; another set is another evaluation.
+  - **armata.game's decoder, live** (#945): it changed twice on 2026-12-13, and a decoder older than the engine refuses
+    its battles ("the publication layout is not this writer's"). The Node runs fetch it beside the engine
+    (`engineFiles().client`, vendor's copy when it can't be had), and the agent worker loads armata.game's at start and
+    looks for a newer one every 10 minutes (`liveDecoder`), so a change of theirs needs no deploy.
   - Measured with `lite:duel`: `--east script:<name>` (or `script`: the Sentinel), `--east-doctrine '<json>'` (a
     doctrine's numbers changed: `{"mix":{"infantry":1},"oneZone":true}`, `doctrineWith`), `--losses` (each side's units
     gone by kind, and the kind that last aimed at each: the frames, so a battle cut counts too) and `--trace [s]` (every

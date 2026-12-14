@@ -65,7 +65,7 @@ export class LiteCommander implements Commander {
       explain: true,
       splitZones: this.save.config.zones === "split",
       // #945: the kinds its save plays by a deterministic expert (the Apache's rule…)
-      experts: expertsFrom(this.save.config.experts),
+      experts: expertsFrom(this.save.config.experts, this.save.config.ruleSets),
     });
     return this.seat;
   }

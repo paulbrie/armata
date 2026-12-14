@@ -6,6 +6,7 @@ import type { GenerationStats, LiteConfig, SavedBest, SavedSlot } from "@/lib/li
 import { KINDS, MAX_SEATS, MAX_WEAPONS, type Abilities, type AbilityOverrides, type Roster } from "@/lib/lite/units";
 import { ARMATA_KINDS } from "@/lib/lite/armata/kinds";
 import { LITE_EXPERTS, LITE_SCRIPTS } from "@/lib/lite/armata/script-names";
+import { CONDITIONS_MAX, RULE_ACTIONS, RULE_EXTRAS, RULE_INPUT_KEYS, RULE_SETS_MAX, RULES_MAX, SAY_MAX } from "@/lib/lite/armata/rules";
 import { ARMIES, ArmySchema } from "./tnn";
 import { UNIT_REWARD_KEYS } from "@/lib/lite/armata/kind-rewards";
 
@@ -76,6 +77,26 @@ export const LITE_POOL_MAX = 16;
 /** A pool's opponent: `ai:easy|medium|hard`, a script's name (`sentinel`, `phalanx`, `battery`), or `save:<uuid>` (networks kept on the server). */
 export const PoolEntrySchema = z.string().regex(new RegExp(`^(ai:(easy|medium|hard)|${LITE_SCRIPTS.join("|")}|save:[0-9a-f-]{36})$`), `ai:<level>, ${LITE_SCRIPTS.join(", ")} or save:<id>`);
 
+
+/** #945, a rule set built on Training's settings card (`armata/rules.ts`): rows read top to bottom, the first that holds decides. */
+export const RuleSetSchema = z.object({
+  name: z.string().trim().min(1).max(40),
+  kinds: z.array(z.enum(ARMATA_KINDS)).min(1).max(ARMATA_KINDS.length),
+  rules: z
+    .array(
+      z.object({
+        when: z.array(z.object({ input: z.enum(RULE_INPUT_KEYS), op: z.enum(["<", ">", "="]), value: z.number().finite() })).max(CONDITIONS_MAX),
+        then: z.enum(RULE_ACTIONS),
+        also: z.array(z.enum(RULE_EXTRAS)).max(RULE_EXTRAS.length).optional(),
+        forS: z.number().min(0).max(600).optional(),
+        say: z.string().max(SAY_MAX).optional(),
+      }),
+    )
+    .max(RULES_MAX),
+  otherwise: z.enum(RULE_ACTIONS),
+  otherwiseSay: z.string().max(SAY_MAX).optional(),
+});
+
 export const LiteConfigSchema = z.object({
   population: z.number().int().min(2).max(200).multipleOf(2),
   sigma: z.number().positive().max(2),
@@ -98,6 +119,8 @@ export const LiteConfigSchema = z.object({
   drill: z.partialRecord(z.enum(ARMATA_KINDS), z.number().int().min(0).max(LITE_MAX_UNITS)).default({}),
   // #945, deterministic experts by kind (saves from before: none)
   experts: z.array(z.enum(LITE_EXPERTS)).max(LITE_EXPERTS.length).default([]),
+  // #945, rule sets built on Training's settings card (`armata/rules.ts`; saves from before: none)
+  ruleSets: z.array(RuleSetSchema).max(RULE_SETS_MAX).default([]),
   evalEvery: z.number().int().min(1).max(LITE_EVAL_EVERY_MAX).default(DEFAULT_CONFIG.evalEvery),
   evalMaps: z.number().int().min(1).max(EVAL_SEEDS.length).default(DEFAULT_CONFIG.evalMaps),
   keepBest: z.boolean().default(DEFAULT_CONFIG.keepBest),

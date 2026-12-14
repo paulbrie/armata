@@ -1,6 +1,7 @@
 import { distanceM } from "./frame";
 import type { ArmataKind } from "./kinds";
 import type { LiteExpert } from "./script-names";
+import { RuleExpert, type RuleSet } from "./rules";
 import { REPAIR_OUT, UNIT_FEATURES, UNIT_OUTPUTS } from "./unit-net";
 
 /**
@@ -104,8 +105,14 @@ export class ApacheExpert implements UnitExpert {
 export const EXPERTS: Record<LiteExpert, () => UnitExpert> = { apache: () => new ApacheExpert() };
 export type ExpertName = LiteExpert;
 
-/** A side's experts from its names, each a new one (an expert remembers its units: one per battle). */
-export const expertsFrom = (names: readonly LiteExpert[] | undefined): UnitExpert[] => (names ?? []).map((name) => EXPERTS[name]());
+/**
+ * A side's experts from its names and its rule sets (#945: built on the settings card; theirs first, a kind in both
+ * plays by its set), each a new one (an expert remembers its units: one per battle).
+ */
+export const expertsFrom = (names: readonly LiteExpert[] | undefined, ruleSets?: readonly RuleSet[]): UnitExpert[] => [
+  ...(ruleSets ?? []).map((set) => new RuleExpert(set)),
+  ...(names ?? []).map((name) => EXPERTS[name]()),
+];
 
 /**
  * The enemy missiles in flight that can hit what flies low (`airMissiles`: the weapons that steer and reach low air),

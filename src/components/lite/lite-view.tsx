@@ -32,6 +32,7 @@ import { DEFAULT_CONFIG, DEFAULT_REWARDS, EVAL_SEEDS } from "@/lib/lite/defaults
 import { LITE_DURATION_MAX, LITE_EVAL_EVERY_MAX } from "@/schemas/entities/lite";
 import { PoolPicker, PoolWins } from "@/components/lite/pool-picker";
 import { DrillPicker, ExpertsPicker, FocusPicker } from "@/components/lite/focus-picker";
+import { RulesEditor } from "@/components/lite/rules-editor";
 import { BridgeCard } from "@/components/lab/bridge-card";
 import { $lite } from "@/store/subjects";
 import { loadCurrentUser } from "@/store/actions/auth";
@@ -836,6 +837,7 @@ function SettingsCard() {
           <FocusPicker />
           <DrillPicker />
           <ExpertsPicker />
+          <RulesEditor />
           <Segmented
             label="Armata's AI"
             value={config.difficulty}

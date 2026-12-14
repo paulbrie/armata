@@ -46,6 +46,7 @@ export const DEFAULT_CONFIG: LiteConfig = {
   train: [],
   drill: {},
   experts: [],
+  ruleSets: [],
   evalEvery: 1,
   evalMaps: 3,
   keepBest: false,

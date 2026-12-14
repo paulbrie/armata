@@ -9,7 +9,7 @@
  *
  * Plays real games (~300 MB per worker thread): run it on your own machine, not on the shared server.
  */
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
@@ -89,7 +89,16 @@ export function mapSource(seed: string, difficulty: string): Promise<MapSource> 
 }
 
 /** The live site's engine, downloaded once into a fresh folder of its own (its glue imports nothing else). */
-export async function engineFiles(): Promise<{ glue: string; wasm: string }> {
+/** the decoder's files, as `npm run armata:fetch` takes them (`scripts/armata-fetch.mjs`) */
+const CLIENT_FILES = ["frame_reader.js", "frame_reader_bg.wasm", "frame_reader.d.ts", "observation.ts", "observationTables.ts"];
+
+/**
+ * Armata's engine, fetched from armata.game as its page loads it, and (#945) its decoder fetched beside it: armata.game
+ * changes how its battles are published now and then (2026-12-13, twice in an evening), and a decoder older than the
+ * engine refuses them ("the publication layout is not this writer's"), so the decoder comes from where the engine
+ * does. `client` is that folder (absent: the download failed: vendor's copy, `npm run armata:fetch`).
+ */
+export async function engineFiles(): Promise<{ glue: string; wasm: string; client?: string }> {
   const { findEngine } = await import("@/lib/armata/lab/engine");
   const files = await findEngine();
   const dir = await mkdtemp(join(tmpdir(), "armata-engine-"));
@@ -114,7 +123,16 @@ export async function engineFiles(): Promise<{ glue: string; wasm: string }> {
   const glue = await save(files.glue);
   const wasm = join(dir, "game.wasm");
   await writeFile(wasm, await get(files.wasm));
-  return { glue, wasm };
+  const client = join(dir, "client");
+  try {
+    await mkdir(client, { recursive: true });
+    const site = (process.env.ARMATA_SITE_URL || "https://www.armata.game").replace(/\/+$/, "");
+    for (const name of CLIENT_FILES) await writeFile(join(client, name), await get(`${site}/developer/docs/files/${name}`));
+    return { glue, wasm, client };
+  } catch (error) {
+    console.error(`Armata's decoder couldn't be fetched (${error instanceof Error ? error.message : String(error)}): vendor's copy plays`);
+    return { glue, wasm };
+  }
 }
 
 export interface SimPool {
@@ -240,9 +258,10 @@ export const line = (game: SimGameResult) =>
 
 // ---------------------------------------------------------------- a worker thread: one game at a time
 
-async function workerMain(files: { glue: string; wasm: string }) {
+async function workerMain(files: { glue: string; wasm: string; client?: string }) {
   // by path (not a literal): the vendor files are fetched, not ours, and kept out of the typecheck
-  const vendor = (file: string) => import(pathToFileURL(join(ROOT, "vendor/armata-client", file)).href);
+  const clientDir = files.client ?? join(ROOT, "vendor/armata-client");
+  const vendor = (file: string) => import(pathToFileURL(join(clientDir, file)).href);
   const frames = await vendor("frame_reader.js");
   const views = await vendor("observation.ts");
   const { decoderFactory } = await import("@/lib/armata/view-decoder");
@@ -254,7 +273,7 @@ async function workerMain(files: { glue: string; wasm: string }) {
   const wasmBytes = await readFile(files.wasm);
   const fileFetch = (async () => new Response(wasmBytes)) as unknown as typeof fetch;
   const engine = await loadEngine({ glue: pathToFileURL(files.glue).href, wasm: files.wasm }, fileFetch);
-  const decoderBytes = await readFile(join(ROOT, "vendor/armata-client/frame_reader_bg.wasm"));
+  const decoderBytes = await readFile(join(clientDir, "frame_reader_bg.wasm"));
   const { memory } = (frames as unknown as { initSync: (input: { module: WebAssembly.Module }) => { memory: WebAssembly.Memory } }).initSync({
     module: new WebAssembly.Module(decoderBytes),
   });
@@ -360,7 +379,7 @@ if (isMainThread) {
     });
   }
 } else {
-  workerMain(workerData as { glue: string; wasm: string }).catch((error) => {
+  workerMain(workerData as { glue: string; wasm: string; client?: string }).catch((error) => {
     parentPort!.postMessage({ type: "error", id: -1, error: String(error?.stack ?? error) });
   });
 }

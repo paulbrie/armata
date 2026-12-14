@@ -83,7 +83,7 @@ async function battle(config: LiteConfig, rewards: RewardWeights, job: BattleJob
   return {
     game,
     options: {
-      blue: { context: blue.context, player: blue.player, brains: job.brains, drill: config.drill, experts: expertsFrom(config.experts) },
+      blue: { context: blue.context, player: blue.player, brains: job.brains, drill: config.drill, experts: expertsFrom(config.experts, config.ruleSets) },
       red,
       hidden: config.hidden,
       rewards,

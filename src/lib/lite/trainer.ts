@@ -8,6 +8,7 @@ import { buy, createWorld, result, step, type Action, type BattleResult, type Re
 import { armyWith, KINDS, rosterKinds, type AbilityOverrides, type Roster, type UnitKind } from "./units";
 import type { ArmataKind } from "./armata/kinds";
 import { isLiteScript, type LiteExpert, type LiteScript } from "./armata/script-names";
+import type { RuleSet } from "./armata/rules";
 
 /**
  * #469, the lite trainer: evolution strategies, one network per blue unit and one for its commander (the last slot).
@@ -59,6 +60,8 @@ export interface LiteConfig {
    * helicopters close to the front, pulling back from missiles), in training, evaluation and live play alike
    */
   experts: LiteExpert[];
+  /** #945, rule sets built on the settings card (`armata/rules.ts`): their kinds' units play by their rows */
+  ruleSets: RuleSet[];
   /** generations between evaluations (a run's last is judged too); in between, a generation shows the last one's */
   evalEvery: number;
   /** the evaluation's maps: the first of `EVAL_SEEDS` */

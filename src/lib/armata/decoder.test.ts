@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import pino from "pino";
@@ -6,7 +7,7 @@ import { runAgent, type DecisionRecord } from "@/lib/armata/runner";
 import { ScriptedCommander } from "@/lib/armata/commanders/scripted";
 import { fakeServer, jsonReply, streamReply } from "@/lib/armata/fake-server.test-helper";
 import { sampleBriefing } from "@/lib/armata/fixtures";
-import { DEFAULT_CLIENT_DIR, DecoderMissingError, loadDecoderFactory } from "@/lib/armata/decoder";
+import { DECODER_FILES, DEFAULT_CLIENT_DIR, DecoderMissingError, liveDecoder, loadDecoderFactory } from "@/lib/armata/decoder";
 import { encodeRecord, publicationWords, RecordParser, recordJson } from "@/lib/armata/stream";
 import { StreamOpenSchema } from "@/schemas/armata/lobby";
 import { PlainViewSchema } from "@/schemas/armata/view";
@@ -140,5 +141,35 @@ describe("loadDecoderFactory", () => {
     // ready after its first purchases (the docs' sample since #771 opens with 70 credits: nothing bought, not ready yet)
     const orders = decisions[0]!.orders;
     expect(orders.some((order) => order.kind === "ready")).toBe(orders.some((order) => order.kind === "confirm_purchase"));
+  });
+});
+
+describe("liveDecoder (#945: armata.game's decoder as it is now)", () => {
+  const vendorHas = existsSync(join(DEFAULT_CLIENT_DIR, "frame_reader_bg.wasm"));
+  it.runIf(vendorHas)("loads armata.game's, keeps it while it's the same, and keeps the one in use when it can't be had", async () => {
+    let down = false;
+    const served = new Map<string, Buffer>(DECODER_FILES.map((name) => [name, readFileSync(join(DEFAULT_CLIENT_DIR, name))]));
+    const fakeFetch = (async (url: string) => {
+      const name = String(url).split("/").at(-1)!;
+      if (down || !served.has(name)) return new Response("no", { status: 503 });
+      return new Response(new Uint8Array(served.get(name)!));
+    }) as unknown as typeof fetch;
+    const dir = mkdtempSync(join(tmpdir(), "live-decoder-"));
+    const warned: string[] = [];
+    const live = await liveDecoder({ site: "https://armata.test/", dir, fetch: fakeFetch, log: { info: () => {}, warn: (_detail, message) => warned.push(message) } });
+    const first = live.version();
+    expect(first).toMatch(/^[0-9a-f]{12}$/);
+    expect(typeof live.current().plainView).toBe("function");
+    await expect(live.refresh()).resolves.toBe(false);
+    down = true;
+    await expect(live.refresh()).resolves.toBe(false);
+    expect(live.version()).toBe(first);
+    expect(warned).toHaveLength(1);
+  });
+
+  it.runIf(vendorHas)("falls back on the build's copy when armata.game can't be reached at start", async () => {
+    const live = await liveDecoder({ site: "https://armata.test", dir: mkdtempSync(join(tmpdir(), "live-decoder-")), fetch: (async () => new Response("", { status: 500 })) as unknown as typeof fetch });
+    expect(live.version()).toBe("vendor");
+    expect(typeof live.current().plainView).toBe("function");
   });
 });
