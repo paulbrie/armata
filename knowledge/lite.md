@@ -206,8 +206,8 @@ West's doctrine, the master list of what its commander and units must do and how
     its battles ("the publication layout is not this writer's"). The Node runs fetch it beside the engine
     (`engineFiles().client`, vendor's copy when it can't be had), and the agent worker loads armata.game's at start and
     looks for a newer one every 10 minutes (`liveDecoder`), so a change of theirs needs no deploy.
-    A battle whose stream refuses the decoder (a build of theirs newer than the last look) looks again at once, at most
-    every 30 s, and goes on with the newer one from the next keyframe (`runner.ts`, `refreshDecoder`: the arena's HNYMM4,
+    A battle whose stream refuses to open with the decoder (a build of theirs newer than the last look) looks again at
+    once (at most every 30 s, waiting 20 s at most), and goes on with the newer one from the next keyframe (`runner.ts`, `refreshDecoder`: the arena's HNYMM4,
     2026-12-15, started 51 s after their deploy and stood 50 minutes with the previous one).
     The pages' battle workers too (the owner: production auto-updating): the server keeps armata.game's current decoder
     (`liveDecoderFilesService`: asked at most every 5 minutes by its ETags, its TypeScript views turned to JavaScript by

@@ -189,6 +189,8 @@ interface BattlePlay extends AgentRunnerOptions {
 
 /** a battle looks for a newer decoder at most this often (each look fetches armata.game's decoder files) */
 export const DECODER_LOOK_MS = 30_000;
+/** how long a battle waits for that look (armata.game may be slow mid-deploy: the battle goes on reopening meanwhile) */
+export const DECODER_LOOK_WAIT_MS = 20_000;
 
 async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
   const { battle, context, signal, log } = play;
@@ -196,13 +198,17 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
   let decoderBuild = play.decoderVersion?.() ?? null;
   let decoderLookedAt = -Infinity;
   /**
-   * #945: a stream the decoder refuses: armata.game's current decoder looked for (at most every DECODER_LOOK_MS), and
-   * a newer one than the battle's taken into use from the next keyframe. True when it was.
+   * #945: a stream whose opening the decoder refuses (its layout: a newer build's): armata.game's current decoder looked
+   * for (at most every DECODER_LOOK_MS), and a newer one than the battle's taken into use from the next keyframe. True
+   * when it was. (Not on a record that doesn't decode: a lost record, which a keyframe mends with the same decoder.)
    */
   const newerDecoder = async (failure: unknown): Promise<boolean> => {
     if (!play.refreshDecoder || !play.decoderVersion || Date.now() - decoderLookedAt < DECODER_LOOK_MS) return false;
     decoderLookedAt = Date.now();
-    await play.refreshDecoder().catch((error: unknown) => log.warn({ err: message(error) }, "could not look for a newer decoder"));
+    // (bounded, and over when the agent stops: a slow look finishes behind, for the next try)
+    const look = play.refreshDecoder().catch((error: unknown) => log.warn({ err: message(error) }, "could not look for a newer decoder"));
+    await Promise.race([look, sleep(DECODER_LOOK_WAIT_MS, signal)]);
+    if (signal.aborted) return false;
     const now = play.decoderVersion();
     if (now === decoderBuild) return false;
     log.info({ from: decoderBuild, to: now, err: message(failure) }, "the battle's stream refused the decoder: armata.game's newer one in use");
@@ -490,6 +496,7 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
                 // (refused: likely a newer build's stream; the stream is reopened from a keyframe either way)
                 await newerDecoder(failure);
                 after = null;
+                opened = false;
                 throw failure;
               }
               opened = true;
@@ -510,7 +517,6 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
             undecodable += 1;
             log.warn({ err: message(failure), times: undecodable }, "a battle record doesn't decode; starting again from a keyframe");
             if (undecodable >= 3) reportTrouble(`no decision: the battle stream doesn't decode (${message(failure).slice(0, 120)})`);
-            if (undecodable >= 2 && (await newerDecoder(failure))) undecodable = 0;
             after = null;
             opened = false;
             break;
