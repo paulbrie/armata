@@ -218,7 +218,7 @@ West's doctrine, the master list of what its commander and units must do and how
     still current, at most every 5 minutes (`keepSimulationCurrent`: a HEAD, the ETag is the file's MD5, the new build
     downloaded and renamed into place, `sim/updater.ts`); a tab loaded before the change reloads to take the new engine.
     `lite:train` takes the current build at its start and keeps it (`pinSimulation`: its engine is loaded once);
-    `lite:duel` takes it at its start. The browser's decoder is still the deploy's (bundled: its views are TypeScript).
+    `lite:duel` takes it at its start. The browser's decoder follows armata.game's too (below).
   - Measured with `lite:duel`: `--east script:<name>` (or `script`: the Sentinel), `--east-doctrine '<json>'` (a
     doctrine's numbers changed: `{"mix":{"infantry":1},"oneZone":true}`, `doctrineWith`), `--losses` (each side's units
     gone by kind, and the kind that last aimed at each: the frames, so a battle cut counts too) and `--trace [s]` (every
