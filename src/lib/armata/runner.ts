@@ -203,12 +203,16 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
    * when it was. (Not on a record that doesn't decode: a lost record, which a keyframe mends with the same decoder.)
    */
   const newerDecoder = async (failure: unknown): Promise<boolean> => {
-    if (!play.refreshDecoder || !play.decoderVersion || Date.now() - decoderLookedAt < DECODER_LOOK_MS) return false;
-    decoderLookedAt = Date.now();
-    // (bounded, and over when the agent stops: a slow look finishes behind, for the next try)
-    const look = play.refreshDecoder().catch((error: unknown) => log.warn({ err: message(error) }, "could not look for a newer decoder"));
-    await Promise.race([look, sleep(DECODER_LOOK_WAIT_MS, signal)]);
-    if (signal.aborted) return false;
+    if (!play.refreshDecoder || !play.decoderVersion) return false;
+    // (the throttle guards the fetch only: a newer one already loaded, by a slow look finished behind or another
+    // battle's, is taken at once)
+    if (play.decoderVersion() === decoderBuild && Date.now() - decoderLookedAt >= DECODER_LOOK_MS) {
+      decoderLookedAt = Date.now();
+      // (bounded, and over when the agent stops: a slow look finishes behind, for the next try)
+      const look = play.refreshDecoder().catch((error: unknown) => log.warn({ err: message(error) }, "could not look for a newer decoder"));
+      await Promise.race([look, sleep(DECODER_LOOK_WAIT_MS, signal)]);
+      if (signal.aborted) return false;
+    }
     const now = play.decoderVersion();
     if (now === decoderBuild) return false;
     log.info({ from: decoderBuild, to: now, err: message(failure) }, "the battle's stream refused the decoder: armata.game's newer one in use");
