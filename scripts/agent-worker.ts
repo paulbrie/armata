@@ -128,6 +128,9 @@ async function main(): Promise<void> {
             commander,
             recorder: recorderFor(row),
             decoderFactory,
+            // #945: a battle whose stream refuses the decoder looks for armata.game's current one at once
+            refreshDecoder: () => decoder.refresh(),
+            decoderVersion: () => decoder.version(),
             decisionIntervalMs: row.decisionIntervalS * 1000,
             log: agentLog,
             signal: controller.signal,

@@ -78,6 +78,13 @@ export interface AgentRunnerOptions {
   commander: Commander;
   recorder: AgentRecorder;
   decoderFactory: () => ViewDecoder;
+  /**
+   * #945: look for armata.game's current decoder now (a battle's stream that doesn't open or decode was likely
+   * published by a newer build than the decoder in use: HNYMM4, 2026-12-15, kept the previous one for 50 minutes);
+   * with `decoderVersion`, the version `decoderFactory` makes now
+   */
+  refreshDecoder?: () => Promise<unknown>;
+  decoderVersion?: () => string;
   decisionIntervalMs: number;
   log: Logger;
   signal: AbortSignal;
@@ -180,9 +187,30 @@ interface BattlePlay extends AgentRunnerOptions {
   battleId: string;
 }
 
+/** a battle looks for a newer decoder at most this often (each look fetches armata.game's decoder files) */
+export const DECODER_LOOK_MS = 30_000;
+
 async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
   const { battle, context, signal, log } = play;
-  const decoder = play.decoderFactory();
+  let decoder = play.decoderFactory();
+  let decoderBuild = play.decoderVersion?.() ?? null;
+  let decoderLookedAt = -Infinity;
+  /**
+   * #945: a stream the decoder refuses: armata.game's current decoder looked for (at most every DECODER_LOOK_MS), and
+   * a newer one than the battle's taken into use from the next keyframe. True when it was.
+   */
+  const newerDecoder = async (failure: unknown): Promise<boolean> => {
+    if (!play.refreshDecoder || !play.decoderVersion || Date.now() - decoderLookedAt < DECODER_LOOK_MS) return false;
+    decoderLookedAt = Date.now();
+    await play.refreshDecoder().catch((error: unknown) => log.warn({ err: message(error) }, "could not look for a newer decoder"));
+    const now = play.decoderVersion();
+    if (now === decoderBuild) return false;
+    log.info({ from: decoderBuild, to: now, err: message(failure) }, "the battle's stream refused the decoder: armata.game's newer one in use");
+    decoder.free?.();
+    decoder = play.decoderFactory();
+    decoderBuild = now;
+    return true;
+  };
   const memory: CommanderMemory = emptyMemory();
   const ticksPerSecond = Math.max(1, Math.round(context.tickHz));
 
@@ -456,7 +484,14 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
             const open = recordJson(record, StreamOpenSchema);
             if (open.resume === "keyframe" || !opened) {
               if (!open.layout) throw new Error("the stream opened without a layout");
-              decoder.open(open.layout);
+              try {
+                decoder.open(open.layout);
+              } catch (failure) {
+                // (refused: likely a newer build's stream; the stream is reopened from a keyframe either way)
+                await newerDecoder(failure);
+                after = null;
+                throw failure;
+              }
               opened = true;
             }
             continue;
@@ -475,6 +510,7 @@ async function playBattle(play: BattlePlay): Promise<BattleOutcome> {
             undecodable += 1;
             log.warn({ err: message(failure), times: undecodable }, "a battle record doesn't decode; starting again from a keyframe");
             if (undecodable >= 3) reportTrouble(`no decision: the battle stream doesn't decode (${message(failure).slice(0, 120)})`);
+            if (undecodable >= 2 && (await newerDecoder(failure))) undecodable = 0;
             after = null;
             opened = false;
             break;

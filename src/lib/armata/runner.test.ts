@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import pino from "pino";
 import { runAgent, type AgentRecorder, type BattleOutcome, type DecisionRecord } from "@/lib/armata/runner";
 import type { ViewDecoder } from "@/lib/armata/decoder";
@@ -40,6 +40,8 @@ function session(
     general?: { text: string };
     /** another decoder than the sample's (#449) */
     decoder?: () => ViewDecoder;
+    /** #945: armata.game's current decoder looked for (with the version the factory makes now) */
+    live?: { refresh: () => Promise<unknown>; version: () => string };
   } = {},
 ) {
   let seatCalls = 0;
@@ -114,6 +116,7 @@ function session(
     commander: options.commander ?? new ScriptedCommander(),
     recorder,
     decoderFactory: options.decoder ?? fakeDecoder(decoderLog),
+    ...(options.live ? { refreshDecoder: options.live.refresh, decoderVersion: options.live.version } : {}),
     decisionIntervalMs: 60_000,
     log: pino({ level: "silent" }),
     signal: controller.signal,
@@ -231,6 +234,55 @@ describe("runAgent", () => {
     clearInterval(timer);
     expect(run.decisions).toEqual([]);
     expect(run.details).toContain("Playing blue in room ABC123 · no decision: the battle stream doesn't decode (frame 114 doesn't follow 0)");
+  });
+
+  it("takes armata.game's newer decoder mid-battle when the stream refuses the one in use (#945, HNYMM4)", async () => {
+    // the decoder the worker started with refuses this build's layout; armata.game's current one reads it
+    let version = "old";
+    const refresh = vi.fn(async () => {
+      version = "new";
+    });
+    const made: string[] = [];
+    const freed: string[] = [];
+    const run = session({
+      live: { refresh, version: () => version },
+      decoder: () => {
+        const build = version;
+        made.push(build);
+        return {
+          open: () => {
+            if (build === "old") throw new Error("the publication layout is not this writer's");
+          },
+          decode: () => true,
+          plainView: () => structuredClone(rawSampleViews[1]),
+          free: () => void freed.push(build),
+        };
+      },
+    });
+    await run.done;
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(made).toEqual(["old", "new"]);
+    expect(freed).toEqual(["old"]);
+    expect(run.outcomes[0]?.status).toBe("finished");
+    expect(run.decisions.length).toBeGreaterThan(0);
+  });
+
+  it("doesn't look for a newer decoder more than once a while when none is newer (#945)", async () => {
+    const refresh = vi.fn(async () => {});
+    const run = session({
+      live: { refresh, version: () => "same" },
+      decoder: () => ({
+        open: () => {
+          throw new Error("the publication layout is not this writer's");
+        },
+        decode: () => true,
+        plainView: () => null,
+      }),
+    });
+    // the stream reopens every 10 ms; give it a few dozen tries
+    setTimeout(() => run.controller.abort(), 300);
+    await run.done;
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a battle speaking another api version, and waits again", async () => {
