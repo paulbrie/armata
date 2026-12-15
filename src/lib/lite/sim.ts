@@ -34,8 +34,21 @@ export interface RewardWeights {
   seeOne: number;
   /** per second, for each enemy beyond the first it sees itself (negative: seeing many is being seen by many) */
   seeMany: number;
-  /** a howitzer: per second it stands still with a target its side sees in range (stop and fire) */
+  /**
+   * a howitzer: per second it stands still with a target its side sees in range (stop and fire); #930: a new training's
+   * 0, replaced by `fire` (it paid an empty gun on an attack order as much as a firing one)
+   */
   steady: number;
+  /**
+   * #930, on Armata: artillery, air defence and supply, per second an identified enemy ground unit has it within its own
+   * reach against the ground (`armata/standoff.ts`); a penalty only: a weight above 0 pays nothing
+   */
+  exposed: number;
+  /**
+   * #930, on Armata: a howitzer, per round it fires at an identified enemy in its reach (on our order), times its
+   * standoff: in full from 900 m to the nearest enemy ground unit, a quarter at 450 m or nearer (`standoffOf`)
+   */
+  fire: number;
   /** #733, on Armata: per second a ground unit spends in cover (a house it occupies, a tree line) with an enemy in reach */
   cover: number;
   /** #733, on Armata: per second a ground unit stands in a quiet zone of ours beyond its garrison (negative: move on) */

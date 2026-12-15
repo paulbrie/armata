@@ -1,5 +1,6 @@
 import type { RewardWeights } from "../sim";
 import { AIRBORNE, ARMATA_KINDS, type ArmataKind } from "./kinds";
+import { STANDOFF_KINDS } from "./standoff";
 
 /**
  * #733, a kind's own unit rewards: the shared weights (the Unit rewards widget's "All kinds") with a kind's overrides on
@@ -9,7 +10,7 @@ import { AIRBORNE, ARMATA_KINDS, type ArmataKind } from "./kinds";
  */
 
 /** The unit rewards (the commander's are its own: never per kind). */
-export const UNIT_REWARD_KEYS = ["damage", "kill", "death", "follow", "cover", "support", "teamWin", "take", "loiter", "counter", "resupply", "steady"] as const;
+export const UNIT_REWARD_KEYS = ["damage", "kill", "death", "follow", "cover", "support", "teamWin", "take", "loiter", "counter", "resupply", "steady", "exposed", "fire"] as const;
 export type UnitRewardKey = (typeof UNIT_REWARD_KEYS)[number];
 
 /** Each kind's overrides of the shared unit rewards (a kind or a reward absent: the shared weight). */
@@ -18,7 +19,9 @@ export type KindRewards = Partial<Record<ArmataKind, Partial<Record<UnitRewardKe
 /** Whether a reward can pay a kind at all (the seat pays resupply only to supply trucks, cover and taking only on the ground…). */
 export function appliesTo(key: UnitRewardKey, kind: ArmataKind): boolean {
   if (key === "resupply") return kind === "supply";
-  if (key === "steady") return kind === "artillery";
+  if (key === "steady" || key === "fire") return kind === "artillery";
+  // #930: the standoff's penalty, the support kinds' (`standoff.ts`)
+  if (key === "exposed") return STANDOFF_KINDS.has(kind);
   if (key === "cover" || key === "take") return !AIRBORNE.has(kind);
   return true;
 }

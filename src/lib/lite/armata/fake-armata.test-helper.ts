@@ -13,8 +13,50 @@ import type { ArmataGame } from "./match";
 
 const catalog = sampleBriefing.rules.catalog[0]!.units;
 
-/** The sample briefing with lite's five West machines in its shop (and red's AI seat), as a duel's red seat when asked. */
-export function fakeBriefing(you = 0) {
+/**
+ * #930: East's units with weapons as Armata's briefing says them (`targets.ground` by class), for the standoff's tests
+ * (`fakeBriefing(you, true)`): a T-90 (a gun to 700 m, a missile to 900 m against vehicles), a Mi-28 (missiles at
+ * vehicles to 650 m) and a Pantsir (missiles at what flies only). Kept out of the others' catalogue: East's script buys from it.
+ */
+const STANDOFF_UNITS = {
+  eastern_t_90_t_90m_proryv: {
+    name: "T-90M",
+    roles: ["mbt"],
+    cost: 370,
+    roster: { factions: ["eastern"], category: "veh" },
+    body: { hull: { hp: 200 } },
+    mounts: [{ weapons: ["tank_gun", { name: "9M119", row: "tank_missile" }] }],
+  },
+  eastern_mi_28_havoc_mi_28nm: {
+    name: "Mi-28NM",
+    roles: ["helicopter"],
+    cost: 390,
+    roster: { factions: ["eastern"], category: "hel" },
+    body: { hull: { hp: 150 } },
+    mounts: [{ weapons: ["heli_atgm"] }],
+  },
+  eastern_pantsir_pantsir_sm: {
+    name: "Pantsir-SM",
+    roles: ["air_defense"],
+    cost: 230,
+    roster: { factions: ["eastern"], category: "sup" },
+    body: { hull: { hp: 120 } },
+    mounts: [{ weapons: ["sam"] }],
+  },
+};
+
+const STANDOFF_WEAPONS = {
+  tank_gun: { range_m: 700, targets: { ground: { range_m: 700, classes: ["infantry", "vehicle"] } } },
+  tank_missile: { range_m: 900, targets: { ground: { range_m: 900, classes: ["vehicle"] } } },
+  sam: { range_m: 1500, targets: { low_air: { range_m: 1000 }, high_air: { range_m: 1500 } } },
+  heli_atgm: { range_m: 650, targets: { ground: { range_m: 650, classes: ["vehicle"] } } },
+};
+
+/**
+ * The sample briefing with lite's five West machines in its shop (and red's AI seat), as a duel's red seat when asked.
+ * `standoff`: East's armed units too (#930).
+ */
+export function fakeBriefing(you = 0, standoff = false) {
   return {
     ...sampleBriefing,
     you,
@@ -55,15 +97,16 @@ export function fakeBriefing(you = 0) {
               mounts: [{ weapons: ["howitzer"] }],
               capabilities: { deploy: {} },
             },
+            ...(standoff ? STANDOFF_UNITS : {}),
           },
         },
       ],
-      weapons: { rifle: { range_m: 400 }, howitzer: { range_m: 1300, min_range_m: 150, trajectory: "indirect" } },
+      weapons: { rifle: { range_m: 400 }, howitzer: { range_m: 1300, min_range_m: 150, trajectory: "indirect" }, ...(standoff ? STANDOFF_WEAPONS : {}) },
     },
   };
 }
 
-export const fakeContext = (you = 0): BattleContext => buildBattleContext(BriefingSchema.parse(fakeBriefing(you)));
+export const fakeContext = (you = 0, standoff = false): BattleContext => buildBattleContext(BriefingSchema.parse(fakeBriefing(you, standoff)));
 
 interface FakeUnit {
   id: number;
@@ -80,7 +123,18 @@ interface FakeUnit {
   hold: { host: { id: number; kind: string }; phase: string } | null;
   /** a jet out of fuel, on its way out by its side's edge */
   withdrawing?: boolean;
+  /**
+   * #930: rounds left (a howitzer's: it fires one every `ROUND_S` at the enemy it was told to attack, within 1,300 m);
+   * absent: its weapons never run out. `wastes`: it fires them at nothing, whatever it's told
+   */
+  rounds?: number;
+  attack?: number | null;
+  reloadS?: number;
+  wastes?: boolean;
 }
+
+/** #930: a howitzer's round every this many seconds (Armata's: a 5 s reload) */
+const ROUND_S = 5;
 
 interface KillEvent {
   kind: "kill";
@@ -195,6 +249,16 @@ export class FakeArmata implements ArmataGame {
         }
         if (d <= move) unit.goal = null;
       }
+      // #930: a howitzer fires a round every ROUND_S at the enemy it was told to attack, in its reach (or at nothing)
+      for (const unit of this.units) {
+        if (unit.rounds === undefined || unit.rounds <= 0) continue;
+        unit.reloadS = Math.max(0, (unit.reloadS ?? 0) - dt);
+        if (unit.reloadS > 1e-9) continue;
+        const target = unit.attack === undefined || unit.attack === null ? undefined : this.units.find((each) => each.id === unit.attack);
+        if (!unit.wastes && !(target && Math.hypot(target.x - unit.x, target.y - unit.y) <= 1300)) continue;
+        unit.rounds -= 1;
+        unit.reloadS = ROUND_S;
+      }
       // a supply truck mends its side's vehicles within 50 m (5 hp a second here)
       for (const truck of this.units.filter((each) => each.kind.includes("hemtt"))) {
         for (const unit of this.units) {
@@ -258,7 +322,13 @@ export class FakeArmata implements ArmataGame {
       }
       case "move":
       case "attack_move":
-        for (const unit of units) unit.goal = order.goal as [number, number];
+        for (const unit of units) {
+          unit.goal = order.goal as [number, number];
+          unit.attack = null;
+        }
+        break;
+      case "attack":
+        for (const unit of units) unit.attack = (order.target as { id: number }).id;
         break;
       case "stop":
         for (const unit of units) unit.goal = null;
@@ -311,7 +381,7 @@ export class FakeArmata implements ArmataGame {
         withdrawing: unit.withdrawing ?? false,
         hold: unit.hold,
         steps: [],
-        mounts: [{ ammo: [null], target: unit.target === null ? null : { kind: "identified", id: unit.target } }],
+        mounts: [{ ammo: [unit.rounds ?? null], target: unit.target === null ? null : { kind: "identified", id: unit.target } }],
       })),
       identified: identified.map((enemy) => ({ id: enemy.id, kind: enemy.kind, position: [enemy.x, enemy.y, 0] })),
       contacts: [],

@@ -58,6 +58,10 @@ export const UNIT_FEATURES = [
   "supply distance",
   // #945: the army it plays (1 for its own): a T-90 is not an Abrams; at the end
   ...ARMIES.map((army) => `army: ${army}` as const),
+  // #930, the standoff, at the end: the nearest enemy ground unit its side has identified (km, as "enemy distance";
+  // that one may be an aircraft), and 1 when one has it within its own reach against the ground (`standoff.ts`)
+  "ground enemy distance",
+  "in enemy reach",
 ] as const;
 
 // #945, at the end (kept networks read them as 0: the nearest target, as before): what a howitzer's "engage" weighs in

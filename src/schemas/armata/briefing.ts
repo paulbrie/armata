@@ -68,7 +68,13 @@ export const BriefingSchema = z.object({
   rules: z.object({
     tick_hz: z.coerce.number().positive(),
     commands: z.object({ orders_per_s: z.number().positive(), note_max_bytes: z.number().optional() }).optional(),
-    catalog: z.array(z.object({ units: z.record(z.string(), UnitTypeSchema) })),
+    catalog: z.array(
+      z.object({
+        units: z.record(z.string(), UnitTypeSchema),
+        // #930: a squad's soldiers by slot (`body.squad.slots`), their weapons: how far a squad reaches (absent: not said)
+        soldiers: z.record(z.string(), z.object({ mounts: z.array(z.object({ weapons: z.array(WeaponRefSchema).default([]) })).optional() })).optional(),
+      }),
+    ),
     weapons: z
       .record(
         z.string(),

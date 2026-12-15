@@ -59,6 +59,7 @@ async function cli() {
   }
   const { LiteSaveSchema, LiteConfigSchema, RewardWeightsSchema, LITE_SAVE_VERSION, LITE_HISTORY } = await import("@/schemas/entities/lite");
   const { createLead } = await import("@/lib/lite/lead");
+  const { STANDOFF_KINDS, tallyText } = await import("@/lib/lite/armata/standoff");
   const { ARMATA_LAYOUT } = await import("@/lib/lite/armata/trainer");
   const { getLabMap, keepSimulationCurrent, pinSimulation } = await import("@/services/server/labMapsService");
   // #945: armata.game's current simulation, as its engine (fetched below) is; then this run keeps it (its engine is
@@ -141,12 +142,17 @@ async function cli() {
           const purchases = Object.entries(bought)
             .map(([kind, count]) => `${count} ${kind} (in ${battlesWith[kind]})`)
             .join(", ");
+          // #930: the evaluation's support kinds as the standoff judges them (a battle's mean)
+          const standoff = Object.entries(stats.conduct ?? {})
+            .filter(([kind]) => STANDOFF_KINDS.has(kind as never))
+            .map(([kind, tally]) => `${kind} ${tallyText(tally)}`);
           console.log(
             `gen ${stats.generation}: won ${stats.wins}/${stats.maps}${stats.judged !== undefined ? ` (judged at ${stats.judged})` : ""}${against.length ? ` [${against.join(", ")}]` : ""}` +
               `${stats.best ? `, best ${stats.best.wins}/${stats.best.maps} at ${stats.best.generation}` : ""}${stats.reverted !== undefined ? `, back to ${stats.reverted}` : ""}` +
               `, mean reward ${stats.meanReward.toFixed(1)}; learning ${learning.join(", ")}: ${rewardsOf.join(", ") || "-"}` +
               `; ${battles} battles bought ${purchases || "nothing"}; ${(stats.ms / 1000).toFixed(0)} s`,
           );
+          if (standoff.length && stats.judged === undefined) console.log(`  evaluation's standoff, a battle's mean: ${standoff.join("; ")}`);
           for (const key of Object.keys(bought)) delete bought[key];
           battlesWith = {};
           battles = 0;

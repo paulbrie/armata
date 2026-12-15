@@ -2,7 +2,7 @@ import { ARMIES } from "@/schemas/entities/tnn";
 import type { CommanderOrder, Point } from "@/schemas/armata/orders";
 import type { OwnUnit, PlainView } from "@/schemas/armata/view";
 import { buildSituation, type BattleContext, type Situation } from "@/lib/armata/situation";
-import type { BattleFrame, BattleKill } from "@/lib/armata/sim/frames";
+import { roundsOf, type BattleFrame, type BattleKill } from "@/lib/armata/sim/frames";
 import { addReady, startPreparation } from "@/lib/armata/sim/episode";
 import { spotOf } from "@/lib/armata/tnn/policy";
 import { forward } from "../brain";
@@ -27,6 +27,7 @@ import {
 } from "./commander-net";
 import { explainDecision, type CommanderNote } from "./explain";
 import { weightsByKind } from "./kind-rewards";
+import { emptyTally, fliesInfo, reachAgainst, standoffOf, STANDOFF_KINDS, type KindTally } from "./standoff";
 import { aimTarget } from "./artillery";
 import { inTreeLine, nearestBuilding, nearestTreeLine, NO_COVER, type CoverMap } from "./cover";
 import { airMissilesInFlight, missilesNear, type UnitExpert } from "./experts";
@@ -202,6 +203,8 @@ interface UnitMemory {
   strength: number;
   goal: Point | null;
   goalM: number | null;
+  /** #930: its rounds left at the last look (all its limited ammunition); null: not known, or its weapons never run out */
+  rounds: number | null;
 }
 
 /** What one unit would be told, and how urgent it is (lower first). */
@@ -244,6 +247,11 @@ export class LiteSeat {
   readonly enemyFielded = new Set<number>();
   destroyed = 0;
   lost = 0;
+  /**
+   * #930: by kind, what its units did that the standoff judges (`standoff.ts`): rounds fired, at a target in reach on our
+   * order, seconds within an enemy ground unit's reach, units lost. Counted in the fighting, whatever the rewards
+   */
+  readonly tally: Record<UnitKind, KindTally> = emptyTally();
   /** orders the game refused, and the latest reasons (by kind of order) */
   refused = 0;
   readonly refusals: Record<string, number> = {};
@@ -610,6 +618,7 @@ export class LiteSeat {
         if (this.refunded.has(id) || this.countedKills.has(`own:${id}`) || this.departing.has(`own:${id}`)) continue;
         this.countedKills.add(`own:${id}`);
         this.lost += 1;
+        this.tally[memory.kind].lost += 1;
         commander(weights.teamLoss * this.priceOf(this.ownKeys.get(id) ?? ""));
         add(memory.kind, this.kindWeights[memory.kind].death * (1 - this.stanceOf(memory.kind) / 2));
       }
@@ -631,6 +640,7 @@ export class LiteSeat {
         commander(weights.teamLoss * this.priceOf(kill.victim.kind));
         const victim = kill.victim.id === null ? undefined : this.units.get(kill.victim.id);
         const kind = victim?.kind ?? kindOfKey(this.context.units, kill.victim.kind);
+        this.tally[kind].lost += 1;
         add(kind, this.kindWeights[kind].death * (1 - this.stanceOf(kind) / 2));
       } else {
         this.destroyed += 1;
@@ -691,6 +701,8 @@ export class LiteSeat {
       situation.objectives.some((objective) => objective.owner !== "us" && distanceM(unit.position, objective.at) <= (this.context.objectives.find((each) => each.id === objective.id)?.radius ?? 50) + TAKE_SLACK_M);
     // the supply trucks of ours (a unit whose strength or ammunition rises within their reach was served by them)
     const trucks = own.filter((unit) => kindOfKey(this.context.units, unit.kind) === "supply");
+    // #930: each unit's rounds left (its side's raw view: the frame's ammunition is a rounded share); none: not known
+    const rounds = look.raw === undefined ? null : roundsOf(look.raw);
 
     // following orders: metres nearer to where each unit is sent; a howitzer standing with a target in range
     for (const unit of own) {
@@ -705,7 +717,7 @@ export class LiteSeat {
         const queued = carrying ? -1 : this.counterQueue.findIndex((each) => each.kind === kind);
         const counters = queued >= 0 ? this.counterQueue.splice(queued, 1)[0]!.counters : null;
         const strength = strengthOf(unit, this.context.units[unit.kind]);
-        memory = { kind, counters, seenStrength: strength, seenAmmo: this.ammo.get(unit.id) ?? 1, key: null, sentS: Number.NEGATIVE_INFINITY, smokeS: Number.NEGATIVE_INFINITY, deployed: false, strength, goal: null, goalM: null };
+        memory = { kind, counters, seenStrength: strength, seenAmmo: this.ammo.get(unit.id) ?? 1, key: null, sentS: Number.NEGATIVE_INFINITY, smokeS: Number.NEGATIVE_INFINITY, deployed: false, strength, goal: null, goalM: null, rounds: rounds?.get(unit.id) ?? null };
         this.units.set(unit.id, memory);
         this.arrivedS.set(unit.id, look.timeS);
         // every unit of a side is one it bought: counted as it takes the field (an order the game refused isn't)
@@ -718,6 +730,10 @@ export class LiteSeat {
       memory.seenStrength = strengthNow;
       memory.seenAmmo = ammoNow;
       if (gained > 0 && memory.kind !== "supply" && trucks.some((truck) => distanceM(truck.position, unit.position) <= SERVICE_M + 10)) add("supply", this.kindWeights["supply"].resupply * gained);
+      // #930: the rounds it fired since the last look (a rise is a truck's rearming)
+      const roundsNow = rounds?.get(unit.id) ?? null;
+      const fired = memory.rounds !== null && roundsNow !== null ? Math.max(0, memory.rounds - roundsNow) : 0;
+      memory.rounds = roundsNow;
       if (this.startS === null) continue;
       const goal = this.goalOf(unit.id, memory.kind);
       const metres = distanceM(unit.position, goal);
@@ -734,7 +750,24 @@ export class LiteSeat {
         // near a friend in contact: supporting it
         if (!unit.hold && inContact.some((friend) => friend.id !== unit.id && distanceM(friend.position, unit.position) <= SUPPORT_M)) add(memory.kind, this.kindWeights[memory.kind].support * dt);
       }
-      // #945: standing and firing at a target in reach (a howitzer firing is "idle" too: standing alone isn't paid)
+      // #930, the standoff (`standoff.ts`): within an identified enemy ground unit's reach, on the ground (the support
+      // kinds are charged for it: a penalty only, never a pay); and a howitzer's rounds at the enemy it was told to attack,
+      // identified and in its reach, paid by how far it stands from the nearest enemy ground unit (no round, no pay)
+      const threat = this.groundThreat(unit, situation);
+      if (dt > 0 && threat.exposed && !unit.hold) {
+        this.tally[memory.kind].exposedS += dt;
+        if (STANDOFF_KINDS.has(memory.kind)) add(memory.kind, Math.min(0, this.kindWeights[memory.kind].exposed) * dt);
+      }
+      if (fired > 0) {
+        this.tally[memory.kind].fired += fired;
+        const target = memory.kind === "artillery" ? this.attackedInReach(unit, memory, situation) : null;
+        if (target) {
+          this.tally.artillery.aimed += fired;
+          add("artillery", this.kindWeights.artillery.fire * fired * standoffOf(Math.min(threat.nearestM, distanceM(target, unit.position))));
+        }
+      }
+      // #945: standing and firing at a target in reach (a howitzer firing is "idle" too: standing alone isn't paid);
+      // #930: a new training's `steady` is 0 (`fire` pays the rounds instead): an empty gun on an attack order was paid
       if (memory.kind === "artillery" && unit.state === "idle" && dt > 0 && memory.key?.startsWith("attack:")) {
         const reach = this.context.units[unit.kind]?.rangeM ?? 0;
         const aimed = Number(memory.key.slice("attack:".length));
@@ -1050,6 +1083,39 @@ export class LiteSeat {
   private flies(unit: OwnUnit): boolean {
     const category = this.context.units[unit.kind]?.category;
     return category === "hel" || category === "air";
+  }
+
+  /**
+   * #930: the nearest enemy ground unit its side has identified (metres; Infinity: none), and whether one has this unit
+   * within its own reach against it (a squad's reach against squads, a vehicle's against vehicles: `groundReachM`).
+   * Enemies that fly don't count, and a unit of ours that flies is in no ground unit's reach here (air defence's matter).
+   */
+  private groundThreat(unit: OwnUnit, situation: Situation): { nearestM: number; exposed: boolean } {
+    const info = this.context.units[unit.kind];
+    const flies = fliesInfo(info);
+    const target = info?.squadSize ? "infantry" : "vehicle";
+    let nearestM = Infinity;
+    let exposed = false;
+    for (const enemy of situation.enemies) {
+      const enemyInfo = this.context.units[enemy.kind];
+      if (fliesInfo(enemyInfo)) continue;
+      const metres = distanceM(enemy.at, unit.position);
+      if (metres < nearestM) nearestM = metres;
+      if (!flies && !exposed && metres <= reachAgainst(enemyInfo, target)) exposed = true;
+    }
+    return { nearestM, exposed };
+  }
+
+  /**
+   * #930: where the enemy a unit was last told to attack stands, when its side has it identified (now, or at the last
+   * look: the round may have finished it) within the unit's reach; null: no such order or target.
+   */
+  private attackedInReach(unit: OwnUnit, memory: UnitMemory, situation: Situation): readonly number[] | null {
+    if (!memory.key?.startsWith("attack:")) return null;
+    const id = Number(memory.key.slice("attack:".length));
+    const at = situation.enemies.find((enemy) => enemy.id === id)?.at ?? this.enemyBefore.get(id);
+    const reach = this.context.units[unit.kind]?.rangeM ?? 0;
+    return at && distanceM(at, unit.position) <= reach ? at : null;
   }
 
   /** Each unit's network: what it'd do, as orders (only what changes, the most urgent first, at most `budget`). */
@@ -1387,6 +1453,11 @@ export class LiteSeat {
     towards(this.nearestTruck(unit, own, FAR_KM * 1000)?.position ?? null);
     // #945: the army it plays
     for (const army of ARMIES) put(this.context.me.faction === army ? 1 : 0);
+    // #930, at the end (kept networks read them with zero weights: they play as before): the nearest enemy ground unit
+    // identified (km; the nearest enemy above may be an aircraft), and whether one has it within its own reach
+    const threat = this.groundThreat(unit, situation);
+    put(Math.min(FAR_KM, threat.nearestM / 1000));
+    put(threat.exposed ? 1 : 0);
     return nearest ? { id: nearest.id, at: nearest.at } : null;
   }
 }

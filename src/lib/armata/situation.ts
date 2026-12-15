@@ -30,6 +30,12 @@ export interface UnitInfo {
   indirect?: boolean;
   /** it must set up in place to work (`set_deployment`): artillery, some air defence, supply */
   deploys?: boolean;
+  /**
+   * #930: how far its weapons hit what's on the ground, a squad (`infantry`) and a vehicle, in metres (each weapon's
+   * `targets.ground`: a Pantsir's missiles reach 1,500 m but only what flies, its reach here is 0; a squad's from its
+   * soldiers'); 0: nothing of it does; null: not said (a squad whose soldiers the briefing doesn't list)
+   */
+  groundReachM?: { infantry: number; vehicle: number } | null;
 }
 
 export interface ShopItem {
@@ -93,6 +99,34 @@ function weaponsOf(unit: Briefing["rules"]["catalog"][number]["units"][string], 
   return { rangeM: Math.max(...ranges), minRangeM: Math.max(0, ...mins), indirect };
 }
 
+type Weapons = NonNullable<Briefing["rules"]["weapons"]>;
+type Mounts = { weapons: string[] }[] | undefined;
+
+/** #930: the reach of mounts' weapons against a squad and a vehicle on the ground (`targets.ground`; a weapon that names no targets: its whole reach). */
+function groundReachOfMounts(mounts: Mounts, weapons: Weapons): { infantry: number; vehicle: number } {
+  const reach = { infantry: 0, vehicle: 0 };
+  for (const id of (mounts ?? []).flatMap((mount) => mount.weapons)) {
+    const weapon = weapons[id];
+    if (!weapon) continue;
+    const ground = weapon.targets ? (weapon.targets.ground as { range_m?: unknown; classes?: unknown } | undefined) : { range_m: weapon.range_m };
+    if (!ground || typeof ground !== "object") continue;
+    const metres = typeof ground.range_m === "number" ? ground.range_m : (weapon.range_m ?? 0);
+    const classes = Array.isArray(ground.classes) ? ground.classes : null;
+    for (const target of ["infantry", "vehicle"] as const) if (!classes || classes.includes(target)) reach[target] = Math.max(reach[target], metres);
+  }
+  return reach;
+}
+
+/** #930: a unit type's reach against the ground (`UnitInfo.groundReachM`): a squad's is its soldiers' (null: they aren't listed). */
+function groundReachOf(unit: Briefing["rules"]["catalog"][number]["units"][string], weapons: Weapons, soldiers: Briefing["rules"]["catalog"][number]["soldiers"]): UnitInfo["groundReachM"] {
+  const slots = unit.body?.squad?.slots;
+  if (!slots?.length) return groundReachOfMounts(unit.mounts, weapons);
+  const members = slots.map((slot) => soldiers?.[slot]);
+  if (members.some((member) => !member)) return null;
+  const each = members.map((member) => groundReachOfMounts(member!.mounts, weapons));
+  return { infantry: Math.max(...each.map((reach) => reach.infantry)), vehicle: Math.max(...each.map((reach) => reach.vehicle)) };
+}
+
 export function buildBattleContext(briefing: Briefing): BattleContext {
   const player = briefing.players[briefing.you];
   if (!player) throw new Error(`briefing.you (${briefing.you}) is not a player`);
@@ -113,6 +147,7 @@ export function buildBattleContext(briefing: Briefing): BattleContext {
         sightM: unit.sensors?.ground_m ?? null,
         ...weaponsOf(unit, briefing.rules.weapons ?? {}),
         deploys: unit.capabilities?.deploy !== undefined,
+        groundReachM: groundReachOf(unit, briefing.rules.weapons ?? {}, document.soldiers),
       };
       units[key] = info;
       const buyable = unit.cost !== undefined && !unit.planned && faction !== null && unit.roster?.factions.includes(faction);

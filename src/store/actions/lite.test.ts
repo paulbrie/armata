@@ -670,16 +670,19 @@ describe("lite actions (#733: Armata's battles)", () => {
 describe("a kind's own unit rewards (#733)", () => {
   it("set on its knob, kept in the copy, taken back to the shared weight", () => {
     openLite();
+    // #930: a new training starts with artillery's and supply's own (the standoff)
+    const standoff = { artillery: { take: 0, support: 0, loiter: 0, cover: 0.1 }, supply: { take: 0, support: 0 } };
+    expect($lite.getValue().rewards.byKind).toEqual(standoff);
     expect(setLiteKindReward("tank", "death", -5)).toBeNull();
-    expect($lite.getValue().rewards.byKind).toEqual({ tank: { death: -5 } });
+    expect($lite.getValue().rewards.byKind).toEqual({ ...standoff, tank: { death: -5 } });
     saveLite();
-    expect(saved().rewards.byKind).toEqual({ tank: { death: -5 } });
+    expect(saved().rewards.byKind).toEqual({ ...standoff, tank: { death: -5 } });
     // the shared weight itself: the override goes
     setLiteKindReward("tank", "death", $lite.getValue().rewards.death);
-    expect($lite.getValue().rewards.byKind).toEqual({});
-    setLiteKindReward("artillery", "take", 0);
+    expect($lite.getValue().rewards.byKind).toEqual(standoff);
+    setLiteKindReward("artillery", "steady", 0.5);
     clearLiteKindRewards("artillery");
-    expect($lite.getValue().rewards.byKind).toEqual({});
+    expect($lite.getValue().rewards.byKind).toEqual({ supply: standoff.supply });
   });
 });
 

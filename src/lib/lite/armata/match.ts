@@ -9,6 +9,7 @@ import { ARMATA_KINDS as KINDS, type ArmataKind as UnitKind } from "./kinds";
 import type { CoverMap } from "./cover";
 import { Ledgers, type SideLedger } from "./ledger";
 import { LiteSeat, type SeatOptions, type SeatScript } from "./seat";
+import type { KindTally } from "./standoff";
 
 /**
  * #733, one battle on Armata's engine played by lite's networks: blue's seat (its networks), and red's when red is
@@ -101,6 +102,11 @@ export interface ArmataBattleResult {
   outcome: "won" | "lost" | "draw";
   /** #770: Armata ended it (its own result); false: cut at the battle's length (`duration`) */
   decided: boolean;
+  /**
+   * #930: blue's units by kind as the standoff judges them (`LiteSeat.tally`: rounds fired, seconds exposed, units
+   * lost); absent from a battle worker built before it
+   */
+  tally?: Record<UnitKind, KindTally>;
 }
 
 const DEFAULT_EVERY_S = 1;
@@ -229,6 +235,7 @@ export async function playArmataMatch(options: MatchOptions): Promise<ArmataBatt
     bought: { ...blueSeat.bought },
     ticks: tick,
     refused: blueSeat.refused,
+    tally: Object.fromEntries(KINDS.map((kind) => [kind, { ...blueSeat.tally[kind] }])) as Record<UnitKind, KindTally>,
   };
 }
 

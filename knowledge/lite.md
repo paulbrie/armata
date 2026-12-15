@@ -545,8 +545,11 @@ engine is CPU only: it went with #733 (git history has it).
   alike, or a kind's own (`rewards.byKind`, `lib/lite/armata/kind-rewards.ts`: its overrides over the shared weights; the
   shared weight itself, or "the shared weights", removes them). The seat resolves each kind's weights once a battle.
   A kind's network learns from the ranks of its own rewards: scaling all of a kind's rewards alike changes nothing,
-  only their balance does. Its switch shows only what can pay the kind (resupply: supply; steady: artillery; cover
-  and taking: ground kinds).
+  only their balance does. Its switch shows only what can pay the kind (resupply: supply; steady and fire: artillery;
+  exposed: artillery, air defence and supply; cover and taking: ground kinds). #930: a new training starts with
+  artillery's and supply's own (`STANDOFF_BY_KIND`, `defaults.ts`: no taking, no support, artillery's loitering 0 and
+  cover 0.1); a save keeps the rewards it was trained with, and one from before reads `exposed` and `fire` as 0
+  (`lite-doctrine.md`, "Support stays out of the enemy's reach").
 - **Chain of command** widget (`components/lite/chain-of-command.tsx`): at the replay's frame, West's commander → each
   kind (its units ×n, its order: zone and stance, a pip per unit for what its own network chose: going, holding,
   engaging, falling back; colour and shape) → the zones (who holds each, who's near). A link to a zone is as thick as the

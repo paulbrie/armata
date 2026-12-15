@@ -475,6 +475,36 @@ describe("lite self-play (#474)", () => {
       expect(eliteFromSaved(other, saved)).toBeNull();
       expect(eliteFromSaved(population, undefined)).toBeNull();
     });
+
+    it("keeps a best saved before inputs were added at the end, with zero weights for them (#930)", () => {
+      const population = createPopulation({ ...small, keepBest: true }, DEFAULT_REWARDS, { seed: 1, layout: ARMATA_LAYOUT });
+      const { elite } = judgeElite(population, null, "k", 9, 10);
+      const now = savedBestOf(elite, population);
+      // the same networks as a save from before them kept them: each unit network two inputs short
+      const hidden = small.hidden;
+      const short = (params: number[], inputs: number) =>
+        params.filter((_, index) => index >= inputs * hidden || index % inputs < inputs - 2);
+      const before = {
+        ...now,
+        slots: now.slots.map((slot) => {
+          const inputs = ARMATA_LAYOUT.shapeOf(slot.kind).inputs;
+          return slot.kind === "commander" ? slot : { ...slot, params: short(slot.params, inputs).map((value, index) => value + (index % 7) * 0.01) };
+        }),
+      };
+      const back = eliteFromSaved(population, before)!;
+      expect(back).toMatchObject({ key: "k", wins: 9, maps: 10 });
+      back.slots.forEach((slot, index) => {
+        const kind = population.slots[index]!.kind;
+        expect(slot.params.length).toBe(population.slots[index]!.params.length);
+        if (kind === "commander") return;
+        const inputs = ARMATA_LAYOUT.shapeOf(kind).inputs;
+        // the added inputs' weights are 0, the others as saved
+        for (let h = 0; h < hidden; h += 1) expect([slot.params[h * inputs + inputs - 2], slot.params[h * inputs + inputs - 1]]).toEqual([0, 0]);
+        expect(short([...slot.params], inputs)).toEqual(before.slots[index]!.params.map((value) => Math.fround(value)));
+      });
+      // without the layout (an old caller), as before: not these networks' shape
+      expect(eliteFromSaved({ slots: population.slots }, before)).toBeNull();
+    });
   });
 
   it("fits a save's networks to these settings as red's: the n-th of each kind, fresh where none fits", () => {

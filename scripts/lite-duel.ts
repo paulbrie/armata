@@ -25,6 +25,9 @@
  * stance one by one); `--losses` prints each side's units gone, by kind and by the kind that last aimed at each;
  * `--trace [s]`, every s of fighting (120), the zones' holders (W, E, ·), the score and each side's units by kind.
  *
+ * #930: each battle also says West's standoff (its artillery, air defence and supply: rounds fired, of them at a target in
+ * reach on its order, seconds within an enemy ground unit's reach, units lost), and the battles' mean at the end.
+ *
  * A side: `script` (the Sentinel) or `script:<name>` (#931: one of `SCRIPTS`, the Phalanx; #945 the Battery, the Column), `save:<name or id>` (a save kept on the server, `lite_networks`), `file:<path>`
  * (a save exported from the page), `ai` (East: Armata's built-in AI at `--difficulty`). Both sides ours: a duel's map
  * (no built-in AI, no income bonus). Each game thread holds ~300–600 MB: keep `--workers` small on a shared server.
@@ -98,6 +101,8 @@ export interface DuelResult {
   trace: string[];
   ms: number;
   samples?: DuelSamples;
+  /** #930: West's units by kind as the standoff judges them (rounds fired, seconds exposed, units lost: `standoff.ts`) */
+  tally: Record<string, { fired: number; aimed: number; exposedS: number; lost: number }> | null;
 }
 
 interface MapSource {
@@ -343,6 +348,13 @@ async function cli() {
         return result;
       }),
     );
+    // #930: West's support kinds as the standoff judges them, each battle's and a battle's mean
+    const { meanTally, STANDOFF_KINDS, tallyText } = await import("@/lib/lite/armata/standoff");
+    const standoffOf = (tally: DuelResult["tally"], bought?: Record<string, number>) =>
+      [...STANDOFF_KINDS]
+        .filter((kind) => (bought?.[kind] ?? 0) > 0 || Object.values(tally?.[kind] ?? {}).some((value) => value > 0))
+        .map((kind) => `${kind}${bought ? ` (${bought[kind] ?? 0} bought)` : ""} ${tally?.[kind] ? tallyText(tally[kind]) : "-"}`)
+        .join("; ");
     let won = 0;
     for (const r of results) {
       if (r.outcome === "won") won += 1;
@@ -350,10 +362,14 @@ async function cli() {
         `${r.seed}: West ${r.outcome} ${r.score.west}–${r.score.east}${r.decided ? "" : ` (cut at ${Math.round(r.time)} s)`}, zones ${r.zones.west}–${r.zones.east}, units ${r.alive.west}/${r.start.west} vs ${r.alive.east}/${r.start.east}, ${(r.ms / 1000).toFixed(0)} s`,
       );
       console.log(`    West bought ${counts(r.bought.west)}; East ${counts(r.bought.east)}; refused ${r.refused.west} / ${r.refused.east}`);
+      const standoff = standoffOf(r.tally, r.bought.west);
+      if (standoff) console.log(`    West's standoff: ${standoff}`);
       for (const line of r.trace) console.log(`    ${line}`);
       if (named.losses !== undefined) for (const side of ["west", "east"] as const) if (Object.keys(r.losses[side]).length) console.log(`    ${side === "west" ? "West" : "East"} lost ${lossesOf(r.losses[side])}`);
     }
     console.log(`West won ${won} of ${results.length}; East ${results.filter((r) => r.outcome === "lost").length} (${((Date.now() - started) / 1000).toFixed(0)} s on ${sims.size} threads, ${duration} s battles${duel ? ", a duel" : `, Armata's AI ${difficulty}`})`);
+    const mean = standoffOf(meanTally(results.map((r) => r.tally ?? undefined)) as DuelResult["tally"]);
+    if (mean) console.log(`West's standoff, a battle's mean: ${mean}`);
   } finally {
     await sims.close();
   }
@@ -531,6 +547,7 @@ async function workerMain(files: { glue: string; wasm: string; client?: string }
             trace,
             ms: Math.round(performance.now() - started),
             ...(samples ? { samples } : {}),
+            tally: result.tally ?? null,
           } satisfies DuelResult,
         });
       } finally {

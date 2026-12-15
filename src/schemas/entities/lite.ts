@@ -158,6 +158,9 @@ export const RewardWeightsSchema = z.object({
   seeOne: weight.default(DEFAULT_REWARDS.seeOne),
   seeMany: weight.default(DEFAULT_REWARDS.seeMany),
   steady: weight.default(DEFAULT_REWARDS.steady),
+  // #930, the standoff: saves from before them have them off, as they trained (a new training's: DEFAULT_REWARDS')
+  exposed: weight.default(0),
+  fire: weight.default(0),
   cover: weight.default(DEFAULT_REWARDS.cover),
   loiter: weight.default(DEFAULT_REWARDS.loiter),
   support: weight.default(DEFAULT_REWARDS.support),
@@ -199,6 +202,8 @@ export const GenerationStatsSchema = z.object({
   maps: z.number().int().min(0),
   against: z.record(z.string(), tally).optional(),
   slots: z.array(z.object({ kind: SlotKindSchema, reward: stat })),
+  // #930: the evaluation's battles by kind, a battle's mean (rounds fired, seconds exposed, units lost); before: none
+  conduct: z.partialRecord(z.enum(ARMATA_KINDS), z.object({ fired: stat, aimed: stat, exposedS: stat, lost: stat })).optional(),
   // (in the order the lead says them: a save read back writes the same)
   judged: z.number().int().min(0).optional(),
   reverted: z.number().int().min(0).optional(),

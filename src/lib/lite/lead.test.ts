@@ -174,6 +174,29 @@ describe("lite lead (#733: Armata's battles)", () => {
     expect(of("generation").map((message) => message.stats.judged)).toEqual([undefined, undefined, undefined]);
   });
 
+  it("keeps its evaluation and its best across a change of rewards (#930: the standoff's are no part of what's judged)", async () => {
+    const { lead: it, until, of } = lead();
+    const every = { ...config, evalEvery: 10 };
+    // the rewards a training kept from before the standoff, then a new training's
+    const before = { ...DEFAULT_REWARDS, steady: 0.5, exposed: 0, fire: 0, byKind: {} };
+    it.receive({ type: "init", epoch: 1, config: every, rewards: before, slots: null, keep: false, generation: 0, seed: 4 });
+    it.receive({ type: "helpers", ports: [helperPort(), helperPort()] });
+    it.receive({ type: "run", generations: 1 });
+    await until(() => of("paused").length === 1);
+    it.receive({ type: "tune", config: every, rewards: DEFAULT_REWARDS });
+    it.receive({ type: "run", generations: 2 });
+    await until(() => of("paused").length === 2);
+    // generation 2 shows generation 1's evaluation (another evaluation would judge it afresh), the run's last its own
+    expect(of("generation").map((message) => message.stats.judged)).toEqual([undefined, 1, undefined]);
+    // a best kept under the old rewards is the best under the new: networks that lose go back to it
+    const best = of("best")[0]!.best;
+    it.receive({ type: "init", epoch: 2, config: { ...config, keepBest: true }, rewards: DEFAULT_REWARDS, slots: null, keep: false, generation: 3, seed: 9, best });
+    it.receive({ type: "helpers", ports: [helperPort({ lose: true }), helperPort({ lose: true })] });
+    it.receive({ type: "run", generations: 1 });
+    await until(() => of("paused").length === 3);
+    expect(of("generation").at(-1)!.stats).toMatchObject({ wins: 0, best: { generation: best.generation }, reverted: best.generation });
+  });
+
   it("lays its networks out for Armata: one per kind, then the commander", () => {
     const { lead: it, of } = lead();
     it.receive({ type: "init", epoch: 1, config, rewards: DEFAULT_REWARDS, slots: null, keep: false, generation: 3, seed: 1 });

@@ -1,9 +1,26 @@
 import type { RewardWeights } from "./sim";
 import type { LiteConfig } from "./trainer";
+import type { KindRewards } from "./armata/kind-rewards";
 
 /** #469, the lite simulator's starting settings (apart, so the store gets them without the simulator). */
 
-/** #469: killing first (zones are the commander's business, and only a little); #470: a 2 km field, 5 min battles */
+/**
+ * #930, the standoff (the reward audit's P1): the support kinds no longer paid for closing with the enemy. Artillery is
+ * paid neither for standing in a zone not ours (`take`), nor near a friend in contact (`support`), nor charged for
+ * firing from a quiet zone of ours (`loiter`), and a third as much for cover; supply trucks neither take nor support.
+ * A new training's (in `DEFAULT_REWARDS`); a save keeps its own `byKind`.
+ */
+export const STANDOFF_BY_KIND: KindRewards = {
+  artillery: { take: 0, support: 0, loiter: 0, cover: 0.1 },
+  supply: { take: 0, support: 0 },
+};
+
+/**
+ * #469: killing first (zones are the commander's business, and only a little); #470: a 2 km field, 5 min battles.
+ * #930: a howitzer paid per round fired (`fire`), not per second standing (`steady` 0.5 before), and the support kinds
+ * charged for standing in an enemy ground unit's reach (`exposed`), with their own weights (`STANDOFF_BY_KIND`). Saves
+ * from before keep theirs (`RewardWeightsSchema`: `exposed` and `fire` off).
+ */
 export const DEFAULT_REWARDS: RewardWeights = {
   damage: 10,
   kill: 10,
@@ -11,7 +28,9 @@ export const DEFAULT_REWARDS: RewardWeights = {
   follow: 0.02,
   seeOne: 0.2,
   seeMany: -0.2,
-  steady: 0.5,
+  steady: 0,
+  exposed: -0.25,
+  fire: 2.5,
   cover: 0.3,
   loiter: -0.1,
   support: 0.2,
@@ -28,6 +47,7 @@ export const DEFAULT_REWARDS: RewardWeights = {
   teamLoss: -20,
   teamZone: 0.1,
   majority: 0.1,
+  byKind: STANDOFF_BY_KIND,
 };
 
 /** The maps a generation can be judged on, in order: 101 on, without 104 (Armata makes it the same map as 103). */

@@ -7,6 +7,7 @@ import { scriptedAction } from "./scripted";
 import { buy, createWorld, result, step, type Action, type BattleResult, type RewardWeights } from "./sim";
 import { armyWith, KINDS, rosterKinds, type AbilityOverrides, type Roster, type UnitKind } from "./units";
 import type { ArmataKind } from "./armata/kinds";
+import { meanTally, type KindTally } from "./armata/standoff";
 import { isLiteScript, type LiteExpert, type LiteScript } from "./armata/script-names";
 import type { RuleSet } from "./armata/rules";
 
@@ -202,6 +203,11 @@ export interface GenerationStats {
   /** `keepBest`: the networks went back to the best ones, this generation's */
   reverted?: number;
   slots: SlotStats[];
+  /**
+   * #930, on Armata: the evaluation's battles by kind, a battle's mean: rounds fired (and at a target in reach on our
+   * order), seconds within an enemy ground unit's reach, units lost (`armata/standoff.ts`); absent: none counted
+   */
+  conduct?: Partial<Record<ArmataKind, KindTally>>;
   /** milliseconds it took */
   ms: number;
 }
@@ -641,6 +647,8 @@ export function summarizeEvaluation(population: Population, results: BattleResul
   // the units' networks that played (a kind never bought: none of its rewards)
   const units = perSlot.filter((reward, index) => slots[index]!.kind !== "commander" && (slots[index]!.kind !== "reserve" || reward !== 0));
   const commander = slots.findIndex((slot) => slot.kind === "commander");
+  // #930: Armata's battles count by kind what the standoff judges (lite's own simulator's don't)
+  const conduct = meanTally(results.map((r) => (r as BattleResult & { tally?: Partial<Record<ArmataKind, KindTally>> }).tally));
   return {
     evalReward: units.reduce((sum, value) => sum + value, 0) / Math.max(1, units.length),
     commanderReward: commander >= 0 ? perSlot[commander]! : 0,
@@ -654,6 +662,7 @@ export function summarizeEvaluation(population: Population, results: BattleResul
     maps: results.length,
     ...(jobs?.some((job) => job.opponent) ? { against: againstOf(results, jobs) } : {}),
     slots: slots.map((slot, index) => ({ kind: slot.kind, reward: perSlot[index]! })),
+    ...(Object.keys(conduct).length ? { conduct } : {}),
   };
 }
 
@@ -759,19 +768,29 @@ export const savedBestOf = (elite: Elite, population: Pick<Population, "slots">)
   slots: elite.slots.map((slot, index) => ({ kind: population.slots[index]!.kind, params: Array.from(slot.params) })),
 });
 
-/** The best a save kept, as the lead holds it (fresh Adam moments, as networks read back have); null: not these networks' shape. */
-export function eliteFromSaved(population: Pick<Population, "slots">, best: SavedBest | null | undefined): Elite | null {
-  if (!best) return null;
-  const fits =
-    best.slots.length === population.slots.length &&
-    best.slots.every((slot, index) => slot.kind === population.slots[index]!.kind && slot.params.length === population.slots[index]!.params.length);
-  if (!fits) return null;
+/**
+ * The best a save kept, as the lead holds it (fresh Adam moments, as networks read back have); null: not these networks'
+ * shape. #930: one kept before inputs were added at the end gets zero weights for them, as the save's networks do
+ * (`createSlots`), so it plays as it did and stays the best to go back to.
+ */
+export function eliteFromSaved(population: Pick<Population, "slots"> & Partial<Pick<Population, "config" | "layout">>, best: SavedBest | null | undefined): Elite | null {
+  if (!best || best.slots.length !== population.slots.length) return null;
+  const { config, layout } = population;
+  const params = best.slots.map((slot, index) => {
+    const now = population.slots[index]!;
+    if (slot.kind !== now.kind) return null;
+    if (slot.params.length === now.params.length) return slot.params;
+    if (!config || !layout || slot.params.length > now.params.length) return null;
+    const upgraded = upgradeParams(slot.params, config.hidden, layout.shapeOf(slot.kind));
+    return upgraded?.length === now.params.length ? upgraded : null;
+  });
+  if (params.some((each) => each === null)) return null;
   return {
     key: best.key,
     generation: best.generation,
     wins: best.wins,
     maps: best.maps,
-    slots: best.slots.map((slot) => ({ params: Float32Array.from(slot.params), m: new Float32Array(slot.params.length), v: new Float32Array(slot.params.length) })),
+    slots: params.map((each) => ({ params: Float32Array.from(each!), m: new Float32Array(each!.length), v: new Float32Array(each!.length) })),
   };
 }
 
