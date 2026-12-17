@@ -31,6 +31,8 @@ export interface MatchSeat {
   context: BattleContext;
   player: string;
   brains: Float32Array[];
+  /** A saved side can have a different network width from the match's default. */
+  hidden?: number;
   /** #733: this seat's kinds split across the zones (absent: the match's `splitZones`) */
   splitZones?: boolean;
   /** #772: rules play this seat in place of its networks (`brains` unused) */
@@ -119,7 +121,7 @@ export async function playArmataMatch(options: MatchOptions): Promise<ArmataBatt
   const blueSide = context.me.side;
   const redSide = context.enemySide;
   const seat = (each: MatchSeat) =>
-    new LiteSeat({ context: each.context, hidden: options.hidden, brains: each.brains, rewards: options.rewards, duration: options.duration, cover: options.cover, explain: options.explain, splitZones: each.splitZones ?? options.splitZones, script: each.script, drill: each.drill, scriptedUnits: each.scriptedUnits, experts: each.experts });
+    new LiteSeat({ context: each.context, hidden: each.hidden ?? options.hidden, brains: each.brains, rewards: options.rewards, duration: options.duration, cover: options.cover, explain: options.explain, splitZones: each.splitZones ?? options.splitZones, script: each.script, drill: each.drill, scriptedUnits: each.scriptedUnits, experts: each.experts });
   const blueSeat = seat(blue);
   const redSeat = red ? seat(red) : null;
   const ticks = Math.max(1, Math.round(context.tickHz * everyS));

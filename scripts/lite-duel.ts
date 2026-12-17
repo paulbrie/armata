@@ -36,6 +36,7 @@ import { appendFile, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import type { RuleSet } from "@/lib/lite/armata/rules";
+import type { LiteSave } from "@/schemas/entities/lite";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 
 const ROOT = resolve(fileURLToPath(import.meta.url), "..", "..");
@@ -120,9 +121,9 @@ interface MapSource {
 
 const maps = new Map<string, Promise<MapSource>>();
 
-function mapSource(seed: string, duel: boolean, difficulty: string, army: string, size: string): Promise<MapSource> {
+export function mapSource(seed: string, duel: boolean, difficulty: string, army: string, size: string, cache = maps): Promise<MapSource> {
   const key = `${seed}-${duel ? "duel" : difficulty}-${army}-${size}`;
-  let map = maps.get(key);
+  let map = cache.get(key);
   if (!map) {
     map = (async () => {
       const { ArmataSim, CliBackend, mapsDirFor } = await import("@/lib/armata/sim/cli");
@@ -146,13 +147,13 @@ function mapSource(seed: string, duel: boolean, difficulty: string, army: string
         ...(prepared.rival ? { rival: prepared.rival } : {}),
       };
     })();
-    maps.set(key, map);
+    cache.set(key, map);
   }
   return map;
 }
 
 /** A side from the command line: `script`, `ai`, `save:<name|id>`, `file:<path>`. */
-async function sideOf(spec: string, patch?: unknown): Promise<SideSpec> {
+export async function sideOf(spec: string, patch?: unknown): Promise<SideSpec> {
   if (spec === "script" || spec === "sentinel") return { kind: "script", name: "sentinel", ...(patch ? { patch } : {}) };
   if (spec.startsWith("script:")) {
     const { SCRIPTS } = await import("@/lib/lite/armata/script");
@@ -188,12 +189,16 @@ async function sideOf(spec: string, patch?: unknown): Promise<SideSpec> {
   } else throw new Error(`a side is script, ai, save:<name|id> or file:<path>, not “${spec}”`);
   const save = LiteSaveSchema.parse(raw);
   if (!playsOnArmata(save)) throw new Error(`“${name}” is a save of lite's own simulator (version ${save.version}): it can't play Armata`);
+  console.error(`${spec}: ${name}, hidden ${save.config.hidden}, trained ${save.config.duration} s battles, zones ${save.config.zones}`);
+  return sideFromSave(save, name);
+}
+
+export async function sideFromSave(save: Pick<LiteSave, "config" | "rewards" | "slots">, name: string): Promise<SideSpec> {
   const { createSlots } = await import("@/lib/lite/trainer");
   const { ARMATA_LAYOUT } = await import("@/lib/lite/armata/trainer");
   const { seededRandom } = await import("@/lib/lite/map");
   // slots the save lacks get fresh networks (as a live agent's: `live.ts`)
   const brains = createSlots(save.config, seededRandom(1), save.slots, ARMATA_LAYOUT).map((slot) => Array.from(slot.params));
-  console.error(`${spec}: ${name}, hidden ${save.config.hidden}, trained ${save.config.duration} s battles, zones ${save.config.zones}`);
   // #945: the save's own experts (as its training and live play honour them); --west-experts replaces them
   return { kind: "save", name, hidden: save.config.hidden, brains, duration: save.config.duration, split: save.config.zones === "split", rewards: save.rewards, experts: [...(save.config.experts ?? [])], ruleSets: [...(save.config.ruleSets ?? [])] };
 }
@@ -201,7 +206,7 @@ async function sideOf(spec: string, patch?: unknown): Promise<SideSpec> {
 const THREAD_MB = 700;
 const SPARE_MB = 4000;
 
-async function pool(size: number) {
+export async function pool(size: number) {
   const available = (await readFile("/proc/meminfo", "utf8").catch(() => "")).match(/MemAvailable:\s+(\d+) kB/);
   if (available) {
     const fits = Math.floor((Number(available[1]) / 1024 - SPARE_MB) / THREAD_MB);
@@ -230,9 +235,13 @@ async function pool(size: number) {
         new Promise<void>((done, fail) => {
           worker.once("message", (message: { type: string; error?: string }) => (message.type === "ready" ? done() : fail(new Error(message.error ?? "the worker failed"))));
           worker.once("error", fail);
+          worker.once("exit", (code) => fail(new Error(`a game thread exited (code ${code})`)));
         }),
     ),
-  );
+  ).catch(async (error: unknown) => {
+    await Promise.all(workers.map((worker) => worker.terminate()));
+    throw error;
+  });
   const idle = [...workers];
   const waiting: (() => void)[] = [];
   let next = 0;
@@ -244,13 +253,20 @@ async function pool(size: number) {
       const id = next++;
       try {
         return await new Promise<DuelResult>((done, fail) => {
+          if (worker.threadId === -1) return fail(new Error("a game thread has exited"));
+          const onExit = (code: number) => {
+            worker.off("message", onMessage);
+            fail(new Error(`a game thread exited (code ${code})`));
+          };
           const onMessage = (message: { type: string; id: number; result?: DuelResult; error?: string }) => {
             if (message.id !== id) return;
             worker.off("message", onMessage);
+            worker.off("exit", onExit);
             if (message.type === "result") done(message.result!);
             else fail(new Error(message.error));
           };
           worker.on("message", onMessage);
+          worker.once("exit", onExit);
           worker.postMessage({ id, job, map });
         });
       } finally {
@@ -262,7 +278,7 @@ async function pool(size: number) {
   };
 }
 
-function options(argv: string[]) {
+export function options(argv: string[]) {
   const named: Record<string, string> = {};
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index]!;
@@ -426,6 +442,7 @@ async function workerMain(files: { glue: string; wasm: string; client?: string }
               context: info.context,
               player: info.player,
               brains: side.brains.map((params) => Float32Array.from(params)),
+              hidden: side.hidden,
               splitZones: side.split,
               // #945: some kinds by a script's rules
               ...(side.units
@@ -489,7 +506,6 @@ async function workerMain(files: { glue: string; wasm: string; client?: string }
           game: game as never,
           blue,
           red,
-          // the networks' width (a script has none); both saves share it or the second is refitted by its own
           hidden: save?.hidden ?? 16,
           rewards: (save?.rewards as never) ?? DEFAULT_REWARDS,
           duration: job.duration,

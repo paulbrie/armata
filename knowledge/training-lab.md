@@ -41,6 +41,36 @@ arena (two Training agents, G1 and G2, in public rooms; `knowledge/armata.md`).
 - A run's best is its save's `best` (the slots of the best generation): turn it into a save of its own before a
   check (on the box: `~/armata-lab/bin/best-of.py <run.json> <out.json>`).
 
+### A headless run's final
+
+```sh
+DATABASE_URL=postgres://none@localhost:5432/none npm run lite:train -- --from G.2.json --out run.json \
+  --generations 100 --workers 16 --finalists 5 \
+  --set '{"config":{"opponent":"pool","pool":["phalanx","battery","sentinel"],"armies":["us","europe","eastern"],"evalMaps":20}}'
+npm run lite:final -- --from run.json --out winner.json --reference G.2.json --workers 16
+```
+
+Keep `run.json.finalists.json` beside the run and repeat `--finalists 5` when resuming from `run.json`. The usual
+evaluation still drives training. The list keeps the best judged win rates, with later generations first on ties,
+and starts over on a different evaluation. The final replaces the pick **within the run**. Still do the held-out
+check and fresh-map confirmation before keeping its winner.
+
+The default 40 seeds give each army and opponent twice the usual 20-map panel. At 576 battles/hour on one
+16-worker server, five finalists × 40 seeds × three armies × three opponents cost 1,800 battles (3.13 hours).
+Replaying the reference on the same panel brings it to 2,160 (3.75 hours). This keeps the final near the
+1,800-battle comparison budget. The reference is for comparison. The pick uses equally weighted army win rates.
+The report flags a five-point army deficit against the reference or runner-up (one fewer win in 20). Its 95%
+paired bootstrap range resamples whole seeds with their armies and opponents. A range that includes zero leaves
+the difference unresolved. The range is descriptive after picking the winner on this panel.
+
+Before the first final on a training server, generate the panel with the same Armata build and map settings the
+final will use. Compare terrain, cover/obstacles, spawns and objectives across its seeds and against the training,
+ordinary evaluation and reserved panels (including any fixed training map). Hash that geometry with seed labels,
+IDs and faction rosters removed so distinct seeds that give the same map are caught. Check each map size and
+variant being used. Replace colliding seeds in `FINAL_SEEDS` in `scripts/lite-final.ts` or pass a checked list with
+`--maps`. The command checks for seed overlap locally. An interrupted final can be restarted with the same
+arguments. The winner file is published atomically after the full panel.
+
 ## What was tried, and what it taught (newest first)
 
 - **The Sentinel weighted (2026-12-14/15).** G.2 trained on all three armies, the Sentinel once, twice, twice again,

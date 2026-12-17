@@ -22,6 +22,7 @@ import {
   type LiteConfig,
   type Population,
   type PoolRivals,
+  type SavedBest,
   type SavedSlot,
 } from "./trainer";
 
@@ -70,7 +71,7 @@ interface Batch {
 type Said = FromLead extends infer Message ? (Message extends unknown ? Omit<Message, "epoch"> : never) : never;
 
 /** `loadMap`: a map's tick-0 state from the server (`/api/lab/maps/:seed`). */
-export function createLead(postStamped: (message: FromLead) => void, now: () => number = () => Date.now(), loadMap?: (map: MapRef) => Promise<WasmMapSource>) {
+export function createLead(postStamped: (message: FromLead) => void, now: () => number = () => Date.now(), loadMap?: (map: MapRef) => Promise<WasmMapSource>, onJudged?: (candidate: SavedBest) => void) {
   let epoch = 0;
   const post = (message: Said) => postStamped({ ...message, epoch } as FromLead);
   let population: Population | null = null;
@@ -301,7 +302,10 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
           evaluated = summarizeEvaluation(current, evaluation, judged);
           // the evaluation changed while it played: shown this once, the next generation judged afresh
           lastEvaluation = changes === evaluationChanges ? { generation: current.generation, stats: evaluated } : null;
-          const verdict = judgeElite(current, elite, evaluationKey(plan.config, judged), evaluated.wins, evaluated.maps);
+          const key = evaluationKey(plan.config, judged);
+          // Headless callers can keep the judged weights before keepBest restores another generation.
+          onJudged?.({ key, generation: current.generation, wins: evaluated.wins, maps: evaluated.maps, slots: networks() });
+          const verdict = judgeElite(current, elite, key, evaluated.wins, evaluated.maps);
           if (verdict.elite !== elite) {
             eliteStats = { generation: current.generation, stats: evaluated };
             post({ type: "best", best: savedBestOf(verdict.elite, current) });
