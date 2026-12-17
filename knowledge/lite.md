@@ -139,7 +139,8 @@ West's doctrine, the master list of what its commander and units must do and how
   - On this machine: `npm run lite:duel -- --west save:<name|id> --east script [--maps 101,102,103] [--workers 3]`
     plays a save kept on the server (or `file:<export.json>`) against it, or either against Armata's AI (`--east ai
     --difficulty hard`), in Node worker threads on Armata's engine (as `tnn-node-sim.ts`; ~300–700 MB a thread: run it
-    in a memory-capped scope, a few threads).
+    in a memory-capped scope, a few threads). It prints `progress <done>/<total> battles` to stderr as battles finish,
+    from zero at the start to the full count at the end. The results go to stdout in map order.
 - **Doctrines** (#931, `script.ts`): a script's rules are a `Doctrine`, numbers only: the army it buys towards (`mix`,
   buying scores), each kind's `stance`, the kinds with the `spearhead` (the others to the next zone) or all on one zone
   (`oneZone`), air defence (`early`, one per `perAir` of what flies identified, `max`), how near a tank or IFV engages

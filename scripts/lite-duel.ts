@@ -36,6 +36,7 @@ import { appendFile, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import type { RuleSet } from "@/lib/lite/armata/rules";
+import { shouldReportDuelProgress } from "@/lib/lite/duel-progress";
 import type { LiteSave } from "@/schemas/entities/lite";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 
@@ -352,9 +353,22 @@ async function cli() {
     const recordTo = named.record;
     if (recordTo && west.kind !== "script") throw new Error("--record records a script: West must be one");
     const record = recordTo ? Number(named["record-rate"] ?? 0.1) : undefined;
+    let done = 0;
+    let lastReportedDone = 0;
+    let lastReportedAt = performance.now();
+    const reportProgress = () => {
+      const now = performance.now();
+      if (!shouldReportDuelProgress(done, seeds.length, lastReportedDone, now - lastReportedAt)) return;
+      console.error(`progress ${done}/${seeds.length} battles`);
+      lastReportedDone = done;
+      lastReportedAt = now;
+    };
+    reportProgress();
     const results = await Promise.all(
       seeds.map(async (seed, i) => {
         const result = await sims.play({ seed, west, east, duration, funding, traceS, ...(record ? { record } : {}) }, sources[i]!);
+        done++;
+        reportProgress();
         if (recordTo && result.samples) {
           const round = (rows: number[][]) => rows.map((row) => row.map((v) => Math.round(v * 1e4) / 1e4));
           const samples = { commander: round(result.samples.commander), units: Object.fromEntries(Object.entries(result.samples.units).map(([kind, rows]) => [kind, round(rows)])) };

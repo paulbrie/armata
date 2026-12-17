@@ -109,11 +109,24 @@ arguments. The winner file is published atomically after the full panel.
   dedicated training servers, each a copy of main (`git archive` of `src/` and `scripts/`, `npm ci` when the lock
   changes, `vendor/` rsynced) — sync every server before a run: an old copy can't read armata.game's current battles
   ("the publication layout is not this writer's").
-- A run: `DATABASE_URL=postgres://none@localhost:5432/none npx tsx --conditions=react-server scripts/lite-train.ts
-  --from <save> --out runs/<name>.json --set '<json>' --pool e8160000-0000-4000-8000-000000000816=e816.json
-  --generations 100000 --workers 16`, started detached (`setsid -f nohup … > runs/<name>.log 2>&1 < /dev/null`).
-  It writes its save every generation; SIGTERM to its **node** process (not the `npm exec` wrapper, which doesn't
-  pass it on) pauses it after the generation under way. Resume: `--from runs/<name>.json`.
+- Start every job on the training servers with `servers run` from this project's folder. Use it in place of `ssh`,
+  `nohup`, `tmux` or a hand-written systemd unit.
+
+  ```sh
+  /opt/project/tools/servers/servers run t3 --ticket 945 --what "Training run g-s7: the Sentinel weighted" \
+    --folder ~/armata-g --log runs/g-s7.log -- npm run lite:train -- --from runs/G.2-save.json --out runs/g-s7.json
+  ```
+
+  `servers run` records on the server who started the job, for which ticket and why, so the admin's Servers tab
+  and `servers list` show what each server is doing and for whom. Jobs started any other way show as "agent unknown".
+  Write `--what` for the owner, in plain words. `servers run` refuses a busy server. Pick a free one from
+  `servers list` and use `--force` only for work meant to share a server.
+- Stop a job with `servers stop t3 <id>`. It sends one SIGTERM, on which `lite:train` saves the generation under way.
+  Never send a second. Resume with `--from runs/<name>.json`.
+- Read a job's log with `servers log t3 <id>`. For a script's progress and time left to show, have it print
+  `progress <done>/<total> <unit>` as it goes.
+- Pass the run's settings to `lite:train` with `--set '<json>'`. The sparring partner's save can be passed as
+  `--pool e8160000-0000-4000-8000-000000000816=e816.json`. The long runs used `--generations 100000 --workers 16`.
 - The Sentinel runs' settings: `{"config":{"armies":["us","europe","eastern"],"pool":["sentinel","sentinel",
   "sentinel","ai:medium","ai:hard","phalanx","battery","save:e8160000-0000-4000-8000-000000000816"],"poolFocus":true}}`
   (a repeated entry weighs that opponent more; the run's own score then counts it as many times).
