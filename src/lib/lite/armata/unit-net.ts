@@ -1,3 +1,4 @@
+import { LINK_INPUTS, LINK_OUTPUTS } from "./links";
 import { ARMIES } from "@/schemas/entities/tnn";
 import type { NetShape } from "../brain";
 import { AIM_OUTPUTS } from "./artillery";
@@ -62,15 +63,20 @@ export const UNIT_FEATURES = [
   // that one may be an aircraft), and 1 when one has it within its own reach against the ground (`standoff.ts`)
   "ground enemy distance",
   "in enemy reach",
+  ...LINK_INPUTS,
 ] as const;
 
 // #945, at the end (kept networks read them as 0: the nearest target, as before): what a howitzer's "engage" weighs in
 // the enemies in its reach (`artillery.ts`: near, in a group, soft, standing still)
-export const UNIT_OUTPUTS = ["go", "engage", "hold", "back", "smoke", "ride", "cover", "repair", ...AIM_OUTPUTS] as const;
+export const UNIT_OUTPUTS = ["go", "engage", "hold", "back", "smoke", "ride", "cover", "repair", ...AIM_OUTPUTS, ...LINK_OUTPUTS] as const;
 export type UnitIntent = "go" | "engage" | "hold" | "back";
 export const INTENTS: readonly UnitIntent[] = ["go", "engage", "hold", "back"];
 
-export const ARMATA_UNIT_NET: NetShape = { inputs: UNIT_FEATURES.length, outputs: UNIT_OUTPUTS.length };
+export const ARMATA_UNIT_NET: NetShape = {
+  inputs: UNIT_FEATURES.length,
+  outputs: UNIT_OUTPUTS.length,
+  legacy: { inputs: 40, outputs: 12 },
+};
 
 /** what "nothing there" reads as: far away (km), no direction */
 export const FAR_KM = 2;

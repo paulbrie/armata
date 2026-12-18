@@ -9,7 +9,7 @@ import { place, sideFrame, strengthOf, turn } from "./frame";
 import { kindOfInfo, kindOfKey, threatOf, variantsOf } from "./kinds";
 import { RuleExpert } from "./rules";
 import { playArmataMatch } from "./match";
-import { AIM_OUT, ARMATA_UNIT_NET, COVER_OUT, intentOf } from "./unit-net";
+import { AIM_OUT, ARMATA_UNIT_NET, COVER_OUT, intentOf, UNIT_FEATURES, UNIT_OUTPUTS } from "./unit-net";
 
 const HIDDEN = 4;
 
@@ -33,6 +33,28 @@ function brains(buy: UnitKind, zone: number, hidden = HIDDEN): Float32Array[] {
 }
 
 describe("lite on Armata (#733)", () => {
+  it("feeds the next unit decision and commander from neural pilots only", async () => {
+    for (const links of ["specialists", "off"] as const) {
+      const nets = brains("infantry", 2);
+      const pilot = nets[0]!;
+      for (const name of ["help", "AA cover"] as const)
+        pilot[ARMATA_UNIT_NET.inputs * HIDDEN + UNIT_OUTPUTS.indexOf(name) * (HIDDEN + 1) + HIDDEN] = 1;
+      let help = 0;
+      let aa = 0;
+      await playArmataMatch({
+        game: new FakeArmata(),
+        blue: { context: fakeContext(), player: "blue-1", brains: nets, links, filterRequests: false },
+        red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 120,
+        onLook: ({ seats }) => {
+          for (const decision of seats.blue.decisions.values()) help = Math.max(help, decision.input[UNIT_FEATURES.indexOf("request: help")]!);
+          aa = Math.max(aa, seats.blue.commanderInput.at(-2)!);
+        },
+      });
+      expect(help).toBeCloseTo(links === "off" ? 0 : Math.tanh(1));
+      expect(aa).toBeCloseTo(help);
+    }
+  });
+
   it("counts any of Armata's units as one of lite's kinds, and buys the faction's own machine of each", () => {
     expect(kindOfInfo({ category: "veh", roles: ["mbt"], seats: null })).toBe("tank");
     expect(kindOfInfo({ category: "veh", roles: ["light_vehicle"], seats: 8 })).toBe("transport");

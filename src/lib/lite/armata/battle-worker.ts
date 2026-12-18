@@ -81,7 +81,7 @@ async function battle(config: LiteConfig, rewards: RewardWeights, job: BattleJob
           context: seat.context,
           player: seat.player,
           brains: rivals!,
-          splitZones: job.rivalSplit,
+          links: job.rivalLinks ?? config.links, filterRequests: job.rivalFilterRequests ?? config.filterRequests, splitZones: job.rivalSplit,
           // #945: the rival save's experts and rule sets, as it plays them on its own side
           ...(job.rivalExperts ? { experts: expertsFrom(job.rivalExperts.experts, job.rivalExperts.ruleSets) } : {}),
         };
@@ -90,7 +90,7 @@ async function battle(config: LiteConfig, rewards: RewardWeights, job: BattleJob
   return {
     game,
     options: {
-      blue: { context: blue.context, player: blue.player, brains: job.brains, drill: config.drill, experts: expertsFrom(config.experts, config.ruleSets) },
+      blue: { context: blue.context, player: blue.player, brains: job.brains, links: config.links, filterRequests: config.filterRequests, drill: config.drill, experts: expertsFrom(config.experts, config.ruleSets) },
       red,
       hidden: config.hidden,
       rewards,

@@ -1,3 +1,4 @@
+import { TEAM_INPUTS } from "./links";
 import { ARMIES } from "@/schemas/entities/tnn";
 import type { NetShape } from "../brain";
 import { ARMATA_KINDS, COUNTERS, THREATS, type ArmataKind, type Threat } from "./kinds";
@@ -72,6 +73,7 @@ export const COMMANDER_FEATURES = [
   // #945: the share of the map's zones held, ours and East's (more than half wins: Armata's majority); at the end
   "zones ours",
   "zones theirs",
+  ...TEAM_INPUTS,
 ] as const;
 
 /**

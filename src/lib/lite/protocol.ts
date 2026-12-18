@@ -1,5 +1,5 @@
 import type { RewardWeights } from "./sim";
-import type { GenerationStats, LiteConfig, SavedBest, SavedSlot } from "./trainer";
+import type { GenerationStats, LiteConfig, PoolSave, SavedBest, SavedSlot } from "./trainer";
 
 /**
  * #469, what the /lite page and its workers say to each other. Nothing of the training runs on the page's thread:
@@ -35,7 +35,7 @@ export type ToLead =
   /** who red is in the evaluation: its rules (null), blue's networks as they are ("mirror"), kept ones (a save's), or #772 the Sentinel script */
   | { type: "against"; against: SavedSlot[] | "mirror" | "sentinel" | "pool" | null }
   /** a pool's networks kept on the server (`save:<id>` entries), as loaded by the page: they play once they're here */
-  | { type: "pool"; saves: { entry: string; slots: SavedSlot[] }[] };
+  | { type: "pool"; saves: (PoolSave & { entry: string })[] };
 
 /** #733, a battle worker (a core) as the lead sees it: the battle it plays now, and how far it's got. */
 export interface CoreStatus {
