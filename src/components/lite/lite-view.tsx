@@ -873,6 +873,29 @@ function SettingsCard() {
             onChange={(zones) => updateLiteConfig({ zones })}
           />
           <Segmented
+            label="Unit links"
+            hint="Units share signals with their two nearest neural teammates each second. In Specialists mode, AA and artillery requests go directly to the nearest unit of that kind. Both modes send the strongest requests to the commander every five seconds. Older networks need training to use them."
+            value={config.links}
+            options={[
+              { value: "off", label: "Off" },
+              { value: "peers", label: "Peers" },
+              { value: "specialists", label: "Specialists" },
+            ]}
+            onChange={(links) => updateLiteConfig({ links })}
+          />
+          {config.links !== "off" && (
+            <Segmented
+              label="Requests"
+              hint="Context filters requests using nearby allies, identified threats, recent damage and objectives. Raw passes every positive request."
+              value={config.filterRequests ? "context" : "raw"}
+              options={[
+                { value: "context", label: "Context" },
+                { value: "raw", label: "Raw" },
+              ]}
+              onChange={(mode) => updateLiteConfig({ filterRequests: mode === "context" })}
+            />
+          )}
+          <Segmented
             label="East's income"
             hint="Armata gives its built-in AI more income: +30 % on medium, +60 % on hard. Equal: the same as West's"
             value={config.funding}

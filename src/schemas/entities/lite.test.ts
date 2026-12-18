@@ -3,6 +3,13 @@ import { DEFAULT_CONFIG, DEFAULT_REWARDS } from "@/lib/lite/defaults";
 import { LITE_SAVE_VERSION, LiteConfigSchema, LiteSaveSchema, RewardWeightsSchema } from "@/schemas/entities/lite";
 
 describe("lite settings", () => {
+  it("keeps version 6 networks and their best, with links muted until selected", () => {
+    const slots = [{ kind: "reserve", params: [1, 2, 3] }];
+    const best = { key: "original", generation: 12, wins: 3, maps: 4, slots };
+    const old = { version: 6, config: { ...DEFAULT_CONFIG, links: undefined, filterRequests: undefined }, rewards: DEFAULT_REWARDS, generation: 14, slots, best, history: [] };
+    expect(LiteSaveSchema.parse(old)).toMatchObject({ version: LITE_SAVE_VERSION, slots, best, generation: 14, config: { links: "off", filterRequests: true } });
+  });
+
   it("turns fog of war on for a save from before it", () => {
     const before: Record<string, unknown> = { ...DEFAULT_CONFIG };
     delete before.fog;
