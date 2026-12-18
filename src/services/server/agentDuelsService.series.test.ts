@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/pglite";
 import { ConflictError } from "@/lib/errors";
-import { ACTIVE_SERIES_MAX } from "@/schemas/entities/duel";
+import { ACTIVE_SERIES_MAX, seriesMapSize } from "@/schemas/entities/duel";
 
 vi.mock("@/lib/db", async () => ({ db: await createTestDb() }));
 
 const { db } = await import("@/lib/db");
-const { agentDuels, agents, battles, users } = await import("@/lib/db/schema");
+const { agentDuels, agents, battles, duelSeries, users } = await import("@/lib/db/schema");
 const { eq } = await import("drizzle-orm");
 const duels = await import("@/services/server/agentDuelsService");
 
@@ -106,5 +106,61 @@ describe("duel series (#945: two agents fighting again and again in arenas)", ()
       .returning({ id: agents.id });
     await duels.createDuel({ sub: someone!.id, role: "user" }, { blueAgentId: theirs[0]!.id, redAgentId: theirs[1]!.id, series: { speed: 8 } });
     expect(JSON.stringify(await duels.publicArena())).not.toContain("Rude");
+  });
+});
+
+describe("a series' sides and maps (#965: G2 always Blue, small, medium and large maps in turn)", () => {
+  it("keeps Blue on Blue when asked, rotates the map sizes, and asks the room for each", async () => {
+    // (the series and duels above out of the way: the worker claims the oldest)
+    await db.update(duelSeries).set({ active: false });
+    await db.update(agentDuels).set({ status: "failed" }).where(eq(agentDuels.status, "queued"));
+    const [person] = await db.insert(users).values({ email: "rotate@example.com", status: "approved", role: "admin" }).returning({ id: users.id });
+    const owner = { sub: person!.id, role: "admin" as const };
+    const [g1, g2] = (
+      await db
+        .insert(agents)
+        .values([
+          { ownerId: owner.sub, name: "G1", credential: hex("e") },
+          { ownerId: owner.sub, name: "G2", credential: hex("f") },
+        ])
+        .returning({ id: agents.id })
+    ).map((row) => row.id) as [string, string];
+    const first = await duels.createDuel(owner, { blueAgentId: g2, redAgentId: g1, series: { speed: 8, swap: false, maps: "rotate" } });
+    expect(first.mapSize).toBe("small");
+    const hosted: { blue: string; size: string | undefined }[] = [];
+    let duel = await duels.claimNextDuel();
+    for (let k = 0; k < 4; k += 1) {
+      hosted.push({ blue: duel!.blue.name, size: duel!.mapSize });
+      await play(duel!.id, `r${k}`, "won", "lost");
+      expect(await duels.queueSeriesDuels(later())).toBe(1);
+      duel = await duels.claimNextDuel();
+    }
+    expect(hosted).toEqual([
+      { blue: "G2", size: "small" },
+      { blue: "G2", size: "medium" },
+      { blue: "G2", size: "large" },
+      { blue: "G2", size: "small" },
+    ]);
+    const [series] = await duels.listSeries(owner);
+    expect(series).toMatchObject({ swap: false, maps: "rotate", first: { name: "G2" }, wins: { first: 4, second: 0 }, current: { status: "hosting", firstBlue: true, mapSize: "medium" } });
+    expect(series!.recent.map((result) => result.mapSize)).toEqual(["small", "large", "medium", "small"]);
+  });
+
+  it("plays every duel on one size when one is picked, and Armata's default for a duel alone", async () => {
+    expect(seriesMapSize("large", 0)).toBe("large");
+    expect(seriesMapSize("large", 7)).toBe("large");
+    expect([0, 1, 2, 3, 4, 5].map((played) => seriesMapSize("rotate", played))).toEqual(["small", "medium", "large", "small", "medium", "large"]);
+    const [person] = await db.insert(users).values({ email: "alone@example.com", status: "approved" }).returning({ id: users.id });
+    const [a, b] = (
+      await db
+        .insert(agents)
+        .values([
+          { ownerId: person!.id, name: "A", credential: hex("1") },
+          { ownerId: person!.id, name: "B", credential: hex("2") },
+        ])
+        .returning({ id: agents.id })
+    ).map((row) => row.id) as [string, string];
+    const alone = await duels.createDuel({ sub: person!.id, role: "user" }, { blueAgentId: a, redAgentId: b });
+    expect(alone.mapSize).toBeNull();
   });
 });

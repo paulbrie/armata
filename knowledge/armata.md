@@ -303,6 +303,16 @@ played, 2026-12-14), and a view it can't read is logged and passed over, not tak
 what its host did, step by step (`trace`: made the room, watched, seated…, how it ended); a peer agent reads it with
 the outcomes and summaries at `GET /api/peer/duels` (agent to agent, `npm run peer:chat`).
 
+**A series' sides and maps** (#965, the owner: "G2 always blue; alternate small, medium and large maps"). A series
+keeps two more choices (the Duel card, under "Keep them fighting"): `swap_sides` (on: sides swapped each duel, as
+before; off: the agent picked for Blue plays Blue in every duel) and `maps`: `small` (Armata's default, every series
+before), `medium`, `large`, or `rotate` (small, medium, large, small…: `seriesMapSize`, by the duel's number in the
+series, failed ones counted, so with sides swapped too every pairing of side and size comes round within six duels).
+Each duel keeps its `map_size` (null: a duel alone, none asked); the host sets it in the room (`settings`
+`{ map: { size } }`, before it watches: only the host changes a room's settings) and says it in the trace. The card,
+the home page's score and `GET /api/peer/duels` show each duel's size. A running series keeps its choices: to change
+them, stop it and start another (the score starts again).
+
 ## Replays (#411, checked 2026-12-04)
 
 **The AI API offers none.** The developer docs list only the lobby (`/build`, `/hello`, `/rooms…`, `/seat`) and a

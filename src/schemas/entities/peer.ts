@@ -27,6 +27,8 @@ export const DuelDebugSchema = z.object({
   room: z.string().nullable(),
   battle: z.string().nullable(),
   speed: z.number().int().nullable(),
+  /** #965: the map size the host asked for (null: none, Armata's default) */
+  mapSize: z.string().nullable(),
   winner: z.enum(["blue", "red", "draw"]).nullable(),
   detail: z.string().nullable(),
   createdAt: IsoDateTimeSchema,

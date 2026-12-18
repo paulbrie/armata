@@ -6,6 +6,7 @@ import { useDeepSubject } from "subjecto/react";
 import { $home } from "@/store/subjects";
 import { stopArena, watchArena } from "@/store/actions/arena";
 import type { PublicArenaResponse } from "@/schemas/api/agents";
+import { seriesSetup } from "@/components/agents/series-text";
 
 const DISPLAY = "font-[family-name:var(--font-display)] uppercase";
 
@@ -13,7 +14,7 @@ const STATUS: Record<string, string> = { queued: "Next battle about to start", h
 
 /**
  * #945, the arena: two of our agents fighting again and again on armata.game (a duel series the agent worker hosts in
- * public rooms, sides swapped each battle, sped up), its score so far, the battle under way and the latest results.
+ * public rooms, sped up; #965: sides swapped each battle or not, its map sizes), its score so far, the battle under way and the latest results.
  * Nothing shows while there's no series.
  */
 export function ArenaPanel() {
@@ -38,7 +39,7 @@ export function ArenaScore({ series }: { series: NonNullable<PublicArenaResponse
         <h3 id="arena-title" className={`${DISPLAY} text-xl tracking-[0.08em] text-[#f4fbff]`}>
           {series.first.name} vs {series.second.name} · on armata.game, non-stop
         </h3>
-        <span className="text-xs text-[#a9b0bb]">{series.active ? `played at ${series.speed}× in public rooms, sides swapped each battle` : "stopped"}</span>
+        <span className="text-xs text-[#a9b0bb]">{series.active ? `played at ${series.speed}× in public rooms, ${seriesSetup(series)}` : "stopped"}</span>
       </div>
       <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1" aria-live="polite">
         <span className={`${DISPLAY} text-4xl tabular-nums text-[#e6f5ff]`}>
@@ -67,6 +68,7 @@ export function ArenaScore({ series }: { series: NonNullable<PublicArenaResponse
         <p className="text-sm text-[#a9b0bb]">
           {STATUS[current.status] ?? current.status}
           {current.room ? ` in public room ${current.room}` : ""}: {current.firstBlue ? series.first.name : series.second.name} on Blue, {current.firstBlue ? series.second.name : series.first.name} on Red
+          {current.mapSize ? `, on a ${current.mapSize} map` : ""}
           {current.status === "playing" && current.room ? " · open armata.game to watch it live" : ""}
         </p>
       )}
@@ -75,4 +77,5 @@ export function ArenaScore({ series }: { series: NonNullable<PublicArenaResponse
 }
 
 const resultText = (series: NonNullable<PublicArenaResponse["series"]>, result: NonNullable<PublicArenaResponse["series"]>["recent"][number]) =>
-  result.winner === "first" ? `${series.first.name} won` : result.winner === "second" ? `${series.second.name} won` : result.winner === "draw" ? "a draw" : "no result";
+  (result.winner === "first" ? `${series.first.name} won` : result.winner === "second" ? `${series.second.name} won` : result.winner === "draw" ? "a draw" : "no result") +
+  (result.mapSize ? ` (${result.mapSize} map)` : "");

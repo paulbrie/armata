@@ -60,6 +60,17 @@ describe("runDuel", () => {
     expect(leave).toHaveBeenCalledOnce();
   });
 
+  it("asks the room for the duel's map size, and for none without one (#965)", async () => {
+    const { host } = fakeHost(async () => "over");
+    const rec = recorder();
+    await runDuel({ duel: { ...duel, arena: { speed: 8 }, mapSize: "large" }, lobby: "x", recorder: rec, log, signal: new AbortController().signal, unavailable: () => null, host });
+    expect(host.mock.calls[0]![0]).toMatchObject({ arena: { speed: 8 }, settings: { map: { size: "large" } } });
+    const { trace } = (rec.finished as unknown as { mock: { calls: [{ trace: { line: string }[] }][] } }).mock.calls[0]![0];
+    expect(trace[0]!.line).toMatch(/an arena at 8x, a large map$/);
+    await runDuel({ duel, lobby: "x", recorder: recorder(), log, signal: new AbortController().signal, unavailable: () => null, host });
+    expect(host.mock.calls[1]![0].settings).toBeUndefined();
+  });
+
   it("ends when the agents' own records say the battle is over", async () => {
     const rec = recorder({ battleOver: vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true) });
     const { host, leave } = fakeHost();

@@ -1,6 +1,7 @@
 import type { Logger } from "pino";
 import { hostRoom, type HostedRoom, type RoomEnd } from "@/lib/armata/host";
 import type { Fetcher } from "@/lib/armata/stream";
+import type { MapSize } from "@/schemas/entities/tnn";
 
 /**
  * An agent duel, hosted by the agent worker: a room (#945: a public arena the host watches) with one agent on Red and the other on Blue (each seated
@@ -43,6 +44,8 @@ export interface DuelToHost {
   red: DuelSeat;
   /** #945: an arena (a public room the host watches, anyone can watch on armata.game) at this clock speed */
   arena?: { speed: number };
+  /** #965: the room's map size (the host's settings, before anyone is seated); none: Armata's default */
+  mapSize?: MapSize;
 }
 
 export interface DuelRecorder {
@@ -117,7 +120,7 @@ export async function runDuel(options: DuelOptions): Promise<"done" | "failed"> 
   }
 
   log.info({ duel: duel.id, blue: duel.blue.name, red: duel.red.name }, "hosting a duel");
-  step(`hosting ${duel.blue.name} (Blue) vs ${duel.red.name} (Red)${duel.arena ? `, an arena at ${duel.arena.speed}x` : ""}`);
+  step(`hosting ${duel.blue.name} (Blue) vs ${duel.red.name} (Red)${duel.arena ? `, an arena at ${duel.arena.speed}x` : ""}${duel.mapSize ? `, a ${duel.mapSize} map` : ""}`);
   let room: HostedRoom;
   try {
     room = await host({
@@ -127,6 +130,7 @@ export async function runDuel(options: DuelOptions): Promise<"done" | "failed"> 
       blue: { bot: duel.blue.credential, callsign: callsignOf(duel.blue.name) },
       startWithinMs,
       ...(duel.arena ? { arena: duel.arena } : {}),
+      ...(duel.mapSize ? { settings: { map: { size: duel.mapSize } } } : {}),
       onRoom: (code) => recorder.hosting(code),
       log: (line) => {
         step(line);

@@ -149,6 +149,13 @@ describe("hostRoom", () => {
     await hosted.leave();
   });
 
+  it("sets an arena's map before it watches (#965: a series' map sizes)", async () => {
+    const room = fakeRoom();
+    const hosted = await hostRoom({ lobby: LOBBY, bot: RED, callsign: "G.1", blue: { bot: BLUE, callsign: "G.2" }, arena: { speed: 8 }, settings: { map: { size: "medium" } }, fetcher: room.fetcher });
+    expect(room.acts().slice(0, 2)).toEqual([{ kind: "settings", patch: { map: { size: "medium" } } }, { kind: "watch" }]);
+    await hosted.leave();
+  });
+
   it("says a refused action without an AI's credential in it (#945: the duel keeps the message, its debuggers read it)", async () => {
     const room = fakeRoom({ refuseBots: true });
     const failing = hostRoom({ lobby: LOBBY, bot: RED, callsign: "G.2", blue: { bot: BLUE, callsign: "G.1" }, arena: { speed: 2 }, fetcher: room.fetcher });
