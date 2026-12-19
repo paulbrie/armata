@@ -32,6 +32,7 @@
  * (a save exported from the page), `ai` (East: Armata's built-in AI at `--difficulty`). Both sides ours: a duel's map
  * (no built-in AI, no income bonus). Each game thread holds ~300–600 MB: keep `--workers` small on a shared server.
  */
+import { engineFaction } from "@/lib/lite/armata/kinds";
 import { appendFile, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
@@ -133,7 +134,7 @@ export function mapSource(seed: string, duel: boolean, difficulty: string, army:
       const { z } = await import("zod");
       const cli = new CliBackend(ArmataSim.fromBinary(simBin), { mapsDir: simMapsDir ?? mapsDirFor(TNN_DIR, simBin), workDir: join(TNN_DIR, "lab") });
       // #945: West's army (US: Armata's own, left out)
-      const factions = army !== "us" ? { factions: { blue: army } } : {};
+      const factions = army !== "us" ? { factions: { blue: engineFaction(army) } } : {};
       // #945: its size (small: Armata's default, left out)
       const prepared = await cli.prepare({ map: { seed, ...(size !== "small" ? { size } : {}) }, ...(duel ? {} : { difficulty: difficulty as never }), ...factions }, { side: "blue", duel });
       const state = z

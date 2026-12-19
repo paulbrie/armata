@@ -15,8 +15,8 @@ import type { KindTally } from "./standoff";
  * #733, one battle on Armata's engine played by lite's networks: blue's seat (its networks), and red's when red is
  * networks too (a duel's map: self-play, or networks chosen to play East), else Armata's built-in AI, which the
  * engine plays itself inside `step()`. Each second of battle both sides' views are read (the other side's for what
- * blue's fire did to it), the seats add up their rewards and give their orders, and the game runs on. Cut at the
- * preparation and `duration` seconds of fighting.
+ * blue's fire did to it), the seats add up their rewards and give their orders, and the game runs on.
+ * Training uses a timed horizon. Full evaluations wait for the game's own result.
  */
 
 /** The game as a match needs it (the lab's `WasmGame`): orders in, ticks run, either side's view. */
@@ -56,7 +56,7 @@ export interface MatchOptions {
   rewards: RewardWeights;
   /** seconds of fighting, after the preparation (the networks read the time against it) */
   duration: number;
-  /** #945: cut after this many seconds of fighting instead (the home page's battle: until Armata ends it, this at most) */
+  /** Override the fighting limit independently of the clock input. Infinity plays to the game's end. */
   stopAfterS?: number;
   /** seconds of battle between two looks */
   everyS?: number;
@@ -186,6 +186,7 @@ export async function playArmataMatch(options: MatchOptions): Promise<ArmataBatt
     const cutAfter = options.stopAfterS ?? options.duration;
     const over =
       finished ||
+      (cutAfter === Infinity && viewBlue.skirmish?.result != null) ||
       (blueSeat.startS !== null && timeS - blueSeat.startS >= cutAfter) ||
       (blueSeat.startS === null && timeS >= (options.preparationMaxS ?? PREPARATION_MAX_S) + cutAfter);
     if (over) break;

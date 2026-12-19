@@ -33,7 +33,7 @@ import { aimTarget } from "./artillery";
 import { inTreeLine, nearestBuilding, nearestTreeLine, NO_COVER, type CoverMap } from "./cover";
 import { airMissilesInFlight, missilesNear, type UnitExpert } from "./experts";
 import { backFrom, distanceM, place, sideFrame, strengthOf, turn, type SideFrame } from "./frame";
-import { AIRBORNE, ARMATA_KINDS as KINDS, kindOfKey, squadCarrierOf, threatOf, THREATS, variantsOf, type ArmataKind as UnitKind, type Threat } from "./kinds";
+import { networkArmy, AIRBORNE, ARMATA_KINDS as KINDS, kindOfKey, squadCarrierOf, threatOf, THREATS, variantsOf, type ArmataKind as UnitKind, type Threat } from "./kinds";
 import {
   ARMATA_UNIT_NET,
   clampKm,
@@ -1057,7 +1057,7 @@ export class LiteSeat {
       put(armour / 5);
     }
     // #945: the army it plays
-    for (const army of ARMIES) put(this.context.me.faction === army ? 1 : 0);
+    for (const army of ARMIES) put(networkArmy(this.context.me.faction) === army ? 1 : 0);
     // #945: the map's zones held, ours and East's (shares of all of them: more than half wins)
     const zones = Math.max(1, situation.objectives.length);
     put(situation.objectives.filter((objective) => objective.owner === "us").length / zones);
@@ -1489,7 +1489,7 @@ export class LiteSeat {
     towards(this.hurtFriend(unit, own)?.position ?? null);
     towards(this.nearestTruck(unit, own, FAR_KM * 1000)?.position ?? null);
     // #945: the army it plays
-    for (const army of ARMIES) put(this.context.me.faction === army ? 1 : 0);
+    for (const army of ARMIES) put(networkArmy(this.context.me.faction) === army ? 1 : 0);
     // #930, at the end (kept networks read them with zero weights: they play as before): the nearest enemy ground unit
     // identified (km; the nearest enemy above may be an aircraft), and whether one has it within its own reach
     const threat = this.groundThreat(unit, situation);

@@ -6,7 +6,7 @@ import { ARMATA_COMMANDER_NET, COUNTER_OUT, purchaseOf, RESELL_OUT, SPEND_OUT, Z
 import { ARMATA_LAYOUT } from "./trainer";
 import { FakeArmata, fakeContext } from "./fake-armata.test-helper";
 import { place, sideFrame, strengthOf, turn } from "./frame";
-import { kindOfInfo, kindOfKey, threatOf, variantsOf } from "./kinds";
+import { engineFaction, networkArmy, squadCarrierOf, kindOfInfo, kindOfKey, threatOf, variantsOf } from "./kinds";
 import { RuleExpert } from "./rules";
 import { playArmataMatch } from "./match";
 import { AIM_OUT, ARMATA_UNIT_NET, COVER_OUT, intentOf, UNIT_FEATURES, UNIT_OUTPUTS } from "./unit-net";
@@ -67,6 +67,18 @@ describe("lite on Armata (#733)", () => {
     expect(kindOfKey(fakeContext().units, "us_m1_abrams_sep_v3_trophy")).toBe("tank");
     expect(variantsOf("eastern").tank).toBe("eastern_t_90_t_90m_proryv");
     expect(variantsOf(null).transport).toBe("us_m2_bradley_ifv_m2a4");
+  });
+
+  it("keeps the Eastern network input for the renamed Russian roster", () => {
+    for (const army of ["us", "europe", "eastern"]) expect(networkArmy(engineFaction(army))).toBe(army);
+    expect(networkArmy("china")).toBe("china");
+    expect(engineFaction("eastern")).toBe("russia");
+    expect(squadCarrierOf("russia")).toBe("russia_bmp_ifv_family_bmp_3");
+    for (const kind of KINDS) {
+      const key = variantsOf("russia")[kind];
+      expect(key).toBe(variantsOf("eastern")[kind].replace(/^eastern_/, "russia_"));
+      expect(kindOfKey({}, key)).toBe(kind);
+    }
   });
 
   it("turns the field so each side looks at it from its own entry", () => {
@@ -341,6 +353,24 @@ describe("lite on Armata (#733)", () => {
     const result = await playArmataMatch({ game, blue: { context: fakeContext(), player: "blue-1", brains: nets }, red: null, hidden: HIDDEN, rewards: { ...DEFAULT_REWARDS, loiter: 0 }, duration: 150 });
     expect(result.bought.supply).toBeGreaterThan(0);
     expect(result.rewards[KINDS.indexOf("supply")]!).toBeGreaterThan(0);
+  });
+
+  it("plays past the trained clock in a full evaluation and uses the game winner even when behind on points", async () => {
+    const game = new FakeArmata([]);
+    game.endsAtTick = 1300 * game.tickHz;
+    game.score.red = 50;
+    const result = await playArmataMatch({
+      game,
+      blue: { context: fakeContext(), player: "blue-1", brains: brains("infantry", 2) },
+      red: null,
+      hidden: HIDDEN,
+      rewards: DEFAULT_REWARDS,
+      duration: 1200,
+      stopAfterS: Infinity,
+    });
+    expect(result.time).toBeGreaterThan(1200);
+    expect(result.score.red).toBeGreaterThan(result.score.blue);
+    expect(result).toMatchObject({ outcome: "won", decided: true });
   });
 
   it("buys even when its network won't spend, and pays the commander for the score margin it gains or loses", async () => {

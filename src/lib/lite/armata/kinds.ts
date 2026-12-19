@@ -27,6 +27,16 @@ export const VARIANTS: Record<string, Record<ArmataKind, string>> = {
     // air-to-air missiles against helicopters and jets, air-to-ground missiles (penetration 300) against armour
     aircraft: "f_16c_block_50",
   },
+  russia: {
+    infantry: "russia_rifle_squad",
+    tank: "russia_t_90_t_90m_proryv",
+    helicopter: "russia_ka_52_alligator_ka_52m",
+    transport: "russia_bmp_ifv_family_bmp_3",
+    artillery: "russia_2s19_msta_s_2s19m2",
+    airDefense: "russia_pantsir_pantsir_sm",
+    supply: "russia_ural_4320_general_resupply",
+    aircraft: "russia_mig_29_fulcrum_mig_29smt",
+  },
   eastern: {
     infantry: "eastern_rifle_squad",
     tank: "eastern_t_90_t_90m_proryv",
@@ -49,6 +59,10 @@ export const VARIANTS: Record<string, Record<ArmataKind, string>> = {
   },
 };
 
+/** The stored Eastern army input still denotes the T-90 / BMP-3 roster. */
+export const networkArmy = (faction: string | null) => faction === "russia" ? "eastern" : faction;
+export const engineFaction = (army: string) => army === "eastern" ? "russia" : army;
+
 /** The faction's machine of each kind (an unknown faction: West's). */
 export const variantsOf = (faction: string | null): Record<ArmataKind, string> => VARIANTS[faction ?? "us"] ?? VARIANTS.us!;
 
@@ -58,6 +72,7 @@ export const variantsOf = (faction: string | null): Record<ArmataKind, string> =
  */
 export const SQUAD_CARRIERS: Record<string, string> = {
   us: "us_m2_bradley_ifv_m2a4",
+  russia: "russia_bmp_ifv_family_bmp_3",
   eastern: "eastern_bmp_ifv_family_bmp_3",
   europe: "europe_cv90_cv9040c",
 };
