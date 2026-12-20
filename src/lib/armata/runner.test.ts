@@ -128,7 +128,7 @@ function session(
 }
 
 describe("runAgent", () => {
-  it.each([1, 2])("plays a whole api %i session: seat, ready, briefing, stream, orders, the end", async (api) => {
+  it.each([1, 2, 3])("plays a whole api %i session: seat, ready, briefing, stream, orders, the end", async (api) => {
     const run = session({ briefing: { ...sampleBriefing, api } });
     await run.done;
 
@@ -288,7 +288,7 @@ describe("runAgent", () => {
   it("reports an unknown api and backs off before asking for its seat again", async () => {
     vi.useFakeTimers();
     // A future briefing can change shape along with its version.
-    const run = session({ briefing: { api: 3 } });
+    const run = session({ briefing: { api: 4 } });
     const seatRequests = () => run.server.requests.filter((request) => request.url === `${LOBBY}/seat`);
     try {
       await vi.advanceTimersByTimeAsync(5 * 60_000 - 1);
@@ -297,7 +297,7 @@ describe("runAgent", () => {
       expect(run.server.requests.some((request) => /\/battles\/b1\/(stream|up)$/.test(request.url))).toBe(false);
       expect(run.statuses.filter((status) => status === "error")).toHaveLength(1);
       expect(run.statuses.at(-1)).toBe("error");
-      expect(run.details.at(-1)).toContain("Room ABC123: the battle speaks api 3; this agent knows 1, 2");
+      expect(run.details.at(-1)).toContain("Room ABC123: the battle speaks api 4; this agent knows 1, 2, 3");
       expect(seatRequests()).toHaveLength(1);
 
       await vi.advanceTimersByTimeAsync(1);

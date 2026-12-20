@@ -129,8 +129,9 @@ describe("armoryRows", () => {
     expect(reachOf(units.find((unit) => unit.key === "jet")!)).toBe(0);
   });
 
-  it("offers US and Eastern first", () => {
+  it("offers US and the East first (Russia since armata.game's api 3 build, #967; Eastern before)", () => {
     expect(factionsOf(units)).toEqual(["us", "europe"]);
     expect(factionsOf([...units, { ...units[0]!, factions: ["eastern"] }])).toEqual(["us", "eastern", "europe"]);
+    expect(factionsOf([...units, { ...units[0]!, factions: ["russia", "china"] }])).toEqual(["us", "russia", "china", "europe"]);
   });
 });

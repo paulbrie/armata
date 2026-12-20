@@ -27,6 +27,28 @@ export const VARIANTS: Record<string, Record<ArmataKind, string>> = {
     // air-to-air missiles against helicopters and jets, air-to-ground missiles (penetration 300) against armour
     aircraft: "f_16c_block_50",
   },
+  // #967: armata.game's East since its api 3 build (2026-12-20): Eastern became Russia (its units renamed russia_…) and
+  // China (a roster of its own; its squads are Russia's rifle squads). Eastern's own keys stay: saves made before.
+  russia: {
+    infantry: "russia_rifle_squad",
+    tank: "russia_t_90_t_90m_proryv",
+    helicopter: "russia_ka_52_alligator_ka_52m",
+    transport: "russia_bmp_ifv_family_bmp_3",
+    artillery: "russia_2s19_msta_s_2s19m2",
+    airDefense: "russia_pantsir_pantsir_sm",
+    supply: "russia_ural_4320_general_resupply",
+    aircraft: "russia_mig_29_fulcrum_mig_29smt",
+  },
+  china: {
+    infantry: "russia_rifle_squad",
+    tank: "china_type_99_ztz_99a",
+    helicopter: "china_z_10_attack_helicopter",
+    transport: "china_zbl_08_wheeled_ifv",
+    artillery: "china_plz_05_chinese_tracked_155_mm_howitzer",
+    airDefense: "china_fk2000_wheeled_air_defense",
+    supply: "china_sx2190_general_resupply",
+    aircraft: "china_j_10_vigorous_dragon_j_10c",
+  },
   eastern: {
     infantry: "eastern_rifle_squad",
     tank: "eastern_t_90_t_90m_proryv",
@@ -49,6 +71,14 @@ export const VARIANTS: Record<string, Record<ArmataKind, string>> = {
   },
 };
 
+/**
+ * #967, an army as the networks know it and as Armata's engine does. The networks' army input (and a save's armies,
+ * the maps' `?army=`) still say "eastern" for East's T-90 / BMP-3 roster, which the engine since its api 3 build calls
+ * Russia (it refuses "eastern" as a faction). China is an army no network has met.
+ */
+export const networkArmy = (faction: string | null): string | null => (faction === "russia" ? "eastern" : faction);
+export const engineFaction = (army: string): string => (army === "eastern" ? "russia" : army);
+
 /** The faction's machine of each kind (an unknown faction: West's). */
 export const variantsOf = (faction: string | null): Record<ArmataKind, string> => VARIANTS[faction ?? "us"] ?? VARIANTS.us!;
 
@@ -58,6 +88,8 @@ export const variantsOf = (faction: string | null): Record<ArmataKind, string> =
  */
 export const SQUAD_CARRIERS: Record<string, string> = {
   us: "us_m2_bradley_ifv_m2a4",
+  russia: "russia_bmp_ifv_family_bmp_3",
+  china: "china_zbl_08_wheeled_ifv",
   eastern: "eastern_bmp_ifv_family_bmp_3",
   europe: "europe_cv90_cv9040c",
 };

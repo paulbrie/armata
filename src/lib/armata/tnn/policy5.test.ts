@@ -88,6 +88,17 @@ describe("version 6: the playbook's knobs, and inputs that see the armies (#416)
     expect(seen[inputsOf(6).findIndex((input) => input.id === "them.value")]).toBeCloseTo(0.41);
   });
 
+  it("sees Russia as Eastern, armata.game's East since its api 3 build (#967), and China as neither side's army", () => {
+    const factionOf = (faction: string) => {
+      const me = { ...context.me, faction };
+      return features({ ...context, me }, active(), 6)[inputsOf(6).findIndex((input) => input.id === "faction")];
+    };
+    expect(factionOf("eastern")).toBe(-1);
+    expect(factionOf("russia")).toBe(-1);
+    expect(factionOf("us")).toBe(1);
+    expect(factionOf("china")).toBe(0);
+  });
+
   it("reads version 5's outputs alike, its air defence may set up, and it can open with helicopters", () => {
     expect(OUTPUTS_V6.slice(0, OUTPUTS_V5.length).map((output) => output.id)).toEqual(OUTPUTS_V5.map((output) => output.id));
     const out = OUTPUTS_V6.map((output) => SEED_V6[output.id] ?? 0);

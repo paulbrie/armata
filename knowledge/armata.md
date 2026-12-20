@@ -59,7 +59,7 @@ npm run agent (worker) ───────────────────
   `rules.commands.orders_per_s` orders a second (`BattleConnection.send` chunks and spaces them, retries
   `rate` once). Ids must be JSON integers. `gesture` is any number (we use a per-battle counter).
 - **Versioning.** The briefing's `api` versions the briefing, view and orders together. The agent supports
-  `1` and `2` (`SUPPORTED_APIS`). An unknown version stops play with an error status and a five-minute
+  `1`, `2` and `3` (`SUPPORTED_APIS`). An unknown version stops play with an error status and a five-minute
   wait before the agent asks for its seat again.
   - **2026-12-18 (#962).** The 2026-12-17 23:48 UTC build returned `api: 2`. The public arena's room stream
     showed both seats connecting and dropping repeatedly. A private probe battle gave the error
@@ -68,6 +68,33 @@ npm run agent (worker) ───────────────────
     The game docs have no changelog. The current docs show a `dig_in` order and step, `constructionProps`,
     and own units' Dig In charges and progress. The stream header is now 60 words, and the live decoder
     handles it.
+  - **2026-12-20 (#967).** The build published 2026-12-20 19:51 UTC answers `api: 3` (the box's command line
+    and decoder were still api 1's, of 2026-12-14). Found by comparing the old and new command lines on one seed,
+    as the docs still have no changelog:
+    - **Factions.** Eastern is split into `russia` (Eastern's units renamed `russia_…`, plus a few new ones) and
+      `china` (a roster of its own; its squads are `russia_rifle_squad`). Red's own faction is `russia`. The
+      engine refuses `factions: { blue: "eastern" }` ("unknown faction"). Our army name stays `eastern`
+      (saves, `?army=`, `--army`, the networks' army input): `engineFaction` turns it into `russia` for the
+      engine and `networkArmy` turns `russia` back into `eastern` for the networks
+      (`src/lib/lite/armata/kinds.ts`, the same mapping as Codex's parity branch). `VARIANTS` and
+      `SQUAD_CARRIERS` have Russia's and China's machines. The tiny nets' `faction` input counts Russia as
+      Eastern (-1). China is an army no network has met: none of its inputs, 0 for the tiny nets.
+    - **Catalogue.** 160 units became 182: 20 Chinese ones, more Russian ones (BMPT Terminator, Kurganets,
+      TOS-2, Mi-26, Mi-38…), `us_rah_66_comanche_strike`, an Iron Fist active-protection part, and new
+      roles (`armoured_cavalry`, `mech_infantry`). The briefing also adds `rules.formation`'s `stuck_s` and `gather_wait_s`,
+      `rules.targeting.defended_radius_m` and `rules.cover.cover_concealment`. Its map's `relief` is a
+      height grid (`size`, `columns`, `heights_cm`), not ridge lines. The scenario's forests are still
+      `polygon` rings (fewer and larger: 60 became 6 on seed 5), which is what `cover.ts` and `frames.ts` read.
+    - **Orders.** The 17 kinds we send are all still listed. New ones are `surrender`, `formation_move`,
+      `follow`, `set_afterburner`, `set_maintain_supply`, and a shop cart (`add_to_cart`, `remove_from_cart`,
+      `replace_cart`, `cancel_cart`, `place_cart`). `move` and `unload` without a `route` are refused
+      `invalid`, as the old build refused them too (`toWireOrders` always sends one).
+    - **Views.** Only additions (formation, cart, supply state, `suddenDeathRemainingS`…). The one field
+      removed, a firing report's `heard`, isn't read by our code.
+    - **Checked here:** typecheck, the tests with the new decoder and its sample, four maps made through
+      `getLabMap` (small, medium hard, large Europe, a duel). On the command line: a tank bought and ordered,
+      Russian rifle squads bought aboard a BMP-3 (Russia) and a ZBL-08 (China). **Not checked:** an agent's
+      live battle on armata.game, an arena duel, a whole battle on the engine (no game runs on the box).
 - **Fog.** An AI sees what its side sees: `own` units, `identified` enemies, uncertain `contacts`.
 
 ## Code map

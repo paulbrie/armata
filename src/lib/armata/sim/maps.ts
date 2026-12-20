@@ -7,9 +7,10 @@ import type { SimSettings } from "@/schemas/armata/sim";
 export const mapKey = (settings: SimSettings) =>
   `seed-${settings.map?.seed ?? "default"}-${settings.map?.size ?? "small"}-${settings.map?.type ?? "mixed"}` +
   (settings.difficulty && settings.difficulty !== "easy" ? `-${settings.difficulty}` : "") +
-  // #945: the sides' armies when not Armata's own (blue US, red Eastern: the caches' maps until then)
+  // #945: the sides' armies when not Armata's own (blue US, red Eastern: the caches' maps until then; #967 Russia since
+  // armata.game's api 3 build, whose maps are in a cache of their own anyway: the cache is per build)
   (settings.factions?.blue && settings.factions.blue !== "us" ? `-blue-${settings.factions.blue}` : "") +
-  (settings.factions?.red && settings.factions.red !== "eastern" ? `-red-${settings.factions.red}` : "");
+  (settings.factions?.red && !["eastern", "russia"].includes(settings.factions.red) ? `-red-${settings.factions.red}` : "");
 
 /** A duel's map (#416: no built-in AI, both sides ours): the map's name and "-duel" (no difficulty: no AI plays). */
 export const duelMapKey = (settings: SimSettings) => `${mapKey({ ...settings, difficulty: undefined })}-duel`;

@@ -129,9 +129,10 @@ export function mapSource(seed: string, duel: boolean, difficulty: string, army:
     map = (async () => {
       const { ArmataSim, CliBackend, mapsDirFor } = await import("@/lib/armata/sim/cli");
       const { z } = await import("zod");
+      const { engineFaction } = await import("@/lib/lite/armata/kinds");
       const cli = new CliBackend(ArmataSim.fromBinary(simBin), { mapsDir: simMapsDir ?? mapsDirFor(TNN_DIR, simBin), workDir: join(TNN_DIR, "lab") });
       // #945: West's army (US: Armata's own, left out)
-      const factions = army !== "us" ? { factions: { blue: army } } : {};
+      const factions = army !== "us" ? { factions: { blue: engineFaction(army) } } : {};
       // #945: its size (small: Armata's default, left out)
       const prepared = await cli.prepare({ map: { seed, ...(size !== "small" ? { size } : {}) }, ...(duel ? {} : { difficulty: difficulty as never }), ...factions }, { side: "blue", duel });
       const state = z
@@ -335,7 +336,7 @@ async function cli() {
   const seeds = (named.maps ?? "101,102,103").split(",");
   const duel = east.kind !== "ai";
   const difficulty = named.difficulty ?? "hard";
-  // #945: the army West plays (us, europe, eastern); East keeps its own (Eastern)
+  // #945: the army West plays (us, europe, eastern: the engine's Russia, #967); East keeps its own (Russia)
   const army = named.army ?? "us";
   if (!["us", "europe", "eastern"].includes(army)) throw new Error(`--army is us, europe or eastern, not “${army}”`);
   // #945: the maps' size (small, medium, large; mixed: each seed its own, as training's)

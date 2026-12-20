@@ -1242,7 +1242,7 @@ export function liteWatchReport(every = 10) {
   const run = tab.watch;
   const state = $lite.getValue().watch;
   if (!run) return { battle: null };
-  const short = (kind: string) => kind.replace(/^(us|eastern|europe)_/, "").slice(0, 28);
+  const short = (kind: string) => kind.replace(/^(us|eastern|russia|china|europe)_/, "").slice(0, 28);
   const timeline: unknown[] = [];
   let next = 0;
   for (const frame of run.frames) {

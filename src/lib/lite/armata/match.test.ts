@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { paramCount } from "../brain";
 import { DEFAULT_REWARDS } from "../defaults";
 import { ARMATA_KINDS as KINDS, type ArmataKind as UnitKind } from "./kinds";
-import { ARMATA_COMMANDER_NET, COUNTER_OUT, purchaseOf, RESELL_OUT, SPEND_OUT, ZONES } from "./commander-net";
+import { ARMATA_COMMANDER_NET, COMMANDER_FEATURES, COUNTER_OUT, purchaseOf, RESELL_OUT, SPEND_OUT, ZONES } from "./commander-net";
 import { ARMATA_LAYOUT } from "./trainer";
 import { FakeArmata, fakeContext } from "./fake-armata.test-helper";
 import { place, sideFrame, strengthOf, turn } from "./frame";
-import { kindOfInfo, kindOfKey, threatOf, variantsOf } from "./kinds";
+import { engineFaction, kindOfInfo, kindOfKey, networkArmy, squadCarrierOf, threatOf, variantsOf } from "./kinds";
 import { RuleExpert } from "./rules";
 import { playArmataMatch } from "./match";
 import { AIM_OUT, ARMATA_UNIT_NET, COVER_OUT, intentOf } from "./unit-net";
@@ -45,6 +45,36 @@ describe("lite on Armata (#733)", () => {
     expect(kindOfKey(fakeContext().units, "us_m1_abrams_sep_v3_trophy")).toBe("tank");
     expect(variantsOf("eastern").tank).toBe("eastern_t_90_t_90m_proryv");
     expect(variantsOf(null).transport).toBe("us_m2_bradley_ifv_m2a4");
+  });
+
+  it("buys Russia's and China's machines, and says Eastern to the networks and Russia to the engine (#967)", () => {
+    // armata.game's api 3 build: Eastern's units became Russia's, the same machines renamed
+    for (const kind of KINDS) expect(variantsOf("russia")[kind]).toBe(variantsOf("eastern")[kind].replace(/^eastern_/, "russia_"));
+    expect(squadCarrierOf("russia")).toBe("russia_bmp_ifv_family_bmp_3");
+    // China's own roster, its squads Russia's rifle squads aboard its wheeled IFV
+    expect(variantsOf("china").infantry).toBe("russia_rifle_squad");
+    expect(variantsOf("china").tank).toBe("china_type_99_ztz_99a");
+    expect(squadCarrierOf("china")).toBe("china_zbl_08_wheeled_ifv");
+    for (const army of ["us", "europe", "eastern"]) expect(networkArmy(engineFaction(army))).toBe(army);
+    expect(engineFaction("eastern")).toBe("russia");
+    expect(networkArmy("china")).toBe("china");
+    expect(networkArmy(null)).toBeNull();
+  });
+
+  it("gives a seat playing Russia the networks' Eastern army input (#967)", async () => {
+    const context = fakeContext();
+    const russian = { ...context, me: { ...context.me, faction: "russia" } };
+    let input: number[] = [];
+    await playArmataMatch({
+      game: new FakeArmata(),
+      blue: { context: russian, player: "blue-1", brains: brains("infantry", 2) },
+      red: null, hidden: HIDDEN, rewards: DEFAULT_REWARDS, duration: 30,
+      onLook: ({ seats }) => {
+        input = Array.from(seats.blue.commanderInput);
+      },
+    });
+    const army = (name: string) => input[COMMANDER_FEATURES.indexOf(`army: ${name}`)];
+    expect([army("us"), army("europe"), army("eastern")]).toEqual([0, 0, 1]);
   });
 
   it("turns the field so each side looks at it from its own entry", () => {
