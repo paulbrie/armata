@@ -6,6 +6,7 @@ import { env } from "@/lib/env";
 import { UnavailableError } from "@/lib/errors";
 import { ArmataSim, CliBackend, mapsDirFor, mapsDirOfBuild, SimFailedError, SimMissingError } from "@/lib/armata/sim/cli";
 import { pinnedCopy, updateSimulation } from "@/lib/armata/sim/updater";
+import { engineFaction } from "@/lib/lite/armata/kinds";
 import { logger } from "@/lib/logger";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import { BriefingSchema, type Briefing } from "@/schemas/armata/briefing";
@@ -136,7 +137,7 @@ export async function catalogueBriefing(): Promise<unknown> {
 /**
  * `difficulty`: the built-in AI's level, part of the battle (absent: easy, a battle's own). `duel` (#416): no built-in
  * AI, both sides played in the tab: blue's seat, and red's as `rival`. `army` (#945): blue's faction (absent: US,
- * Armata's default); red keeps its own (Eastern).
+ * Armata's default; "eastern": the engine's Russia since its api 3 build, #967); red keeps its own (Russia).
  */
 export async function getLabMap(
   seed: string,
@@ -146,7 +147,7 @@ export async function getLabMap(
   try {
     // #733: a size (small: Armata's default, the caches' maps until then: left out); #945: an army (US: left out)
     const map = await cliBackend().prepare(
-      { map: { seed, ...(size && size !== "small" ? { size } : {}) }, difficulty, ...(army && army !== "us" ? { factions: { blue: army } } : {}) },
+      { map: { seed, ...(size && size !== "small" ? { size } : {}) }, difficulty, ...(army && army !== "us" ? { factions: { blue: engineFaction(army) } } : {}) },
       { side, duel },
     );
     const state = StateFileSchema.parse(JSON.parse(await readFile(map.state, "utf8")));

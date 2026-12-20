@@ -19,7 +19,14 @@ const CATEGORIES: { key: string; label: string }[] = [
   { key: "air", label: "Aircraft" },
   { key: "sup", label: "Support" },
 ];
-const FACTION_LABELS: Record<string, string> = { all: "All", us: "US (West)", eastern: "Eastern (East)", europe: "Europe" };
+const FACTION_LABELS: Record<string, string> = {
+  all: "All",
+  us: "US (West)",
+  russia: "Russia (East)",
+  china: "China",
+  eastern: "Eastern (East)",
+  europe: "Europe",
+};
 const factionLabel = (faction: string) => FACTION_LABELS[faction] ?? faction;
 
 const COLUMNS: { sort: ArmorySort; label: string; title: string; value: (unit: ArmoryUnit) => string }[] = [
