@@ -14,8 +14,9 @@ export const WeaponRefSchema = z.union([z.string(), z.looseObject({ row: z.strin
 
 const Point = z.tuple([z.number(), z.number()]);
 
-/** The API version this agent was written against: an old bot stops rather than guess (docs, "Versioning"). */
-export const SUPPORTED_API = 1;
+/** The API versions this agent knows (developer docs, "Versioning"). */
+export const SUPPORTED_APIS: readonly number[] = [1, 2];
+export const BriefingVersionSchema = z.object({ api: z.number() });
 
 export const BriefingPlayerSchema = z.object({
   id: z.string(),
@@ -60,8 +61,7 @@ export const UnitTypeSchema = z.object({
 });
 export type UnitType = z.output<typeof UnitTypeSchema>;
 
-export const BriefingSchema = z.object({
-  api: z.number(),
+export const BriefingSchema = BriefingVersionSchema.extend({
   you: z.number().int().nonnegative(),
   players: z.array(BriefingPlayerSchema).min(1),
   map: z.object({ size: Point }),

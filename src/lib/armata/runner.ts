@@ -1,10 +1,10 @@
 import type { Logger } from "pino";
-import { SUPPORTED_API, type Briefing } from "@/schemas/armata/briefing";
+import type { Briefing } from "@/schemas/armata/briefing";
 import { BattleStatusSchema, StreamOpenSchema, type Ticket } from "@/schemas/armata/lobby";
 import { DECISION_TEXT_MAX, type CommanderDecision, type CommanderOrder, type WireOrder } from "@/schemas/armata/orders";
 import { PlainViewSchema, type PlainView } from "@/schemas/armata/view";
 import type { AgentStatus, BattleStatus, Commander as CommanderKind, DecisionSnapshot, LiveState, OrderOutcome } from "@/schemas/entities/agent";
-import { BattleConnection, type SendResult } from "@/lib/armata/battle";
+import { BattleConnection, UnsupportedBattleApiError, type SendResult } from "@/lib/armata/battle";
 import type { ViewDecoder } from "@/lib/armata/decoder";
 import { seatUpdates, takeSeat } from "@/lib/armata/lobby";
 import { orderOutcomes, toWireOrders, unitNamesOf } from "@/lib/armata/orders";
@@ -112,6 +112,9 @@ export const MAX_INSTRUCTIONS = 12;
 /** the live view's state is written this often (the Commander extension polls every 2 s) */
 export const LIVE_EVERY_MS = 2000;
 
+/** How long the version error stays on the status line before the runner asks for its seat again. */
+const UNSUPPORTED_API_RETRY_MS = 5 * 60_000;
+
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve) => {
     if (signal?.aborted) return resolve();
@@ -126,6 +129,7 @@ export async function runAgent(options: AgentRunnerOptions): Promise<void> {
   const { recorder, log, signal } = options;
   const retryDelayMs = options.retryDelayMs ?? 3000;
   while (!signal.aborted) {
+    let nextRetryMs = retryDelayMs;
     try {
       await recorder.status({ status: "waiting", detail: "Waiting to be seated in a room", room: null });
       for await (const room of seatUpdates({ lobby: options.lobby, credential: options.credential, signal, fetcher: options.fetcher })) {
@@ -141,6 +145,7 @@ export async function runAgent(options: AgentRunnerOptions): Promise<void> {
           await recorder.status({ status: "seated", detail: `Battle over in room ${room}`, room });
         } catch (error) {
           if (signal.aborted) break;
+          if (error instanceof UnsupportedBattleApiError) nextRetryMs = Math.max(retryDelayMs, UNSUPPORTED_API_RETRY_MS);
           log.warn({ room, err: message(error) }, "the room went without a battle");
           await recorder.status({ status: "error", detail: `Room ${room}: ${message(error)}`, room });
           // ask again where this AI sits now
@@ -152,7 +157,7 @@ export async function runAgent(options: AgentRunnerOptions): Promise<void> {
       log.warn({ err: message(error) }, "lobby unreachable");
       await recorder.status({ status: "error", detail: `Lobby unreachable: ${message(error)}`, room: null }).catch(() => {});
     }
-    await sleep(retryDelayMs, signal);
+    await sleep(nextRetryMs, signal);
   }
   await recorder.status({ status: "offline", detail: null, room: null }).catch(() => {});
 }
@@ -162,10 +167,6 @@ async function playRoom(options: AgentRunnerOptions & { room: string }): Promise
   const ticket = await takeSeat({ lobby: options.lobby, credential: options.credential, room: options.room, signal, fetcher: options.fetcher });
   const battle = new BattleConnection(ticket, options.credential, options.fetcher);
   const briefing = await battle.briefing();
-  if (briefing.api !== SUPPORTED_API) {
-    // docs, "Versioning": an old bot should stop rather than guess
-    throw new Error(`the battle speaks api ${briefing.api}; this agent knows ${SUPPORTED_API} (update the agent and run npm run armata:fetch)`);
-  }
   const context = buildBattleContext(briefing);
   const battleId = await recorder.battleStarted({ room: options.room, ticket, briefing, context });
   log.info({ room: options.room, battle: ticket.battle, player: ticket.player }, "battle started");

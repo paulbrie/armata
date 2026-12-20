@@ -1,4 +1,4 @@
-import { BriefingSchema, type Briefing } from "@/schemas/armata/briefing";
+import { BriefingSchema, BriefingVersionSchema, SUPPORTED_APIS, type Briefing } from "@/schemas/armata/briefing";
 import { BatchReplySchema, type CommandAck, type WireOrder } from "@/schemas/armata/orders";
 import type { Ticket } from "@/schemas/armata/lobby";
 import { postJson } from "@/lib/armata/lobby";
@@ -15,6 +15,13 @@ export interface SendResult {
   acks: (CommandAck | null)[];
   /** why a batch was refused whole (rate, invalid, sequence, not_seated, unavailable) */
   refused: string[];
+}
+
+export class UnsupportedBattleApiError extends Error {
+  constructor(api: number) {
+    super(`the battle speaks api ${api}; this agent knows ${SUPPORTED_APIS.join(", ")} (update the agent and run npm run armata:fetch)`);
+    this.name = "UnsupportedBattleApiError";
+  }
 }
 
 const sleep = (ms: number, signal?: AbortSignal) =>
@@ -39,7 +46,10 @@ export class BattleConnection {
   async briefing(): Promise<Briefing> {
     const response = await this.fetcher(`${this.base}/briefing`, { headers: { "X-Player": this.credential } });
     if (!response.ok) throw new ArmataHttpError(`${this.base}/briefing`, response.status, await response.text().catch(() => ""));
-    return BriefingSchema.parse(await response.json());
+    const payload: unknown = await response.json();
+    const { api } = BriefingVersionSchema.parse(payload);
+    if (!SUPPORTED_APIS.includes(api)) throw new UnsupportedBattleApiError(api);
+    return BriefingSchema.parse(payload);
   }
 
   /** The side's view, a record a tick; `after` resumes after the last record handled. */

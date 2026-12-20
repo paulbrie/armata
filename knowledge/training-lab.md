@@ -41,6 +41,36 @@ arena (two Training agents, G1 and G2, in public rooms; `knowledge/armata.md`).
 - A run's best is its save's `best` (the slots of the best generation): turn it into a save of its own before a
   check (on the box: `~/armata-lab/bin/best-of.py <run.json> <out.json>`).
 
+### A headless run's final
+
+```sh
+DATABASE_URL=postgres://none@localhost:5432/none npm run lite:train -- --from G.2.json --out run.json \
+  --generations 100 --workers 16 --finalists 5 \
+  --set '{"config":{"opponent":"pool","pool":["phalanx","battery","sentinel"],"armies":["us","europe","eastern"],"evalMaps":20}}'
+npm run lite:final -- --from run.json --out winner.json --reference G.2.json --workers 16
+```
+
+Keep `run.json.finalists.json` beside the run and repeat `--finalists 5` when resuming from `run.json`. The usual
+evaluation still drives training. The list keeps the best judged win rates, with later generations first on ties,
+and starts over on a different evaluation. The final replaces the pick **within the run**. Still do the held-out
+check and fresh-map confirmation before keeping its winner.
+
+The default 40 seeds give each army and opponent twice the usual 20-map panel. At 576 battles/hour on one
+16-worker server, five finalists × 40 seeds × three armies × three opponents cost 1,800 battles (3.13 hours).
+Replaying the reference on the same panel brings it to 2,160 (3.75 hours). This keeps the final near the
+1,800-battle comparison budget. The reference is for comparison. The pick uses equally weighted army win rates.
+The report flags a five-point army deficit against the reference or runner-up (one fewer win in 20). Its 95%
+paired bootstrap range resamples whole seeds with their armies and opponents. A range that includes zero leaves
+the difference unresolved. The range is descriptive after picking the winner on this panel.
+
+Before the first final on a training server, generate the panel with the same Armata build and map settings the
+final will use. Compare terrain, cover/obstacles, spawns and objectives across its seeds and against the training,
+ordinary evaluation and reserved panels (including any fixed training map). Hash that geometry with seed labels,
+IDs and faction rosters removed so distinct seeds that give the same map are caught. Check each map size and
+variant being used. Replace colliding seeds in `FINAL_SEEDS` in `scripts/lite-final.ts` or pass a checked list with
+`--maps`. The command checks for seed overlap locally. An interrupted final can be restarted with the same
+arguments. The winner file is published atomically after the full panel.
+
 ## What was tried, and what it taught (newest first)
 
 - **The Sentinel weighted (2026-12-14/15).** G.2 trained on all three armies, the Sentinel once, twice, twice again,
@@ -79,11 +109,24 @@ arena (two Training agents, G1 and G2, in public rooms; `knowledge/armata.md`).
   dedicated training servers, each a copy of main (`git archive` of `src/` and `scripts/`, `npm ci` when the lock
   changes, `vendor/` rsynced) — sync every server before a run: an old copy can't read armata.game's current battles
   ("the publication layout is not this writer's").
-- A run: `DATABASE_URL=postgres://none@localhost:5432/none npx tsx --conditions=react-server scripts/lite-train.ts
-  --from <save> --out runs/<name>.json --set '<json>' --pool e8160000-0000-4000-8000-000000000816=e816.json
-  --generations 100000 --workers 16`, started detached (`setsid -f nohup … > runs/<name>.log 2>&1 < /dev/null`).
-  It writes its save every generation; SIGTERM to its **node** process (not the `npm exec` wrapper, which doesn't
-  pass it on) pauses it after the generation under way. Resume: `--from runs/<name>.json`.
+- Start every job on the training servers with `servers run` from this project's folder. Use it in place of `ssh`,
+  `nohup`, `tmux` or a hand-written systemd unit.
+
+  ```sh
+  /opt/project/tools/servers/servers run t3 --ticket 945 --what "Training run g-s7: the Sentinel weighted" \
+    --folder ~/armata-g --log runs/g-s7.log -- npm run lite:train -- --from runs/G.2-save.json --out runs/g-s7.json
+  ```
+
+  `servers run` records on the server who started the job, for which ticket and why, so the admin's Servers tab
+  and `servers list` show what each server is doing and for whom. Jobs started any other way show as "agent unknown".
+  Write `--what` for the owner, in plain words. `servers run` refuses a busy server. Pick a free one from
+  `servers list` and use `--force` only for work meant to share a server.
+- Stop a job with `servers stop t3 <id>`. It sends one SIGTERM, on which `lite:train` saves the generation under way.
+  Never send a second. Resume with `--from runs/<name>.json`.
+- Read a job's log with `servers log t3 <id>`. For a script's progress and time left to show, have it print
+  `progress <done>/<total> <unit>` as it goes.
+- Pass the run's settings to `lite:train` with `--set '<json>'`. The sparring partner's save can be passed as
+  `--pool e8160000-0000-4000-8000-000000000816=e816.json`. The long runs used `--generations 100000 --workers 16`.
 - The Sentinel runs' settings: `{"config":{"armies":["us","europe","eastern"],"pool":["sentinel","sentinel",
   "sentinel","ai:medium","ai:hard","phalanx","battery","save:e8160000-0000-4000-8000-000000000816"],"poolFocus":true}}`
   (a repeated entry weighs that opponent more; the run's own score then counts it as many times).

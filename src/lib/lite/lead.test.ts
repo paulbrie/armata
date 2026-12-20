@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { keepFinalist } from "../../../scripts/lite-finalists";
 import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import type { ArmataBattleResult } from "./armata/match";
 import { armyOf, mapKeyOf, mapOfJob, mapQueryOf, type MapRef, type ToArmataWorker } from "./armata/protocol";
@@ -7,7 +8,7 @@ import { ARMATA_LAYOUT } from "./armata/trainer";
 import { createLead } from "./lead";
 import type { FromLead, PortLike } from "./protocol";
 import { DEFAULT_REWARDS } from "./sim";
-import { applyGeneration, createPopulation, DEFAULT_CONFIG, evaluationJobs, planGeneration, saveSlots, summarizeEvaluation, type BattleJob, type LiteConfig } from "./trainer";
+import { applyGeneration, createPopulation, DEFAULT_CONFIG, evaluationJobs, planGeneration, saveSlots, summarizeEvaluation, type BattleJob, type LiteConfig, type SavedBest } from "./trainer";
 
 const config: LiteConfig = { ...DEFAULT_CONFIG, population: 4, duration: 10, hidden: 8, maps: 3 };
 
@@ -65,7 +66,7 @@ function helperPort(options: { stall?: boolean; fail?: string; lose?: boolean } 
   return port;
 }
 
-function lead(loadMap: (map: MapRef) => Promise<WasmMapSource> = async (map) => fakeMap(map)) {
+function lead(loadMap: (map: MapRef) => Promise<WasmMapSource> = async (map) => fakeMap(map), onJudged?: (candidate: SavedBest) => void) {
   const posted: FromLead[] = [];
   const loads: string[] = [];
   const it = createLead(
@@ -75,6 +76,7 @@ function lead(loadMap: (map: MapRef) => Promise<WasmMapSource> = async (map) => 
       loads.push(mapKeyOf(map));
       return loadMap(map);
     },
+    onJudged,
   );
   const until = async (done: () => boolean) => {
     for (let tries = 0; tries < 4000 && !done(); tries += 1) await new Promise((resolve) => setTimeout(resolve, 1));
@@ -85,6 +87,30 @@ function lead(loadMap: (map: MapRef) => Promise<WasmMapSource> = async (map) => 
 }
 
 describe("lite lead (#733: Armata's battles)", () => {
+  it("keeps the judged weights through a rollback and a pause, without changing any messages", async () => {
+    let finalists: SavedBest[] = [];
+    async function run(onJudged?: (candidate: SavedBest) => void) {
+      const { lead: it, until, of, posted } = lead(undefined, onJudged);
+      it.receive({ type: "init", epoch: 1, config: { ...config, keepBest: true }, rewards: DEFAULT_REWARDS, slots: null, keep: false, generation: 0, seed: 4 });
+      it.receive({ type: "helpers", ports: [helperPort()] });
+      it.receive({ type: "run", generations: 1 });
+      await until(() => of("paused").length === 1);
+      it.receive({ type: "helpers", ports: [helperPort({ lose: true })] });
+      it.receive({ type: "run", generations: 1 });
+      await until(() => of("paused").length === 2);
+      return { posted, paused: of("paused"), last: of("generation").at(-1)!.stats };
+    }
+
+    const observed = await run((candidate) => {
+      finalists = keepFinalist(finalists, candidate, 5);
+    });
+    expect(observed.last.reverted).toBe(1);
+    expect(finalists.map(({ generation, wins }) => [generation, wins])).toEqual([[1, 3], [2, 0]]);
+    expect(finalists[0]!.slots).toEqual(observed.paused[1]!.slots);
+    expect(finalists[1]!.slots).not.toEqual(observed.paused[1]!.slots);
+    expect(observed.posted).toEqual((await run()).posted);
+  });
+
   it("trains as the evolution does here, its battles shared between its workers, each map loaded once", async () => {
     const { lead: it, loads, until, of } = lead();
     const ports = [helperPort(), helperPort(), helperPort()];
@@ -146,7 +172,10 @@ describe("lite lead (#733: Armata's battles)", () => {
   });
 
   it("judges the next generation afresh when the evaluation changes", async () => {
-    const { lead: it, until, of } = lead();
+    let finalists: SavedBest[] = [];
+    const { lead: it, until, of } = lead(undefined, (candidate) => {
+      finalists = keepFinalist(finalists, candidate, 5);
+    });
     const every = { ...config, evalEvery: 10 };
     it.receive({ type: "init", epoch: 1, config: every, rewards: DEFAULT_REWARDS, slots: null, keep: false, generation: 0, seed: 4 });
     it.receive({ type: "helpers", ports: [helperPort(), helperPort()] });
@@ -158,6 +187,7 @@ describe("lite lead (#733: Armata's battles)", () => {
     const stats = of("generation").map((message) => message.stats);
     expect(stats.map((each) => each.judged)).toEqual([undefined, undefined, undefined]);
     expect(stats.map((each) => each.maps)).toEqual([3, 2, 2]);
+    expect(finalists.map(({ generation, maps }) => [generation, maps])).toEqual([[3, 2], [2, 2]]);
   });
 
   it("judges the next generation afresh when the armies change (#947: each seed's map is another army's)", async () => {

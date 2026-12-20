@@ -35,6 +35,7 @@
     "lite:duel": "tsx --conditions=react-server --env-file-if-exists=.env scripts/lite-duel.ts",
     "lite:clone": "tsx --conditions=react-server --env-file-if-exists=.env scripts/lite-clone.ts",
     "lite:train": "tsx --conditions=react-server --env-file-if-exists=.env scripts/lite-train.ts",
+    "lite:final": "tsx --conditions=react-server --env-file-if-exists=.env scripts/lite-final.ts",
     "bridge": "node scripts/lab-bridge.mjs",
     "armata:fetch": "node --env-file-if-exists=.env scripts/armata-fetch.mjs",
     "extension:build": "node --env-file-if-exists=.env scripts/build-extension.mjs",

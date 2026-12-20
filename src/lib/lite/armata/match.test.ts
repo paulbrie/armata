@@ -14,22 +14,22 @@ import { AIM_OUT, ARMATA_UNIT_NET, COVER_OUT, intentOf } from "./unit-net";
 const HIDDEN = 4;
 
 /** A network that says only its output biases: `biases[o]` (tanh'd), whatever it sees. */
-function biased(shape: { inputs: number; outputs: number }, biases: Record<number, number>): Float32Array {
-  const params = new Float32Array(paramCount(HIDDEN, shape));
-  const base = shape.inputs * HIDDEN;
-  for (const [output, bias] of Object.entries(biases)) params[base + Number(output) * (HIDDEN + 1) + HIDDEN] = bias;
+function biased(shape: { inputs: number; outputs: number }, biases: Record<number, number>, hidden = HIDDEN): Float32Array {
+  const params = new Float32Array(paramCount(hidden, shape));
+  const base = shape.inputs * hidden;
+  for (const [output, bias] of Object.entries(biases)) params[base + Number(output) * (hidden + 1) + hidden] = bias;
   return params;
 }
 
 /** Units that go where they're sent; a commander that sends every kind to `zone` and buys `kind` whenever it can. */
-function brains(buy: UnitKind, zone: number): Float32Array[] {
-  const unit = biased(ARMATA_UNIT_NET, { 0: 1 });
+function brains(buy: UnitKind, zone: number, hidden = HIDDEN): Float32Array[] {
+  const unit = biased(ARMATA_UNIT_NET, { 0: 1 }, hidden);
   const commander: Record<number, number> = {};
   KINDS.forEach((_, k) => (commander[k * (ZONES + 1) + zone] = 1));
   const buyBase = KINDS.length * (ZONES + 1);
   commander[buyBase + KINDS.indexOf(buy)] = 1;
   commander[buyBase + KINDS.length] = 1;
-  return [...KINDS.map(() => unit), biased(ARMATA_COMMANDER_NET, commander)];
+  return [...KINDS.map(() => unit), biased(ARMATA_COMMANDER_NET, commander, hidden)];
 }
 
 describe("lite on Armata (#733)", () => {
@@ -480,20 +480,20 @@ describe("lite on Armata (#733)", () => {
     expect(toHill).toBe(2);
   });
 
-  it("plays both sides of a duel with networks, each from its own entry", async () => {
+  it.each([undefined, 8])("plays both sides of a duel from their own entry with East's width %s", async (hidden) => {
     const game = new FakeArmata([]);
     const red = fakeContext(1);
     expect(red.me.side).toBe("red");
     const result = await playArmataMatch({
       game,
       blue: { context: fakeContext(), player: "blue-1", brains: brains("infantry", 1) },
-      red: { context: red, player: "red-1", brains: brains("infantry", 1) },
+      red: { context: red, player: "red-1", brains: brains("helicopter", 1, hidden), hidden },
       hidden: HIDDEN,
       rewards: DEFAULT_REWARDS,
       duration: 20,
     });
-    const redOrders = game.sent.flatMap((step) => step.orders).filter((each) => each.side === "red");
-    expect(redOrders.some((each) => each.order.kind === "confirm_purchase" && each.order.variant === "eastern_rifle_squad")).toBe(true);
+    const firstRedPurchase = game.sent.flatMap((step) => step.orders).find((each) => each.side === "red" && each.order.kind === "confirm_purchase");
+    expect(firstRedPurchase?.order.variant).toBe("eastern_ka_52_alligator_ka_52m");
     expect(result.rewards).toHaveLength(KINDS.length + 1);
   });
 });

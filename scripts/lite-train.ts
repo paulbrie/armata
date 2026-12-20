@@ -5,7 +5,7 @@
  * every generation (and at once on a better evaluation), in the file Training's Import reads.
  *
  *   npm run lite:train -- --from save.json --out run.json [--set '{"config":{"train":["artillery"]}}']
- *     [--pool <uuid>=<save.json>,…] [--generations 100] [--workers 3]
+ *     [--pool <uuid>=<save.json>,…] [--generations 100] [--workers 3] [--finalists 5]
  *
  * `--set`: settings and rewards over the save's (as the bridge's `lite set`). `--pool`: the files of the pool's
  * `save:<uuid>` entries (the tab loads them from the server; here they're files). Each game thread holds ~300–600 MB:
@@ -13,7 +13,7 @@
  * SIGINT / SIGTERM: pauses once the generation under way is in, writes the save, and exits. A game thread that dies
  * stops the run at once (the generation under way lost), writes the save and exits 1 (#946).
  */
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { isMainThread, MessageChannel, Worker, workerData, type MessagePort } from "node:worker_threads";
@@ -53,10 +53,15 @@ async function cli() {
   const named = options(process.argv.slice(2));
   if (!named.from || !named.out) {
     console.log(
-      "npm run lite:train -- --from <save.json> --out <run.json> [--set '{\"config\":{…},\"rewards\":{…}}'] [--pool <uuid>=<save.json>,…] [--generations N] [--workers 3]",
+      "npm run lite:train -- --from <save.json> --out <run.json> [--set '{\"config\":{…},\"rewards\":{…}}'] [--pool <uuid>=<save.json>,…] [--generations N] [--workers 3] [--finalists N]",
     );
     return;
   }
+  const limit = named.finalists === undefined ? undefined : Number(named.finalists);
+  if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) throw new Error("--finalists must be a positive integer");
+  const { keepFinalist, readFinalists, writeRun } = await import("./lite-finalists");
+  let archive = limit === undefined ? undefined : await readFinalists(named.from);
+  if (archive && limit !== undefined) archive.finalists = archive.finalists.slice(0, limit);
   const { LiteSaveSchema, LiteConfigSchema, RewardWeightsSchema, LITE_SAVE_VERSION, LITE_HISTORY } = await import("@/schemas/entities/lite");
   const { createLead } = await import("@/lib/lite/lead");
   const { STANDOFF_KINDS, tallyText } = await import("@/lib/lite/armata/standoff");
@@ -95,12 +100,14 @@ async function cli() {
   let best: SavedBest | null = save.best ?? null;
   const history: GenerationStats[] = [...save.history];
   let writing = Promise.resolve();
+  let writtenArchive: typeof archive;
   /** the save as Export writes it, replaced whole (a crash mid-write leaves the one before) */
   const write = () => {
     const file: LiteSave = { version: LITE_SAVE_VERSION, config, rewards, generation, slots, history: history.slice(-LITE_HISTORY), ...(best ? { best } : {}) };
+    const finalists = archive;
     writing = writing.then(async () => {
-      await writeFile(`${out}.part`, JSON.stringify(file));
-      await rename(`${out}.part`, out);
+      await writeRun(out, file, finalists === writtenArchive ? undefined : finalists);
+      writtenArchive = finalists;
     });
     return writing;
   };
@@ -185,6 +192,10 @@ async function cli() {
     },
     () => Date.now(),
     (map) => getLabMap(String(map.seed), { difficulty: map.difficulty, duel: map.duel, size: map.size, army: map.army }) as Promise<WasmMapSource>,
+    limit === undefined ? undefined : (candidate) => {
+      const finalists = keepFinalist(archive?.finalists ?? [], candidate, limit);
+      if (finalists !== archive?.finalists) archive = { config, rewards, finalists };
+    },
   );
 
   const files = await engineFiles();

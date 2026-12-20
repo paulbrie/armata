@@ -128,8 +128,8 @@ function session(
 }
 
 describe("runAgent", () => {
-  it("plays a whole session: seat, ready, briefing, stream, a decision with its orders sent, the end", async () => {
-    const run = session();
+  it.each([1, 2])("plays a whole api %i session: seat, ready, briefing, stream, orders, the end", async (api) => {
+    const run = session({ briefing: { ...sampleBriefing, api } });
     await run.done;
 
     expect(run.statuses[0]).toBe("waiting");
@@ -285,16 +285,29 @@ describe("runAgent", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("refuses a battle speaking another api version, and waits again", async () => {
-    const run = session({ briefing: { ...sampleBriefing, api: 2 } });
-    // nothing ends this battle: stop once the refusal is reported
-    const timer = setInterval(() => {
-      if (run.statuses.includes("error")) run.controller.abort();
-    }, 5);
-    await run.done;
-    clearInterval(timer);
-    expect(run.started).toEqual([]);
-    expect(run.statuses).toContain("error");
+  it("reports an unknown api and backs off before asking for its seat again", async () => {
+    vi.useFakeTimers();
+    // A future briefing can change shape along with its version.
+    const run = session({ briefing: { api: 3 } });
+    const seatRequests = () => run.server.requests.filter((request) => request.url === `${LOBBY}/seat`);
+    try {
+      await vi.advanceTimersByTimeAsync(5 * 60_000 - 1);
+      expect(run.started).toEqual([]);
+      expect(run.decoderLog).toEqual([]);
+      expect(run.server.requests.some((request) => /\/battles\/b1\/(stream|up)$/.test(request.url))).toBe(false);
+      expect(run.statuses.filter((status) => status === "error")).toHaveLength(1);
+      expect(run.statuses.at(-1)).toBe("error");
+      expect(run.details.at(-1)).toContain("Room ABC123: the battle speaks api 3; this agent knows 1, 2");
+      expect(seatRequests()).toHaveLength(1);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(seatRequests()).toHaveLength(2);
+      expect(run.statuses.at(-1)).toBe("waiting");
+    } finally {
+      run.controller.abort();
+      await run.done;
+      vi.useRealTimers();
+    }
   });
 
   it("reopens a stream gone silent, and leaves a battle whose server answers 404", async () => {

@@ -139,7 +139,8 @@ West's doctrine, the master list of what its commander and units must do and how
   - On this machine: `npm run lite:duel -- --west save:<name|id> --east script [--maps 101,102,103] [--workers 3]`
     plays a save kept on the server (or `file:<export.json>`) against it, or either against Armata's AI (`--east ai
     --difficulty hard`), in Node worker threads on Armata's engine (as `tnn-node-sim.ts`; ~300–700 MB a thread: run it
-    in a memory-capped scope, a few threads).
+    in a memory-capped scope, a few threads). It prints `progress <done>/<total> battles` to stderr as battles finish,
+    from zero at the start to the full count at the end. The results go to stdout in map order.
 - **Doctrines** (#931, `script.ts`): a script's rules are a `Doctrine`, numbers only: the army it buys towards (`mix`,
   buying scores), each kind's `stance`, the kinds with the `spearhead` (the others to the next zone) or all on one zone
   (`oneZone`), air defence (`early`, one per `perAir` of what flies identified, `max`), how near a tank or IFV engages
@@ -286,6 +287,13 @@ West's doctrine, the master list of what its commander and units must do and how
   generation and at once on a new best, in the file Import reads. On the shared box: at most 3 threads in a capped
   scope (`systemd-run --user --scope -p MemoryMax=5G -p MemorySwapMax=0`), ~8–12 min a generation of 36 battles and 10
   evaluation ones. armata.game's live engine must match the box's simulation (`npm run armata:fetch -- --sim`).
+- **Headless final**: `npm run lite:train -- --from start.json --out run.json --finalists 5` keeps up to five
+  judged generations in `run.json.finalists.json`. Keep that file beside the run and repeat the flag on resume.
+  `npm run lite:final -- --from run.json --out winner.json --reference G.2.json --workers 16` uses the duel
+  runner for all three armies on every seed. The default opponents are the Phalanx, Battery and Sentinel
+  (`--east` takes a comma-separated list of `lite:duel` sides). Omit `--reference` to compare with the runner-up.
+  The winner is a regular save for Import, `lite:train --from` or `lite:duel --west file:winner.json`.
+  See `knowledge/training-lab.md` for panel cost, map checks and the held-out check before keeping a winner.
 - **Training battles counted** (2026-12-10, the home page's hero): each training tab adds its generations' battles
   (the population, plus the evaluation's maps when that generation was judged) and reports them every
   `REPORT_BATTLES_EVERY_MS` (a minute), when it pauses or closes, and as the page goes (`pagehide`: a closed or

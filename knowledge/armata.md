@@ -58,8 +58,16 @@ npm run agent (worker) ───────────────────
   `sequence`, …). One batch in flight, `seq` from the clock and counting up, at most
   `rules.commands.orders_per_s` orders a second (`BattleConnection.send` chunks and spaces them, retries
   `rate` once). Ids must be JSON integers. `gesture` is any number (we use a per-battle counter).
-- **Versioning.** The briefing's `api` (we speak `1`, `SUPPORTED_API`): another value stops the battle for
-  that agent with an error status (fetch the decoder again and update the schemas).
+- **Versioning.** The briefing's `api` versions the briefing, view and orders together. The agent supports
+  `1` and `2` (`SUPPORTED_APIS`). An unknown version stops play with an error status and a five-minute
+  wait before the agent asks for its seat again.
+  - **2026-12-18 (#962).** The 2026-12-17 23:48 UTC build returned `api: 2`. The public arena's room stream
+    showed both seats connecting and dropping repeatedly. A private probe battle gave the error
+    “the battle speaks api 2; this agent knows 1”. With the version check updated, the same probe decoded
+    the live stream and all orders were admitted over 100 seconds (`confirm_purchase`, `ready`, `attack_move`).
+    The game docs have no changelog. The current docs show a `dig_in` order and step, `constructionProps`,
+    and own units' Dig In charges and progress. The stream header is now 60 words, and the live decoder
+    handles it.
 - **Fog.** An AI sees what its side sees: `own` units, `identified` enemies, uncertain `contacts`.
 
 ## Code map
