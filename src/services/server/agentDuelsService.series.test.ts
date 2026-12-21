@@ -91,7 +91,7 @@ describe("duel series (#945: two agents fighting again and again in arenas)", ()
   it("waits longer after failures, doubling, so a series that can't play doesn't fill the table", () => {
     expect(duels.seriesPauseMs(["done", "failed"])).toBe(duels.SERIES_PAUSE_MS);
     expect(duels.seriesPauseMs(["failed", "done"])).toBe(duels.SERIES_RETRY_MS);
-    expect(duels.seriesPauseMs(["failed", "failed", "failed"])).toBe(duels.SERIES_RETRY_MS * 4);
+    expect(duels.seriesPauseMs(["failed", "failed", "failed"])).toBe(Math.min(duels.SERIES_RETRY_MAX_MS, duels.SERIES_RETRY_MS * 4));
     expect(duels.seriesPauseMs(Array(5).fill("failed"))).toBe(duels.SERIES_RETRY_MAX_MS);
   });
 

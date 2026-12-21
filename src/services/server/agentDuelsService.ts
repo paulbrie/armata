@@ -313,9 +313,10 @@ const SERIES_RECENT = 12;
 
 /** after a duel that ended: its agents' runners finish their side before the next */
 export const SERIES_PAUSE_MS = 30_000;
-/** after a failed one (an agent not playing, armata.game down): this, doubled for each failure in a row, at most… */
-export const SERIES_RETRY_MS = 2 * 60_000;
-export const SERIES_RETRY_MAX_MS = 30 * 60_000;
+/** after a failed one (an agent not playing, armata.game down): this, doubled for each failure in a row, at most…
+ * (the owner, 2026-12-21: "dont' wait for 30 min, try every minute": both a minute, so a failing series tries again every minute) */
+export const SERIES_RETRY_MS = 60_000;
+export const SERIES_RETRY_MAX_MS = 60_000;
 const SERIES_FAILURES_COUNTED = 5;
 
 /** How long a series waits before its next duel, from its latest duels' statuses (newest first). */
