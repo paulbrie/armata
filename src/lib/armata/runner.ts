@@ -189,6 +189,7 @@ export async function runAgent(options: AgentRunnerOptions): Promise<void> {
         warnedAt = Date.now();
       }
       await recorder.status({ status: "error", detail, room: null }).catch(() => {});
+      // A registration refusal stops this agent until restart. Arena duel retries cannot reconnect it.
       if (error instanceof RegistrationError || (unknown && !registration)) return;
       nextRetryMs = Math.min(60000, retryDelayMs * 2 ** Math.min(failures++, 6)) * (0.5 + Math.random() / 2);
     } finally {
