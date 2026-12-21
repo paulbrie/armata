@@ -22,6 +22,7 @@ import {
   type LiteConfig,
   type Population,
   type PoolRivals,
+  type PoolSave,
   type SavedBest,
   type SavedSlot,
 } from "./trainer";
@@ -126,12 +127,12 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
   };
 
   /** a pool's kept networks (its `save:<id>` entries), and fitted to the settings they were fitted for */
-  let poolSaves = new Map<string, SavedSlot[]>();
+  let poolSaves = new Map<string, PoolSave>();
   let poolFitted: { shape: string; rivals: PoolRivals } | null = null;
   const poolRivals = (config: LiteConfig): PoolRivals => {
     const shape = JSON.stringify([config.hidden, [...poolSaves.keys()]]);
     if (poolFitted?.shape !== shape) {
-      poolFitted = { shape, rivals: new Map([...poolSaves].map(([entry, slots]) => [entry, rivalsFrom(config, slots, ARMATA_LAYOUT).rivals])) };
+      poolFitted = { shape, rivals: new Map([...poolSaves].map(([entry, save]) => [entry, { brains: rivalsFrom(config, save.slots, ARMATA_LAYOUT).rivals, settings: save.settings }])) };
     }
     return poolFitted.rivals;
   };
@@ -150,16 +151,17 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
    * too, they say which map each seed is and are part of `evaluationKey`)
    */
   const judgedWith = (config: LiteConfig) =>
-    JSON.stringify([config.evalMaps, config.sameMap, config.mapSeed, config.opponent, config.pool, config.difficulty, config.duration, config.funding, config.mapSize, config.zones, config.drill, config.armies, config.experts, config.ruleSets]);
+    JSON.stringify([config.evalMaps, config.sameMap, config.mapSeed, config.opponent, config.pool, config.difficulty, config.duration, config.funding, config.mapSize, config.zones, config.links, config.filterRequests, config.drill, config.armies, config.experts, config.ruleSets]);
   /** what an evaluation was: a different one (maps, opponents, East's settings) starts the best over */
   const evaluationKey = (config: LiteConfig, jobs: readonly BattleJob[]) =>
     JSON.stringify([
-      jobs.map((job) => [job.mapSeed, job.opponent ?? "", job.rivalScript ?? "", job.difficulty ?? "", job.rivals ? "networks" : ""]),
+      jobs.map((job) => [job.mapSeed, job.opponent ?? "", job.rivalScript ?? "", job.difficulty ?? "", job.rivals ? "networks" : "", ...(job.rivalLinks && job.rivalLinks !== "off" ? [job.rivalLinks, job.rivalFilterRequests] : [])]),
       config.duration,
       config.difficulty,
       config.funding,
       config.mapSize,
       config.zones,
+      ...(config.links && config.links !== "off" ? [config.links, config.filterRequests] : []),
       // #930: a drill's army is another evaluation (saves before it: none, as `{}`)
       ...(Object.keys(config.drill ?? {}).length ? [config.drill] : []),
       // #945: experts play some kinds by hand-written rules: another evaluation (saves before them: none)
@@ -404,7 +406,8 @@ export function createLead(postStamped: (message: FromLead) => void, now: () => 
           post({ type: "networks", slots: networks(), generation: population?.generation ?? 0, request: message.request });
           break;
         case "pool":
-          poolSaves = new Map(message.saves.map((save) => [save.entry, save.slots]));
+          poolSaves = new Map(message.saves.map((save) => [save.entry, save]));
+          poolFitted = null;
           // a pool of saves alone is evaluated against them: judged afresh
           lastEvaluation = null;
           evaluationChanges += 1;

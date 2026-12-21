@@ -5,6 +5,7 @@ import { buildSituation, type BattleContext, type Situation } from "@/lib/armata
 import { roundsOf, type BattleFrame, type BattleKill } from "@/lib/armata/sim/frames";
 import { addReady, startPreparation } from "@/lib/armata/sim/episode";
 import { spotOf } from "@/lib/armata/tnn/policy";
+import { PilotLinks, allowedRequests, LINK_OUTPUTS, type LinkMode } from "./links";
 import { forward } from "../brain";
 import type { RewardWeights } from "../sim";
 import {
@@ -51,6 +52,7 @@ import {
   SHORT_BELOW,
   SMOKE_OUT,
   type UnitIntent,
+  UNIT_FEATURES,
   UNIT_OUTPUTS,
 } from "./unit-net";
 
@@ -96,6 +98,8 @@ export interface SeatOptions {
    * highest-scored zone
    */
   splitZones?: boolean;
+  links?: LinkMode;
+  filterRequests?: boolean;
   /**
    * #772: a policy written by hand plays this side in place of the networks (`brains` unused): the commander's and
    * each kind's outputs from the same inputs, so everything else (orders, purchases, notes) is the seat's as ever
@@ -270,6 +274,7 @@ export class LiteSeat {
   private toldOrders: (KindOrder | null)[] | null = null;
 
   private readonly options: SeatOptions;
+  private readonly links?: PilotLinks;
   /** #733: each kind's unit rewards (the shared ones with its overrides), resolved once */
   private readonly kindWeights: ReturnType<typeof weightsByKind>;
   private readonly units = new Map<number, UnitMemory>();
@@ -334,6 +339,7 @@ export class LiteSeat {
 
   constructor(options: SeatOptions) {
     this.options = options;
+    if (options.links && options.links !== "off" && !options.script) this.links = new PilotLinks(options.links);
     this.kindWeights = weightsByKind(options.rewards);
     this.context = options.context;
     this.side = options.context.me.side;
@@ -814,6 +820,10 @@ export class LiteSeat {
     const situation = this.situation ?? buildSituation(this.context, look.view);
     if (situation.result || situation.phase === "finished") return [];
     const orders: CommanderOrder[] = [];
+    if (this.links) {
+      const active = this.mine(look.view).filter((unit) => !unit.hold && !this.refunded.has(unit.id));
+      this.links.advance(this.frame, new Set(active.map((unit) => unit.id)));
+    }
     if (look.timeS - this.commandedS >= COMMAND_EVERY_S - 1e-6) {
       this.commandedS = look.timeS;
       orders.push(...this.command(look, situation));
@@ -1052,6 +1062,8 @@ export class LiteSeat {
     const zones = Math.max(1, situation.objectives.length);
     put(situation.objectives.filter((objective) => objective.owner === "us").length / zones);
     put(situation.objectives.filter((objective) => objective.owner === "them").length / zones);
+    put(this.links?.team[0] ?? 0);
+    put(this.links?.team[1] ?? 0);
   }
 
   /** The nearest friend (not aboard) that's hurt or short of ammunition: a supply truck's work. */
@@ -1164,6 +1176,7 @@ export class LiteSeat {
         expertDecided = expert.decide({ timeS: look.timeS, unitId: unit.id, input: this.unitInput, missileNear: missilesNear(missiles, unit.position) }, this.unitOutput) !== false;
       }
       if (expert && expertDecided) {
+        this.unitOutput.fill(0, -LINK_OUTPUTS.length);
         // #945: sent back to be recycled (a rule's "send back & recycle"): Armata's refund, as the commander's resell
         // is (not a passenger, nor a carrier with a squad aboard or climbing in: it would take it home)
         const boarding = own.some((other) => other.hold?.host.id === unit.id);
@@ -1185,12 +1198,19 @@ export class LiteSeat {
           continue;
         }
       } else if (script) script.unit(memory.kind, this.unitInput, this.unitOutput);
-      else if (params) forward(params, this.options.hidden, this.unitInput, this.scratch, this.unitOutput);
-      else {
+      else if (params) {
+        this.links?.read(unit.id, this.unitInput);
+        forward(params, this.options.hidden, this.unitInput, this.scratch, this.unitOutput);
+        if (this.links && !aboard) {
+          const allowed = this.options.filterRequests === false ? undefined : this.requestsFor(unit, situation, own);
+          this.links.send(unit.id, memory.kind, unit.position, this.unitOutput, allowed);
+        }
+      } else {
         // (left to a network it hasn't: to its zone)
         this.unitOutput.fill(-1);
         this.unitOutput[UNIT_OUTPUTS.indexOf("go")] = 1;
       }
+      if (!expertDecided && (script || !params)) this.unitOutput.fill(0, -LINK_OUTPUTS.length);
       const stance = this.stanceOf(memory.kind);
       const out = this.unitOutput;
       const decision: { input: number[]; output: number[]; intent: UnitChoice } = { input: Array.from(this.unitInput), output: Array.from(out), intent: intentOf(out) };
@@ -1351,6 +1371,23 @@ export class LiteSeat {
   }
 
   /** Fills `out` with what `unit` sees now; returns the nearest enemy its side has identified (null: none). */
+  private requestsFor(unit: OwnUnit, situation: Situation, own: OwnUnit[]) {
+    let air = 0;
+    let ground = 0;
+    for (const enemy of situation.enemies) {
+      if (distanceM(enemy.at, unit.position) > NEAR_ENEMY_M) continue;
+      if (enemy.category === "hel" || enemy.category === "air") air++;
+      else ground++;
+    }
+    return allowedRequests({
+      air,
+      ground,
+      hit: this.unitInput[UNIT_FEATURES.indexOf("hit lately")]! > 0,
+      allies: own.filter((ally) => ally.id !== unit.id && !ally.hold && distanceM(unit.position, ally.position) <= ZONE_NEAR_M).length,
+      nearObjective: situation.objectives.some((zone) => zone.owner !== "us" && distanceM(unit.position, zone.at) <= ZONE_NEAR_M),
+    });
+  }
+
   private unitFeatures(
     look: SeatLook,
     situation: Situation,
@@ -1458,6 +1495,7 @@ export class LiteSeat {
     const threat = this.groundThreat(unit, situation);
     put(Math.min(FAR_KM, threat.nearestM / 1000));
     put(threat.exposed ? 1 : 0);
+    out.fill(0, index);
     return nearest ? { id: nearest.id, at: nearest.at } : null;
   }
 }

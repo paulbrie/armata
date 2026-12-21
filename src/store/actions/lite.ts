@@ -39,7 +39,7 @@ import { seededRandom } from "@/lib/lite/map";
 import type { FromLead, PortLike, ToLead } from "@/lib/lite/protocol";
 import type { LiteOrderEntry } from "@/store/types";
 import type { RewardWeights } from "@/lib/lite/sim";
-import { createSlots, poolJob, poolOf, rivalsFrom, saveSlots, type GenerationStats, type LiteConfig, type SavedBest, type SavedSlot, type SlotKind } from "@/lib/lite/trainer";
+import { createSlots, poolJob, poolOf, rivalsFrom, saveSlots, type GenerationStats, type LiteConfig, type PoolSave, type SavedBest, type SavedSlot, type SlotKind } from "@/lib/lite/trainer";
 import { isLiteScript } from "@/lib/lite/armata/script-names";
 import type { Side } from "@/lib/lite/units";
 import { ARMATA_KINDS as KINDS, type ArmataKind as UnitKind } from "@/lib/lite/armata/kinds";
@@ -186,11 +186,11 @@ interface LiteTab {
   watcher: BattleWorker | null;
   watches: number;
   /** the save red plays in the battle shown (its networks as kept), when one is chosen */
-  against: SavedSlot[] | null;
+  against: PoolSave | null;
   /** #733: the save blue (West) plays in the battle shown, when one is chosen (else the training's networks) */
-  west: SavedSlot[] | null;
+  west: PoolSave | null;
   /** a pool's networks kept on the server, as loaded, by entry (`save:<id>`) */
-  pool: Map<string, SavedSlot[]>;
+  pool: Map<string, PoolSave>;
   /** battles played and not reported yet (the home page's count), and when they last were */
   unreported: number;
   reportedAt: number;
@@ -302,6 +302,8 @@ function initLead(slots: SavedSlot[] | null, keep = false) {
   void loadPool();
 }
 
+const playingSave = ({ slots, config }: LiteSave): PoolSave => ({ slots, settings: { links: config.links, filterRequests: config.filterRequests } });
+
 /** A pool's networks kept on the server, loaded (each once) and handed to the lead; one that can't be loaded is said. */
 async function loadPool(): Promise<void> {
   const entries = $lite.getValue().config.pool.filter((entry) => entry.startsWith("save:"));
@@ -310,19 +312,19 @@ async function loadPool(): Promise<void> {
     if (tab.pool.has(entry)) continue;
     try {
       const { save } = await deps.api().load(entry.slice("save:".length));
-      tab.pool.set(entry, save.slots);
+      tab.pool.set(entry, playingSave(save));
     } catch (error) {
       missing.push(`${entry.slice("save:".length, "save:".length + 8)}… (${problemOf(error)})`);
     }
   }
   const wanted = new Set($lite.getValue().config.pool);
-  toLead({ type: "pool", saves: [...tab.pool].filter(([entry]) => wanted.has(entry)).map(([entry, slots]) => ({ entry, slots })) });
+  toLead({ type: "pool", saves: [...tab.pool].filter(([entry]) => wanted.has(entry)).map(([entry, save]) => ({ entry, ...save })) });
   if (missing.length) handleLiteNotice(`The pool plays without the saves it couldn't load: ${missing.join(", ")}`);
 }
 
 /** The pool's networks fitted to the settings, by entry (the battle shown's). */
 const poolRivalsOf = (config: LiteConfig) =>
-  new Map([...tab.pool].filter(([entry]) => config.pool.includes(entry)).map(([entry, slots]) => [entry, rivalsFrom(config, slots, ARMATA_LAYOUT).rivals] as const));
+  new Map([...tab.pool].filter(([entry]) => config.pool.includes(entry)).map(([entry, save]) => [entry, { brains: rivalsFrom(config, save.slots, ARMATA_LAYOUT).rivals, settings: save.settings }] as const));
 
 /**
  * Tells the lead who red is in the evaluation: as in training, whatever East plays in the battle shown (a battle
@@ -623,7 +625,7 @@ export function updateLiteConfig(patch: Partial<Omit<LiteConfig, "blue">> & { bl
     if (next.opponent !== config.opponent) sendAgainst();
     if (next.pool.join() !== config.pool.join() || next.opponent !== config.opponent) void loadPool();
     const battleChanged =
-      (["duration", "opponent", "difficulty", "maps", "sameMap", "mapSeed", "funding", "mapSize", "zones"] as const).some((key) => next[key] !== config[key]) ||
+      (["duration", "opponent", "difficulty", "maps", "sameMap", "mapSeed", "funding", "mapSize", "zones", "links", "filterRequests"] as const).some((key) => next[key] !== config[key]) ||
       next.pool.join() !== config.pool.join() ||
       JSON.stringify(next.drill) !== JSON.stringify(config.drill) ||
       // #947: another army list, another army (and its map) on screen
@@ -880,7 +882,7 @@ export async function setLiteAgainst(choice: string): Promise<void> {
   handleLiteAgainst({ busy: true });
   try {
     const { network, save } = await deps.api().load(id);
-    tab.against = save.slots;
+    tab.against = playingSave(save);
     const { fitted, of } = rivalsFrom(plain($lite.getValue().config), save.slots, ARMATA_LAYOUT);
     handleLiteAgainst({ choice: "save", saveId: id, name: network.name, busy: false });
     handleLiteNotice(
@@ -913,7 +915,7 @@ export async function setLiteWest(choice: string): Promise<void> {
   handleLiteWest({ busy: true });
   try {
     const { network, save } = await deps.api().load(id);
-    tab.west = save.slots;
+    tab.west = playingSave(save);
     const { fitted, of } = rivalsFrom(plain($lite.getValue().config), save.slots, ARMATA_LAYOUT);
     handleLiteWest({ saveId: id, name: network.name, generation: network.generation, busy: false });
     handleLiteNotice(
@@ -1184,7 +1186,7 @@ export function newLiteWatchBattle(nextMap = true, seed?: number): void {
   const training = tab.networks.map((slot) => Float32Array.from(slot.params));
   const plainConfig = plain(config);
   // blue as chosen (#733): the training's networks, or a save's
-  const brains = tab.west ? rivalsFrom(plainConfig, tab.west, ARMATA_LAYOUT).rivals : training;
+  const brains = tab.west ? rivalsFrom(plainConfig, tab.west.slots, ARMATA_LAYOUT).rivals : training;
   // red as chosen (as in training: the built-in AI, or blue's own networks under self-play)
   const { choice } = $lite.getValue().against;
   const next = tab.watches + 1;
@@ -1206,10 +1208,14 @@ export function newLiteWatchBattle(nextMap = true, seed?: number): void {
       : choice === "mirror"
         ? training
         : choice === "save" && tab.against
-          ? rivalsFrom(plainConfig, tab.against, ARMATA_LAYOUT).rivals
+          ? rivalsFrom(plainConfig, tab.against.slots, ARMATA_LAYOUT).rivals
           : plainConfig.opponent === "self"
             ? training
             : null;
+  const westConfig = { ...plainConfig, ...tab.west?.settings };
+  const eastSettings = choice === "save" ? tab.against?.settings : undefined;
+  const rivalLinks = eastSettings?.links ?? pooled?.rivalLinks ?? plainConfig.links;
+  const rivalFilterRequests = eastSettings?.filterRequests ?? pooled?.rivalFilterRequests ?? plainConfig.filterRequests;
   if (tab.watch && tab.watcher) tab.watcher.postMessage({ type: "unwatch", id: tab.watch.id });
   tab.watches += 1;
   const id = tab.watches;
@@ -1225,7 +1231,7 @@ export function newLiteWatchBattle(nextMap = true, seed?: number): void {
     (map) => {
       if (tab.watch?.id !== id) return;
       handleLiteWatch({ loading: "engine", loadingSince: Date.now() });
-      watcher.postMessage({ type: "watch", id, config: plainConfig, rewards: plain(rewards), job: { brains, mapSeed, seed: mapSeed, rivals, ...(rivalScript ? { rivalScript } : {}) }, map, mapKey: mapKeyOf(ref) });
+      watcher.postMessage({ type: "watch", id, config: westConfig, rewards: plain(rewards), job: { rivalLinks, rivalFilterRequests, brains, mapSeed, seed: mapSeed, rivals, ...(rivalScript ? { rivalScript } : {}) }, map, mapKey: mapKeyOf(ref) });
     },
     (error: unknown) => {
       if (tab.watch?.id === id) handleLiteWatch({ problem: `The map ${mapSeed} couldn't be had: ${problemOf(error)}`, loading: null });

@@ -46,6 +46,8 @@ export const FEATURES = [
 export interface NetShape {
   inputs: number;
   outputs: number;
+  /** Last shape before widening both layers (avoids ambiguous 8-hidden layouts). */
+  legacy?: NetShape;
 }
 
 export const INPUTS = FEATURES.length;
@@ -180,9 +182,10 @@ export function actionOf(world: World, unit: Unit, out: ArrayLike<number>): Acti
  */
 export function upgradeParams(params: readonly number[], hidden: number, shape: NetShape = UNIT_NET): number[] | null {
   if (params.length === paramCount(hidden, shape)) return [...params];
-  for (let outputs = shape.outputs; outputs >= 1; outputs -= 1) {
+  const source = shape.legacy && params.length <= paramCount(hidden, shape.legacy) ? shape.legacy : shape;
+  for (let outputs = source.outputs; outputs >= 1; outputs -= 1) {
     const inputs = (params.length - (hidden + 1) * outputs) / hidden;
-    if (!Number.isInteger(inputs) || inputs < 1 || inputs > shape.inputs) continue;
+    if (!Number.isInteger(inputs) || inputs < 1 || inputs > source.inputs) continue;
     const upgraded: number[] = [];
     for (let h = 0; h < hidden; h += 1) {
       upgraded.push(...params.slice(h * inputs, (h + 1) * inputs));

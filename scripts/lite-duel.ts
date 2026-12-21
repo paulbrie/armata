@@ -57,6 +57,8 @@ type SideSpec =
       brains: number[][];
       duration: number;
       split: boolean;
+      links: LiteSave["config"]["links"];
+      filterRequests: boolean;
       rewards: unknown;
       /** #945, mixed experts: these kinds' units by a script's rules (`script:<name>`, its doctrine patched), the rest by the save's networks */
       units?: { name: string; patch?: unknown; kinds: string[] };
@@ -202,7 +204,7 @@ export async function sideFromSave(save: Pick<LiteSave, "config" | "rewards" | "
   // slots the save lacks get fresh networks (as a live agent's: `live.ts`)
   const brains = createSlots(save.config, seededRandom(1), save.slots, ARMATA_LAYOUT).map((slot) => Array.from(slot.params));
   // #945: the save's own experts (as its training and live play honour them); --west-experts replaces them
-  return { kind: "save", name, hidden: save.config.hidden, brains, duration: save.config.duration, split: save.config.zones === "split", rewards: save.rewards, experts: [...(save.config.experts ?? [])], ruleSets: [...(save.config.ruleSets ?? [])] };
+  return { kind: "save", name, hidden: save.config.hidden, brains, duration: save.config.duration, split: save.config.zones === "split", links: save.config.links, filterRequests: save.config.filterRequests, rewards: save.rewards, experts: [...(save.config.experts ?? [])], ruleSets: [...(save.config.ruleSets ?? [])] };
 }
 
 const THREAD_MB = 700;
@@ -308,8 +310,17 @@ async function cli() {
     console.log("npm run lite:duel -- --west <script|save:<name|id>|file:<path>> --east <script|ai|save:…|file:…> [--maps 101,102,103] [--duration s] [--difficulty hard] [--funding armata|equal] [--army us|europe|eastern] [--workers 3] [--record <file> [--record-rate 0.1]]");
     return;
   }
+  const { LINK_MODES } = await import("@/lib/lite/armata/links");
   const west = await sideOf(named.west, named["west-doctrine"] ? JSON.parse(named["west-doctrine"]) : undefined);
   const east = await sideOf(named.east, named["east-doctrine"] ? JSON.parse(named["east-doctrine"]) : undefined);
+  for (const [key, side] of [["west", west], ["east", east]] as const) {
+    const override = named[key + "-links"];
+    if (override === undefined) continue;
+    const mode = LINK_MODES.find((value) => value === override);
+    if (side.kind !== "save" || !mode) throw new Error("--" + key + "-links requires a saved side and off, peers or specialists");
+    side.links = mode;
+    console.error(key + " links: " + mode);
+  }
   // #945: a save's units of some kinds played by a script's rules
   const { ARMATA_KINDS } = await import("@/lib/lite/armata/kinds");
   const { EXPERTS } = await import("@/lib/lite/armata/experts");
@@ -458,6 +469,8 @@ async function workerMain(files: { glue: string; wasm: string; client?: string }
               player: info.player,
               brains: side.brains.map((params) => Float32Array.from(params)),
               hidden: side.hidden,
+              links: side.links,
+              filterRequests: side.filterRequests,
               splitZones: side.split,
               // #945: some kinds by a script's rules
               ...(side.units
