@@ -39,7 +39,9 @@ export const EnvSchema = z.object({
     )
     .pipe(z.array(z.email({ error: "SUPER_ADMIN_EMAILS must be a comma-separated list of emails" }))),
   // Armata (the game the agents play): its lobby, and the site the decoder comes from and /play links to
-  ARMATA_LOBBY_URL: z.url({ protocol: /^https?$/ }).default("https://battle-lobby--armata.public.bento.ing"),
+  ARMATA_LOBBY_URL: z.url({ protocol: /^https?$/ }).default("https://api.armata.game"),
+  ARMATA_KEY: z.string().regex(/^ak_[a-f0-9]{48}$/i).optional(),
+  ARMATA_OWNER_EMAIL: z.email().toLowerCase().optional(),
   ARMATA_SITE_URL: z.url({ protocol: /^https?$/ }).default("https://www.armata.game"),
   // the Claude Code CLI the agent worker asks for decisions (`claude -p`)
   CLAUDE_BIN: z.string().min(1).default("claude"),
@@ -118,7 +120,9 @@ export function environmentFor(source: Record<string, string | undefined>): Reco
 
 export const env: Env = parseEnv(environmentFor(process.env));
 
-/** The raw environment, for a program this server starts that needs all of it (the admins' terminal's shell). */
+/** Child processes such as the terminal and commander have no use for the registration key. */
 export function childEnvironment(): NodeJS.ProcessEnv {
-  return { ...process.env };
+  const child = { ...process.env };
+  delete child.ARMATA_KEY;
+  return child;
 }

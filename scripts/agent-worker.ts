@@ -106,6 +106,10 @@ const DECODER_REFRESH_MS = 10 * 60 * 1000;
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: { agent: { type: "string" } } });
   const only = values.agent ?? null;
+  const key = env.ARMATA_KEY;
+  if (!!key !== !!env.ARMATA_OWNER_EMAIL) throw new Error("Set ARMATA_KEY and ARMATA_OWNER_EMAIL together");
+  const duplicates = new Set<string>();
+  const online = new Map<string, string>();
 
   // #945: armata.game's decoder as it is now, looked for again every 10 minutes (a battle starting after a change of
   // theirs reads it; before, the deploy's copy refused their battles until the next deploy)
@@ -125,6 +129,17 @@ async function main(): Promise<void> {
           runAgent({
             lobby: env.ARMATA_LOBBY_URL,
             credential: row.credential,
+            registration: key ? {
+              key,
+              name: row.name,
+              online: (id) => {
+                if (id) {
+                  online.set(row.id, id);
+                  agentLog.info({ ai: id }, "online in Armata lobby");
+                }
+                else online.delete(row.id);
+              },
+            } : undefined,
             commander,
             recorder: recorderFor(row),
             decoderFactory,
@@ -164,13 +179,18 @@ async function main(): Promise<void> {
   const unavailable = (agentId: string): string | null => {
     const row = agentRows.get(agentId);
     if (!running.has(agentId) || !row) return "it isn't running in the agent worker (is it enabled?)";
+    if (key && !online.has(agentId)) return "it is not online in the Armata lobby";
     if (row.status === "playing") return `it is playing in room ${row.room ?? "?"}`;
     return null;
   };
 
   const hostDuel = (duel: DuelToHost) =>
     runDuel({
-      duel,
+      duel: key ? {
+        ...duel,
+        red: { ...duel.red, ai: online.get(duel.red.agentId) },
+        blue: { ...duel.blue, ai: online.get(duel.blue.agentId) },
+      } : duel,
       lobby: env.ARMATA_LOBBY_URL,
       log: duelLog,
       signal: duelController.signal,
@@ -224,7 +244,23 @@ async function main(): Promise<void> {
       await pruneAgentLogs(new Date(Date.now() - LOG_KEEP_MS)).catch((error: unknown) => log.warn({ err: error }, "could not prune the agents' log"));
     }
     try {
-      const rows = (await listRunnableAgents()).filter((row) => !only || row.id === only);
+      const enabled = await listRunnableAgents(env.ARMATA_OWNER_EMAIL);
+      const names = new Set<string>();
+      const rows: AgentRow[] = [];
+      for (const row of enabled) {
+        const name = row.name.toLowerCase();
+        if (key && names.has(name)) {
+          if (!duplicates.has(row.id)) {
+            await stop(row.id);
+            await setAgentStatus(row.id, { status: "error", room: null, detail: "Another enabled agent uses this Armata name. Choose a unique name." });
+            duplicates.add(row.id);
+          }
+          continue;
+        }
+        duplicates.delete(row.id);
+        names.add(name);
+        if (!only || row.id === only) rows.push(row);
+      }
       const wanted = new Map(rows.map((row) => [row.id, row]));
       agentRows = wanted;
       for (const [id, entry] of running) {

@@ -103,6 +103,17 @@ describe("hostRoom", () => {
     expect(room.acts().at(-1)).toEqual({ kind: "leave" });
   });
 
+  it("seats registered AIs by public ID without sending stored credentials", async () => {
+    const room = fakeRoom();
+    const hosted = await hostRoom({ lobby: LOBBY, bot: RED, ai: "red-id", callsign: "Red", blue: { bot: BLUE, ai: "blue-id", callsign: "Blue" }, fetcher: room.fetcher });
+    expect(room.acts().slice(0, 3)).toEqual([
+      { kind: "add_bot", seat: "s1", ai: "red-id" },
+      { kind: "add_seat", side: "blue" },
+      { kind: "add_bot", seat: "s2", ai: "blue-id" },
+    ]);
+    await hosted.leave();
+  });
+
   it("seats a second AI on Blue (a duel): on a seat the host adds for it, or one already open", async () => {
     const room = fakeRoom();
     const hosted = await hostRoom({ lobby: LOBBY, bot: RED, callsign: "Red", blue: { bot: BLUE, callsign: "Blue" }, fetcher: room.fetcher });

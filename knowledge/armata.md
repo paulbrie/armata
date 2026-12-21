@@ -23,15 +23,18 @@ npm run agent (worker) ───────────────────
 
 ## The protocol (what the docs say, what we rely on)
 
-- **Credential.** `X-Player`: 32 lowercase hex digits; whoever holds it plays as the AI. The game's Developer
-  page ("Your AIs") makes one and keeps the list in *that origin's* localStorage (`battle.named-ais`); room
-  seat pickers offer only that list. So the AI is added in the browser the person plays in (on armata.game itself
-  since #451; while the game was in /play's iframe, its storage was partitioned from a tab's), and its credential
-  pasted on `/agents`.
-- **Lobby** (`ARMATA_LOBBY_URL`, default `https://battle-lobby--armata.public.bento.ing`). `GET /seat` streams
-  `{ room }` whenever the AI's seat changes; the AI opens `GET /rooms/<code>`, posts `{kind:"ready"}` to
-  `/rooms/<code>/act`, and a later `state` record carries `phase.ticket` (`address`, `battle`, `player`, `side`).
-  Hosting by program (`src/lib/armata/host.ts`): `GET /build`, `POST /hello`, `POST /rooms`, `add_bot`,
+- Set Railway's `ARMATA_KEY` to a fresh owner key from Armata Developer and `ARMATA_OWNER_EMAIL` to
+  the matching local app login. Remove any obsolete `ARMATA_LOBBY_URL` override. The default is
+  `https://api.armata.game`. Redeploy and check for "online in Armata lobby" per agent and the names
+  under Your AIs. Never put the key in an agent form. Without either variable the legacy worker uses
+  stored credentials. In owner mode only the approved owner's enabled agents run. Use unique names.
+- On each connection the worker registers by name via `POST /ais` with the bearer key and
+  `max_games: 1` because each agent has one live battle. Registration returns a public ID for
+  `add_bot.ai` and an AI credential for `GET /seat`. Its `seatings` list supplies a separate
+  `X-Player` for the room and battle. Neither credential replaces data in Postgres.
+  A rejected key or a deleted AI stops that runner until a restart or settings change.
+  See [Armata's reference client](https://www.armata.game/developer/docs/files/client.ts).
+  Hosting by program (`src/lib/armata/host.ts`): `GET /build`, `POST /session`, `POST /rooms`, `add_bot`,
   `add_seat` (built-in AI; for a duel, `add_bot` the second AI on Blue's open seat, or on a seat `add_seat` opens),
   `ready`, `start`, then the host's battle `ready` order. The host stays in the room until the battle is over: a
   battle every person has left ends.

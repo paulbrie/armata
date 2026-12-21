@@ -122,6 +122,8 @@ describe("agentsService and battlesService", () => {
     expect(after!.lastSeenAt).not.toBeNull();
     await agentsService.markAgentsOffline([agentId]);
     expect((await agentsService.listRunnableAgents())[0]!.status).toBe("playing");
+    expect(await agentsService.listRunnableAgents("bob@example.com")).toEqual([]);
+    expect(await agentsService.listRunnableAgents("ana@example.com")).toHaveLength(1);
     await agentsService.markAgentsOffline();
     expect((await agentsService.listRunnableAgents())[0]!.status).toBe("offline");
   });

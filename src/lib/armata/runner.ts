@@ -6,7 +6,7 @@ import { PlainViewSchema, type PlainView } from "@/schemas/armata/view";
 import type { AgentStatus, BattleStatus, Commander as CommanderKind, DecisionSnapshot, LiveState, OrderOutcome } from "@/schemas/entities/agent";
 import { BattleConnection, UnsupportedBattleApiError, type SendResult } from "@/lib/armata/battle";
 import type { ViewDecoder } from "@/lib/armata/decoder";
-import { seatUpdates, takeSeat } from "@/lib/armata/lobby";
+import { registerAi, registeredSeats, RegistrationError, seatUpdates, takeSeat } from "@/lib/armata/lobby";
 import { orderOutcomes, toWireOrders, unitNamesOf } from "@/lib/armata/orders";
 import { buildBattleContext, buildSituation, snapshotOf, type BattleContext, type Situation } from "@/lib/armata/situation";
 import { LiveTracker } from "@/lib/armata/live";
@@ -75,6 +75,7 @@ export interface AgentRecorder {
 export interface AgentRunnerOptions {
   lobby: string;
   credential: string;
+  registration?: { key: string; name: string; online: (id: string | null) => void };
   commander: Commander;
   recorder: AgentRecorder;
   decoderFactory: () => ViewDecoder;
@@ -118,8 +119,13 @@ const UNSUPPORTED_API_RETRY_MS = 5 * 60_000;
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve) => {
     if (signal?.aborted) return resolve();
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true });
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener("abort", finish, { once: true });
   });
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -128,19 +134,36 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 export async function runAgent(options: AgentRunnerOptions): Promise<void> {
   const { recorder, log, signal } = options;
   const retryDelayMs = options.retryDelayMs ?? 3000;
+  const registration = options.registration;
+  let previousSeat: string | null = null;
+  let failures = 0;
+  let lastWarning = "";
+  let warnedAt = 0;
   while (!signal.aborted) {
     let nextRetryMs = retryDelayMs;
     try {
       await recorder.status({ status: "waiting", detail: "Waiting to be seated in a room", room: null });
-      for await (const room of seatUpdates({ lobby: options.lobby, credential: options.credential, signal, fetcher: options.fetcher })) {
-        if (room === null) {
+      const connection = { lobby: options.lobby, signal, fetcher: options.fetcher };
+      const ai = registration && await registerAi({ ...connection, key: registration.key, name: registration.name });
+      const updates = ai && registration
+        ? registeredSeats({ ...connection, credential: ai.credential, online: () => registration.online(ai.id) })
+        : seatUpdates({ ...connection, credential: options.credential });
+      for await (const update of updates) {
+        failures = 0;
+        if (update === null) {
+          previousSeat = null;
           await recorder.status({ status: "waiting", detail: "Waiting to be seated in a room", room: null });
           continue;
         }
+        const room = typeof update === "string" ? update : update.room;
+        const credential = typeof update === "string" ? options.credential : update.credential;
+        const seat = typeof update === "string" ? null : JSON.stringify([room, update.seat, credential]);
+        if (seat && seat === previousSeat) continue;
         log.info({ room }, "seated");
         await recorder.status({ status: "seated", detail: `Seated in room ${room}: readying`, room });
         try {
-          await playRoom({ ...options, room });
+          await playRoom({ ...options, room, credential });
+          previousSeat = seat;
           // the seat stream speaks again when the seat changes (the room ends, or another seats it)
           await recorder.status({ status: "seated", detail: `Battle over in room ${room}`, room });
         } catch (error) {
@@ -154,8 +177,19 @@ export async function runAgent(options: AgentRunnerOptions): Promise<void> {
       }
     } catch (error) {
       if (signal.aborted) break;
-      log.warn({ err: message(error) }, "lobby unreachable");
-      await recorder.status({ status: "error", detail: `Lobby unreachable: ${message(error)}`, room: null }).catch(() => {});
+      const unknown = error instanceof ArmataHttpError && error.status === 403 && /"refused"\s*:\s*"unknown_ai"/.test(error.body);
+      const detail = unknown ? "Armata does not recognize this AI. Check owner registration." :
+        error instanceof ArmataHttpError ? "Seat stream failed (HTTP " + error.status + ")" : message(error);
+      if (detail !== lastWarning || Date.now() - warnedAt >= 300000) {
+        log.warn({ err: detail }, "Armata lobby connection failed");
+        lastWarning = detail;
+        warnedAt = Date.now();
+      }
+      await recorder.status({ status: "error", detail, room: null }).catch(() => {});
+      if (error instanceof RegistrationError || (unknown && !registration)) return;
+      nextRetryMs = Math.min(60000, retryDelayMs * 2 ** Math.min(failures++, 6)) * (0.5 + Math.random() / 2);
+    } finally {
+      registration?.online(null);
     }
     await sleep(nextRetryMs, signal);
   }

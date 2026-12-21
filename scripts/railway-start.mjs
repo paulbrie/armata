@@ -21,6 +21,8 @@ const env = { ...process.env, PATH: `${claudeBin}${delimiter}${process.env.PATH 
 // the standalone server listens on $HOSTNAME, which a container sets to its own name (Railway: "rep-…"): it would
 // answer on that address only, and Railway's proxy gets "Application failed to respond". Every interface instead.
 const serverEnv = { ...env, HOSTNAME: process.env.LISTEN_HOST || "0.0.0.0", PORT: process.env.PORT || "3022" };
+// Only the worker should inherit the Armata owner key.
+delete serverEnv.ARMATA_KEY;
 const onRailway = Boolean(process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_ENVIRONMENT_ID || process.env.RAILWAY_SERVICE_ID);
 const workerWanted = process.env.AGENT_WORKER ? process.env.AGENT_WORKER === "on" : onRailway;
 let stopping = false;

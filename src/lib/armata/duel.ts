@@ -23,6 +23,7 @@ export interface DuelSeat {
   name: string;
   /** the agent's X-Player: never leaves the server */
   credential: string;
+  ai?: string;
 }
 
 /** #945: one step of a duel's hosting, as it happened (for debugging with armata.game). */
@@ -126,8 +127,9 @@ export async function runDuel(options: DuelOptions): Promise<"done" | "failed"> 
     room = await host({
       lobby: options.lobby,
       bot: duel.red.credential,
+      ai: duel.red.ai,
       callsign: callsignOf(duel.red.name),
-      blue: { bot: duel.blue.credential, callsign: callsignOf(duel.blue.name) },
+      blue: { ...(duel.blue.ai ? { ai: duel.blue.ai } : {}), bot: duel.blue.credential, callsign: callsignOf(duel.blue.name) },
       startWithinMs,
       ...(duel.arena ? { arena: duel.arena } : {}),
       ...(duel.mapSize ? { settings: { map: { size: duel.mapSize } } } : {}),

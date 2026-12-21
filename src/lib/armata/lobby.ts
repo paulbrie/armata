@@ -1,4 +1,4 @@
-import { ActReplySchema, RoomViewSchema, SeatStateSchema, type Ticket } from "@/schemas/armata/lobby";
+import { ActReplySchema, RegisteredAiSchema, SeatingsSchema, StreamEndSchema, RoomViewSchema, SeatStateSchema, type Ticket } from "@/schemas/armata/lobby";
 import { ArmataHttpError, readRecords, recordJson, type Fetcher } from "@/lib/armata/stream";
 
 /**
@@ -7,7 +7,7 @@ import { ArmataHttpError, readRecords, recordJson, type Fetcher } from "@/lib/ar
  */
 
 export interface LobbyOptions {
-  /** The lobby's origin, e.g. https://battle-lobby--armata.public.bento.ing */
+  /** The lobby's origin, e.g. https://api.armata.game */
   lobby: string;
   /** The AI's standing credential (its X-Player): 32 lowercase hex digits. */
   credential: string;
@@ -36,6 +36,40 @@ export async function* seatUpdates(options: LobbyOptions): AsyncGenerator<string
   }
 }
 
+export class RegistrationError extends Error {}
+
+/** The owner key is only used for registration. Never include a response body in diagnostics. */
+export async function registerAi(options: Pick<LobbyOptions, "lobby" | "signal" | "fetcher"> & { key: string; name: string }) {
+  const timeout = AbortSignal.timeout(15000);
+  const response = await (options.fetcher ?? fetch)(options.lobby + "/ais", {
+    method: "POST",
+    redirect: "error",
+    signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
+    headers: { Authorization: "Bearer " + options.key, "Content-Type": "application/json" },
+    body: JSON.stringify({ name: options.name, max_games: 1 }),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (body?.refused === "key" || response.status === 401) throw new RegistrationError("Armata rejected ARMATA_KEY. Replace the key and restart the worker.");
+    throw new Error("AI registration failed (HTTP " + response.status + ")");
+  }
+  const parsed = RegisteredAiSchema.safeParse(body);
+  if (!parsed.success) throw new Error("Invalid AI registration response");
+  return parsed.data;
+}
+
+/** One active game per agent, matching the worker's single live battle and commander. */
+export async function* registeredSeats(options: LobbyOptions & { online: () => void }) {
+  for await (const record of readRecords(options.lobby + "/seat", options.credential, options)) {
+    if (record.kind === "open") options.online();
+    if (record.kind === "end") {
+      if (recordJson(record, StreamEndSchema).reason === "deleted") throw new RegistrationError("AI deleted in Armata. Restart the agent to register again.");
+      return;
+    }
+    if (record.kind === "state") yield recordJson(record, SeatingsSchema).seatings[0] ?? null;
+  }
+}
+
 export class SeatLostError extends Error {
   constructor(message: string) {
     super(message);
@@ -61,7 +95,7 @@ export async function takeSeat(options: LobbyOptions & { room: string; onRoom?: 
       const view = recordJson(record, RoomViewSchema);
       options.onRoom?.(view);
       // a room goes on telling a member it removed, with no seat named
-      if (!view.you) throw new SeatLostError("the host took the seat back");
+      if (view.you === null || view.you === "") throw new SeatLostError("the host took the seat back");
       if (view.phase.kind === "battle" && view.phase.ticket) return view.phase.ticket;
       if (!readied) {
         readied = true;
