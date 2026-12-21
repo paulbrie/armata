@@ -1,3 +1,4 @@
+import { redactCredentials } from "./mask-ids";
 import type { Logger } from "pino";
 import { hostRoom, type HostedRoom, type RoomEnd } from "@/lib/armata/host";
 import type { Fetcher } from "@/lib/armata/stream";
@@ -36,8 +37,7 @@ export interface DuelTraceLine {
 export const DUEL_TRACE_MAX = 80;
 const DUEL_TRACE_LAST = 10;
 
-/** #945: any 32-hex-digit credential (an X-Player) in a duel's text masked: its detail and trace are shown to debuggers */
-export const redactCredentials = (text: string): string => text.replace(/\b[0-9a-f]{32}\b/gi, "…");
+export { redactCredentials };
 
 export interface DuelToHost {
   id: string;

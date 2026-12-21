@@ -22,6 +22,7 @@ const env = { ...process.env, PATH: `${claudeBin}${delimiter}${process.env.PATH 
 // answer on that address only, and Railway's proxy gets "Application failed to respond". Every interface instead.
 const serverEnv = { ...env, HOSTNAME: process.env.LISTEN_HOST || "0.0.0.0", PORT: process.env.PORT || "3022" };
 // Only the worker should inherit the Armata owner key.
+serverEnv.OPS_KEY_PRESENT = env.ARMATA_KEY ? "1" : "0";
 delete serverEnv.ARMATA_KEY;
 const onRailway = Boolean(process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_ENVIRONMENT_ID || process.env.RAILWAY_SERVICE_ID);
 const workerWanted = process.env.AGENT_WORKER ? process.env.AGENT_WORKER === "on" : onRailway;

@@ -1,3 +1,4 @@
+import { observeBuild } from "./observedBuild";
 import { z } from "zod";
 import { ActReplySchema, RoomViewSchema, TicketSchema } from "@/schemas/armata/lobby";
 import { postJson } from "@/lib/armata/lobby";
@@ -95,6 +96,7 @@ export async function hostRoom(options: {
   const retryDelayMs = options.retryDelayMs ?? 1000;
 
   const build = await (await fetcher(`${lobby}/build`, { headers: { "X-Player": host } })).json();
+  observeBuild(build);
   // #945: `/session` since armata.game's 2026-12-13 build (`/hello` before)
   await postJson(`${lobby}/session`, host, { build, callsign: "HOST" }, fetcher);
   const created = z.object({ code: z.string() }).safeParse(await postJson(`${lobby}/rooms`, host, { visibility: options.arena ? "public" : "private" }, fetcher));

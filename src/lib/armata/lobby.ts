@@ -28,8 +28,9 @@ export async function postJson(url: string, credential: string, body: unknown, f
 }
 
 /** Yields the room that seats this AI (or null while none does), each time it changes, until the stream ends. */
-export async function* seatUpdates(options: LobbyOptions): AsyncGenerator<string | null> {
+export async function* seatUpdates(options: LobbyOptions & { onOpen?: () => void }): AsyncGenerator<string | null> {
   for await (const record of readRecords(`${options.lobby}/seat`, options.credential, options)) {
+    if (record.kind === "open") options.onOpen?.();
     if (record.kind === "end") return;
     if (record.kind !== "state") continue;
     yield recordJson(record, SeatStateSchema).room;

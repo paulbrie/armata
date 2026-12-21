@@ -126,3 +126,16 @@ export function childEnvironment(): NodeJS.ProcessEnv {
   delete child.ARMATA_KEY;
   return child;
 }
+
+export function opsFlags(source: Record<string, string | undefined>) {
+  return {
+    ARMATA_KEY: Boolean(source.ARMATA_KEY) || source.OPS_KEY_PRESENT === "1",
+    ARMATA_OWNER_EMAIL: Boolean(source.ARMATA_OWNER_EMAIL),
+    ARMATA_LOBBY_URL: Boolean(source.ARMATA_LOBBY_URL),
+    lobbyOverridden: Boolean(source.ARMATA_LOBBY_URL && source.ARMATA_LOBBY_URL !== "https://api.armata.game"),
+    AGENT_WORKER: Boolean(source.AGENT_WORKER),
+  };
+}
+
+export const deploymentFlags = opsFlags(process.env);
+export const deployedCommit = process.env.RAILWAY_GIT_COMMIT_SHA || process.env.BUILD_COMMIT || null;

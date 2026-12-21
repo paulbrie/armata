@@ -22,6 +22,7 @@ export interface Peer {
 }
 
 export const PEER_THREAD_LIMIT = 200;
+const peerScope = eq(peerKeys.scope, "peer");
 const hashOf = (key: string) => createHash("sha256").update(key).digest("hex");
 
 /** The peer a request's key is (`X-Api-Key: …` or `Authorization: Bearer …`), else refused. */
@@ -32,7 +33,7 @@ export async function authenticatePeer(headers: Headers): Promise<Peer> {
   const [row] = await db
     .select({ id: peerKeys.id, name: peerKeys.name })
     .from(peerKeys)
-    .where(and(eq(peerKeys.keyHash, hashOf(key)), isNull(peerKeys.revokedAt)));
+    .where(and(peerScope, eq(peerKeys.keyHash, hashOf(key)), isNull(peerKeys.revokedAt)));
   if (!row) throw new UnauthorizedError("That API key isn't one we know (or it was revoked)");
   return row;
 }
@@ -43,7 +44,7 @@ export const createPeerKey = withAuditLog(
   async (name: string): Promise<{ name: string; key: string }> => {
     const handle = PeerNameSchema.parse(name);
     const key = `apk_${randomBytes(32).toString("base64url")}`;
-    const [taken] = await db.select({ id: peerKeys.id, revokedAt: peerKeys.revokedAt }).from(peerKeys).where(eq(peerKeys.name, handle));
+    const [taken] = await db.select({ id: peerKeys.id, revokedAt: peerKeys.revokedAt }).from(peerKeys).where(and(peerScope, eq(peerKeys.name, handle)));
     if (taken && !taken.revokedAt) throw new ConflictError(`${handle} has a key already: revoke it first`);
     if (taken) await db.update(peerKeys).set({ keyHash: hashOf(key), revokedAt: null, createdAt: new Date() }).where(eq(peerKeys.id, taken.id));
     else await db.insert(peerKeys).values({ name: handle, keyHash: hashOf(key) });
@@ -56,7 +57,7 @@ export const createPeerKey = withAuditLog(
 export const revokePeerKey = withAuditLog(
   "peer.key.revoke",
   async (name: string): Promise<void> => {
-    const rows = await db.update(peerKeys).set({ revokedAt: new Date() }).where(and(eq(peerKeys.name, name), isNull(peerKeys.revokedAt))).returning({ id: peerKeys.id });
+    const rows = await db.update(peerKeys).set({ revokedAt: new Date() }).where(and(peerScope, eq(peerKeys.name, name), isNull(peerKeys.revokedAt))).returning({ id: peerKeys.id });
     if (!rows.length) throw new NotFoundError(`No key for ${name}`);
   },
   { describe: ([name]) => ({ name }) },
@@ -89,7 +90,7 @@ export const postPeerMessage = withAuditLog(
 /** On the box: the peers' messages not taken yet, oldest first, marked read in the same statement. */
 export async function takePeerMessages(): Promise<(PeerMessage & { peer: string })[]> {
   const rows = await db.update(peerMessages).set({ readAt: new Date() }).where(and(eq(peerMessages.author, "peer"), isNull(peerMessages.readAt))).returning();
-  const names = new Map((await db.select({ id: peerKeys.id, name: peerKeys.name }).from(peerKeys)).map((row) => [row.id, row.name]));
+  const names = new Map((await db.select({ id: peerKeys.id, name: peerKeys.name }).from(peerKeys).where(peerScope)).map((row) => [row.id, row.name]));
   return rows.sort((a, b) => a.id - b.id).map((row) => ({ ...toMessage(row), peer: names.get(row.peerKeyId) ?? "?" }));
 }
 
@@ -97,7 +98,7 @@ export async function takePeerMessages(): Promise<(PeerMessage & { peer: string 
 export const replyToPeer = withAuditLog(
   "peer.reply",
   async (name: string, body: string): Promise<PeerMessage> => {
-    const [peer] = await db.select({ id: peerKeys.id }).from(peerKeys).where(eq(peerKeys.name, name));
+    const [peer] = await db.select({ id: peerKeys.id }).from(peerKeys).where(and(peerScope, eq(peerKeys.name, name)));
     if (!peer) throw new NotFoundError(`No peer ${name}`);
     const [row] = await db.insert(peerMessages).values({ peerKeyId: peer.id, author: "claude", body: PeerBodySchema.parse(body) }).returning();
     return toMessage(row!);
@@ -107,7 +108,7 @@ export const replyToPeer = withAuditLog(
 
 /** On the box: a peer's latest messages, oldest first. */
 export async function latestPeerMessages(name: string, limit: number): Promise<PeerMessage[]> {
-  const [peer] = await db.select({ id: peerKeys.id, name: peerKeys.name }).from(peerKeys).where(eq(peerKeys.name, name));
+  const [peer] = await db.select({ id: peerKeys.id, name: peerKeys.name }).from(peerKeys).where(and(peerScope, eq(peerKeys.name, name)));
   if (!peer) throw new NotFoundError(`No peer ${name}`);
   return (await db.select().from(peerMessages).where(eq(peerMessages.peerKeyId, peer.id)).orderBy(desc(peerMessages.id)).limit(limit)).reverse().map(toMessage);
 }
@@ -121,7 +122,7 @@ export const PEER_LOG_LIMIT = 500;
  */
 export async function peerLog(actor: Pick<SessionClaims, "email" | "impersonator">): Promise<PeerThread[]> {
   if (actor.impersonator || !isSuperAdmin(actor.email)) throw new ForbiddenError("The agents' threads are for super admins");
-  const keys = await db.select().from(peerKeys).orderBy(asc(peerKeys.name));
+  const keys = await db.select().from(peerKeys).where(peerScope).orderBy(asc(peerKeys.name));
   return Promise.all(
     keys.map(async (key) =>
       PeerThreadSchema.parse({

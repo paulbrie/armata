@@ -1,5 +1,6 @@
 import "server-only";
 import pino, { type DestinationStream, type Logger, type LoggerOptions } from "pino";
+import { createOpsSink } from "@/lib/ops/sink";
 import { env } from "@/lib/env";
 
 const SENSITIVE_KEYS = [
@@ -39,7 +40,16 @@ export function buildLogger(options: LoggerOptions = {}, destination?: Destinati
   return destination ? pino(config, destination) : pino(config);
 }
 
-const globalForLogger = globalThis as unknown as { __armataLogger?: Logger };
+const globals = globalThis as unknown as { __armataLogger?: Logger; __opsSink?: ReturnType<typeof createOpsSink> };
 
-export const logger: Logger = globalForLogger.__armataLogger ?? buildLogger();
-if (env.NODE_ENV !== "production") globalForLogger.__armataLogger = logger;
+function startSink() {
+  const sink = createOpsSink(async (rows) => (await import("@/services/server/opsStoreService")).appendOpsLogs(rows));
+  if (env.NODE_ENV !== "test") setInterval(() => void sink.flush(), 1000).unref();
+  return sink;
+}
+
+export const opsSink = globals.__opsSink ??= startSink();
+export const logger = globals.__armataLogger ??= buildLogger({}, pino.multistream([
+  { level: "trace", stream: process.stdout },
+  { level: "trace", stream: opsSink },
+]));

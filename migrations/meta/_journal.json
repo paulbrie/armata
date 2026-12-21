@@ -225,6 +225,13 @@
       "when": 1797610679208,
       "tag": "0031_tranquil_sugar_man",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797867606016,
+      "tag": "0032_familiar_nico_minoru",
+      "breakpoints": true
     }
   ]
 }

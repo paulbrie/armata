@@ -600,6 +600,7 @@ export const peerKeys = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
+    scope: text("scope").notNull().default("peer"),
     keyHash: text("key_hash").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
@@ -633,3 +634,20 @@ export const peerMessages = pgTable(
 );
 
 export type PeerMessageRow = typeof peerMessages.$inferSelect;
+
+export const opsLogs = pgTable("ops_logs", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  time: timestamp("time", { withTimezone: true }).notNull(),
+  process: text("process").notNull(),
+  level: text("level").notNull(),
+  line: text("line").notNull(),
+}, (table) => [
+  index("ops_logs_time_idx").on(table.time, table.id),
+  check("ops_logs_bytes", sql`octet_length(${table.line}) <= 4096`),
+]);
+
+export const opsWorker = pgTable("ops_worker", {
+  id: integer("id").primaryKey(),
+  seen: timestamp("seen", { withTimezone: true }).notNull(),
+  snapshot: jsonb("snapshot").notNull(),
+});

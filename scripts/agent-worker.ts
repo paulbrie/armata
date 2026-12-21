@@ -15,7 +15,11 @@
 import { parseArgs } from "node:util";
 import pino from "pino";
 import { env } from "@/lib/env";
-import { buildLogger } from "@/lib/logger";
+import { lastBuild } from "@/lib/armata/observedBuild";
+import { redactOps } from "@/lib/ops/redact";
+import { drainOpsSink } from "@/lib/ops/sink";
+import { publishWorker } from "@/services/server/opsStoreService";
+import { buildLogger, opsSink } from "@/lib/logger";
 import { createAgentLogSink } from "@/lib/agent-logs/sink";
 import { tmpdir } from "node:os";
 import { liveDecoder, type ViewDecoder } from "@/lib/armata/decoder";
@@ -45,11 +49,13 @@ const agentLogSink = createAgentLogSink({
   write: appendAgentLogs,
   onError: (error) => process.stderr.write(`agent-worker: could not write agents' log lines: ${error instanceof Error ? error.message : String(error)}\n`),
 });
+opsSink.worker();
 const log = buildLogger(
   {},
   pino.multistream([
     { level: "trace", stream: process.stdout },
     { level: "trace", stream: agentLogSink.stream },
+    { level: "trace", stream: opsSink },
   ]),
 ).child({ module: "agent-worker" });
 
@@ -77,9 +83,12 @@ async function commanderFor(row: AgentRow): Promise<Commander> {
   return new ClaudeCliCommander({ bin: env.CLAUDE_BIN, model: row.model, decisionIntervalS: row.decisionIntervalS, doctrine: () => agentDoctrine(row.id) });
 }
 
-function recorderFor(row: AgentRow): AgentRecorder {
+function recorderFor(row: AgentRow, lastError: (detail: string) => void): AgentRecorder {
   return {
-    status: (update) => setAgentStatus(row.id, update),
+    status: (update) => {
+      if (update.status === "error" && update.detail) lastError(update.detail);
+      return setAgentStatus(row.id, update);
+    },
     battleStarted: ({ room, ticket, briefing, context }) =>
       startBattle({
         agentId: row.id,
@@ -118,21 +127,55 @@ async function main(): Promise<void> {
   const refreshing = setInterval(() => void decoder.refresh(), DECODER_REFRESH_MS);
   refreshing.unref();
   const running = new Map<string, Running>();
+  // Diagnostic observations are separate from the worker's scheduling maps (a runner can return early).
+  const startedAt = new Date(Date.now() - process.uptime() * 1000).toISOString();
+  const live = new Map<string, string>();
+  const connected = new Map<string, string>();
+  const seats = new Map<string, { room: string; seat: string | null }>();
+  const errors = new Map<string, string>();
+  const connection = (id: string, up: boolean) => {
+    if (!up) connected.delete(id);
+    else if (!connected.has(id)) connected.set(id, new Date().toISOString());
+  };
+  let publishing = false;
+  const heartbeat = async () => {
+    if (publishing) return;
+    publishing = true;
+    try {
+      await publishWorker(redactOps({
+        startedAt, mode: key ? "registered" : "legacy", build: lastBuild, dropped: opsSink.dropped,
+        agents: Object.fromEntries([...running.keys()].map((id) => [id, {
+          runningSince: live.get(id) ?? null, onlineSince: connected.get(id) ?? null,
+          lastSeat: seats.get(id) ?? null, lastError: errors.get(id) ?? null,
+        }])),
+      }));
+    } catch {
+      // Best effort, never delay the worker or log a failing diagnostics write.
+    } finally {
+      publishing = false;
+    }
+  };
+  setInterval(() => void heartbeat(), 5000).unref();
+  void heartbeat();
 
   const start = (row: AgentRow) => {
     const controller = new AbortController();
     const agentLog = log.child({ agent: row.id, name: row.name });
     agentLog.info({ commander: row.commander, model: row.model, network: row.networkId ?? row.liteNetworkId }, "starting");
+    live.set(row.id, new Date().toISOString());
     const done = commanderFor(row)
       .then(
         (commander) =>
           runAgent({
+            observeSeat: (room, seat) => { seats.set(row.id, { room, seat }); },
+            legacyOnline: (up) => connection(row.id, up),
             lobby: env.ARMATA_LOBBY_URL,
             credential: row.credential,
             registration: key ? {
               key,
               name: row.name,
               online: (id) => {
+                connection(row.id, !!id);
                 if (id) {
                   online.set(row.id, id);
                   agentLog.info({ ai: id }, "online in Armata lobby");
@@ -141,7 +184,7 @@ async function main(): Promise<void> {
               },
             } : undefined,
             commander,
-            recorder: recorderFor(row),
+            recorder: recorderFor(row, (detail) => { errors.set(row.id, detail); }),
             decoderFactory,
             // #945: a battle whose stream refuses the decoder looks for armata.game's current one at once
             refreshDecoder: () => decoder.refresh(),
@@ -156,7 +199,8 @@ async function main(): Promise<void> {
           await setAgentStatus(row.id, { status: "error", detail: error instanceof Error ? error.message : String(error), room: null });
         },
       )
-      .catch((error: unknown) => agentLog.error({ err: error }, "agent stopped"));
+      .catch((error: unknown) => agentLog.error({ err: error }, "agent stopped"))
+      .finally(() => { live.delete(row.id); connected.delete(row.id); });
     running.set(row.id, { controller, version: row.updatedAt.getTime(), done });
   };
 
@@ -166,6 +210,8 @@ async function main(): Promise<void> {
     running.delete(id);
     entry.controller.abort();
     await entry.done;
+    errors.delete(id);
+    seats.delete(id);
   };
 
   let stopping = false;
@@ -222,7 +268,7 @@ async function main(): Promise<void> {
     const interrupted = await failInterruptedDuels("The agent worker stopped during the duel");
     if (interrupted) duelLog.warn({ interrupted }, "duels failed: the worker stopped during them");
   }
-  const shutdown = async () => {
+  shutdown = async () => {
     if (stopping) return;
     stopping = true;
     log.info("stopping");
@@ -230,11 +276,8 @@ async function main(): Promise<void> {
     await dueling;
     await Promise.all([...running.keys()].map(stop));
     await markAgentsOffline().catch(() => {});
-    await agentLogSink.close();
-    process.exit(0);
+    await finish(0);
   };
-  process.on("SIGINT", () => void shutdown());
-  process.on("SIGTERM", () => void shutdown());
 
   log.info({ lobby: env.ARMATA_LOBBY_URL, only }, "agent worker up");
   let prunedAt = 0;
@@ -279,8 +322,25 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch(async (error: unknown) => {
-  log.fatal({ err: error }, error instanceof Error ? error.message : String(error));
+async function finish(code: number) {
   await agentLogSink.close().catch(() => {});
-  process.exit(1);
-});
+  await drainOpsSink(opsSink);
+  process.exit(code);
+}
+
+// Signals can arrive while the decoder or startup database checks are pending.
+let shutdown = () => finish(0);
+process.on("SIGINT", () => void shutdown());
+process.on("SIGTERM", () => void shutdown());
+
+let crashing = false;
+async function crash(error: unknown) {
+  if (crashing) return;
+  crashing = true;
+  log.fatal({ err: error }, error instanceof Error ? error.message : String(error));
+  await finish(1);
+}
+
+process.on("uncaughtException", crash);
+process.on("unhandledRejection", crash);
+main().catch(crash);

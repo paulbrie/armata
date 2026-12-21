@@ -73,6 +73,8 @@ export interface AgentRecorder {
 }
 
 export interface AgentRunnerOptions {
+  observeSeat?: (room: string, seat: string | null) => void;
+  legacyOnline?: (online: boolean) => void;
   lobby: string;
   credential: string;
   registration?: { key: string; name: string; online: (id: string | null) => void };
@@ -147,7 +149,7 @@ export async function runAgent(options: AgentRunnerOptions): Promise<void> {
       const ai = registration && await registerAi({ ...connection, key: registration.key, name: registration.name });
       const updates = ai && registration
         ? registeredSeats({ ...connection, credential: ai.credential, online: () => registration.online(ai.id) })
-        : seatUpdates({ ...connection, credential: options.credential });
+        : seatUpdates({ ...connection, credential: options.credential, onOpen: () => options.legacyOnline?.(true) });
       for await (const update of updates) {
         failures = 0;
         if (update === null) {
@@ -159,6 +161,7 @@ export async function runAgent(options: AgentRunnerOptions): Promise<void> {
         const credential = typeof update === "string" ? options.credential : update.credential;
         const seat = typeof update === "string" ? null : JSON.stringify([room, update.seat, credential]);
         if (seat && seat === previousSeat) continue;
+        options.observeSeat?.(room, typeof update === "string" ? null : update.seat);
         log.info({ room }, "seated");
         await recorder.status({ status: "seated", detail: `Seated in room ${room}: readying`, room });
         try {
@@ -190,6 +193,7 @@ export async function runAgent(options: AgentRunnerOptions): Promise<void> {
       nextRetryMs = Math.min(60000, retryDelayMs * 2 ** Math.min(failures++, 6)) * (0.5 + Math.random() / 2);
     } finally {
       registration?.online(null);
+      if (!registration) options.legacyOnline?.(false);
     }
     await sleep(nextRetryMs, signal);
   }
