@@ -43,13 +43,13 @@ describe("the commander's purchases (the army's mix)", () => {
     expect(purchaseOf(out, onlyTrucks, none)).toEqual({ kind: "supply", counters: null });
   });
 
-  it("ends its inputs with the army it plays, the units' too (#945: kept networks read them as 0)", () => {
-    expect(COMMANDER_FEATURES.slice(-5, -2)).toEqual(["army: us", "army: europe", "army: eastern"]);
-    expect(UNIT_FEATURES.slice(-5, -2)).toEqual(["army: us", "army: europe", "army: eastern"]);
+  it("keeps the army and zone inputs in place (#945: kept networks read them as 0)", () => {
+    expect(COMMANDER_FEATURES.slice(-7, -4)).toEqual(["army: us", "army: europe", "army: eastern"]);
+    expect(UNIT_FEATURES.slice(-21, -18)).toEqual(["army: us", "army: europe", "army: eastern"]);
     // then the zones held, ours and East's (#945: more than half wins)
-    expect(COMMANDER_FEATURES.slice(-2)).toEqual(["zones ours", "zones theirs"]);
+    expect(COMMANDER_FEATURES.slice(-4, -2)).toEqual(["zones ours", "zones theirs"]);
     // a unit's then the standoff's (#930): the nearest enemy ground unit and whether it's in one's reach
-    expect(UNIT_FEATURES.slice(-2)).toEqual(["ground enemy distance", "in enemy reach"]);
+    expect(UNIT_FEATURES.slice(-18, -16)).toEqual(["ground enemy distance", "in enemy reach"]);
   });
 });
 

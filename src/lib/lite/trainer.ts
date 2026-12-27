@@ -93,6 +93,8 @@ export interface LiteConfig {
   mapSize: MapSize | "mixed";
   /** #733: each kind's units all to its highest-scored zone ("one"), or split across the zones by its zone scores */
   zones: "one" | "split";
+  links: import("./armata/links").LinkMode;
+  filterRequests: boolean;
   /**
    * #945, on Armata: the armies West plays (its faction), a map's by its seed (`armyOf`: the evaluation's maps spread
    * over them too); East keeps its own (Armata's AI and our scripts: Eastern)
@@ -379,6 +381,8 @@ export interface BattleJob {
   rivals?: Float32Array[] | null;
   /** #733: red's kinds split across the zones (a save of its own setting: the home page's East); absent: the settings' */
   rivalSplit?: boolean;
+  rivalLinks?: LiteConfig["links"];
+  rivalFilterRequests?: boolean;
   /** #945: the rival save's deterministic experts and rule sets (its units of those kinds play by them, as West's do) */
   rivalExperts?: { experts: LiteExpert[]; ruleSets: RuleSet[] };
   /** #772: red played by a script of ours (`armata/script.ts`, a duel's map) rather than networks or Armata's AI; #931: by name */
@@ -395,7 +399,9 @@ export interface BattleJob {
 }
 
 /** A pool's networks kept on the server, fitted to the settings, by entry (`save:<id>`). */
-export type PoolRivals = ReadonlyMap<string, Float32Array[]>;
+export type LinkSettings = Pick<LiteConfig, "links" | "filterRequests">;
+export type PoolSave = { slots: SavedSlot[]; settings?: LinkSettings };
+export type PoolRivals = ReadonlyMap<string, Float32Array[] | { brains: Float32Array[]; settings?: LinkSettings }>;
 
 export const POOL_LEVELS = ["easy", "medium", "hard"] as const;
 
@@ -449,7 +455,11 @@ export function pairOpponents(opponents: readonly string[], pairs: number, gener
 /** A battle against one opponent of the pool. */
 export function poolJob(entry: string, base: Pick<BattleJob, "brains" | "mapSeed" | "seed">, rivals?: PoolRivals): BattleJob {
   if (isLiteScript(entry)) return { ...base, rivals: null, rivalScript: entry, opponent: entry };
-  if (entry.startsWith("save:")) return { ...base, rivals: rivals?.get(entry) ?? null, opponent: entry };
+  if (entry.startsWith("save:")) {
+    const rival = rivals?.get(entry);
+    if (!rival || Array.isArray(rival)) return { ...base, rivals: rival ?? null, opponent: entry };
+    return { ...base, rivals: rival.brains, opponent: entry, rivalLinks: rival.settings?.links ?? "off", rivalFilterRequests: rival.settings?.filterRequests };
+  }
   const level = POOL_LEVELS.find((each) => entry === `ai:${each}`);
   return { ...base, rivals: null, ...(level ? { difficulty: level } : {}), opponent: entry };
 }

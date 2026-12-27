@@ -272,6 +272,12 @@ describe("lite self-play (#474)", () => {
     const pooled: LiteConfig = { ...small, opponent: "pool", population: 8, pool: ["ai:hard", "sentinel", SAVE] };
     const kept = () => new Map([[SAVE, createSlots(small, seededRandom(8)).map((slot) => slot.params)]]);
 
+    it("uses each saved opponent's own link mode", () => {
+      const settings = { links: "peers" as const, filterRequests: false };
+      const pool = new Map([[SAVE, { brains: [], settings }]]);
+      expect(poolJob(SAVE, { brains: [], mapSeed: 101, seed: 101 }, pool)).toMatchObject({ rivalLinks: "peers", rivalFilterRequests: false });
+    });
+
     it("plays a save only once it's loaded, and Armata's AI at the settings' level when nothing else can", () => {
       expect(poolOf(pooled)).toEqual(["ai:hard", "sentinel"]);
       expect(poolOf(pooled, kept())).toEqual(["ai:hard", "sentinel", SAVE]);

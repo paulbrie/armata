@@ -1,3 +1,4 @@
+import { LINK_MODES } from "@/lib/lite/armata/links";
 import { z } from "zod";
 import { HIDDEN_SIZES } from "@/lib/lite/brain";
 import { DEFAULT_CONFIG, DEFAULT_REWARDS, EVAL_SEEDS } from "@/lib/lite/defaults";
@@ -23,8 +24,10 @@ import { UNIT_REWARD_KEYS } from "@/lib/lite/armata/kind-rewards";
  * (their settings are kept). The home page's battle still plays lite's own simulator with saves of 3 (`TinyLiteSaveSchema`).
  * 5 (#733): air defence and supply as kinds, the commander's inputs and outputs laid out anew (threats, counter,
  * resell): networks of 4 don't fit (their settings and rewards are kept).
+ * 6: aircraft and the eight-kind commander layout.
+ * 7: pilot messages appended to the unit and commander networks. Older players cannot interpret these weights.
  */
-export const LITE_SAVE_VERSION = 6;
+export const LITE_SAVE_VERSION = 7;
 /** #733: the saves lite's own simulator played (the home page's battle, until it plays Armata too) */
 export const TINY_SAVE_VERSION = 3;
 /** #767: a save that plays Armata (a commander and one network per kind: after lite's own simulator's) */
@@ -143,6 +146,8 @@ export const LiteConfigSchema = z.object({
   // #945: "mixed", each map its own size (by its seed)
   mapSize: z.enum(["small", "medium", "large", "mixed"]).default(DEFAULT_CONFIG.mapSize),
   // #733: a kind's units to one zone, or split across them (saves from before: one)
+  links: z.enum(LINK_MODES).default(DEFAULT_CONFIG.links),
+  filterRequests: z.boolean().default(DEFAULT_CONFIG.filterRequests),
   zones: z.enum(["one", "split"]).default(DEFAULT_CONFIG.zones),
   // #945: the armies West plays (saves from before: US, the only one then)
   armies: z.array(ArmySchema).min(1).max(ARMIES.length).default(DEFAULT_CONFIG.armies),
@@ -275,5 +280,8 @@ const SevenKindsSchema = saveOf(5).transform(
   (save) => ({ ...save, version: LITE_SAVE_VERSION, slots: save.slots.filter((slot) => slot.kind !== "commander") }) as z.output<typeof CurrentLiteSaveSchema>,
 );
 
-export const LiteSaveSchema = z.union([CurrentLiteSaveSchema, SevenKindsSchema, FiveKindsSchema, TinyToArmataSchema, EarlierSaveSchema]);
+// Version 6 keeps its chart, best and weights. createSlots fits the old layers at load time.
+const BeforeLinksSchema = CurrentLiteSaveSchema.extend({ version: z.literal(6) }).transform((save) => ({ ...save, version: LITE_SAVE_VERSION as typeof LITE_SAVE_VERSION }));
+
+export const LiteSaveSchema = z.union([CurrentLiteSaveSchema, BeforeLinksSchema, SevenKindsSchema, FiveKindsSchema, TinyToArmataSchema, EarlierSaveSchema]);
 export type LiteSave = z.output<typeof LiteSaveSchema>;

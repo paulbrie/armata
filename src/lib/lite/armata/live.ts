@@ -63,6 +63,8 @@ export class LiteCommander implements Commander {
       // the battle's length as it trained (its inputs read the time gone as a share of it)
       duration: this.save.config.duration,
       explain: true,
+      links: this.save.config.links,
+      filterRequests: this.save.config.filterRequests,
       splitZones: this.save.config.zones === "split",
       // #945: the kinds its save plays by a deterministic expert (the Apache's rule…)
       experts: expertsFrom(this.save.config.experts, this.save.config.ruleSets),

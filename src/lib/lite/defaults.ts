@@ -81,5 +81,7 @@ export const DEFAULT_CONFIG: LiteConfig = {
   funding: "armata",
   mapSize: "small",
   zones: "one",
+  links: "off",
+  filterRequests: true,
   armies: ["us"],
 };

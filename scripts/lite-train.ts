@@ -5,6 +5,7 @@
  * every generation (and at once on a better evaluation), in the file Training's Import reads.
  *
  *   npm run lite:train -- --from save.json --out run.json [--set '{"config":{"train":["artillery"]}}']
+ *     [--seed-links context] (once for a pre-links save, with filtered links enabled)
  *     [--pool <uuid>=<save.json>,…] [--generations 100] [--workers 3] [--finalists 5]
  *
  * `--set`: settings and rewards over the save's (as the bridge's `lite set`). `--pool`: the files of the pool's
@@ -21,7 +22,7 @@ import type { WasmMapSource } from "@/lib/armata/sim/wasm";
 import type { FromArmataWorker, ToArmataWorker } from "@/lib/lite/armata/protocol";
 import { expertsFrom } from "@/lib/lite/armata/experts";
 import type { FromLead, PortLike } from "@/lib/lite/protocol";
-import type { GenerationStats, SavedBest, SavedSlot } from "@/lib/lite/trainer";
+import type { GenerationStats, PoolSave, SavedBest, SavedSlot } from "@/lib/lite/trainer";
 import type { LiteSave } from "@/schemas/entities/lite";
 
 const ROOT = resolve(fileURLToPath(import.meta.url), "..", "..");
@@ -65,7 +66,7 @@ async function cli() {
   const { LiteSaveSchema, LiteConfigSchema, RewardWeightsSchema, LITE_SAVE_VERSION, LITE_HISTORY } = await import("@/schemas/entities/lite");
   const { createLead } = await import("@/lib/lite/lead");
   const { STANDOFF_KINDS, tallyText } = await import("@/lib/lite/armata/standoff");
-  const { ARMATA_LAYOUT } = await import("@/lib/lite/armata/trainer");
+  const { ARMATA_LAYOUT, seedLinks } = await import("@/lib/lite/armata/trainer");
   const { getLabMap, keepSimulationCurrent, pinSimulation } = await import("@/services/server/labMapsService");
   // #945: armata.game's current simulation, as its engine (fetched below) is; then this run keeps it (its engine is
   // loaded once: a build changed under it would make maps the engine refuses)
@@ -78,14 +79,25 @@ async function cli() {
   const save = await read(named.from);
   const set = (named.set ? JSON.parse(named.set) : {}) as { config?: Record<string, unknown>; rewards?: Record<string, unknown> };
   const config = LiteConfigSchema.parse({ ...save.config, ...set.config, sim: "armata" });
+  if (named["seed-links"] !== undefined) {
+    if (named["seed-links"] !== "context" || config.links === "off" || !config.filterRequests || config.hidden !== save.config.hidden)
+      throw new Error("--seed-links context needs filtered links and the original hidden size");
+    const { createSlots, saveSlots } = await import("@/lib/lite/trainer");
+    const { seededRandom } = await import("@/lib/lite/map");
+    const slots = createSlots(config, seededRandom(1), save.slots, ARMATA_LAYOUT);
+    for (const slot of slots) if (slot.kind === "reserve") seedLinks(slot.params, config.hidden);
+    save.slots = saveSlots(slots);
+    delete save.best;
+  }
   const rewards = RewardWeightsSchema.parse({ ...save.rewards, ...set.rewards });
 
   // the pool's saves, from files (the tab reads them from the server)
-  const poolSaves: { entry: string; slots: SavedSlot[] }[] = [];
+  const poolSaves: (PoolSave & { entry: string })[] = [];
   for (const pair of (named.pool ?? "").split(",").filter(Boolean)) {
     const [id, path] = pair.split("=");
     if (!id || !path) throw new Error(`--pool takes <uuid>=<save.json>, not “${pair}”`);
-    poolSaves.push({ entry: `save:${id}`, slots: (await read(path)).slots });
+    const rival = await read(path);
+    poolSaves.push({ entry: `save:${id}`, slots: rival.slots, settings: { links: rival.config.links, filterRequests: rival.config.filterRequests } });
   }
   const missing = config.pool.filter((entry) => entry.startsWith("save:") && !poolSaves.some((each) => each.entry === entry));
   if (config.opponent === "pool" && missing.length) throw new Error(`the pool's saves need a file each (--pool <uuid>=<file>): ${missing.join(", ")}`);
@@ -305,14 +317,14 @@ async function workerMain({ files, port }: { files: { glue: string; wasm: string
         if (seat.side === blue.side) throw new Error(`The map ${source.key} has no seat for ${blue.context.enemySide}: not a duel's map`);
         red = job.rivalScript
           ? { context: seat.context, player: seat.player, brains: [], splitZones: false, script: scriptOf(job.rivalScript, seat.context) }
-          : { context: seat.context, player: seat.player, brains: rivals!, splitZones: job.rivalSplit };
+          : { context: seat.context, player: seat.player, brains: rivals!, links: job.rivalLinks ?? message.config.links, filterRequests: job.rivalFilterRequests ?? message.config.filterRequests, splitZones: job.rivalSplit };
       }
       const game = await backend.open(blue);
       try {
         results.push(
           await playArmataMatch({
             game: game as never,
-            blue: { context: blue.context, player: blue.player, brains: job.brains, drill: message.config.drill, experts: expertsFrom(message.config.experts, message.config.ruleSets) },
+            blue: { context: blue.context, player: blue.player, brains: job.brains, links: message.config.links, filterRequests: message.config.filterRequests, drill: message.config.drill, experts: expertsFrom(message.config.experts, message.config.ruleSets) },
             red,
             hidden: message.config.hidden,
             rewards: message.rewards,

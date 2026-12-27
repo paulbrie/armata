@@ -55,7 +55,7 @@ export function homeSetup(west: LiteSave | null, east: LiteSave | null, mapSeed:
   return {
     config,
     rewards: west?.rewards ?? DEFAULT_REWARDS,
-    job: { brains, mapSeed, seed: mapSeed, rivals, stopAfterS: HOME_STOP_AFTER_S, ...(rivalSplit !== undefined ? { rivalSplit } : {}), ...(rivalExperts ? { rivalExperts } : {}) },
+    job: { brains, mapSeed, seed: mapSeed, rivals, stopAfterS: HOME_STOP_AFTER_S, ...(rivalSplit !== undefined ? { rivalSplit, rivalLinks: east?.config.links, rivalFilterRequests: east?.config.filterRequests } : {}), ...(rivalExperts ? { rivalExperts } : {}) },
     duel: rivals !== null,
   };
 }

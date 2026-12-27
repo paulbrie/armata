@@ -2,6 +2,7 @@ import { initParams } from "../brain";
 import type { LiteConfig, SlotKind, SlotLayout } from "../trainer";
 import { ARMATA_KINDS as KINDS } from "./kinds";
 import { ARMATA_COMMANDER_NET, SPEND_OUT } from "./commander-net";
+import { LINK_OUTPUTS } from "./links";
 import { ARMATA_UNIT_NET } from "./unit-net";
 
 /**
@@ -35,3 +36,12 @@ export const ARMATA_LAYOUT: SlotLayout = {
 /** The slot a unit of a kind plays (its kind's), and the commander's. */
 export const armataSlotOf = (kind: (typeof KINDS)[number]) => KINDS.indexOf(kind);
 export const ARMATA_COMMANDER_SLOT = KINDS.length;
+
+/** Start filtered training without requiring simultaneous sender and receiver mutations.
+ * The old decisions are unchanged until training assigns incoming weights. Never reset learned signals. */
+export function seedLinks(params: Float32Array, hidden: number) {
+  const start = params.length - LINK_OUTPUTS.length * (hidden + 1);
+  if (params.subarray(start).some((weight) => weight !== 0)) throw new Error("This network already has signal weights");
+  params[start] = 0.5;
+  for (let i = 1; i < LINK_OUTPUTS.length; i++) params[start + i * (hidden + 1) + hidden] = Math.atanh(0.6);
+}
