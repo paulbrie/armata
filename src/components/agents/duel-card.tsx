@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { CreateDuelRequestSchema } from "@/schemas/api/agents";
-import type { DuelSide, DuelStatus, PublicDuel, PublicSeries } from "@/schemas/entities/duel";
+import { SERIES_MAPS, type DuelSide, type DuelStatus, type PublicDuel, type PublicSeries, type SeriesMaps } from "@/schemas/entities/duel";
+import { MAPS_LABEL, seriesSetup } from "@/components/agents/series-text";
 import { $agents } from "@/store/subjects";
 import { startDuel, stopDuels, stopSeries, watchDuels } from "@/store/actions/agents";
 
@@ -47,8 +48,11 @@ export function DuelCard() {
   // #945: keep them fighting, in arenas anyone can watch on armata.game, at this speed
   const [keep, setKeep] = useState(false);
   const [speed, setSpeed] = useState(8);
+  // #965: sides swapped each battle, or Blue always Blue; the maps: one size, or small, medium and large in turn
+  const [swap, setSwap] = useState(true);
+  const [maps, setMaps] = useState<SeriesMaps>("small");
   const onSubmit = handleSubmit(async (values) => {
-    await startDuel(keep ? { ...values, series: { speed } } : values);
+    await startDuel(keep ? { ...values, series: { speed, swap, maps } } : values);
   });
   const fieldError = errors.blueAgentId?.message ?? errors.redAgentId?.message;
 
@@ -58,7 +62,8 @@ export function DuelCard() {
         <CardTitle>Duel</CardTitle>
         <CardDescription>
           Two of your AIs fight each other in a public room anyone can watch on armata.game (the worker only watches). With
-          &ldquo;Keep them fighting&rdquo;, again and again, sides swapped each battle, until you stop it. Both must be enabled,
+          &ldquo;Keep them fighting&rdquo;, again and again until you stop it, sides swapped each battle or not, on one map size or
+          small, medium and large in turn. Both must be enabled,
           with the agent worker running.
         </CardDescription>
       </CardHeader>
@@ -83,16 +88,32 @@ export function DuelCard() {
               Keep them fighting
             </label>
             {keep && (
-              <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                at
-                <select className="h-7 rounded-md border bg-background px-1.5 text-xs" value={speed} onChange={(event) => setSpeed(Number(event.target.value))} aria-label="Speed">
-                  {[1, 2, 4, 8].map((each) => (
-                    <option key={each} value={each}>
-                      {each}×
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
+                <label className="flex items-center gap-2">
+                  at
+                  <select className="h-7 rounded-md border bg-background px-1.5 text-xs" value={speed} onChange={(event) => setSpeed(Number(event.target.value))} aria-label="Speed">
+                    {[1, 2, 4, 8].map((each) => (
+                      <option key={each} value={each}>
+                        {each}×
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2">
+                  maps
+                  <select className="h-7 rounded-md border bg-background px-1.5 text-xs" value={maps} onChange={(event) => setMaps(event.target.value as SeriesMaps)} aria-label="Maps">
+                    {SERIES_MAPS.map((each) => (
+                      <option key={each} value={each}>
+                        {MAPS_LABEL[each]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2" title="Off: the AI picked for Blue plays Blue in every battle">
+                  <input type="checkbox" checked={swap} onChange={(event) => setSwap(event.target.checked)} />
+                  swap sides each battle
+                </label>
+              </div>
             )}
           </div>
           <Button type="submit" disabled={duels.saving || enabled.length < 2}>
@@ -143,7 +164,7 @@ function SeriesRow({ series }: { series: PublicSeries }) {
         <span className="font-medium">{series.second.name}</span>
         {series.draws > 0 && <span className="text-xs text-muted-foreground">· {series.draws} {series.draws === 1 ? "draw" : "draws"}</span>}
         <span className="ml-auto flex items-center gap-2">
-          <span className="rounded-md border px-1.5 py-0.5 text-xs">{series.active ? `Series · ${series.speed}×` : "Stopped"}</span>
+          <span className="rounded-md border px-1.5 py-0.5 text-xs">{series.active ? `Series · ${series.speed}× · ${seriesSetup(series)}` : "Stopped"}</span>
           {series.active && (
             <Button type="button" size="sm" variant="outline" onClick={() => void stopSeries(series.id)}>
               Stop
@@ -152,7 +173,7 @@ function SeriesRow({ series }: { series: PublicSeries }) {
         </span>
       </div>
       <p className="text-xs text-muted-foreground">
-        {playing ? `${STATUS_LABEL[playing.status]}${playing.room ? ` in public room ${playing.room}` : ""} · ${playing.firstBlue ? series.first.name : series.second.name} on Blue` : series.active ? "The next duel is queued shortly" : "No more duels"}
+        {playing ? `${STATUS_LABEL[playing.status]}${playing.room ? ` in public room ${playing.room}` : ""} · ${playing.firstBlue ? series.first.name : series.second.name} on Blue${playing.mapSize ? ` · a ${playing.mapSize} map` : ""}` : series.active ? "The next duel is queued shortly" : "No more duels"}
         {series.failed > 0 && ` · ${series.failed} without a result`}
       </p>
     </li>
@@ -172,6 +193,7 @@ function DuelRow({ duel }: { duel: PublicDuel }) {
         {formatDistanceToNow(parseISO(duel.createdAt), { addSuffix: true })}
         {duel.room && ` · room ${duel.room}`}
         {duel.battle && ` · battle ${duel.battle}`}
+        {duel.mapSize && ` · a ${duel.mapSize} map`}
         {duel.winner && ` · ${winnerText(duel)}`}
         {duel.detail && ` · ${duel.detail}`}
       </p>

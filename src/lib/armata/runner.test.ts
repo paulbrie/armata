@@ -30,6 +30,7 @@ function fakeDecoder(log: string[]): () => ViewDecoder {
 
 function session(
   options: {
+    registration?: "ok" | "refused";
     briefing?: unknown;
     commander?: Commander;
     stream?: (request: FakeRequest) => Response;
@@ -46,9 +47,12 @@ function session(
 ) {
   let seatCalls = 0;
   const server = fakeServer({
+    "POST /ais": () => options.registration === "refused"
+      ? jsonReply({ refused: "key" }, 403)
+      : jsonReply({ id: "public", name: "Example", credential: "ai-token" }),
     "GET /seat": (request) => {
       seatCalls += 1;
-      const states = seatCalls === 1 ? [{ room: null }, { room: "ABC123" }] : [{ room: null }];
+      const states = options.registration ? [{ seatings: [] }, { seatings: [{ room: "ABC123", seat: "s1", credential: "seat-token" }] }] : seatCalls === 1 ? [{ room: null }, { room: "ABC123" }] : [{ room: null }];
       return streamReply(
         [{ kind: "open", json: { resume: "keyframe" } }, ...states.map((json) => ({ kind: "state" as const, json }))],
         { hold: true, signal: request.signal },
@@ -113,6 +117,7 @@ function session(
   const done = runAgent({
     lobby: LOBBY,
     credential: CREDENTIAL,
+    registration: options.registration ? { name: "Example", key: "test-key", online: () => {} } : undefined,
     commander: options.commander ?? new ScriptedCommander(),
     recorder,
     decoderFactory: options.decoder ?? fakeDecoder(decoderLog),
@@ -128,7 +133,25 @@ function session(
 }
 
 describe("runAgent", () => {
-  it.each([1, 2])("plays a whole api %i session: seat, ready, briefing, stream, orders, the end", async (api) => {
+  it("uses the owner key for registration, the AI credential for seats and the seating credential throughout the game", async () => {
+    const run = session({ registration: "ok" });
+    await run.done;
+    const [registration, stream, ...game] = run.server.requests;
+    expect(registration).toMatchObject({ method: "POST", url: LOBBY + "/ais", player: null, body: { name: "Example", max_games: 1 } });
+    expect(stream?.player).toBe("ai-token");
+    expect(run.started).toEqual(["ABC123 blue-1"]);
+    expect(game.every((request) => request.player === "seat-token")).toBe(true);
+  });
+
+  it("stops after an invalid owner key without exposing the secret", async () => {
+    const run = session({ registration: "refused" });
+    await run.done;
+    expect(run.server.requests).toHaveLength(1);
+    expect(run.details.at(-1)).toMatch(/rejected ARMATA_KEY/);
+    expect(run.details.join(" ")).not.toContain("test-key");
+  });
+
+  it.each([1, 2, 3])("plays a whole api %i session: seat, ready, briefing, stream, orders, the end", async (api) => {
     const run = session({ briefing: { ...sampleBriefing, api } });
     await run.done;
 
@@ -288,7 +311,7 @@ describe("runAgent", () => {
   it("reports an unknown api and backs off before asking for its seat again", async () => {
     vi.useFakeTimers();
     // A future briefing can change shape along with its version.
-    const run = session({ briefing: { api: 3 } });
+    const run = session({ briefing: { api: 4 } });
     const seatRequests = () => run.server.requests.filter((request) => request.url === `${LOBBY}/seat`);
     try {
       await vi.advanceTimersByTimeAsync(5 * 60_000 - 1);
@@ -297,7 +320,7 @@ describe("runAgent", () => {
       expect(run.server.requests.some((request) => /\/battles\/b1\/(stream|up)$/.test(request.url))).toBe(false);
       expect(run.statuses.filter((status) => status === "error")).toHaveLength(1);
       expect(run.statuses.at(-1)).toBe("error");
-      expect(run.details.at(-1)).toContain("Room ABC123: the battle speaks api 3; this agent knows 1, 2");
+      expect(run.details.at(-1)).toContain("Room ABC123: the battle speaks api 4; this agent knows 1, 2, 3");
       expect(seatRequests()).toHaveLength(1);
 
       await vi.advanceTimersByTimeAsync(1);

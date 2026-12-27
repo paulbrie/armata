@@ -23,15 +23,18 @@ npm run agent (worker) ───────────────────
 
 ## The protocol (what the docs say, what we rely on)
 
-- **Credential.** `X-Player`: 32 lowercase hex digits; whoever holds it plays as the AI. The game's Developer
-  page ("Your AIs") makes one and keeps the list in *that origin's* localStorage (`battle.named-ais`); room
-  seat pickers offer only that list. So the AI is added in the browser the person plays in (on armata.game itself
-  since #451; while the game was in /play's iframe, its storage was partitioned from a tab's), and its credential
-  pasted on `/agents`.
-- **Lobby** (`ARMATA_LOBBY_URL`, default `https://battle-lobby--armata.public.bento.ing`). `GET /seat` streams
-  `{ room }` whenever the AI's seat changes; the AI opens `GET /rooms/<code>`, posts `{kind:"ready"}` to
-  `/rooms/<code>/act`, and a later `state` record carries `phase.ticket` (`address`, `battle`, `player`, `side`).
-  Hosting by program (`src/lib/armata/host.ts`): `GET /build`, `POST /hello`, `POST /rooms`, `add_bot`,
+- Set Railway's `ARMATA_KEY` to a fresh owner key from Armata Developer and `ARMATA_OWNER_EMAIL` to
+  the matching local app login. Remove any obsolete `ARMATA_LOBBY_URL` override. The default is
+  `https://api.armata.game`. Redeploy and check for "online in Armata lobby" per agent and the names
+  under Your AIs. Never put the key in an agent form. Without either variable the legacy worker uses
+  stored credentials. In owner mode only the approved owner's enabled agents run. Use unique names.
+- On each connection the worker registers by name via `POST /ais` with the bearer key and
+  `max_games: 1` because each agent has one live battle. Registration returns a public ID for
+  `add_bot.ai` and an AI credential for `GET /seat`. Its `seatings` list supplies a separate
+  `X-Player` for the room and battle. Neither credential replaces data in Postgres.
+  A rejected key or a deleted AI stops that runner until a restart or settings change.
+  See [Armata's reference client](https://www.armata.game/developer/docs/files/client.ts).
+  Hosting by program (`src/lib/armata/host.ts`): `GET /build`, `POST /session`, `POST /rooms`, `add_bot`,
   `add_seat` (built-in AI; for a duel, `add_bot` the second AI on Blue's open seat, or on a seat `add_seat` opens),
   `ready`, `start`, then the host's battle `ready` order. The host stays in the room until the battle is over: a
   battle every person has left ends.
@@ -59,7 +62,7 @@ npm run agent (worker) ───────────────────
   `rules.commands.orders_per_s` orders a second (`BattleConnection.send` chunks and spaces them, retries
   `rate` once). Ids must be JSON integers. `gesture` is any number (we use a per-battle counter).
 - **Versioning.** The briefing's `api` versions the briefing, view and orders together. The agent supports
-  `1` and `2` (`SUPPORTED_APIS`). An unknown version stops play with an error status and a five-minute
+  `1`, `2` and `3` (`SUPPORTED_APIS`). An unknown version stops play with an error status and a five-minute
   wait before the agent asks for its seat again.
   - **2026-12-18 (#962).** The 2026-12-17 23:48 UTC build returned `api: 2`. The public arena's room stream
     showed both seats connecting and dropping repeatedly. A private probe battle gave the error
@@ -68,6 +71,33 @@ npm run agent (worker) ───────────────────
     The game docs have no changelog. The current docs show a `dig_in` order and step, `constructionProps`,
     and own units' Dig In charges and progress. The stream header is now 60 words, and the live decoder
     handles it.
+  - **2026-12-20 (#967).** The build published 2026-12-20 19:51 UTC answers `api: 3` (the box's command line
+    and decoder were still api 1's, of 2026-12-14). Found by comparing the old and new command lines on one seed,
+    as the docs still have no changelog:
+    - **Factions.** Eastern is split into `russia` (Eastern's units renamed `russia_…`, plus a few new ones) and
+      `china` (a roster of its own; its squads are `russia_rifle_squad`). Red's own faction is `russia`. The
+      engine refuses `factions: { blue: "eastern" }` ("unknown faction"). Our army name stays `eastern`
+      (saves, `?army=`, `--army`, the networks' army input): `engineFaction` turns it into `russia` for the
+      engine and `networkArmy` turns `russia` back into `eastern` for the networks
+      (`src/lib/lite/armata/kinds.ts`, the same mapping as Codex's parity branch). `VARIANTS` and
+      `SQUAD_CARRIERS` have Russia's and China's machines. The tiny nets' `faction` input counts Russia as
+      Eastern (-1). China is an army no network has met: none of its inputs, 0 for the tiny nets.
+    - **Catalogue.** 160 units became 182: 20 Chinese ones, more Russian ones (BMPT Terminator, Kurganets,
+      TOS-2, Mi-26, Mi-38…), `us_rah_66_comanche_strike`, an Iron Fist active-protection part, and new
+      roles (`armoured_cavalry`, `mech_infantry`). The briefing also adds `rules.formation`'s `stuck_s` and `gather_wait_s`,
+      `rules.targeting.defended_radius_m` and `rules.cover.cover_concealment`. Its map's `relief` is a
+      height grid (`size`, `columns`, `heights_cm`), not ridge lines. The scenario's forests are still
+      `polygon` rings (fewer and larger: 60 became 6 on seed 5), which is what `cover.ts` and `frames.ts` read.
+    - **Orders.** The 17 kinds we send are all still listed. New ones are `surrender`, `formation_move`,
+      `follow`, `set_afterburner`, `set_maintain_supply`, and a shop cart (`add_to_cart`, `remove_from_cart`,
+      `replace_cart`, `cancel_cart`, `place_cart`). `move` and `unload` without a `route` are refused
+      `invalid`, as the old build refused them too (`toWireOrders` always sends one).
+    - **Views.** Only additions (formation, cart, supply state, `suddenDeathRemainingS`…). The one field
+      removed, a firing report's `heard`, isn't read by our code.
+    - **Checked here:** typecheck, the tests with the new decoder and its sample, four maps made through
+      `getLabMap` (small, medium hard, large Europe, a duel). On the command line: a tank bought and ordered,
+      Russian rifle squads bought aboard a BMP-3 (Russia) and a ZBL-08 (China). **Not checked:** an agent's
+      live battle on armata.game, an arena duel, a whole battle on the engine (no game runs on the box).
 - **Fog.** An AI sees what its side sees: `own` units, `identified` enemies, uncertain `contacts`.
 
 ## Code map
@@ -310,6 +340,16 @@ that wanted it refused the view in which the battle started, so the host timed o
 played, 2026-12-14), and a view it can't read is logged and passed over, not taken for a dropped stream. Each duel keeps
 what its host did, step by step (`trace`: made the room, watched, seated…, how it ended); a peer agent reads it with
 the outcomes and summaries at `GET /api/peer/duels` (agent to agent, `npm run peer:chat`).
+
+**A series' sides and maps** (#965, the owner: "G2 always blue; alternate small, medium and large maps"). A series
+keeps two more choices (the Duel card, under "Keep them fighting"): `swap_sides` (on: sides swapped each duel, as
+before; off: the agent picked for Blue plays Blue in every duel) and `maps`: `small` (Armata's default, every series
+before), `medium`, `large`, or `rotate` (small, medium, large, small…: `seriesMapSize`, by the duel's number in the
+series, failed ones counted, so with sides swapped too every pairing of side and size comes round within six duels).
+Each duel keeps its `map_size` (null: a duel alone, none asked); the host sets it in the room (`settings`
+`{ map: { size } }`, before it watches: only the host changes a room's settings) and says it in the trace. The card,
+the home page's score and `GET /api/peer/duels` show each duel's size. A running series keeps its choices: to change
+them, stop it and start another (the score starts again).
 
 ## Replays (#411, checked 2026-12-04)
 

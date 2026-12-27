@@ -214,6 +214,7 @@ export function armoryRows(units: readonly ArmoryUnit[], filter: ArmoryFilter): 
 /** Every faction of the catalogue, in the order the table offers them (ours, the built-in AI's, then the rest). */
 export function factionsOf(units: readonly ArmoryUnit[]): string[] {
   const all = [...new Set(units.flatMap((unit) => unit.factions))];
-  const first = ["us", "eastern"];
+  // #967: the built-in AI's East is Russia since armata.game's api 3 build (Eastern before it)
+  const first = ["us", "russia", "eastern"];
   return [...first.filter((faction) => all.includes(faction)), ...all.filter((faction) => !first.includes(faction)).sort()];
 }

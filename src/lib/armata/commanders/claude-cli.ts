@@ -1,4 +1,5 @@
 import { spawn as nodeSpawn } from "node:child_process";
+import { childEnvironment } from "@/lib/env";
 import { tmpdir } from "node:os";
 import { z } from "zod";
 import { clampDecisionText, CommanderDecisionSchema, type CommanderDecision } from "@/schemas/armata/orders";
@@ -179,7 +180,7 @@ export function runClaudeCli(options: {
   const timeoutMs = options.timeoutMs ?? 120_000;
   return new Promise((resolve, reject) => {
     // a neutral working directory: no project CLAUDE.md or settings leak into the run
-    const child = spawn(bin, args, { cwd: tmpdir(), stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(bin, args, { cwd: tmpdir(), env: childEnvironment(), stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     let settled = false;

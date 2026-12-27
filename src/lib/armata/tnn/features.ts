@@ -110,7 +110,8 @@ function armyFeatures(context: BattleContext, situation: Situation): number[] {
     return category === "hel" || category === "air" ? "air" : category === "veh" ? "light" : "foot";
   };
   const costOf = (key: string) => context.units[key]?.cost ?? 0;
-  const faction = context.me.faction === "us" ? 1 : context.me.faction === "eastern" ? -1 : 0;
+  // #967: Russia is Eastern's roster under armata.game's api 3 name
+  const faction = context.me.faction === "us" ? 1 : context.me.faction === "eastern" || context.me.faction === "russia" ? -1 : 0;
   return [
     faction,
     ...count(situation.own.map((unit) => kindOf(unit.kind, unit.category))),

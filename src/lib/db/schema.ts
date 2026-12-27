@@ -231,6 +231,8 @@ export const agentDuels = pgTable(
     speed: integer("speed"),
     seriesId: uuid("series_id").references((): AnyPgColumn => duelSeries.id, { onDelete: "set null" }),
     summary: jsonb("summary"),
+    // #965: the map size its host asks the room for (small, medium, large; null: none, Armata's default)
+    mapSize: text("map_size"),
     // #945: what the host did, step by step ({ at, line }: made the room, seated…, its errors), for debugging with armata.game
     trace: jsonb("trace").$type<{ at: string; line: string }[]>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -242,6 +244,7 @@ export const agentDuels = pgTable(
     index("agent_duels_series_idx").on(table.seriesId, table.createdAt),
     index("agent_duels_owner_idx").on(table.ownerId, table.createdAt),
     check("agent_duels_status", sql`${table.status} in ('queued', 'hosting', 'playing', 'done', 'failed')`),
+    check("agent_duels_map_size", sql`${table.mapSize} is null or ${table.mapSize} in ('small', 'medium', 'large')`),
   ],
 );
 
@@ -258,7 +261,7 @@ export const duelSeries = pgTable(
     ownerId: uuid("owner_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    // its first duel's Blue and Red (they swap after each)
+    // its first duel's Blue and Red (they swap after each, unless swapSides is false)
     firstAgentId: uuid("first_agent_id")
       .notNull()
       .references(() => agents.id, { onDelete: "cascade" }),
@@ -266,6 +269,9 @@ export const duelSeries = pgTable(
       .notNull()
       .references(() => agents.id, { onDelete: "cascade" }),
     speed: integer("speed").notNull().default(8),
+    // #965: sides swapped after each duel (false: the first agent always Blue), and its maps (a size, or "rotate")
+    swapSides: boolean("swap_sides").notNull().default(true),
+    maps: text("maps").notNull().default("small"),
     active: boolean("active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     stoppedAt: timestamp("stopped_at", { withTimezone: true }),
@@ -273,6 +279,7 @@ export const duelSeries = pgTable(
   (table) => [
     index("duel_series_active_idx").on(table.active, table.createdAt),
     check("duel_series_speed", sql`${table.speed} between 1 and 8`),
+    check("duel_series_maps", sql`${table.maps} in ('small', 'medium', 'large', 'rotate')`),
     check("duel_series_two_agents", sql`${table.firstAgentId} <> ${table.secondAgentId}`),
   ],
 );
@@ -593,6 +600,7 @@ export const peerKeys = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
+    scope: text("scope").notNull().default("peer"),
     keyHash: text("key_hash").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
@@ -626,3 +634,20 @@ export const peerMessages = pgTable(
 );
 
 export type PeerMessageRow = typeof peerMessages.$inferSelect;
+
+export const opsLogs = pgTable("ops_logs", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  time: timestamp("time", { withTimezone: true }).notNull(),
+  process: text("process").notNull(),
+  level: text("level").notNull(),
+  line: text("line").notNull(),
+}, (table) => [
+  index("ops_logs_time_idx").on(table.time, table.id),
+  check("ops_logs_bytes", sql`octet_length(${table.line}) <= 4096`),
+]);
+
+export const opsWorker = pgTable("ops_worker", {
+  id: integer("id").primaryKey(),
+  seen: timestamp("seen", { withTimezone: true }).notNull(),
+  snapshot: jsonb("snapshot").notNull(),
+});

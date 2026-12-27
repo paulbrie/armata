@@ -8,6 +8,14 @@ import { z } from "zod";
 /** A `state` record on the AI's seat stream (`GET <lobby>/seat`): the room that seats it, or null. */
 export const SeatStateSchema = z.object({ room: z.string().min(1).nullable() });
 
+export const RegisteredAiSchema = z.object({
+  id: z.string().min(1),
+  credential: z.string().min(1),
+});
+export const SeatingsSchema = z.object({
+  seatings: z.array(z.object({ room: z.string().min(1), seat: z.string().min(1), credential: z.string().min(1) })).max(1),
+});
+
 /** The battle's way in, handed out in the room's `phase` once the battle server is up. */
 export const TicketSchema = z.looseObject({
   address: z.url(),

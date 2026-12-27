@@ -103,6 +103,17 @@ describe("hostRoom", () => {
     expect(room.acts().at(-1)).toEqual({ kind: "leave" });
   });
 
+  it("seats registered AIs by public ID without sending stored credentials", async () => {
+    const room = fakeRoom();
+    const hosted = await hostRoom({ lobby: LOBBY, bot: RED, ai: "red-id", callsign: "Red", blue: { bot: BLUE, ai: "blue-id", callsign: "Blue" }, fetcher: room.fetcher });
+    expect(room.acts().slice(0, 3)).toEqual([
+      { kind: "add_bot", seat: "s1", ai: "red-id" },
+      { kind: "add_seat", side: "blue" },
+      { kind: "add_bot", seat: "s2", ai: "blue-id" },
+    ]);
+    await hosted.leave();
+  });
+
   it("seats a second AI on Blue (a duel): on a seat the host adds for it, or one already open", async () => {
     const room = fakeRoom();
     const hosted = await hostRoom({ lobby: LOBBY, bot: RED, callsign: "Red", blue: { bot: BLUE, callsign: "Blue" }, fetcher: room.fetcher });
@@ -146,6 +157,13 @@ describe("hostRoom", () => {
     room.battleOver([{ seat: "s0", kind: "bot", kills: 4 }]);
     await expect(ended).resolves.toBe("over");
     expect(hosted.summary()).toEqual([{ seat: "s0", kind: "bot", kills: 4 }]);
+    await hosted.leave();
+  });
+
+  it("sets an arena's map before it watches (#965: a series' map sizes)", async () => {
+    const room = fakeRoom();
+    const hosted = await hostRoom({ lobby: LOBBY, bot: RED, callsign: "G.1", blue: { bot: BLUE, callsign: "G.2" }, arena: { speed: 8 }, settings: { map: { size: "medium" } }, fetcher: room.fetcher });
+    expect(room.acts().slice(0, 2)).toEqual([{ kind: "settings", patch: { map: { size: "medium" } } }, { kind: "watch" }]);
     await hosted.leave();
   });
 

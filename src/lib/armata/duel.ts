@@ -1,6 +1,8 @@
+import { redactCredentials } from "./mask-ids";
 import type { Logger } from "pino";
 import { hostRoom, type HostedRoom, type RoomEnd } from "@/lib/armata/host";
 import type { Fetcher } from "@/lib/armata/stream";
+import type { MapSize } from "@/schemas/entities/tnn";
 
 /**
  * An agent duel, hosted by the agent worker: a room (#945: a public arena the host watches) with one agent on Red and the other on Blue (each seated
@@ -22,6 +24,7 @@ export interface DuelSeat {
   name: string;
   /** the agent's X-Player: never leaves the server */
   credential: string;
+  ai?: string;
 }
 
 /** #945: one step of a duel's hosting, as it happened (for debugging with armata.game). */
@@ -34,8 +37,7 @@ export interface DuelTraceLine {
 export const DUEL_TRACE_MAX = 80;
 const DUEL_TRACE_LAST = 10;
 
-/** #945: any 32-hex-digit credential (an X-Player) in a duel's text masked: its detail and trace are shown to debuggers */
-export const redactCredentials = (text: string): string => text.replace(/\b[0-9a-f]{32}\b/gi, "…");
+export { redactCredentials };
 
 export interface DuelToHost {
   id: string;
@@ -43,6 +45,8 @@ export interface DuelToHost {
   red: DuelSeat;
   /** #945: an arena (a public room the host watches, anyone can watch on armata.game) at this clock speed */
   arena?: { speed: number };
+  /** #965: the room's map size (the host's settings, before anyone is seated); none: Armata's default */
+  mapSize?: MapSize;
 }
 
 export interface DuelRecorder {
@@ -117,16 +121,18 @@ export async function runDuel(options: DuelOptions): Promise<"done" | "failed"> 
   }
 
   log.info({ duel: duel.id, blue: duel.blue.name, red: duel.red.name }, "hosting a duel");
-  step(`hosting ${duel.blue.name} (Blue) vs ${duel.red.name} (Red)${duel.arena ? `, an arena at ${duel.arena.speed}x` : ""}`);
+  step(`hosting ${duel.blue.name} (Blue) vs ${duel.red.name} (Red)${duel.arena ? `, an arena at ${duel.arena.speed}x` : ""}${duel.mapSize ? `, a ${duel.mapSize} map` : ""}`);
   let room: HostedRoom;
   try {
     room = await host({
       lobby: options.lobby,
       bot: duel.red.credential,
+      ai: duel.red.ai,
       callsign: callsignOf(duel.red.name),
-      blue: { bot: duel.blue.credential, callsign: callsignOf(duel.blue.name) },
+      blue: { ...(duel.blue.ai ? { ai: duel.blue.ai } : {}), bot: duel.blue.credential, callsign: callsignOf(duel.blue.name) },
       startWithinMs,
       ...(duel.arena ? { arena: duel.arena } : {}),
+      ...(duel.mapSize ? { settings: { map: { size: duel.mapSize } } } : {}),
       onRoom: (code) => recorder.hosting(code),
       log: (line) => {
         step(line);

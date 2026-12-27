@@ -65,6 +65,7 @@ export const duel = (overrides: Partial<PublicDuel> = {}): PublicDuel => ({
   red: { agentId: "7f1c2b3a-6a4e-4a8e-9d3b-0b2a4c5d6e7f", name: "Scripted", battleId: null },
   room: null,
   battle: null,
+  mapSize: null,
   detail: null,
   winner: null,
   createdAt: "2026-12-10T10:00:00.000Z",

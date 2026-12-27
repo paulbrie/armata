@@ -1,3 +1,4 @@
+import { denialCounter } from "@/lib/ops/denials";
 import { NextResponse, type NextRequest } from "next/server";
 import { logger } from "@/lib/logger";
 import { CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE } from "@/lib/auth/constants";
@@ -48,9 +49,20 @@ const isApiPath = (pathname: string): boolean => pathname === "/api" || pathname
  */
 const denyLogLevel = (status: number): "debug" | "warn" => (status === 404 || status === 405 ? "debug" : "warn");
 
+const isOps = (path: string) => path === "/api/ops" || path.startsWith("/api/ops/");
+
+const unmatchedOps = new RateLimiter({ limit: 30, windowMs: 60_000 });
+const denialCounts = {
+  debug: denialCounter((count) => log.debug({ count }, "additional ops path or method denials")),
+  warn: denialCounter((count) => log.warn({ count }, "additional ops rate limit denials")),
+};
+
 function deny(request: NextRequest, status: number, code: string, message: string, headers?: HeadersInit): NextResponse {
   const { pathname } = request.nextUrl;
-  log[denyLogLevel(status)]({ method: request.method, pathname, status, code }, "request denied");
+  const level = denyLogLevel(status);
+  if (isOps(pathname)) {
+    if (denialCounts[level]()) log[level]({ audit: true, action: "ops.denied", who: "unverified", status }, "request denied");
+  } else log[level]({ method: request.method, pathname, status, code }, "request denied");
   if (isApiPath(pathname)) return NextResponse.json(errorBody(code, message), { status, headers });
   return new NextResponse(message, { status, headers: { "content-type": "text/plain; charset=utf-8", ...headers } });
 }
@@ -80,13 +92,9 @@ async function check(request: NextRequest): Promise<NextResponse> {
   const method = request.method.toUpperCase();
 
   const match = matchRoute(routesTable, pathname);
-  if (!match) return deny(request, 404, "not_found", "Not found");
-  const { rule, params } = match;
-  if (!methodAllowed(rule, method)) {
-    return deny(request, 405, "method_not_allowed", "Method not allowed", { allow: rule.methods.join(", ") });
-  }
-
-  const limiter = limiterFor(rule);
+  const limiter = match && methodAllowed(match.rule, method)
+    ? limiterFor(match.rule)
+    : isOps(pathname) ? unmatchedOps : null;
   if (limiter) {
     const result = limiter.hit(clientIp(request.headers));
     if (!result.allowed) {
@@ -94,6 +102,12 @@ async function check(request: NextRequest): Promise<NextResponse> {
         "retry-after": String(result.retryAfterSeconds),
       });
     }
+  }
+
+  if (!match) return deny(request, 404, "not_found", "Not found");
+  const { rule, params } = match;
+  if (!methodAllowed(rule, method)) {
+    return deny(request, 405, "method_not_allowed", "Method not allowed", { allow: rule.methods.join(", ") });
   }
 
   if (isMutatingMethod(method) && !rule.csrfExempt) {
@@ -119,7 +133,8 @@ async function check(request: NextRequest): Promise<NextResponse> {
 }
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
-  return withCsrfCookie(request, await check(request));
+  const response = await check(request);
+  return isOps(request.nextUrl.pathname) ? response : withCsrfCookie(request, response);
 }
 
 export const config = {

@@ -53,6 +53,9 @@ describe("ArmataSim (the command line)", () => {
     // #945: the sides' armies, when not Armata's own (blue US, red Eastern)
     expect(mapKey({ map: { seed: "12" }, factions: { blue: "us", red: "eastern" } })).toBe("seed-12-small-mixed");
     expect(mapKey({ map: { seed: "12" }, difficulty: "hard", factions: { blue: "europe" } })).toBe("seed-12-small-mixed-hard-blue-europe");
+    // #967: red's own is Russia since armata.game's api 3 build
+    expect(mapKey({ map: { seed: "12" }, factions: { blue: "russia", red: "russia" } })).toBe("seed-12-small-mixed-blue-russia");
+    expect(mapKey({ map: { seed: "12" }, factions: { red: "china" } })).toBe("seed-12-small-mixed-red-china");
   });
 
   it("says why a command failed", () => {

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import type { NextConfig } from "next";
 
 // Build-time config. Like drizzle.config.ts and playwright.config.ts it reads process.env directly
@@ -31,11 +32,15 @@ function devOrigins(publicHost: string | undefined, appUrl: string | undefined):
 
 const basePath = normalizeBasePath(process.env.NEXT_BASE_PATH);
 
+function buildCommit() {
+  return process.env.RAILWAY_GIT_COMMIT_SHA || spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).stdout?.trim() || "";
+}
+
 const nextConfig: NextConfig = {
   output: "standalone",
   basePath,
   // inlined into server and client bundles; read through src/lib/public-env.ts
-  env: { APP_BASE_PATH: basePath },
+  env: { APP_BASE_PATH: basePath, BUILD_COMMIT: buildCommit() },
   // the public hosts the dev server is reached through (behind nginx), so HMR and /_next/* work
   allowedDevOrigins: devOrigins(process.env.PUBLIC_HOST, process.env.APP_URL),
   poweredByHeader: false,

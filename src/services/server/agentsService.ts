@@ -284,12 +284,12 @@ export async function agentGeneralInstructions(agentId: string): Promise<string>
 }
 
 /** Every enabled agent whose owner is authorised (#430), credential included: only the worker calls this. */
-export async function listRunnableAgents(): Promise<AgentRow[]> {
+export async function listRunnableAgents(ownerEmail?: string): Promise<AgentRow[]> {
   const rows = await db
     .select({ agent: agents })
     .from(agents)
     .innerJoin(users, and(eq(users.id, agents.ownerId), eq(users.status, "approved")))
-    .where(eq(agents.enabled, true))
+    .where(and(eq(agents.enabled, true), ownerEmail ? eq(users.email, ownerEmail) : undefined))
     .orderBy(asc(agents.createdAt));
   return rows.map((row) => row.agent);
 }

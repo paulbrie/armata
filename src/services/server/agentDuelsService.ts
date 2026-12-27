@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/lib/db";
 import { agentDuels, agents, battles, duelSeries, users } from "@/lib/db/schema";
@@ -12,6 +12,8 @@ import {
   CreateDuelInputSchema,
   PublicDuelSchema,
   PublicSeriesSchema,
+  SeriesMapsSchema,
+  seriesMapSize,
   type CreateDuelInput,
   type DuelStatus,
   type DuelWinner,
@@ -20,6 +22,7 @@ import {
 } from "@/schemas/entities/duel";
 import { redactCredentials, type DuelToHost } from "@/lib/armata/duel";
 import { DuelDebugSchema, type DuelDebug } from "@/schemas/entities/peer";
+import { MapSizeSchema } from "@/schemas/entities/tnn";
 
 /**
  * Agent duels: a person's two agents fighting each other in a private room. People ask for one and list theirs; the
@@ -75,6 +78,7 @@ async function publicDuels(where: SQL | undefined, limit = LIST_LIMIT): Promise<
       red: { agentId: duel.redAgentId, name: redName, battleId: red?.id ?? null },
       room: duel.room,
       battle: duel.battle,
+      mapSize: duel.mapSize,
       detail: duel.detail,
       winner: winnerOf(blue?.result, red?.result),
       createdAt: duel.createdAt.toISOString(),
@@ -116,7 +120,7 @@ export const createDuel = withAuditLog(
         .from(agentDuels)
         .where(and(eq(agentDuels.ownerId, viewer.sub), inArray(agentDuels.status, ACTIVE)));
       if (active >= ACTIVE_DUELS_MAX) throw new ConflictError(`You already have ${ACTIVE_DUELS_MAX} duels waiting or under way`);
-      // #945: a series: its first duel now, the next ones queued by the worker as each ends (sides swapped)
+      // #945: a series: its first duel now, the next ones queued by the worker as each ends (sides swapped, #965: unless kept)
       let seriesId: string | null = null;
       if (series) {
         const [{ going }] = await tx
@@ -126,14 +130,15 @@ export const createDuel = withAuditLog(
         if (going >= ACTIVE_SERIES_MAX) throw new ConflictError(`You already have ${ACTIVE_SERIES_MAX} series going: stop one first`);
         const [made] = await tx
           .insert(duelSeries)
-          .values({ ownerId: viewer.sub, firstAgentId: blueAgentId, secondAgentId: redAgentId, speed: series.speed })
+          .values({ ownerId: viewer.sub, firstAgentId: blueAgentId, secondAgentId: redAgentId, speed: series.speed, swapSides: series.swap, maps: series.maps })
           .returning({ id: duelSeries.id });
         seriesId = made!.id;
       }
       const [row] = await tx
         .insert(agentDuels)
         // #945: every duel an arena (a public room the host watches: anyone can watch it on armata.game); one alone at 1×
-        .values({ ownerId: viewer.sub, blueAgentId, redAgentId, arena: true, speed: series?.speed ?? 1, ...(seriesId ? { seriesId } : {}) })
+        // #965: a series' first duel on its first map (one alone: none asked, Armata's default)
+        .values({ ownerId: viewer.sub, blueAgentId, redAgentId, arena: true, speed: series?.speed ?? 1, ...(series ? { mapSize: seriesMapSize(series.maps, 0) } : {}), ...(seriesId ? { seriesId } : {}) })
         .returning({ id: agentDuels.id });
       return row!.id;
     });
@@ -173,6 +178,7 @@ export async function claimNextDuel(): Promise<DuelToHost | null> {
         redCredential: redAgents.credential,
         arena: agentDuels.arena,
         speed: agentDuels.speed,
+        mapSize: agentDuels.mapSize,
       })
       .from(agentDuels)
       .innerJoin(blueAgents, eq(blueAgents.id, agentDuels.blueAgentId))
@@ -183,6 +189,7 @@ export async function claimNextDuel(): Promise<DuelToHost | null> {
       blue: { agentId: row.blueId, name: row.blueName, credential: row.blueCredential },
       red: { agentId: row.redId, name: row.redName, credential: row.redCredential },
       ...(row.arena ? { arena: { speed: row.speed ?? 8 } } : {}),
+      ...(row.mapSize ? { mapSize: MapSizeSchema.parse(row.mapSize) } : {}),
     };
   });
 }
@@ -241,29 +248,31 @@ export async function duelBattleOver(battle: string, agentIds: string[]): Promis
 // --- #945, duel series: two agents fighting again and again in arenas, the home page's score ---------------
 
 /** A series' standing: its agents, its score from its duels' recorded winners, the duel under way, the latest ones. */
-async function seriesOf(row: typeof duelSeries.$inferSelect): Promise<PublicSeries> {
-  const [first] = await db.select({ name: agents.name }).from(agents).where(eq(agents.id, row.firstAgentId));
-  const [second] = await db.select({ name: agents.name }).from(agents).where(eq(agents.id, row.secondAgentId));
+async function scoreGroups(ids: string[]) {
   // the score: every ended duel of the series, counted by its sides and its agents' results (a handful of groups)
   // each agent's latest record of each of the series' battles (one restarted mid-duel has an abandoned one too)
   const latest = (name: string) =>
     db
       .selectDistinctOn([battles.agentId, battles.battle], { agentId: battles.agentId, battle: battles.battle, result: battles.result })
       .from(battles)
-      .where(inArray(battles.battle, db.select({ battle: sql<string>`${agentDuels.battle}` }).from(agentDuels).where(eq(agentDuels.seriesId, row.id))))
+      .where(inArray(battles.battle, db.select({ battle: sql<string>`${agentDuels.battle}` }).from(agentDuels).where(inArray(agentDuels.seriesId, ids))))
       .orderBy(battles.agentId, battles.battle, desc(battles.startedAt))
       .as(name);
   const blueRecords = latest("blue_records");
   const redRecords = latest("red_records");
-  const groups = await db
-    .select({ blueAgentId: agentDuels.blueAgentId, blueResult: blueRecords.result, redResult: redRecords.result, duels: count() })
+  return db
+    .select({ seriesId: agentDuels.seriesId, blueAgentId: agentDuels.blueAgentId, blueResult: blueRecords.result, redResult: redRecords.result, duels: count() })
     .from(agentDuels)
     .leftJoin(blueRecords, and(eq(blueRecords.battle, agentDuels.battle), eq(blueRecords.agentId, agentDuels.blueAgentId)))
     .leftJoin(redRecords, and(eq(redRecords.battle, agentDuels.battle), eq(redRecords.agentId, agentDuels.redAgentId)))
-    .where(and(eq(agentDuels.seriesId, row.id), inArray(agentDuels.status, ["done", "failed"])))
-    .groupBy(agentDuels.blueAgentId, blueRecords.result, redRecords.result);
-  const winnerFor = (firstBlue: boolean, winner: DuelWinner | null) =>
-    winner === "draw" ? "draw" : winner === null ? null : (winner === "blue") === firstBlue ? "first" : "second";
+    .where(and(inArray(agentDuels.seriesId, ids), inArray(agentDuels.status, ["done", "failed"])))
+    .groupBy(agentDuels.seriesId, agentDuels.blueAgentId, blueRecords.result, redRecords.result);
+}
+
+const winnerFor = (firstBlue: boolean, winner: DuelWinner | null) =>
+  winner === "draw" ? "draw" : winner === null ? null : (winner === "blue") === firstBlue ? "first" : "second";
+
+function scoreOf(row: typeof duelSeries.$inferSelect, groups: Awaited<ReturnType<typeof scoreGroups>>) {
   let firstWins = 0;
   let secondWins = 0;
   let draws = 0;
@@ -275,25 +284,32 @@ async function seriesOf(row: typeof duelSeries.$inferSelect): Promise<PublicSeri
     else if (winner === "draw") draws += group.duels;
     else failed += group.duels;
   }
+  return { wins: { first: firstWins, second: secondWins }, draws, failed };
+}
+
+async function seriesOf(row: typeof duelSeries.$inferSelect): Promise<PublicSeries> {
+  const [first] = await db.select({ name: agents.name }).from(agents).where(eq(agents.id, row.firstAgentId));
+  const [second] = await db.select({ name: agents.name }).from(agents).where(eq(agents.id, row.secondAgentId));
+  const score = scoreOf(row, await scoreGroups([row.id]));
   // the latest ones, and the one under way
   const duels = await publicDuels(eq(agentDuels.seriesId, row.id), SERIES_RECENT + 1);
   const results = duels
     .filter((duel) => duel.status === "done" || duel.status === "failed")
     .map((duel) => {
       const firstBlue = duel.blue.agentId === row.firstAgentId;
-      return { winner: winnerFor(firstBlue, duel.winner), firstBlue, finishedAt: duel.finishedAt } as const;
+      return { winner: winnerFor(firstBlue, duel.winner), firstBlue, mapSize: duel.mapSize, finishedAt: duel.finishedAt } as const;
     });
   const current = duels.find((duel) => ACTIVE.includes(duel.status));
   return PublicSeriesSchema.parse({
     id: row.id,
     active: row.active,
     speed: row.speed,
+    swap: row.swapSides,
+    maps: row.maps,
     first: { agentId: row.firstAgentId, name: first?.name ?? "?" },
     second: { agentId: row.secondAgentId, name: second?.name ?? "?" },
-    wins: { first: firstWins, second: secondWins },
-    draws,
-    failed,
-    current: current ? { status: current.status, room: current.room, firstBlue: current.blue.agentId === row.firstAgentId } : null,
+    ...score,
+    current: current ? { status: current.status, room: current.room, firstBlue: current.blue.agentId === row.firstAgentId, mapSize: current.mapSize } : null,
     recent: results.slice(0, SERIES_RECENT),
     createdAt: row.createdAt.toISOString(),
   });
@@ -304,9 +320,10 @@ const SERIES_RECENT = 12;
 
 /** after a duel that ended: its agents' runners finish their side before the next */
 export const SERIES_PAUSE_MS = 30_000;
-/** after a failed one (an agent not playing, armata.game down): this, doubled for each failure in a row, at most… */
-export const SERIES_RETRY_MS = 2 * 60_000;
-export const SERIES_RETRY_MAX_MS = 30 * 60_000;
+/** after a failed one (an agent not playing, armata.game down): this, doubled for each failure in a row, at most…
+ * (the owner, 2026-12-21: "dont' wait for 30 min, try every minute": both a minute, so a failing series tries again every minute) */
+export const SERIES_RETRY_MS = 60_000;
+export const SERIES_RETRY_MAX_MS = 60_000;
 const SERIES_FAILURES_COUNTED = 5;
 
 /** How long a series waits before its next duel, from its latest duels' statuses (newest first). */
@@ -344,7 +361,8 @@ export const stopSeries = withAuditLog(
 
 /**
  * The worker's: the next duel of every active series with none waiting or under way, its sides swapped from the last
- * (Blue the first agent on an even count). An authorised owner's, both agents enabled. Returns how many it queued.
+ * (Blue the first agent on an even count; #965: always, when the series keeps its sides), on the series' next map
+ * (`seriesMapSize`). An authorised owner's, both agents enabled. Returns how many it queued.
  */
 export async function queueSeriesDuels(now: Date = new Date()): Promise<number> {
   const series = await db
@@ -371,8 +389,9 @@ export async function queueSeriesDuels(now: Date = new Date()): Promise<number> 
       const both = await tx.select({ id: agents.id, enabled: agents.enabled }).from(agents).where(inArray(agents.id, [row.firstAgentId, row.secondAgentId]));
       if (both.length < 2 || both.some((agent) => !agent.enabled)) return false;
       const [{ played }] = await tx.select({ played: count() }).from(agentDuels).where(eq(agentDuels.seriesId, row.id));
-      const [blueAgentId, redAgentId] = played % 2 === 0 ? [row.firstAgentId, row.secondAgentId] : [row.secondAgentId, row.firstAgentId];
-      await tx.insert(agentDuels).values({ ownerId: row.ownerId, blueAgentId, redAgentId, arena: true, speed: row.speed, seriesId: row.id });
+      const [blueAgentId, redAgentId] = !row.swapSides || played % 2 === 0 ? [row.firstAgentId, row.secondAgentId] : [row.secondAgentId, row.firstAgentId];
+      const mapSize = seriesMapSize(SeriesMapsSchema.parse(row.maps), played);
+      await tx.insert(agentDuels).values({ ownerId: row.ownerId, blueAgentId, redAgentId, arena: true, speed: row.speed, mapSize, seriesId: row.id });
       return true;
     });
     if (made) queued += 1;
@@ -403,26 +422,29 @@ export async function publicArena(): Promise<Omit<PublicSeries, "id" | "first" |
  * no credentials, no ids of ours.
  */
 export async function arenaDebug(limit = 20): Promise<DuelDebug[]> {
+  const rows = await debugRows(and(eq(users.role, "admin"), eq(agentDuels.arena, true)), Math.min(100, Math.max(1, limit)));
+  return rows.map(({ debug }) => debug);
+}
+
+async function debugRows(where: SQL | undefined, limit: number) {
   const rows = await db
     .select({ duel: agentDuels, blueName: blueAgents.name, redName: redAgents.name })
     .from(agentDuels)
-    .innerJoin(users, and(eq(users.id, agentDuels.ownerId), eq(users.role, "admin")))
+    .innerJoin(users, eq(users.id, agentDuels.ownerId))
     .innerJoin(blueAgents, eq(blueAgents.id, agentDuels.blueAgentId))
     .innerJoin(redAgents, eq(redAgents.id, agentDuels.redAgentId))
-    .where(eq(agentDuels.arena, true))
+    .where(where)
     .orderBy(desc(agentDuels.createdAt))
-    .limit(Math.min(100, Math.max(1, limit)));
-  const winners = new Map((await publicDuels(inArray(agentDuels.id, rows.map((row) => row.duel.id).concat(["00000000-0000-0000-0000-000000000000"])), rows.length || 1)).map((duel) => [duel.id, duel.winner]));
-  return rows.map(({ duel, blueName, redName }) =>
-    DuelDebugSchema.parse({
-      status: duel.status,
+    .limit(limit);
+  const winners = new Map((await publicDuels(inArray(agentDuels.id, rows.map((row) => row.duel.id)), rows.length)).map((duel) => [duel.id, duel.winner]));
+  return rows.map(({ duel, blueName, redName }) => ({
+    id: duel.id,
+    seriesId: duel.seriesId,
+    debug: DuelDebugSchema.parse({
+      ...duel,
       blue: blueName,
       red: redName,
-      room: duel.room,
-      battle: duel.battle,
-      speed: duel.speed,
       winner: winners.get(duel.id) ?? null,
-      // (masked again here: duels kept before their host masked its text)
       detail: duel.detail === null ? null : redactCredentials(duel.detail),
       createdAt: duel.createdAt.toISOString(),
       startedAt: duel.startedAt?.toISOString() ?? null,
@@ -430,5 +452,40 @@ export async function arenaDebug(limit = 20): Promise<DuelDebug[]> {
       trace: (duel.trace ?? []).map((step) => ({ at: step.at, line: redactCredentials(step.line) })),
       summary: duel.summary ?? null,
     }),
-  );
+  }));
+}
+
+export async function opsDuels({ limit, since }: { limit: number; since?: Date }) {
+  const filter = since && gte(agentDuels.createdAt, since);
+  const rows = await debugRows(filter, limit);
+  const seriesRows = await db.select({ row: duelSeries, first: blueAgents.name, second: redAgents.name }).from(duelSeries)
+    .innerJoin(blueAgents, eq(blueAgents.id, duelSeries.firstAgentId))
+    .innerJoin(redAgents, eq(redAgents.id, duelSeries.secondAgentId))
+    .where(since && inArray(duelSeries.id, db.select({ id: agentDuels.seriesId }).from(agentDuels).where(filter)))
+    .orderBy(desc(duelSeries.createdAt)).limit(limit);
+  // Batch the score and retry histories across the page, even for 200 series.
+  const ids = seriesRows.map(({ row }) => row.id);
+  const scores = Map.groupBy(await scoreGroups(ids), (group) => group.seriesId);
+  const ranked = db.select({
+    seriesId: agentDuels.seriesId, status: agentDuels.status, finishedAt: agentDuels.finishedAt,
+    rank: sql<number>`row_number() over (partition by ${agentDuels.seriesId} order by ${agentDuels.createdAt} desc)`.as("rank"),
+  }).from(agentDuels).where(inArray(agentDuels.seriesId, ids)).as("ranked");
+  const history = await db.select().from(ranked).where(sql`${ranked.rank} <= ${SERIES_FAILURES_COUNTED}`).orderBy(ranked.rank);
+  const histories = Map.groupBy(history, (duel) => duel.seriesId);
+  const series = seriesRows.map(({ row, first, second }) => {
+    const latest = histories.get(row.id) ?? [];
+    const statuses = latest.map((duel) => duel.status);
+    const stop = statuses.findIndex((status) => status !== "failed");
+    const finished = row.active && latest[0]?.finishedAt;
+    const pauseMs = finished ? seriesPauseMs(statuses) : 0;
+    const retry = finished ? finished.getTime() + pauseMs : 0;
+    return {
+      id: row.id, active: row.active, createdAt: row.createdAt.toISOString(),
+      first: { agentId: row.firstAgentId, name: first }, second: { agentId: row.secondAgentId, name: second },
+      ...scoreOf(row, scores.get(row.id) ?? []),
+      failuresCounted: stop < 0 ? statuses.length : stop, pauseMs,
+      retryAt: retry ? new Date(retry).toISOString() : null, remainingMs: Math.max(0, retry - Date.now()),
+    };
+  });
+  return { series, duels: rows.map(({ id, seriesId, debug }) => ({ id, seriesId, ...debug })) };
 }

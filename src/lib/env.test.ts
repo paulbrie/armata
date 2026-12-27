@@ -11,7 +11,7 @@ describe("parseEnv", () => {
     expect(env).toMatchObject({ NODE_ENV: "development", SESSION_TTL_HOURS: 168, LOG_LEVEL: "info" });
     expect(env.CRON_SECRET).toBeUndefined();
     expect(env.COOKIE_SECURE).toBeUndefined();
-    expect(env.ARMATA_LOBBY_URL).toBe("https://battle-lobby--armata.public.bento.ing");
+    expect(env.ARMATA_LOBBY_URL).toBe("https://api.armata.game");
     expect(env.ARMATA_SITE_URL).toBe("https://www.armata.game");
     expect(env.CLAUDE_BIN).toBe("claude");
     expect(env.ARMATA_SIM_BIN).toBe("vendor/armata-sim/armata");

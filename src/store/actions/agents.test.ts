@@ -178,6 +178,8 @@ describe("duel actions", () => {
       id: "00000000-0000-4000-8000-0000000000aa",
       active: true,
       speed: 8,
+      swap: true,
+      maps: "small" as const,
       first: { agentId: agent().id, name: "G1" },
       second: { agentId: OTHER, name: "G2" },
       wins: { first: 2, second: 1 },

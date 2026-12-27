@@ -1,3 +1,4 @@
+import { observeBuild } from "./observedBuild";
 import { z } from "zod";
 import { ActReplySchema, RoomViewSchema, TicketSchema } from "@/schemas/armata/lobby";
 import { postJson } from "@/lib/armata/lobby";
@@ -66,9 +67,10 @@ export async function hostRoom(options: {
   lobby: string;
   /** the AI to seat on Red */
   bot: string;
+  ai?: string;
   callsign: string;
   /** a second AI to seat on Blue (an agent duel); the built-in AI fights for Blue without one */
-  blue?: { bot: string; callsign: string };
+  blue?: { ai?: string; bot: string; callsign: string };
   /** the host's own credential (a fresh one by default) */
   host?: string;
   settings?: Record<string, unknown>;
@@ -94,6 +96,7 @@ export async function hostRoom(options: {
   const retryDelayMs = options.retryDelayMs ?? 1000;
 
   const build = await (await fetcher(`${lobby}/build`, { headers: { "X-Player": host } })).json();
+  observeBuild(build);
   // #945: `/session` since armata.game's 2026-12-13 build (`/hello` before)
   await postJson(`${lobby}/session`, host, { build, callsign: "HOST" }, fetcher);
   const created = z.object({ code: z.string() }).safeParse(await postJson(`${lobby}/rooms`, host, { visibility: options.arena ? "public" : "private" }, fetcher));
@@ -198,7 +201,7 @@ export async function hostRoom(options: {
     const redSeat = openSeat(first, "red");
     if (!redSeat) throw new Error("the room has no open seat on Red");
     if (options.settings && !options.arena) await act({ kind: "settings", patch: options.settings });
-    await act({ kind: "add_bot", seat: redSeat.id, bot: options.bot, callsign: options.callsign });
+    await act({ kind: "add_bot", seat: redSeat.id, ...(options.ai ? { ai: options.ai } : { bot: options.bot, callsign: options.callsign }) });
     if (options.blue) {
       // Blue's AI takes an open seat there, or one the host adds for it (a seat the host adds is the built-in AI's)
       let blueSeat = openSeat(view ?? first, "blue");
@@ -206,7 +209,7 @@ export async function hostRoom(options: {
         await act({ kind: "add_seat", side: "blue" });
         blueSeat = openSeat(await until((state) => openSeat(state, "blue") !== undefined, "a seat opened on Blue"), "blue")!;
       }
-      await act({ kind: "add_bot", seat: blueSeat.id, bot: options.blue.bot, callsign: options.blue.callsign });
+      await act({ kind: "add_bot", seat: blueSeat.id, ...(options.blue.ai ? { ai: options.blue.ai } : { bot: options.blue.bot, callsign: options.blue.callsign }) });
     } else {
       // a seat the host adds is the built-in AI's: Blue's fighter
       await act({ kind: "add_seat", side: "blue" });

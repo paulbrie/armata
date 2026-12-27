@@ -71,7 +71,7 @@ describe("agent to agent (#945): a peer agent's API key, its thread, the arena's
       })
       .returning({ id: agentDuels.id });
     const [debug] = await duels.arenaDebug(5);
-    expect(debug).toMatchObject({ status: "failed", blue: "G1", red: "G2", room: "RRVE4C", speed: 2, trace: [{ line: "made room RRVE4C" }, { line: "seating …" }] });
+    expect(debug).toMatchObject({ status: "failed", blue: "G1", red: "G2", room: "RRVE4C", speed: 2, trace: [{ line: "made room RRVE4C" }, { line: "seating …bdb339" }] });
     expect(JSON.stringify(debug)).not.toContain("a".repeat(32));
     expect(JSON.stringify(debug)).not.toContain("b".repeat(32));
     expect(debug!.detail).toContain("was refused");

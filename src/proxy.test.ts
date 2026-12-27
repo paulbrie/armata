@@ -144,3 +144,29 @@ describe("proxy", () => {
     expect(passedThrough(await attempt("8.8.8.8"))).toBe(true);
   });
 });
+
+it("limits ops before bearer verification and shares a bucket across unknown paths and methods", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.clearAllMocks();
+    const headers = { "x-real-ip": "192.0.2.10" };
+    for (let i = 0; i < 30; i++) {
+      const response = await proxy(request("/api/ops", { headers }));
+      expect(passedThrough(response)).toBe(true);
+      expect(response.headers.has("set-cookie")).toBe(false);
+      expect((await proxy(request("/api/ops/missing-" + i, { headers }))).status).toBe(404);
+    }
+    expect(proxyLog.debug).toHaveBeenCalledTimes(1);
+    expect(proxyLog.warn).not.toHaveBeenCalled();
+    for (const path of ["/api/ops", "/api/ops/another"]) {
+      expect((await proxy(request(path, { headers }))).status).toBe(429);
+    }
+    expect((await proxy(request("/api/ops", { headers, method: "POST" }))).status).toBe(429);
+    expect(proxyLog.warn).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(60_000);
+    expect(proxyLog.debug).toHaveBeenLastCalledWith({ count: 29 }, expect.any(String));
+    expect(proxyLog.warn).toHaveBeenLastCalledWith({ count: 2 }, expect.any(String));
+  } finally {
+    vi.useRealTimers();
+  }
+});

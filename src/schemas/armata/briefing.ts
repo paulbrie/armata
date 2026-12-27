@@ -15,7 +15,7 @@ export const WeaponRefSchema = z.union([z.string(), z.looseObject({ row: z.strin
 const Point = z.tuple([z.number(), z.number()]);
 
 /** The API versions this agent knows (developer docs, "Versioning"). */
-export const SUPPORTED_APIS: readonly number[] = [1, 2];
+export const SUPPORTED_APIS: readonly number[] = [1, 2, 3];
 export const BriefingVersionSchema = z.object({ api: z.number() });
 
 export const BriefingPlayerSchema = z.object({
